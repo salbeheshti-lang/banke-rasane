@@ -2767,18 +2767,28 @@ export async function POST(request: NextRequest) {
       ]);
       const sourceItems = (providerSearch?.items || []).filter((item: any) => /^https:\/\//i.test(String(item.url || ''))).slice(0, 8);
       const translationFields: Record<string, string> = {};
+      const translationRestorers: Record<string, (value: string) => string> = {};
       sourceItems.forEach((item: any, index: number) => {
-        translationFields[`title_${index}`] = String(item.title || 'منبع دکور').slice(0, 300);
-        translationFields[`excerpt_${index}`] = String(item.snippet || '').slice(0, 4500);
+        const titleKey = `title_${index}`;
+        const excerptKey = `excerpt_${index}`;
+        const protectedTitle = protectProgrammeTitle(String(item.title || 'منبع دکور').slice(0, 300), decorTitle);
+        const protectedExcerpt = protectProgrammeTitle(String(item.snippet || '').slice(0, 4500), decorTitle);
+        translationFields[titleKey] = protectedTitle.text;
+        translationFields[excerptKey] = protectedExcerpt.text;
+        translationRestorers[titleKey] = protectedTitle.restore;
+        translationRestorers[excerptKey] = protectedExcerpt.restore;
       });
       const translationResult = Object.keys(translationFields).length
         ? await translateDecorFields(translationFields)
         : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
+      for (const [key, restore] of Object.entries(translationRestorers)) {
+        const translated = translationResult.translations[key];
+        if (typeof translated === 'string') translationResult.translations[key] = restore(translated);
+      }
       const translatedSources: any[] = [];
       sourceItems.forEach((item: any, index: number) => {
         const originalExcerpt = String(item.snippet || '').slice(0, 4500);
         if (!originalExcerpt.trim()) return;
-        const originalTitle = String(item.title || 'منبع دکور').slice(0, 300);
         const translatedTitle = String(translationResult.translations[`title_${index}`] || '').trim();
         const translatedExcerpt = String(translationResult.translations[`excerpt_${index}`] || '').trim();
         const excerptIsPersian = /[\u0600-\u06FF]/.test(translatedExcerpt);
