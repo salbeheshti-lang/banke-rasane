@@ -4,7 +4,8 @@ import { fixZwnj } from '@/lib/persian-text';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { searchResearchSources, searchDecorResearchSources } from '@/lib/research-provider-orchestrator';
-import { recordCentralWorkersAiAttempt, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { recordCentralDeepSeekUsage, recordCentralWorkersAiAttempt, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { getDeepSeekTextApiKey, requestDeepSeekChatCompletion } from '@/lib/deepseek-api';
 
 export const runtime = 'nodejs';
 
@@ -291,7 +292,34 @@ async function requestModelJson(
     parsed = parseModelJsonContent(readResponseText(result));
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    if (message === 'AI_QUOTA_EXCEEDED' || message === 'AI_RATE_LIMITED') throw error;
+    if (message === 'AI_RATE_LIMITED') throw error;
+    if (message === 'AI_QUOTA_EXCEEDED') {
+      const deepSeekKey = getDeepSeekTextApiKey();
+      if (!deepSeekKey) {
+        const missingKey = new Error('AI_DEEPSEEK_KEY_MISSING');
+        await onAttempt?.('deepseek-flash', 'failed', missingKey);
+        throw missingKey;
+      }
+      try {
+        const deepSeek = await requestDeepSeekChatCompletion({
+          apiKey: deepSeekKey,
+          model: 'deepseek-flash',
+          messages,
+          maxTokens: 4500,
+          temperature: 0.1,
+        });
+        await onAttempt?.(deepSeek.model, 'success');
+        return {
+          parsed: parseModelJsonContent(deepSeek.content),
+          provider: 'deepseek',
+          model: deepSeek.model,
+          usage: deepSeek.usage,
+        };
+      } catch (deepSeekError) {
+        await onAttempt?.('deepseek-flash', 'failed', deepSeekError);
+        throw deepSeekError;
+      }
+    }
     const fallbackModel = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
     console.warn('[smart-assistant] Primary Workers AI model failed; trying text-capable fallback', {
       model: actualModel, detail: message.slice(0, 180),
@@ -575,7 +603,10 @@ export async function POST(request: NextRequest) {
       if (usageActor) await recordCentralWorkersAiAttempt(db, usageActor, model, 'smart-assistant', outcome, error).catch(() => undefined);
     });
     if (usageActor) {
-      await recordCentralWorkersAiUsage(db, usageActor, modelResult.model, modelResult.usage, 'smart-assistant').catch(() => undefined);
+      const metering = modelResult.provider === 'deepseek'
+        ? recordCentralDeepSeekUsage(db, usageActor, modelResult.model, modelResult.usage, 'smart-assistant')
+        : recordCentralWorkersAiUsage(db, usageActor, modelResult.model, modelResult.usage, 'smart-assistant');
+      await metering.catch(() => undefined);
     }
     const parsed = modelResult.parsed;
 

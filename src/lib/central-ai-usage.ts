@@ -56,6 +56,35 @@ export async function recordCentralWorkersAiUsage(
 }
 
 /** Stores model-call outcomes without prompts, images, credentials, or raw provider messages. */
+/** Records exact provider-reported DeepSeek token usage; it is never converted to Workers AI Neurons. */
+export async function recordCentralDeepSeekUsage(
+  db: UsageDb,
+  actor: UsageActor,
+  model: string,
+  usage: unknown,
+  operation: string,
+): Promise<void> {
+  const raw = usage && typeof usage === 'object' ? usage as Record<string, unknown> : {};
+  const prompt = finiteToken(raw.prompt_tokens ?? raw.input_tokens);
+  const completion = finiteToken(raw.completion_tokens ?? raw.output_tokens);
+  const explicitTotal = finiteToken(raw.total_tokens);
+  const promptTokens = prompt ?? 0;
+  const completionTokens = completion ?? 0;
+  const totalTokens = explicitTotal ?? (promptTokens + completionTokens);
+  const usageAvailable = prompt !== null && completion !== null;
+  const now = Math.floor(Date.now() / 1000);
+  const dayUtc = new Date(now * 1000).toISOString().slice(0, 10);
+  await db.prepare(`INSERT INTO ai_usage_events
+    (provider, day_utc, user_id, username, role, operation, model, prompt_tokens, completion_tokens,
+     total_tokens, estimated_neurons, usage_available, created_at)
+    VALUES ('deepseek', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`)
+    .bind(dayUtc, actor.id, actor.username, actor.role, operation.slice(0, 80), model.slice(0, 160),
+      prompt !== null ? promptTokens : null, completion !== null ? completionTokens : null,
+      usageAvailable ? totalTokens : null, usageAvailable ? 1 : 0, now)
+    .run();
+}
+
+/** Stores model-call outcomes without prompts, images, credentials, or raw provider messages. */
 export async function recordCentralWorkersAiAttempt(
   db: UsageDb,
   actor: UsageActor,

@@ -4,7 +4,8 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { getAiProviderKey, requestExternalAiJson, requestExternalAiVisionJson } from '@/lib/ai-provider-secrets';
 import { presignB2 } from '@/lib/central-b2';
-import { recordCentralWorkersAiAttempt, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { recordCentralDeepSeekUsage, recordCentralWorkersAiAttempt, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { requestDeepSeekChatCompletion } from '@/lib/deepseek-api';
 
 export const runtime = 'nodejs';
 
@@ -576,30 +577,26 @@ function aiUnavailableMessage(code: string) {
   return 'تحلیل با Cloudflare Workers AI انجام نشد؛ وضعیت سرویس را بررسی کنید. اطلاعات برنامه تغییر نکرد.';
 }
 
-async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string, userId: string, db: DecorAnalysisDatabase, actor: { id: number; username: string; role: 'manager' | 'admin' }, selectedModel = 'deepseek-v4-pro', fallbackMode = 'manual'): Promise<{ result: any; provider: string; model: string; providerWarning?: string }> {
+async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string, userId: string, db: DecorAnalysisDatabase, actor: { id: number; username: string; role: 'manager' | 'admin' }, selectedModel = 'deepseek-flash', fallbackMode = 'manual'): Promise<{ result: any; provider: string; model: string; providerWarning?: string }> {
   let primaryFailure = 'AI_DEEPSEEK_UNAVAILABLE';
   try {
-    if (!deepSeekApiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
-    const response = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST', headers: { 'Authorization': 'Bearer ' + deepSeekApiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: selectedModel, messages: input.messages, thinking: { type: 'enabled' },
-        reasoning_effort: selectedModel === 'deepseek-v4-pro' ? 'max' : 'high',
-        response_format: { type: 'json_object' }, max_tokens: 10000,
-        user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120), stream: false }),
-      signal: AbortSignal.timeout(105_000), cache: 'no-store',
+    const deepSeek = await requestDeepSeekChatCompletion({
+      apiKey: deepSeekApiKey,
+      model: selectedModel === 'deepseek-v4-pro' ? 'deepseek-v4-pro' : 'deepseek-flash',
+      messages: input.messages as any[],
+      maxTokens: 10000,
+      temperature: 0.15,
+      timeoutMs: 105000,
     });
-    if (!response.ok) {
-      const failure = 'HTTP ' + response.status + ' ' + (await response.text()).slice(0, 500);
-      console.error('[program-analysis] DeepSeek primary request failed', failure.slice(0, 240));
-      if (/HTTP 402|HTTP 429|insufficient[_ ]balance|quota|billing|payment/i.test(failure)) throw new Error('AI_DEEPSEEK_QUOTA_EXCEEDED');
-      if (/HTTP 401|HTTP 403|unauthorized|invalid.*api.?key/i.test(failure)) throw new Error('AI_DEEPSEEK_AUTH_FAILED');
-      throw new Error('AI_DEEPSEEK_UNAVAILABLE');
-    }
-    const result = await response.json();
-    if (!result?.choices?.[0]?.message?.content) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
-    return { result, provider: 'deepseek', model: String(result.model || selectedModel) };
+    await recordCentralWorkersAiAttempt(db, actor, deepSeek.model, 'decor-report-synthesis', 'success').catch(() => undefined);
+    return { result: deepSeek.result, provider: 'deepseek', model: deepSeek.model, usage: deepSeek.usage };
   } catch (error) {
-    primaryFailure = error instanceof Error && /^AI_DEEPSEEK_/.test(error.message) ? error.message : 'AI_DEEPSEEK_UNAVAILABLE';
+    primaryFailure = error instanceof Error ? error.message : 'AI_DEEPSEEK_UNAVAILABLE';
+    await recordCentralWorkersAiAttempt(db, actor, selectedModel, 'decor-report-synthesis', 'failed', error).catch(() => undefined);
+    // Authentication and malformed-request failures must remain visible; do not hide them with another provider.
+    if (primaryFailure === 'AI_DEEPSEEK_AUTH_FAILED' || primaryFailure === 'AI_DEEPSEEK_INVALID_REQUEST') {
+      throw new Error(primaryFailure);
+    }
     if (fallbackMode !== 'workers-ai') throw new Error(primaryFailure);
   }
   const workersAI = getWorkersAI();
@@ -972,8 +969,17 @@ export async function POST(request: NextRequest) {
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
         console.error('[program-analysis] Cloudflare Workers AI primary text model failed', detail.slice(0, 240));
-        if (isWorkersAiQuotaError(error)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
-        if (fallbackMode !== 'workers-ai' && isWorkersAiRateLimitedError(error)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
+        if (isWorkersAiQuotaError(error)) {
+          await recordCentralWorkersAiAttempt(db, usageActor, selectedWorkersModel, 'decor-report-synthesis', 'failed', error).catch(() => undefined);
+          // Workers AI's 10,000-neuron free allocation is shared across Qwen and Llama.
+          // Do not try Llama after the shared daily quota is exhausted: it can only
+          // fail again on Free or incur overage on a Paid account.
+          const deepSeekKey = getDeepSeekApiKey();
+          modelExecution = await requestAI(input, deepSeekKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual');
+          providerWarning = 'سهمیه مشترک Cloudflare Workers AI تمام شده بود؛ گزارش با DeepSeek Flash تولید شد.';
+        } else if (isWorkersAiRateLimitedError(error)) {
+          throw new Error('AI_WORKERS_AI_RATE_LIMITED');
+        } else if (fallbackMode !== 'workers-ai') {
         if (fallbackMode !== 'workers-ai') {
           if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
           throw new Error('AI_WORKERS_AI_UNAVAILABLE');
@@ -1001,7 +1007,11 @@ export async function POST(request: NextRequest) {
         if (isWorkersAiQuotaError({ message: resultErrors })) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         if (isWorkersAiRateLimitedError({ message: resultErrors })) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
       }
-      await recordCentralWorkersAiUsage(db, usageActor, actualWorkersModel, result?.usage, 'decor-report-synthesis');
+      if (actualWorkersModel.startsWith('deepseek-')) {
+        // requestAI already persisted exact DeepSeek usage for its successful call.
+      } else {
+        await recordCentralWorkersAiUsage(db, usageActor, actualWorkersModel, result?.usage, 'decor-report-synthesis');
+      }
       let content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if ((typeof content !== 'string' || !content.trim()) && fallbackMode === 'workers-ai' && actualWorkersModel !== WORKERS_AI_TEXT_MODEL) {
         console.warn('[program-analysis] Cloudflare primary text model returned an empty response; trying Llama fallback');
@@ -1025,7 +1035,7 @@ export async function POST(request: NextRequest) {
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       modelExecution = {
         result: { choices: [{ message: { content } }], model: actualWorkersModel, usage: result?.usage || null },
-        provider: actualWorkersModel === WORKERS_AI_TEXT_MODEL ? 'cloudflare-workers-ai-fallback' : selectedTextProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : 'cloudflare-workers-ai-mistral',
+        provider: actualWorkersModel.startsWith('deepseek-') ? 'deepseek' : actualWorkersModel === WORKERS_AI_TEXT_MODEL ? 'cloudflare-workers-ai-fallback' : selectedTextProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : 'cloudflare-workers-ai-mistral',
         model: actualWorkersModel,
         ...(providerWarning ? { providerWarning } : {}),
       };
