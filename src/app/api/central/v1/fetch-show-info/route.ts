@@ -964,12 +964,22 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   const network = cleanQuery(String(context.network || ''));
   const country = cleanQuery(String(context.country || ''));
   const year = cleanQuery(String(context.year || ''));
-  const contextualQueries = titleVariants.flatMap((variant) => [
+  const primaryTitle = titleVariants[0] || cleanTitle;
+  const programmeContext = [network, country, year].filter(Boolean).join(' ');
+  // Four deliberately separate research angles: creative credits, studio/BTS,
+  // season-by-season changes, and physical set components/design.
+  const specialistQueries = [
+    '"' + primaryTitle + '" "production designer" OR "set designer" television programme ' + programmeContext,
+    '"' + primaryTitle + '" studio OR set behind the scenes filming location television ' + programmeContext,
+    '"' + primaryTitle + '" season set design studio decor stage ' + programmeContext,
+    '"' + primaryTitle + '" studio set furniture sofa desk lighting layout stage design ' + programmeContext,
+  ];
+  const contextualQueries = titleVariants.slice(0, 2).flatMap((variant) => [
     '"' + variant + '" ' + (contextualHints[0] || 'production designer set design television') + (year ? ' ' + year : ''),
     '"' + variant + '" ' + (network ? '"' + network + '" ' : '') + 'studio set behind the scenes',
     '"' + variant + '" ' + (country ? country + ' ' : '') + (contextualHints[1] || 'television stage design'),
   ]);
-  result.searchTerms = [...contextualQueries, ...seasonSearchTerms].slice(0, 5);
+  result.searchTerms = [...specialistQueries, ...contextualQueries, ...seasonSearchTerms].slice(0, 8);
   const titleTokenSets = titleVariants.map((variant) =>
     normalizeTitle(variant).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us', 'tv', 'official'].includes(token))
   ).filter((tokens) => tokens.length > 0);
@@ -981,7 +991,8 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     });
   };
   const decorContext = /\b(?:studio|stage|set design|set designer|production design|production designer|interior|interior design|filming location|filming studio|set build|scenography|art direction|television set|broadcast set|lighting design|decor|location|villa|castle|house|room|kitchen|ballroom|hall|library|architecture|set supplier)\b|دکور|طراحی صحنه|طراح صحنه|طراحی تولید|استودیو|لوکیشن|نورپردازی|ویلا|قلعه|خانه|اتاق|آشپزخانه|تالار|کتابخانه|معماری/i;
-  const queries = result.searchTerms.slice(0, 5);
+  const queries = result.searchTerms.slice(0, 8);
+  const tavilyQueries = specialistQueries.slice(0, 4);
 
   const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
   // Paid search is quota-aware and shared through D1: one Tavily request is
@@ -989,7 +1000,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   // no-key sources below are only contacted when paid results are insufficient.
   if (db) {
     try {
-      const providerSearch = await searchDecorResearchSources(db, queries[0] || (cleanTitle + ' television studio set design'));
+      const providerSearch = await searchDecorResearchSources(db, tavilyQueries.length ? tavilyQueries : [cleanTitle + ' television studio set design']);
       result.diagnostics.researchProvider = providerSearch.provider;
       result.diagnostics.researchCacheHit = providerSearch.cached;
       result.diagnostics.researchFallbackUsed = providerSearch.fallbackUsed;
