@@ -5279,6 +5279,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string }>>([]);
   const [translating, setTranslating] = useState(false);
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
+  const [optimizingDescription, setOptimizingDescription] = useState(false);
+  const [optimizePreview, setOptimizePreview] = useState<{ original: string; optimized: string } | null>(null);
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
   const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
     providerLabel: string;
@@ -5443,6 +5445,63 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const cancelTranslation = () => {
     setTranslatePreview(null);
     showToast('ترجمه لغو شد — هیچ تغییری اعمال نشد.');
+  };
+
+  const handleOptimizeDescription = async () => {
+    const original = String(form.descriptionFa || '').trim();
+    if (!original) {
+      showToast('ابتدا متن «درباره برنامه» را وارد کنید.');
+      return;
+    }
+    if (original.length > 5000) {
+      showToast('متن بیش از ۵۰۰۰ نویسه است؛ لطفاً آن را کوتاه‌تر کنید.');
+      return;
+    }
+    setOptimizingDescription(true);
+    setOptimizePreview(null);
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/optimize-text', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ text: original }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || typeof data.optimizedText !== 'string' || !data.optimizedText.trim()) {
+        showToast(data.error || 'بهینه‌سازی انجام نشد؛ متن اصلی حفظ شد.');
+        return;
+      }
+      if (data.optimizedText.trim() === original) {
+        showToast('متن از نظر نگارشی تغییر معناداری نداشت؛ متن اصلی حفظ شد.');
+        return;
+      }
+      setOptimizePreview({ original, optimized: data.optimizedText.trim() });
+      showToast('نسخهٔ ویرایش‌شده آماده است؛ پیش از اعمال آن را بررسی کنید.');
+    } catch {
+      showToast('ارتباط با سرویس بهینه‌سازی برقرار نشد؛ متن اصلی حفظ شد.');
+    } finally {
+      setOptimizingDescription(false);
+    }
+  };
+
+  const applyOptimizedDescription = () => {
+    if (!optimizePreview) return;
+    setForm((current) => {
+      if (String(current.descriptionFa || '').trim() !== optimizePreview.original) return current;
+      return { ...current, descriptionFa: optimizePreview.optimized };
+    });
+    if (String(form.descriptionFa || '').trim() !== optimizePreview.original) {
+      showToast('متن اصلی در همین فاصله تغییر کرده است؛ نسخهٔ جدید اعمال نشد.');
+    } else {
+      showToast('متن بهینه‌شده اعمال شد. برای ثبت نهایی، دکمه ذخیره را بزنید.');
+    }
+    setOptimizePreview(null);
+  };
+
+  const cancelOptimizeDescription = () => {
+    setOptimizePreview(null);
+    showToast('بهینه‌سازی لغو شد — هیچ تغییری اعمال نشد.');
   };
 
   const buildAssistantSourceInfo = (info: any, sourceUrl: string) => {
@@ -6869,6 +6928,46 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Separate wording improvement action; it never translates or changes factual content. */}
+        <div
+          className="p-4 rounded-2xl"
+          style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.28)' }}
+        >
+          <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>✍️ بهینه‌سازی متن</h4>
+          <p className="text-xs mb-3" style={{ color: 'rgba(244, 255, 255, 0.72)' }}>
+            متن «درباره برنامه» از نظر نگارش، روانی و لحن حرفه‌ای ویرایش می‌شود؛ زبان و همهٔ اطلاعات و واقعیت‌ها باید بدون تغییر بمانند. نتیجه فقط پس از تأیید شما اعمال می‌شود.
+          </p>
+          <button
+            onClick={handleOptimizeDescription}
+            disabled={optimizingDescription || !String(form.descriptionFa || '').trim()}
+            className="btn-enter-premium"
+            style={{ padding: '10px 24px', fontSize: '14px', whiteSpace: 'nowrap', opacity: optimizingDescription || !String(form.descriptionFa || '').trim() ? 0.55 : 1 }}
+          >
+            {optimizingDescription ? '⏳ در حال بهینه‌سازی...' : '✍️ بهینه‌سازی متن'}
+          </button>
+          {optimizePreview && (
+            <div className="mt-4 p-4 rounded-xl" style={{ background: 'rgba(0, 0, 0, 0.3)', border: '1px solid rgba(16, 185, 129, 0.4)' }}>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش متن بهینه‌شده</h5>
+                <div className="flex gap-2 shrink-0">
+                  <button onClick={cancelOptimizeDescription} className="px-3 py-1.5 rounded-lg text-xs font-medium" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4' }}>لغو</button>
+                  <button onClick={applyOptimizedDescription} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.85)', color: 'white' }}>✓ اعمال متن</button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold mb-2" style={{ color: 'rgba(244,255,255,0.62)' }}>متن فعلی</div>
+                  <div dir="auto" className="text-sm rounded-lg p-3 max-h-72 overflow-y-auto whitespace-pre-wrap break-words" style={{ background: 'rgba(255,255,255,0.04)', color: 'rgba(244,255,255,0.76)', lineHeight: 1.9 }}>{optimizePreview.original}</div>
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold mb-2" style={{ color: '#a7f3d0' }}>متن پیشنهادی</div>
+                  <div dir="auto" className="text-sm rounded-lg p-3 max-h-72 overflow-y-auto whitespace-pre-wrap break-words" style={{ background: 'rgba(16,185,129,0.08)', color: '#f0fdf4', lineHeight: 1.9 }}>{optimizePreview.optimized}</div>
+                </div>
               </div>
             </div>
           )}
