@@ -4,7 +4,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { getAiProviderKey, requestExternalAiJson, requestExternalAiVisionJson } from '@/lib/ai-provider-secrets';
 import { presignB2 } from '@/lib/central-b2';
-import { recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { recordCentralWorkersAiAttempt, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
 
 export const runtime = 'nodejs';
 
@@ -272,7 +272,10 @@ async function analyzeDecorImages(
           temperature: 0.1,
         });
         modelCalls += 1;
-        await recordCentralWorkersAiUsage(db, actor, selectedVisionModel, result?.usage, 'decor-image-review');
+        await Promise.allSettled([
+          recordCentralWorkersAiAttempt(db, actor, selectedVisionModel, 'decor-image-review', 'success'),
+          recordCentralWorkersAiUsage(db, actor, selectedVisionModel, result?.usage, 'decor-image-review'),
+        ]);
         usage = mergeAIUsage(usage, result?.usage);
         parsed = parseResponse(result);
       } else if (visionProvider === 'moondream-workers-ai') {
@@ -347,6 +350,11 @@ async function analyzeDecorImages(
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'unknown';
       console.error('[program-analysis] Vision request failed', visionProvider, detail.slice(0, 240));
+      if (['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider)) {
+        const failedModel = visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL
+          : visionProvider === 'moondream-workers-ai' ? VISION_MODEL : WORKERS_AI_VISION_MODEL;
+        await recordCentralWorkersAiAttempt(db, actor, failedModel, 'decor-image-review', 'failed', error).catch(() => undefined);
+      }
       const sharedCloudflareQuotaExhausted =
         ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) &&
         isWorkersAiQuotaError(error);
