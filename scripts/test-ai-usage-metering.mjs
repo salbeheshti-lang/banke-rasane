@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { recordCentralWorkersAiUsage } from '../src/lib/central-ai-usage.ts';
+import { recordCentralWorkersAiAttempt, recordCentralWorkersAiUsage } from '../src/lib/central-ai-usage.ts';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
 const quotaRoute = readFileSync(new URL('../src/app/api/central/v1/ai-usage/route.ts', import.meta.url), 'utf8');
+const smartAssistantRoute = readFileSync(new URL('../src/app/api/central/v1/smart-assistant/route.ts', import.meta.url), 'utf8');
+const attemptMigration = readFileSync(new URL('../migrations/0019_ai_usage_attempts.sql', import.meta.url), 'utf8');
 const providerTestRoute = readFileSync(new URL('../src/app/api/central/v1/settings/ai/test/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const migration = readFileSync(new URL('../migrations/0016_ai_usage_events.sql', import.meta.url), 'utf8');
@@ -41,7 +43,28 @@ await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', {
 assert.equal(writes[2].args[9], null, 'a total-token-only response must not be presented as a zero-neuron inference');
 assert.equal(writes[2].args[10], 0);
 
+const attempts = [];
+const attemptDb = {
+  prepare(sql) {
+    return { bind(...args) { return { run: async () => attempts.push({ sql, args }) }; } };
+  },
+};
+await recordCentralWorkersAiAttempt(attemptDb, actor, '@cf/qwen/qwen3.8-27b', 'smart-assistant', 'failed', new Error('AI_QUOTA_EXCEEDED'));
+assert.equal(attempts.length, 1);
+assert.match(attempts[0].sql, /INSERT INTO ai_usage_attempts/);
+assert.equal(attempts[0].args[6], 'failed');
+assert.equal(attempts[0].args[8], 'AI_QUOTA_EXCEEDED');
+await recordCentralWorkersAiAttempt(attemptDb, actor, '@cf/qwen/qwen3.8-27b', 'smart-assistant', 'success');
+assert.equal(attempts[1].args[6], 'success');
+
 assert.match(route, /recordCentralWorkersAiUsage/);
+assert.match(route, /recordCentralWorkersAiAttempt/);
+assert.match(route, /used up \\(?:your \\)?\\(?:daily \\)?free allocation|daily free allocation/);
+assert.match(route, /if \\(isWorkersAiQuotaError\\(error\\)\\) return false/);
+assert.match(smartAssistantRoute, /recordCentralWorkersAiUsage/);
+assert.match(smartAssistantRoute, /recordCentralWorkersAiAttempt/);
+assert.match(quotaRoute, /FROM ai_usage_attempts WHERE day_utc = \\?/);
+assert.match(quotaRoute, /failedAttempts/);
 assert.match(route, /'decor-image-review'/);
 assert.match(route, /'decor-image-classification'/);
 assert.match(route, /'decor-report-synthesis'/);
@@ -55,6 +78,8 @@ assert.match(quotaRoute, /bankresaneh-workers-ai-only/, 'the endpoint must discl
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_events/);
 assert.match(migration, /idx_ai_usage_events_day/);
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_meta/);
+assert.match(attemptMigration, /CREATE TABLE IF NOT EXISTS ai_usage_attempts/);
+assert.match(attemptMigration, /outcome IN \\('success', 'failed'\\)/);
 assert.match(quotaRoute, /trackingStartedAt/);
 assert.match(quotaRoute, /estimatedRemainingFullAnalyses/);
 assert.match(quotaRoute, /unmeteredCalls === 0/, 'full-analysis estimates must be hidden when some inference usage is unmetered');
