@@ -578,7 +578,22 @@ export const api = {
   },
   async getProfile() { return usesCentralApi() ? centralRequest<User>('/profile') : request<User>(getApiUrl('api/profile')); },
   async updateProfile(data: Partial<User>) {
-    if (usesCentralApi()) { const result = await api.updateProfileCentral(data); return (result as any).user as User; }
+    if (usesCentralApi()) {
+      const profile = { ...data };
+      if (typeof profile.avatar === 'string' && /^data:image\\/(?:jpeg|png|webp);base64,/i.test(profile.avatar)) {
+        const imageResponse = await fetch(profile.avatar);
+        if (!imageResponse.ok) throw new Error('خواندن تصویر پروفایل ناموفق بود');
+        const imageBlob = await imageResponse.blob();
+        const form = new FormData();
+        form.append('file', imageBlob, 'profile-avatar.' + (imageBlob.type === 'image/png' ? 'png' : imageBlob.type === 'image/webp' ? 'webp' : 'jpg'));
+        const uploaded = await centralRequest<{ success: boolean; avatar: string }>('/profile/avatar', {
+          method: 'POST', body: form,
+        });
+        profile.avatar = uploaded.avatar;
+      }
+      const result = await api.updateProfileCentral(profile);
+      return (result as any).user as User;
+    }
     return request<User>(getApiUrl('api/profile'), { method: 'PUT', body: JSON.stringify(data) });
   },
   async changePassword(oldPassword: string, newPassword: string) {

@@ -2832,7 +2832,7 @@ async function prepareProfileAvatar(file: File): Promise<string> {
   }
   if (file.size > 15 * 1024 * 1024) throw new Error('حجم عکس اولیه نباید بیشتر از ۱۵ مگابایت باشد.');
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -2849,9 +2849,9 @@ async function prepareProfileAvatar(file: File): Promise<string> {
   let blob: Blob | null = null;
   for (const quality of [0.86, 0.78, 0.7, 0.62]) {
     blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-    if (blob && blob.size <= 1_200_000) break;
+    if (blob && blob.size <= 600_000) break;
   }
-  if (!blob || blob.size > 1_200_000) throw new Error('حجم عکس پس از فشرده‌سازی هنوز زیاد است؛ عکس دیگری انتخاب کنید.');
+  if (!blob || blob.size > 600_000) throw new Error('حجم عکس پس از فشرده‌سازی هنوز زیاد است؛ عکس دیگری انتخاب کنید.');
   return await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن عکس ناموفق بود.'));
@@ -9770,11 +9770,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
   const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
-  const effectiveDestination = !hasPersonalBot && hasPrimaryBot
-    ? 'official'
-    : !hasPrimaryBot && hasPersonalBot
-      ? 'personal'
-      : destination;
+  const effectiveDestination = !hasPersonalBot && hasPrimaryBot ? 'official' : destination;
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
 
   useEffect(() => {
@@ -10319,7 +10315,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                 {canPublishOfficial && (
                   <div className="flex gap-2 mt-3">
                     <button onClick={() => setDestination('personal')} disabled={!hasPersonalBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
-                    <button onClick={() => setDestination('official')} disabled={!hasPrimaryBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
+                    <button onClick={() => setDestination('official')} disabled={!canPublishOfficial} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
                   </div>
                 )}
                 <button
@@ -10394,6 +10390,8 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [hasSavedConfig, setHasSavedConfig] = useState(false);
   const [eligibleAdmins, setEligibleAdmins] = useState<any[]>([]);
   const [publisherIds, setPublisherIds] = useState<number[]>([]);
+  const [availableOfficialBots, setAvailableOfficialBots] = useState<Array<{userId:number;username:string;name:string;platform:string;chatId:string;isPrimary:boolean}>>([]);
+  const [selectedOfficialBot, setSelectedOfficialBot] = useState('');
   const [foundChats, setFoundChats] = useState<Array<{id:string;title:string;type:string}>>([]);
 
   useEffect(() => {
@@ -10408,6 +10406,10 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
         setHasSavedConfig(!!saved);
         setEligibleAdmins(Array.isArray(data.eligibleAdmins) ? data.eligibleAdmins : []);
         setPublisherIds(Array.isArray(data.officialPublishers) ? data.officialPublishers.map((item: any) => Number(item.id)) : []);
+        const available = Array.isArray(data.availableOfficialBots) ? data.availableOfficialBots : [];
+        setAvailableOfficialBots(available.filter((item: any) => item.platform === platform));
+        const primary = (Array.isArray(data.primary) ? data.primary : []).find((item: any) => item.platform === platform);
+        setSelectedOfficialBot(primary ? String(primary.ownerUserId) + ':' + platform : '');
       }).catch(() => {});
     return () => { cancelled = true; };
   }, [platform]);
@@ -10448,6 +10450,31 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
       if (!response.ok) throw new Error(data.error || 'ذخیره فهرست مجازان ناموفق بود');
       setTestResult({ ok: true, msg: 'فهرست ادمین‌های مجاز کانال رسمی ذخیره شد.' });
       window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleAssignOfficialBot = async () => {
+    if (currentUser.role !== 'manager' || !selectedOfficialBot || testing) return;
+    const [userIdText, selectedPlatform] = selectedOfficialBot.split(':');
+    const userId = Number(userIdText);
+    if (!Number.isSafeInteger(userId) || !['telegram', 'bale'].includes(selectedPlatform)) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/official-publishers', 'api/central/v1/social-bot/official-publishers'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ primaryBot: { userId, platform: selectedPlatform } }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'تعیین ربات اصلی ناموفق بود');
+      setTestResult({ ok: true, msg: 'ربات ذخیره‌شده به‌عنوان مقصد رسمی سازمان تعیین شد.' });
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+      onSaved();
     } catch (error: any) {
       setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
     } finally {
@@ -10621,8 +10648,27 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             <>
               <label className="flex items-center gap-2 text-sm" style={{ color: '#f0fdf4' }}>
                 <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
-                تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم
+                تعیین توکن جدیدی که در همین فرم ثبت می‌کنم به‌عنوان ربات اصلی سازمان
               </label>
+              <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>انتخاب ربات ذخیره‌شده برای کانال رسمی</div>
+                <select value={selectedOfficialBot} onChange={(e) => setSelectedOfficialBot(e.target.value)} className="w-full rounded-lg px-3 py-2 text-sm" style={{ background: 'rgba(255,255,255,0.1)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>
+                  <option value="">انتخاب ربات اصلی برای {platform === 'bale' ? 'بله' : 'تلگرام'}</option>
+                  {availableOfficialBots.map((bot) => (
+                    <option key={bot.userId + ':' + bot.platform} value={bot.userId + ':' + bot.platform} style={{ color: '#17352c' }}>
+                      {(bot.name || bot.username) + ' (@' + bot.username + ') — ' + bot.chatId + (bot.isPrimary ? ' — فعلی' : '')}
+                    </option>
+                  ))}
+                </select>
+                {availableOfficialBots.length === 0 ? (
+                  <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>برای این پلتفرم هنوز رباتی ذخیره نشده است؛ ابتدا ربات را ثبت کنید.</div>
+                ) : (
+                  <button type="button" onClick={handleAssignOfficialBot} disabled={!selectedOfficialBot || testing} className="w-full rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'rgba(13,124,74,0.18)', color: '#54D9C0', border: '1px solid rgba(13,124,74,0.3)' }}>
+                    تعیین ربات انتخاب‌شده به‌عنوان مقصد رسمی
+                  </button>
+                )}
+                <div className="text-[11px]" style={{ color: 'rgba(244,255,255,0.58)' }}>این انتخاب فقط توسط مدیر انجام می‌شود؛ توکن رمزگذاری‌شده باقی می‌ماند و به مرورگر منتقل نمی‌شود.</div>
+              </div>
               <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
                 <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>ادمین‌های مجاز انتشار در کانال رسمی</div>
                 {eligibleAdmins.length === 0 ? (

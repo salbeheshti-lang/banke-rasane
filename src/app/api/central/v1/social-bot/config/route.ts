@@ -40,15 +40,22 @@ export async function GET(request: Request) {
 
   let eligibleAdmins: Array<{ id: number; username: string; name: string }> = [];
   let officialPublishers: Array<{ id: number; username: string; name: string }> = [];
+  let availableOfficialBots: Array<{ userId: number; username: string; name: string; platform: string; chatId: string; isPrimary: boolean }> = [];
   if (user.role === 'manager') {
-    const [eligible, designated] = await Promise.all([
+    const [eligible, designated, savedBots] = await Promise.all([
       db.prepare("SELECT id, username, name FROM users WHERE role = 'admin' AND is_active = 1 ORDER BY id")
         .all<{ id: number; username: string; name: string }>(),
       db.prepare("SELECT u.id, u.username, u.name FROM social_official_publishers p JOIN users u ON u.id = p.user_id WHERE u.role = 'admin' ORDER BY u.id")
         .all<{ id: number; username: string; name: string }>(),
+      db.prepare("SELECT c.user_id, u.username, u.name, c.platform, c.chat_id, c.is_primary FROM social_bot_credentials c JOIN users u ON u.id = c.user_id WHERE u.role IN ('manager','admin') AND u.is_active = 1 ORDER BY c.platform, u.id")
+        .all<{ user_id: number; username: string; name: string; platform: string; chat_id: string; is_primary: number }>(),
     ]);
     eligibleAdmins = eligible.results || [];
     officialPublishers = designated.results || [];
+    availableOfficialBots = (savedBots.results || []).map(row => ({
+      userId: Number(row.user_id), username: row.username, name: row.name || '',
+      platform: row.platform, chatId: row.chat_id, isPrimary: Number(row.is_primary) === 1,
+    }));
   }
 
   return NextResponse.json({
@@ -60,7 +67,7 @@ export async function GET(request: Request) {
     })),
     canDesignatePrimary: user.role === 'manager',
     canPublishOfficial,
-    ...(user.role === 'manager' ? { eligibleAdmins, officialPublishers } : {}),
+    ...(user.role === 'manager' ? { eligibleAdmins, officialPublishers, availableOfficialBots } : {}),
   }, { headers: { 'Cache-Control': 'no-store, private' } });
 }
 function validToken(value: string) {
