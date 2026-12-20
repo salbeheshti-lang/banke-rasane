@@ -192,9 +192,7 @@ type WorkersAIClient = {
   run: (model: string, input: Record<string, unknown>) => Promise<unknown>;
 };
 
-type ModelConfiguration =
-  | { kind: 'binding'; ai: WorkersAIClient; model: string }
-  | { kind: 'rest'; accountId: string; apiToken: string; model: string };
+type ModelConfiguration = { kind: 'binding'; ai: WorkersAIClient; model: string };
 
 const DEFAULT_WORKERS_AI_MODEL = '@cf/qwen/qwen3.8-27b';
 
@@ -206,14 +204,8 @@ function getModelConfiguration(): ModelConfiguration | null {
     const ai = env.AI as WorkersAIClient | undefined;
     if (ai && typeof ai.run === 'function') return { kind: 'binding', ai, model };
   } catch {
-    // Render/local Node runtimes do not expose a Cloudflare request context.
+    // This central route intentionally requires the Cloudflare Workers AI binding.
   }
-
-  // Optional external-runtime path for Render QA. It uses the same Workers AI
-  // account and free quota; credentials belong in Render secrets, never source.
-  const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  const apiToken = String(process.env.CLOUDFLARE_AI_API_TOKEN || '').trim();
-  if (accountId && apiToken) return { kind: 'rest', accountId, apiToken, model };
   return null;
 }
 
@@ -257,31 +249,8 @@ async function requestModelJson(
         throw error;
       }
     }
-    const response = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.accountId)}/ai/run/${model.split('/').map((part) => encodeURIComponent(part)).join('/')}`,
-      {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + config.apiToken, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(60_000),
-        cache: 'no-store',
-      },
-    );
-    const details = response.ok ? '' : await response.text().catch(() => '');
-    if (!response.ok) {
-      console.error('[smart-assistant] Workers AI REST returned HTTP', response.status);
-      if (response.status === 402 || isWorkersAiQuotaError({ status: response.status, message: details })) throw new Error('AI_QUOTA_EXCEEDED');
-      if (response.status === 429 || isWorkersAiRateLimitedError({ status: response.status, message: details })) throw new Error('AI_RATE_LIMITED');
-      throw new Error('AI_PROVIDER_HTTP_' + response.status);
-    }
-    const payload = await response.json() as { result?: unknown; success?: boolean; errors?: unknown[] };
-    if (payload.success === false) {
-      const errorDetails = JSON.stringify(payload.errors || []);
-      if (isWorkersAiQuotaError({ message: errorDetails })) throw new Error('AI_QUOTA_EXCEEDED');
-      if (isWorkersAiRateLimitedError({ message: errorDetails })) throw new Error('AI_RATE_LIMITED');
-      throw new Error('AI_PROVIDER_REQUEST_FAILED');
-    }
-    return payload.result;
+
+
   };
   const runModel = async (model: string): Promise<any> => {
     try {
