@@ -101,25 +101,34 @@ async function translateDecorFields(fields: Record<string, string>) {
 
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
-  const persianLetters = (description.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+  const persianLetters = (description.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
   const latinLetters = (description.match(/[A-Za-z]/g) || []).length;
   const mostlyPersian = persianLetters > 0 && persianLetters >= latinLetters * 1.25;
   if (!description || (mostlyPersian && !containsCjkText(description))) return;
+
   const protectedInput = protectProgrammeTitle(description, String(info.title || ''));
   try {
-    const translated = await translateWithGoogle(protectedInput.text);
-    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)) {
-      info.description = fixZwnj(protectedInput.restore(translated.trim()));
+    // Use the same Google -> Cloudflare M2M100 fallback pipeline as the
+    // manual Persian-translation action. Previously this automatic metadata
+    // path called Google alone, so it never reached the configured AI fallback.
+    const result = await translateDecorFields({ description: protectedInput.text });
+    const translated = String(result.translations.description || '').trim();
+    if (translated && PERSIAN_RE.test(translated) && !containsCjkText(translated)
+      && translated !== protectedInput.text.trim()) {
+      info.description = fixZwnj(protectedInput.restore(translated));
       info.descriptionAutoTranslated = true;
-      info.descriptionTranslationProvider = 'google-translate';
+      info.descriptionTranslationProvider = result.engine;
+      delete info.descriptionTranslationError;
       return;
     }
-  } catch {
-    // Google Translate is the only approved translator; keep the original below.
+  } catch (error) {
+    console.warn('[fetch-show-info] Persian translation pipeline unavailable', error instanceof Error ? error.name : 'UnknownError');
   }
-  // Google is the only translator. If it fails, do not leak stray CJK glyphs from the source or response.
+
+  // Translation failure is non-fatal: preserve readable source text and let
+  // the user invoke the manual translation action later.
   info.description = stripCjkText(info.description);
-  info.descriptionTranslationError = 'google_translate_unavailable';
+  info.descriptionTranslationError = 'translation_unavailable';
 }
 
 async function ensurePersianProgrammeText(info: Record<string, any>): Promise<void> {
