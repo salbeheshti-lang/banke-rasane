@@ -36,7 +36,7 @@ function getWorkersAiErrorDetail(error: unknown): { status: number; detail: stri
 }
 function isWorkersAiQuotaError(error: unknown): boolean {
   const { status, detail } = getWorkersAiErrorDetail(error);
-  return status === 402 || /\\b(?:3036|4006)\\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\\d,]+ neurons|(?:daily|monthly)\\s+(?:neuron|credit|usage)\\s+(?:quota|limit)\\s+(?:exceeded|reached)|(?:exceeded|exhausted|reached)\\s+(?:the\\s+)?(?:daily|monthly)?\\s*(?:neuron|credit|usage)?\\s*(?:quota|limit)|(?:quota|credit|neuron).{0,40}(?:exceeded|exhausted|insufficient)/i.test(detail);
+  return status === 402 || /\b(?:3036|4006)\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\d,]+ neurons|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|exhausted|reached)\s+(?:the\s+)?(?:daily|monthly)?\s*(?:neuron|credit|usage)?\s*(?:quota|limit)|(?:quota|credit|neuron).{0,40}(?:exceeded|exhausted|insufficient)/i.test(detail);
 }
 function isWorkersAiRateLimitedError(error: unknown): boolean {
   const { status, detail } = getWorkersAiErrorDetail(error);
