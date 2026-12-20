@@ -142,7 +142,7 @@ export async function translateFieldsWithM2M100(
             : typeof response?.result?.translated_text === 'string'
               ? response.result.translated_text
               : '';
-          if (!candidate.trim() || !PERSIAN_RE.test(candidate) || /[A-Za-z]{4,}/.test(candidate)) {
+          const outputPersianCount = (candidate.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;\n          const outputLatinCount = (candidate.match(/[A-Za-z]/g) || []).length;\n          if (!candidate.trim() || !PERSIAN_RE.test(candidate) || outputPersianCount < Math.max(2, outputLatinCount * 0.6)) {
             return { key, value: null as string | null };
           }
           translated.push(candidate.trim());
