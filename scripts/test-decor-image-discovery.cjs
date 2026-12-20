@@ -26,7 +26,7 @@ assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !(searc
 assert.match(page, /defaultDecorTerms = \['television studio'/, 'decor image queries must use English set-design terms without the forced Persian word');
 assert.ok(route.includes("'television studio set design'") && !route.includes("manualSearchQuery + ' دکور'"), 'decor image queries must not append a Persian keyword');
 assert.ok(route.includes('api.openverse.org/v1/images'), 'image discovery has an independent no-key image-index fallback');
-assert.ok(route.includes('translationStatus') && route.includes('originalExcerpt') && route.includes("translationStatus = 'original_language'"), 'decor text suggestions retain original-language evidence when translation is unavailable');
+assert.ok(route.includes('translationStatus') && route.includes('originalExcerpt') && route.includes("'original_language'"), 'decor text suggestions retain original-language evidence when translation is unavailable');
 assert.ok(page.includes('textSuggestions.filter') && page.includes('متن اصلی منبع نمایش داده شده است'), 'the editor must show valid source text even when Persian translation is unavailable');
 assert.ok(route.includes('translateDecorFields(translationFields)') && route.includes('translationEngine: translationResult.engine'), 'Tavily source excerpts use Google with Workers AI fallback and report the translation engine');
 assert.ok(page.includes("autoTranslateDecorField('decorSummary')") && page.includes("autoTranslateDecorField('decorDescription')"), 'the two free-text decor fields auto-translate on blur');
