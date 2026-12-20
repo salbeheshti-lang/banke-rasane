@@ -310,7 +310,11 @@ export async function searchDecorResearchSources(
       providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
       continue;
     }
-    for (const item of outcome.value) if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
+    // Keep the highest-priority search lanes represented instead of allowing
+    // one broad query to occupy the entire publisher-page inspection budget.
+    for (const item of outcome.value.slice(0, 2)) {
+      if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
+    }
   }
   const result: ResearchSearchResult = {
     items: items.slice(0, 24),
