@@ -86,6 +86,9 @@ function protectProgrammeTitle(source: string, title: string) {
 }
 function normalizeDecorResearchText(value: unknown): string {
   return String(value || '').normalize('NFKC').toLocaleLowerCase()
+    .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632))
+    .replace(/2\s+شات/g, '2 shot').replace(/شات/g, 'shot')
     .replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک')
     .replace(/[\u200c\u200f\u202a-\u202e]/g, ' ')
     .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -98,7 +101,7 @@ function isProgrammeSpecificDecorSource(item: { title?: string; snippet?: string
   const tokens = identity.split(' ').filter(token => token.length > 1);
   const identityMatch = evidence.includes(identity) ||
     (tokens.length >= 2 && tokens.filter(token => evidence.includes(token)).length >= Math.ceil(tokens.length * 0.8));
-  const designEvidence = /(?:set design|stage design|scenic design|production design|studio set|television studio|studio design|stage build|set construction|props|lighting design|دکور|طراحی صحنه|استودیو|نورپردازی|چیدمان صحنه|ساخت صحنه)/i
+  const designEvidence = /(?:set design|set designer|stage design|scenic design|scenic designer|production design|production designer|studio set|television studio|studio design|studio designer|stage build|set construction|props|lighting design|lighting designer|art direction|art director|دکور|طراحی صحنه|طراح صحنه|طراح دکور|استودیو|نورپردازی|چیدمان صحنه|ساخت صحنه)/i
     .test(String(item.title || '') + ' ' + String(item.snippet || ''));
   const biographyOnly = /(?:biography|filmography|personal life|career profile|زندگی نامه|زندگی‌نامه|بیوگرافی|سوابق مجری)/i
     .test(String(item.title || '')) && !designEvidence;
@@ -2815,6 +2818,7 @@ export async function POST(request: NextRequest) {
       const contextualTerms = [
         decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
         decorSearchContext.network, decorSearchContext.country, decorSearchContext.year,
+        decorSearchContext.description, decorSearchContext.decorDetails,
       ].map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
       const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
         [decorTitle, contextualTerms, 'television studio set design production design'].filter(Boolean).join(' ');

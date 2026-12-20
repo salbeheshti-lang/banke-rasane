@@ -2824,8 +2824,8 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
     </div>
   );
 }
-// Compress profile photos before sending them to the central API. The API stores
-// a data URL on the user's own record and intentionally caps its size.
+// Compress profile photos before uploading them to Backblaze B2; D1 stores only
+// the verified /api/media reference on the user's profile.
 async function prepareProfileAvatar(file: File): Promise<string> {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
     throw new Error('لطفاً عکس را با فرمت JPG، PNG یا WebP انتخاب کنید.');
@@ -10349,9 +10349,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
               <div className="flex gap-3">
                 <button
                   onClick={handlePublish}
-                  disabled={!selectedPlatform}
+                  disabled={!selectedPlatform || !hasPrimaryBot}
                   className="btn-enter-premium flex-1"
-                  style={{ opacity: selectedPlatform ? 1 : 0.5, cursor: selectedPlatform ? 'pointer' : 'not-allowed' }}
+                  style={{ opacity: selectedPlatform && hasPrimaryBot ? 1 : 0.5, cursor: selectedPlatform && hasPrimaryBot ? 'pointer' : 'not-allowed' }}
                 >
                   {selectedPlatform ? `📤 انتشار دستی در ${selectedPlatform}` : 'ابتدا پلتفرم را انتخاب کنید'}
                 </button>
@@ -10467,6 +10467,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     const [userIdText, selectedPlatform] = selectedOfficialBot.split(':');
     const userId = Number(userIdText);
     if (!Number.isSafeInteger(userId) || !['telegram', 'bale'].includes(selectedPlatform)) return;
+    if (!window.confirm('این ربات از حساب انتخاب‌شده به مقصد رسمی سازمان تبدیل می‌شود و جایگزین ربات رسمی فعلی همین پلتفرم خواهد شد. ادامه می‌دهید؟')) return;
     setTesting(true);
     setTestResult(null);
     try {
@@ -10672,7 +10673,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
                     تعیین ربات انتخاب‌شده به‌عنوان مقصد رسمی
                   </button>
                 )}
-                <div className="text-[11px]" style={{ color: 'rgba(244,255,255,0.58)' }}>این انتخاب فقط توسط مدیر انجام می‌شود؛ توکن رمزگذاری‌شده باقی می‌ماند و به مرورگر منتقل نمی‌شود.</div>
+                <div className="text-[11px]" style={{ color: 'rgba(244,255,255,0.58)' }}>این انتخاب فقط توسط مدیر انجام می‌شود؛ ربات انتخابی از حالت شخصی به رسمی تغییر می‌کند، ربات رسمی قبلی جایگزین می‌شود و توکن رمزگذاری‌شده به مرورگر منتقل نمی‌شود.</div>
               </div>
               <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
                 <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>ادمین‌های مجاز انتشار در کانال رسمی</div>
