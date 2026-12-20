@@ -5322,7 +5322,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const saved = window.sessionStorage.getItem(decorSuggestionStorageKey);
         const parsed = saved ? JSON.parse(saved) : [];
         setDecorTextSuggestions(Array.isArray(parsed) ? parsed.filter((item: any) =>
-          item && typeof item.url === 'string' && /^https:\\/\\//i.test(item.url) &&
+          item && typeof item.url === 'string' && /^https:\/\/i.test(item.url) &&
           typeof item.excerpt === 'string'
         ).slice(0, 12) : []);
       } catch { setDecorTextSuggestions([]); }
