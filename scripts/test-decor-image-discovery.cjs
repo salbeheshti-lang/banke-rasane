@@ -35,9 +35,9 @@ assert.ok(route.includes('api.openverse.org/v1/images'), 'image discovery has an
 assert.ok(route.includes('translationStatus') && route.includes("'original_language'") && route.includes('originalExcerpt'), 'decor text suggestions preserve and expose the original excerpt when translation fails');
 assert.ok(page.includes('textSuggestions.filter') && page.includes('original_language') && page.includes('متن اصلی منبع نمایش داده شده است'), 'the editor displays original source text and permits adding it when translation fails');
 assert.ok(route.includes('translateDecorFields(translationFields)') && !route.includes('translateFieldsWithM2M100') && route.includes('translationEngine: translationResult.engine'), 'Tavily source excerpts share the free Google translation pipeline');
-assert.ok(route.includes('isProgrammeSpecificDecorSource(item, decorTitle)') && route.includes('rejectedIrrelevantCandidates') && route.includes('sources: translatedSources.slice(0, 3)'), 'decor text accepts only programme-specific pages with explicit set/studio evidence');
+assert.ok(route.includes('isProgrammeSpecificDecorSource(item, decorTitle)') && route.includes('rejectedIrrelevantCandidates') && route.includes('sources: translatedSources.slice(0, 6)'), 'decor text accepts only programme-specific pages with explicit set/studio evidence');
 assert.ok(page.includes("autoTranslateDecorField('decorSummary')") && page.includes("autoTranslateDecorField('decorDescription')"), 'the two free-text decor fields auto-translate on blur');
-assert.ok(page.includes('حداکثر ۳ منبع متنی') && page.includes(').slice(0, 8)'), 'the decor research UI exposes a small vetted shortlist');
+assert.ok(page.includes('decorSuggestionTarget') && page.includes(').slice(0, 12)'), 'the decor research UI exposes a small vetted shortlist');
 assert.ok(page.includes('posterResearchPromise') && page.includes('discoveredProgramCandidates'), 'poster candidates are fetched automatically alongside metadata import');
 assert.ok(page.includes('discoveredCandidates={discoveredProgramCandidates?'), 'automatic poster candidates reach the programme image gallery');
 assert.ok(page.includes('categoryRules') && route.includes('applyProgramStructure(info)'), 'archive category suggestions use high-confidence metadata mappings and programme structure is inferred from catalogue evidence');
