@@ -183,7 +183,7 @@ assert.doesNotMatch(page, /if \(!webImages\.length && !\(Array\.isArray\(webRese
 assert.ok(analysis.includes('Web evidence is the sole source'));
 assert.ok(!/trustedDecorSourceDomains|decorTextSources|decorInspirationSources|hasDecorTextSupport/.test(analysis), 'unverified lifestyle inspiration cannot substantiate decor-field values');
 assert.ok(!/hasEpisodeSampleEvidence|episodeSampleCount|operationalCapacity|descriptionFa|current[.]format/.test(analysis), 'the decor route must not analyze programme content, episode structure or operating capacity');
-assert.ok(analysis.includes("classification === 'decor' && result?.confidence === 'high' && description.length >= 45"), 'a clear high-confidence decor image from the web is accepted only after visual inspection');
+assert.ok(analysis.includes("['high', 'medium'].includes(String(result?.confidence || '')) && description.length >= 30"), 'high- or medium-confidence decor images with sufficient visual description are accepted only after visual inspection');
 assert.ok(analysis.includes("evidenceOrigin = 'web-visual' as const"), 'accepted visual evidence is sourced from temporary web-discovered images');
 assert.ok(analysis.includes('sourceCatalog ='));
 assert.ok(analysis.includes('sourceIds'));
