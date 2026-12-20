@@ -136,8 +136,8 @@ export type TavilyUsageScope = {
 export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; decorImages: TavilyUsageScope; localDaily: { general: { used: number; limit: number; remaining: number }; decor: { used: number; limit: number; remaining: number }; decorImages: { used: number; limit: number; remaining: number } }; checkedAt: string }> {
   const env = getResearchEnv();
   const generalKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
-  const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']) || readKey(env, ['TAVILY_DECOR_TEXT_API_KEY']) || readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
-  const decorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']) || decorKey;
+  const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
+  const decorImageKey = readKey(env, ['TAVILY_API_KEY']);
   const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
     if (!apiKey) return { configured: false, ok: false };
     try {
@@ -227,7 +227,7 @@ export async function searchDecorImagesWithTavily(db: ResearchDatabase | undefin
   if (!clean) return { items: [], configured: false, cached: false };
   if (db) await ensureResearchTables(db);
   const imageEnv = getResearchEnv();
-  const apiKey = readKey(imageEnv, ['TAVILY_DECOR_IMAGE_API_KEY']) || readKey(imageEnv, ['TAVILY_DECOR_API_KEY']) || readKey(imageEnv, ['TAVILY_DECOR_TEXT_API_KEY']);
+  const apiKey = readKey(imageEnv, ['TAVILY_API_KEY']);
   if (!apiKey) return { items: [], configured: false, cached: false, error: 'TAVILY_DECOR_IMAGE_NOT_CONFIGURED' };
   const now = Math.floor(Date.now() / 1000);
   const cacheKey = await hashQuery('decor-images-tavily::' + clean);
@@ -283,8 +283,8 @@ export async function searchDecorResearchSources(
   }
 
   const env = getResearchEnv();
-  // Prefer dedicated text keys; accept the image key only as a final compatibility fallback.
-  const apiKey = readKey(env, ['TAVILY_DECOR_API_KEY']) || readKey(env, ['TAVILY_DECOR_TEXT_API_KEY']) || readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
+  // The dedicated decor text key is exclusive; never fall back to the image key.
+  const apiKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
   if (!apiKey) {
     return {
       items: [], provider: 'none', cached: false, fallbackUsed: false,
