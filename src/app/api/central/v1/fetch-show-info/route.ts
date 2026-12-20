@@ -646,6 +646,10 @@ async function fetchDirectSpecialistDecorSources(
     { name: 'Scott Fleary', url: 'https://www.scottfleary.com/portfolios/' },
     { name: 'Behance', url: 'https://www.behance.net/search/projects?search=' + q },
     { name: 'Pinterest', url: 'https://www.pinterest.com/search/pins/?q=' + q },
+    { name: 'Getty Images', url: 'https://www.gettyimages.com/photos/' + q },
+    { name: 'Alamy', url: 'https://www.alamy.com/search.html?qt=' + q },
+    { name: 'Flickr', url: 'https://www.flickr.com/search/?text=' + q },
+    { name: 'Shutterstock', url: 'https://www.shutterstock.com/search/' + q },
   ];
   const output: DecorImageCandidate[] = [];
   const seen = new Set<string>();
@@ -1299,8 +1303,10 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       try {
         const candidateHost = new URL(candidate.sourceUrl).hostname.toLowerCase();
         const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(candidateHost);
+        const isReferenceImageArchive = /(^|\\.)(?:pinterest|behance|gettyimages|shutterstock|alamy|flickr)\\.com$/.test(candidateHost);
         const providerImageCandidate = /^tavily-images$/.test(String((candidate as any).provider || ''));
-        if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate) return;
+        // Reference-image archives may supply visual candidates; unknown or restricted licenses never imply republishing permission.
+        if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate && !isReferenceImageArchive) return;
       } catch { return; }
     }
     seen.set(candidate.url, candidates.length);
