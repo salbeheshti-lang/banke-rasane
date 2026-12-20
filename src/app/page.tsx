@@ -12335,7 +12335,7 @@ function SettingsTavilyUsage() {
     </div>
     {loading && !usage ? <div className="text-sm" style={{ color: '#d1fae5' }}>در حال دریافت سهمیه ماهانه…</div> : null}
     {error ? <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(248,113,113,0.12)', color: '#fecaca' }}>{error}</div> : null}
-    {usage ? <div className="grid grid-cols-1 md:grid-cols-3 gap-3">{renderScope('کلید تحقیق عمومی · TAVILY_API_KEY', usage.general)}{renderScope('کلید متن دکور · TAVILY_DECOR_API_KEY', usage.decor)}{renderScope('کلید تصویر دکور · TAVILY_DECOR_IMAGE_API_KEY', usage.decorImages)}</div> : null}
+    {usage ? <div className="grid grid-cols-1 md:grid-cols-3 gap-3">{renderScope('کلید تحقیق عمومی · TAVILY_API_KEY', usage.general)}{renderScope('کلید متن دکور · TAVILY_DECOR_API_KEY', usage.decor)}{renderScope('کلید تصویر دکور · TAVILY_API_KEY', usage.decorImages)}</div> : null}
     {usage?.localDaily ? <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
       <div className="rounded-xl p-3 text-xs space-y-1" style={{ background: 'rgba(56,169,177,0.08)', color: 'rgba(240,253,244,0.82)' }}>
         <div className="font-bold" style={{ color: '#a7f3d0' }}>سقف محافظ داخلی امروز · تحقیق عمومی</div>
