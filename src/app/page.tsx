@@ -2824,6 +2824,42 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
     </div>
   );
 }
+// Compress profile photos before sending them to the central API. The API stores
+// a data URL on the user's own record and intentionally caps its size.
+async function prepareProfileAvatar(file: File): Promise<string> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('لطفاً عکس را با فرمت JPG، PNG یا WebP انتخاب کنید.');
+  }
+  if (file.size > 15 * 1024 * 1024) throw new Error('حجم عکس اولیه نباید بیشتر از ۱۵ مگابایت باشد.');
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) {
+    bitmap.close();
+    throw new Error('پردازش تصویر در این مرورگر امکان‌پذیر نیست.');
+  }
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+
+  let blob: Blob | null = null;
+  for (const quality of [0.86, 0.78, 0.7, 0.62]) {
+    blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (blob && blob.size <= 1_200_000) break;
+  }
+  if (!blob || blob.size > 1_200_000) throw new Error('حجم عکس پس از فشرده‌سازی هنوز زیاد است؛ عکس دیگری انتخاب کنید.');
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن عکس ناموفق بود.'));
+    reader.onerror = () => reject(new Error('خواندن عکس ناموفق بود.'));
+    reader.readAsDataURL(blob as Blob);
+  });
+}
+
 // USER PROFILE MODAL — iPhone Contacts style (for all users)
 // ============================================
 function UserProfileModal({ user, onClose, showToast }: {
@@ -2847,32 +2883,28 @@ function UserProfileModal({ user, onClose, showToast }: {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await fetch(getApiUrl('api/profile'), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('bankresaneh_token')}` },
-        body: JSON.stringify({ username, name, phone, jobTitle, deputy, avatar }),
-      });
-      if (res.ok) {
-        const savedProfile = await res.clone().json();
-        localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
-        showToast(t('settings.profile.saved'));
-        setEditing(false);
-        window.location.reload();
-      } else {
-        showToast(t('toast.error'));
-      }
-    } catch {
-      showToast(t('toast.networkError'));
+      const savedProfile = await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar });
+      localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
+      showToast(t('settings.profile.saved'));
+      setEditing(false);
+      window.location.reload();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('toast.error'));
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setAvatar(reader.result as string);
-    reader.readAsDataURL(file);
+    try {
+      setAvatar(await prepareProfileAvatar(file));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'پردازش عکس ناموفق بود');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -2972,7 +3004,7 @@ function UserProfileModal({ user, onClose, showToast }: {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
               تغییر عکس
-              <input type="file" accept="image/*,.heic,.heif,.tif,.tiff,.bmp,.svg,.jxl,.jp2" onChange={handleAvatarUpload} style={{ display: 'none' }} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleAvatarUpload} style={{ display: 'none' }} />
             </label>
           )}
           {/* Name + role + username — overlaid ON the image */}
@@ -12620,14 +12652,16 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
     }
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setAvatar(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    try {
+      setAvatar(await prepareProfileAvatar(file));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'پردازش عکس ناموفق بود');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -12677,7 +12711,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.66-.9l.82-1.2A2 2 0 0110.07 4h3.86a2 2 0 011.66.9l.82 1.2a2 2 0 001.66.9H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
-              <input type="file" accept="image/*" onChange={handleAvatarUpload} style={{ display: 'none' }} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleAvatarUpload} style={{ display: 'none' }} />
             </label>
           )}
         </div>
