@@ -90,3 +90,72 @@ export async function translateFieldsWithFallback(
     translatedCount,
   };
 }
+
+
+/**
+ * Low-neuron Cloudflare translation fallback. M2M100 has a dedicated
+ * translation interface and returns translated_text directly; unlike a chat
+ * model it does not spend tokens on reasoning or JSON wrappers.
+ */
+export async function translateFieldsWithM2M100(
+  fields: TranslationMap,
+  ai: { run: (model: string, input: Record<string, unknown>) => Promise<unknown> } | undefined,
+): Promise<TranslationMap | null> {
+  if (!ai || typeof ai.run !== 'function') return null;
+  const output: TranslationMap = {};
+  const entries = Object.entries(fields);
+
+  const splitText = (value: string, maxChars = 1500): string[] => {
+    const chunks: string[] = [];
+    let rest = value.trim();
+    while (rest.length > maxChars) {
+      let cut = rest.lastIndexOf(' ', maxChars);
+      if (cut < Math.floor(maxChars * 0.55)) cut = maxChars;
+      chunks.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+    return chunks;
+  };
+
+  for (let offset = 0; offset < entries.length; offset += 2) {
+    const batch = entries.slice(offset, offset + 2);
+    const results = await Promise.all(batch.map(async ([key, original]) => {
+      // Do not feed already-Persian prose with a few Latin proper nouns into
+      // an English-source translation model.
+      const persianCount = (original.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+      const latinCount = (original.match(/[A-Za-z]/g) || []).length;
+      if (!original.trim() || (persianCount > 0 && persianCount >= latinCount * 0.2)) {
+        return { key, value: null as string | null };
+      }
+      const chunks = splitText(original);
+      const translated: string[] = [];
+      try {
+        for (const chunk of chunks) {
+          const response = await ai.run('@cf/meta/m2m100-1.2b', {
+            text: chunk,
+            source_lang: 'english',
+            target_lang: 'persian',
+          }) as any;
+          const candidate = typeof response?.translated_text === 'string'
+            ? response.translated_text
+            : typeof response?.result?.translated_text === 'string'
+              ? response.result.translated_text
+              : '';
+          if (!candidate.trim() || !PERSIAN_RE.test(candidate) || /[A-Za-z]{4,}/.test(candidate)) {
+            return { key, value: null as string | null };
+          }
+          translated.push(candidate.trim());
+        }
+        return { key, value: fixZwnj(translated.join(' ')) };
+      } catch (error) {
+        console.warn('[translation] M2M100 fallback unavailable', error instanceof Error ? error.name : 'unknown');
+        return { key, value: null as string | null };
+      }
+    }));
+    for (const result of results) {
+      if (result.value) output[result.key] = result.value;
+    }
+  }
+  return Object.keys(output).length ? output : null;
+}
