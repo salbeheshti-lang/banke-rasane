@@ -56,7 +56,7 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
       summary: 'خلاصه اولیه برای آزمون ویرایش',
       descriptionFa: 'توضیحات اولیه برنامه آزمایشی',
       videos: [],
-      images: [],
+      images: ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/ZioAAAAASUVORK5CYII='],
       tags: [],
       decorIncluded: false,
     },
@@ -129,6 +129,32 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
   // The details modal remains mounted underneath the PDF preview; close the topmost export modal.
   await page.locator('.modal-backdrop').last().getByRole('button').first().click();
   await expect(page.locator('iframe[title="پیش‌نمایش واقعی PDF گزارش"]')).toHaveCount(0);
+  await page.getByRole('button', { name: /ویرایش/ }).click();
+  await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
+
+  // Removing a decor image must update the form immediately and persist an
+  // explicit empty array to the archive (not silently retain the old images).
+  const decorDeleteButton = page.locator('[data-testid="decor-image-delete-0"]');
+  await expect(decorDeleteButton).toBeVisible({ timeout: 15_000 });
+  await decorDeleteButton.click();
+  await expect(page.locator('[data-testid^="decor-image-delete-"]')).toHaveCount(0);
+  const decorUpdatePromise = page.waitForResponse(
+    response => response.url().includes('/api/shows/' + FIXTURE_NUM) && response.request().method() === 'PUT',
+    { timeout: 60_000 },
+  );
+  await page.getByRole('button', { name: /بروزرسانی/ }).click();
+  const decorUpdateResponse = await decorUpdatePromise;
+  expect(decorUpdateResponse.status()).toBe(200);
+  const persistedWithoutDecor = await request.get(
+    API + '/api/shows/search?q=' + encodeURIComponent(editedName),
+    { headers: { Authorization: 'Bearer ' + token } },
+  );
+  expect(persistedWithoutDecor.status()).toBe(200);
+  const decorData = await persistedWithoutDecor.json();
+  const decorShow = decorData.shows?.find((show: { num: number }) => Number(show.num) === FIXTURE_NUM);
+  expect(decorShow?.images).toEqual([]);
+
+  await editedHeading.click();
   await page.getByRole('button', { name: /ویرایش/ }).click();
   await expect(page.getByRole('heading', { name: 'ویرایش برنامه' })).toBeVisible();
 
