@@ -10318,6 +10318,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     <button onClick={() => setDestination('official')} disabled={!canPublishOfficial} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
                   </div>
                 )}
+                {canPublishOfficial && effectiveDestination === 'official' && !hasPrimaryBot ? (
+                  <div className="mt-2 rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(245,158,11,0.12)', color: '#fcd34d', border: '1px solid rgba(245,158,11,0.25)' }}>
+                    دسترسی انتشار رسمی برای این حساب فعال است، اما ربات اصلی این پلتفرم هنوز تعیین نشده؛ مدیر باید در تنظیمات ربات، یکی از ربات‌های ذخیره‌شده را به‌عنوان ربات رسمی انتخاب کند.
+                  </div>
+                ) : null}
                 <button
                   onClick={handleDirectSend}
                   disabled={!botConfig || sending || postTextOverLimit}

@@ -111,7 +111,7 @@ export async function POST(request: Request) {
     if (uploaded) await deleteB2Object(key).catch(() => {});
     const message = error instanceof Error ? error.message : '';
     const errorName = error instanceof Error ? error.name : 'UnknownError';
-    const code = /^B2_UPLOAD_FAILED_\\d{3}$/.test(message) ? message :
+    const code = /^B2_UPLOAD_FAILED_\d{3}$/.test(message) ? message :
       message === 'B2_CHECKSUM_MISMATCH' ? message :
       message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE' : 'UNCLASSIFIED';
     console.error('[profile-avatar-upload] failed', { stage, errorName, code });

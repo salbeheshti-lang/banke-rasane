@@ -580,7 +580,7 @@ export const api = {
   async updateProfile(data: Partial<User>) {
     if (usesCentralApi()) {
       const profile = { ...data };
-      if (typeof profile.avatar === 'string' && /^data:image\\/(?:jpeg|png|webp);base64,/i.test(profile.avatar)) {
+      if (typeof profile.avatar === 'string' && /^data:image\/(?:jpeg|png|webp);base64,/i.test(profile.avatar)) {
         const imageResponse = await fetch(profile.avatar);
         if (!imageResponse.ok) throw new Error('خواندن تصویر پروفایل ناموفق بود');
         const imageBlob = await imageResponse.blob();

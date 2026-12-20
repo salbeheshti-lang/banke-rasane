@@ -105,7 +105,7 @@ function isProgrammeSpecificDecorSource(item: { title?: string; snippet?: string
   return identityMatch && designEvidence && !biographyOnly;
 }
 
-async function translateDecorFields(fields: Record<string, string>)
+async function translateDecorFields(fields: Record<string, string>) {
   // Match the explicit "ترجمه به فارسی" action: free Google GTX only.
   // Avoid M2M100 chunk fan-out; the same Worker subrequest budget serves image discovery.
   return translateFieldsWithFallback(fields, async () => null, async () => null, translateWithGoogle);
