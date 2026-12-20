@@ -7715,7 +7715,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const dataUrl = typeof payload?.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
       const imageReference = mediaUrl || dataUrl;
       if (!response.ok || !imageReference) throw new Error(payload.error || 'ذخیره تصویر پیشنهادی ناموفق بود');
-      onChange([...images, imageReference]);
+      const nextImages = [...imagesRef.current, imageReference];
+      imagesRef.current = nextImages;
+      onChange(nextImages);
       setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
       showToast('تصویر تأییدشده به گالری کاور اضافه و در فضای رسانه ذخیره شد.');
     } catch (error) {
@@ -7738,7 +7740,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       if (imageKind === 'decor') {
         await classifyDecorImage(trimmed, trimmed);
       } else {
-        onChange([...images, trimmed]);
+        const nextImages = [...imagesRef.current, trimmed];
+        imagesRef.current = nextImages;
+        onChange(nextImages);
         showToast(`✓ تصویر اضافه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
       }
       setUrlInput('');
@@ -7880,7 +7884,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         showToast('این تصویر قبلاً در این بخش ثبت شده است.');
         return;
       }
-      onChange([...images, result.imageReference]);
+      const nextImages = [...imagesRef.current, result.imageReference];
+      imagesRef.current = nextImages;
+      onChange(nextImages);
       setUrlInput('');
       showToast(`✓ تصویر دریافت و بهینه شد (${(images.length + 1).toLocaleString('fa-IR')} از ${MAX_IMAGES.toLocaleString('fa-IR')})`);
     } catch {
@@ -8169,7 +8175,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         } else {
           const current = imagesRef.current;
           if (current.length < MAX_IMAGES && !current.includes(imageReference)) {
-            onChange([...current, imageReference]);
+            const nextImages = [...current, imageReference];
+            imagesRef.current = nextImages;
+            onChange(nextImages);
             successCount++;
           }
         }
@@ -8187,23 +8195,33 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   };
 
   const selectAsCover = (idx: number) => {
-    if (idx <= 0 || idx >= images.length) return;
-    const selected = images[idx];
-    onChange([selected, ...images.filter((_, imageIndex) => imageIndex !== idx)]);
+    const current = imagesRef.current;
+    if (idx <= 0 || idx >= current.length) return;
+    const selected = current[idx];
+    const nextImages = [selected, ...current.filter((_, imageIndex) => imageIndex !== idx)];
+    imagesRef.current = nextImages;
+    onChange(nextImages);
     showToast('کاور انتشار برنامه تغییر کرد.');
   };
 
   const removeImage = (idx: number) => {
-    const removed = images[idx];
-    onChange(images.filter((_, i) => i !== idx));
+    const current = imagesRef.current;
+    const removed = current[idx];
+    if (typeof removed !== 'string') return;
+    const nextImages = current.filter((_, imageIndex) => imageIndex !== idx);
+    imagesRef.current = nextImages;
+    onChange(nextImages);
     if (programLogo && programLogo === removed) onProgramLogoChange('');
+    showToast('تصویر از گالری حذف شد؛ برای ثبت نهایی، برنامه را ذخیره کنید.');
   };
 
   const moveImage = (idx: number, dir: 'left' | 'right') => {
+    const current = imagesRef.current;
     const newIdx = dir === 'left' ? idx - 1 : idx + 1;
-    if (newIdx < 0 || newIdx >= images.length) return;
-    const newImages = [...images];
+    if (newIdx < 0 || newIdx >= current.length) return;
+    const newImages = [...current];
     [newImages[idx], newImages[newIdx]] = [newImages[newIdx], newImages[idx]];
+    imagesRef.current = newImages;
     onChange(newImages);
   };
 
@@ -8538,8 +8556,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               </span>
               {/* Controls overlay */}
               <div
-                className="absolute inset-0 flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity"
-                style={{ background: 'rgba(0,0,0,0.5)' }}
+                className="absolute bottom-1 left-1/2 -translate-x-1/2 flex items-center justify-center gap-1 opacity-100 rounded-lg px-1 py-1"
+                style={{ background: 'rgba(0,0,0,0.62)', border: '1px solid rgba(255,255,255,0.35)' }}
               >
                 <button
                   onClick={() => moveImage(idx, 'left')}
