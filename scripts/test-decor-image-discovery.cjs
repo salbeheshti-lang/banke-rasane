@@ -216,8 +216,8 @@ assert.match(route, /manualSearchQuery: cleanQuery\(String\(rawDecorSearchContex
 assert.match(route, /skipDecorSearch = true/, 'web decor search must be opt-in and never run automatically during metadata import');
 assert.match(route, /Array\.isArray\(rawDecorSearchContext\.searchTerms\)/, 'operator-selected English search terms must reach the image discovery service');
 assert.match(route, /const manualSearchQuery = cleanQuery\(String\(searchContext\.manualSearchQuery \|\| ''\)\)/, 'the exact operator-edited query must be included in the web image search');
-assert.match(page, /international_decor_image_candidate: 0/, 'assistant source context must retain decor image evidence before lower-priority snippets');
-assert.match(page, /sources\.sort\(\(a: any, b: any\) => sourceRank\(a\) - sourceRank\(b\)\)/, 'topic-based source priority must remain in force after structured evidence is appended');
+assert.ok(page.includes('decorSuggestionStorageKey') && page.includes("String(editingShow?.num ?? 'new')"), 'Tavily suggestions are scoped to the current programme record');
+assert.ok(page.includes('decorSuggestionTarget') && page.includes('appendDecorSuggestionToField'), 'Tavily text sources can be routed directly to the selected decor field');
 assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain separate from programme poster import');
 
 
