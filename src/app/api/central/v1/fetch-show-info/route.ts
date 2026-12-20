@@ -4,6 +4,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
+import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { searchResearchSources, searchDecorResearchSources, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
 export const runtime = 'nodejs';
@@ -84,6 +85,36 @@ function protectProgrammeTitle(source: string, title: string) {
     ),
   };
 }
+async function translateDecorFields(fields: Record<string, string>) {
+  const workersAi = async (failedFields: Record<string, string>): Promise<Record<string, string> | null> => {
+    try {
+      const env = getCloudflareContext().env as Record<string, unknown>;
+      const ai = env.AI as { run?: (model: string, input: Record<string, unknown>) => Promise<any> } | undefined;
+      if (!ai || typeof ai.run !== 'function') return null;
+      const model = String(process.env.BANKRESANEH_AI_MODEL || '@cf/qwen/qwen3.8-27b').trim();
+      const result = await ai.run(model, {
+        messages: [
+          { role: 'system', content: 'Translate every supplied source title and source excerpt into accurate, fluent Persian (Farsi). Preserve all factual details, names, measurements, numbers, quotes, and paragraph structure. Do not summarize, omit, add facts, or translate object keys. Return only valid JSON in the exact shape {"translations":{"same_key":"Persian translation"}}.' },
+          { role: 'user', content: JSON.stringify({ fields: failedFields }) },
+        ],
+        temperature: 0.1,
+        max_tokens: 6500,
+        response_format: { type: 'json_object' },
+      });
+      const raw = typeof result?.response === 'string' ? result.response
+        : typeof result?.result?.response === 'string' ? result.result.response
+        : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
+      if (!raw.trim()) return null;
+      const parsed = JSON.parse(raw.replace(/^\u0060{3}(?:json)?\s*/i, '').replace(/\s*\u0060{3}$/, ''));
+      return parsed?.translations && typeof parsed.translations === 'object' ? parsed.translations : parsed;
+    } catch (error) {
+      console.warn('[decor-text] Workers AI translation fallback unavailable', error instanceof Error ? error.name : 'unknown');
+      return null;
+    }
+  };
+  return translateFieldsWithFallback(fields, workersAi, async () => null, translateWithGoogle);
+}
+
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   const persianLetters = (description.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
@@ -2725,10 +2756,20 @@ export async function POST(request: NextRequest) {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
+      const contextualTerms = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
+        .map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
       const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
-        [decorTitle, decorSearchContext.format, decorSearchContext.category, 'television studio set design production design'].filter(Boolean).join(' ');
+        [decorTitle, contextualTerms, 'television studio set design production design'].filter(Boolean).join(' ');
+      // Split the broad request into three precise angles. This prevents
+      // celebrity/interview coverage or filming-location articles from
+      // crowding out actual production-design and set-construction evidence.
+      const decorQueries = [
+        [`"${decorTitle}"`, '"production designer" OR "set designer" OR "production design"', contextualTerms].filter(Boolean).join(' '),
+        [`"${decorTitle}"`, '"set design" OR "stage design" OR "scenic design" OR props OR lighting', contextualTerms].filter(Boolean).join(' '),
+        [`"${decorTitle}"`, '"behind the scenes" OR "making of"', 'set build studio stage production design'].join(' '),
+      ];
       const [providerSearch, webDecor, tavilyImageSearch] = await Promise.all([
-        db ? searchDecorResearchSources(db, manualQuery).catch((error) => {
+        db ? searchDecorResearchSources(db, decorQueries).catch((error) => {
           console.warn('[fetch-show-info] decor Tavily text search unavailable', String(error).slice(0, 160));
           return null;
         }) : Promise.resolve(null),
@@ -2740,34 +2781,34 @@ export async function POST(request: NextRequest) {
           items: [], configured: false, cached: false, error: String(error).slice(0, 120),
         })) : Promise.resolve({ items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE' }),
       ]);
+      const sourceItems = (providerSearch?.items || []).filter((item: any) => /^https:\/\//i.test(String(item.url || ''))).slice(0, 8);
+      const translationFields: Record<string, string> = {};
+      sourceItems.forEach((item: any, index: number) => {
+        translationFields[`title_${index}`] = String(item.title || 'منبع دکور').slice(0, 300);
+        translationFields[`excerpt_${index}`] = String(item.snippet || '').slice(0, 4500);
+      });
+      const translationResult = Object.keys(translationFields).length
+        ? await translateDecorFields(translationFields)
+        : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
       const translatedSources: any[] = [];
-      for (const item of (providerSearch?.items || []).slice(0, 4)) {
-        if (!/^https:\/\//i.test(String(item.url || ''))) continue;
-        const originalExcerpt = String(item.snippet || '').slice(0, 1800);
-        let title = String(item.title || 'منبع دکور').slice(0, 300);
-        let excerpt = originalExcerpt;
-        let translationStatus = 'unavailable';
-        const textToTranslate = [title, originalExcerpt].filter(Boolean).join('\n');
-        if (originalExcerpt && !/[\u0600-\u06FF]/.test(originalExcerpt)) {
-          try {
-            const translated = await translateWithGoogle(textToTranslate);
-            if (translated && /[\u0600-\u06FF]/.test(translated) && !containsCjkText(translated)) {
-              const translatedParts = translated.split(/\n+/).map((part: string) => part.trim()).filter(Boolean);
-              if (translatedParts.length) {
-                title = translatedParts[0].slice(0, 300);
-                excerpt = translatedParts.slice(1).join('\n').slice(0, 1800) || translatedParts[0].slice(0, 1800);
-                translationStatus = 'translated';
-              }
-            }
-          } catch { /* keep source excerpt; never fabricate a translation */ }
-        } else if (originalExcerpt) translationStatus = 'already_persian';
-        // Keep valid source evidence even when Google translation is unavailable.
-        // The UI labels this as original-language text instead of falsely claiming
-        // that Tavily found no text at all.
-        if (excerpt.trim() && !/[\u0600-\u06FF]/.test(excerpt)) translationStatus = 'original_language';
-        if (!excerpt.trim()) continue;
-        translatedSources.push({ title, url: item.url, excerpt, originalExcerpt, translationStatus, sourceType: 'tavily-decor-text', seasonLabel: '' });
-      }
+      sourceItems.forEach((item: any, index: number) => {
+        const originalExcerpt = String(item.snippet || '').slice(0, 4500);
+        if (!originalExcerpt.trim()) return;
+        const originalTitle = String(item.title || 'منبع دکور').slice(0, 300);
+        const translatedTitle = String(translationResult.translations[`title_${index}`] || '').trim();
+        const translatedExcerpt = String(translationResult.translations[`excerpt_${index}`] || '').trim();
+        const excerptIsPersian = /[\u0600-\u06FF]/.test(translatedExcerpt);
+        const originalIsPersian = /[\u0600-\u06FF]/.test(originalExcerpt);
+        const title = translatedTitle && /[\u0600-\u06FF]/.test(translatedTitle) ? translatedTitle.slice(0, 300) : originalTitle;
+        const excerpt = excerptIsPersian ? translatedExcerpt.slice(0, 4500) : originalExcerpt;
+        const translationStatus = excerptIsPersian
+          ? (originalIsPersian ? 'already_persian' : 'translated')
+          : 'original_language';
+        translatedSources.push({
+          title, url: item.url, excerpt, originalExcerpt, translationStatus,
+          sourceType: 'tavily-decor-text', seasonLabel: '',
+        });
+      });
       const tavilyPreloaded = (tavilyImageSearch.items || []).map((item: any) => ({
         url: item.url, sourceUrl: item.sourceUrl || item.url, description: item.description || '', provider: item.provider || 'tavily-images',
       }));
@@ -2786,12 +2827,12 @@ export async function POST(request: NextRequest) {
         routeTwo: { provider: 'tavily-images', configured: tavilyImageSearch.configured, cached: tavilyImageSearch.cached, error: tavilyImageSearch.error || null, candidates: tavilyImageSearch.items?.length || 0 },
       };
       info.decorResearch = {
-        sources: translatedSources.slice(0, 4),
+        sources: translatedSources.slice(0, 8),
         diagnostics: {
           provider: providerSearch?.provider || 'none',
           configured: providerSearch?.configuredProviders || [],
           errors: providerSearch?.providerErrors || ['TAVILY_DECOR_NOT_CONFIGURED_OR_UNAVAILABLE'],
-          candidates: translatedSources.length,
+          candidates: translatedSources.length,\n          queries: decorQueries,\n          translationEngine: translationResult.engine,\n          translationWarnings: translationResult.warnings,
           cached: !!providerSearch?.cached,
           imageCandidates: uniqueImages.length,
         },
