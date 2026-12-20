@@ -2866,7 +2866,7 @@ export async function POST(request: NextRequest) {
       }
       const translatedSources: any[] = [];
       sourceItems.forEach((item: any, index: number) => {
-        const originalExcerpt = String(item.snippet || '').slice(0, 900);
+        const originalExcerpt = String(item.snippet || '').slice(0, 1800);
         if (!originalExcerpt.trim()) return;
         const translatedTitle = String(translationResult.translations[`title_${index}`] || '').trim();
         const translatedExcerpt = String(translationResult.translations[`excerpt_${index}`] || '').trim();
