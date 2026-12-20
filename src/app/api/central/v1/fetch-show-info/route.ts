@@ -2825,8 +2825,8 @@ export async function POST(request: NextRequest) {
       // Two focused queries reduce D1's daily Tavily text quota while retaining
       // direct production-design and set/studio evidence; broad "making of" searches are excluded.
       const decorQueries = [
-        [`"${decorTitle}"`, '"production designer" OR "set designer" OR "production design"', contextualTerms].filter(Boolean).join(' '),
-        [`"${decorTitle}"`, '"set design" OR "stage design" OR "scenic design" OR props OR lighting OR "studio set"', contextualTerms].filter(Boolean).join(' '),
+        [`"${decorTitle}"`, '"production designer" OR "set designer" OR "production design" OR "scenic design"', 'studio layout stage architecture floor plan set construction', contextualTerms].filter(Boolean).join(' '),
+        [`"${decorTitle}"`, '"set dressing" OR props OR "lighting design" OR "color palette" OR materials OR furniture OR screens OR "studio set"', 'camera angles stage zones textures', contextualTerms].filter(Boolean).join(' '),
       ];
       const [providerSearch, webDecor, tavilyImageSearch] = await Promise.all([
         db ? searchDecorResearchSources(db, decorQueries).catch((error) => {
@@ -2844,14 +2844,14 @@ export async function POST(request: NextRequest) {
       // Require both programme identity and explicit design evidence; no generic filler sources.
       const sourceItems = (providerSearch?.items || [])
         .filter((item: any) => /^https:\/\//i.test(String(item.url || '')) && isProgrammeSpecificDecorSource(item, decorTitle))
-        .slice(0, 3);
+        .slice(0, 6);
       const translationFields: Record<string, string> = {};
       const translationRestorers: Record<string, (value: string) => string> = {};
       sourceItems.forEach((item: any, index: number) => {
         const titleKey = `title_${index}`;
         const excerptKey = `excerpt_${index}`;
         const protectedTitle = protectProgrammeTitle(String(item.title || 'منبع دکور').slice(0, 180), decorTitle);
-        const protectedExcerpt = protectProgrammeTitle(String(item.snippet || '').slice(0, 900), decorTitle);
+        const protectedExcerpt = protectProgrammeTitle(String(item.snippet || '').slice(0, 1800), decorTitle);
         translationFields[titleKey] = protectedTitle.text;
         translationFields[excerptKey] = protectedExcerpt.text;
         translationRestorers[titleKey] = protectedTitle.restore;
@@ -2910,7 +2910,7 @@ export async function POST(request: NextRequest) {
         routeTwo: { provider: 'tavily-images', configured: tavilyImageSearch.configured, cached: tavilyImageSearch.cached, error: tavilyImageSearch.error || null, candidates: tavilyImageSearch.items?.length || 0 },
       };
       info.decorResearch = {
-        sources: translatedSources.slice(0, 3),
+        sources: translatedSources.slice(0, 6),
         diagnostics: {
           provider: providerSearch?.provider || 'none',
           configured: providerSearch?.configuredProviders || [],
