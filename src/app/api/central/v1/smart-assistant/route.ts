@@ -4,6 +4,7 @@ import { fixZwnj } from '@/lib/persian-text';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { searchResearchSources, searchDecorResearchSources } from '@/lib/research-provider-orchestrator';
+import { recordCentralWorkersAiAttempt, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
 
 export const runtime = 'nodejs';
 
@@ -301,11 +302,16 @@ async function requestModelJson(config: ModelConfiguration | null, messages: Arr
     console.warn('[smart-assistant] Primary Workers AI model failed; trying text-capable fallback', {
       model: actualModel, detail: message.slice(0, 180),
     });
-    result = await runModel(fallbackModel);
+    try {
+      result = await runModel(fallbackModel);
+    } catch (fallbackError) {
+      if (fallbackError && typeof fallbackError === 'object') (fallbackError as any).model = fallbackModel;
+      throw fallbackError;
+    }
     actualModel = fallbackModel;
     parsed = parseModelJsonContent(readResponseText(result));
   }
-  return { parsed, provider: 'cloudflare-workers-ai', model: actualModel };
+  return { parsed, provider: 'cloudflare-workers-ai', model: actualModel, usage: result?.usage ?? result?.result?.usage ?? null };
 }
 
 
@@ -569,6 +575,13 @@ export async function POST(request: NextRequest) {
       { role: 'system', content: systemPrompt },
       { role: 'user', content: payload },
     ]);
+    if (user.role === 'manager' || user.role === 'admin') {
+      const actor = { id: user.id, username: user.username, role: user.role };
+      await Promise.allSettled([
+        recordCentralWorkersAiAttempt(db, actor, modelResult.model, 'smart-assistant', 'success'),
+        recordCentralWorkersAiUsage(db, actor, modelResult.model, modelResult.usage, 'smart-assistant'),
+      ]);
+    }
     const parsed = modelResult.parsed;
 
     const rawSuggestions = parsed?.suggestions && typeof parsed.suggestions === 'object' ? parsed.suggestions : {};
@@ -725,6 +738,10 @@ export async function POST(request: NextRequest) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[smart-assistant] analysis failed', error instanceof Error ? error.message : 'unknown');
+    if (user.role === 'manager' || user.role === 'admin') {
+      const attemptedModel = String((error as any)?.model || config?.model || DEFAULT_WORKERS_AI_MODEL);
+      await recordCentralWorkersAiAttempt(db, { id: user.id, username: user.username, role: user.role }, attemptedModel, 'smart-assistant', 'failed', error).catch(() => undefined);
+    }
     const errorMessage = error instanceof Error ? error.message : '';
     const code = errorMessage === 'AI_PROVIDER_NOT_CONFIGURED'
       ? 'AI_PROVIDER_NOT_CONFIGURED'
