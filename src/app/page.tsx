@@ -5298,6 +5298,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     warnings: string[];
     note: string;
     sources: Array<{ title: string; url: string; sourceType?: string; seasonLabel?: string }>;
+    reviewCandidates: Array<{ title: string; url: string; domain: string; snippet: string; reason: string; status: 'needs_review' | 'unavailable' | 'unsafe' }>;
     fullText: string;
   } | null>(null);
   const [programAnalysisNotice, setProgramAnalysisNotice] = useState('');
@@ -6413,7 +6414,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         overview, identityAssessment, formatAssessment, coherenceAssessment, productionAssessment,
         recommendations, fieldReviews, proposedFields,
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
-        warnings, note, sources, fullText,
+        warnings, note, sources,
+        reviewCandidates: Array.isArray(result.reviewCandidates) ? result.reviewCandidates.slice(0, 30) : [],
+        fullText,
       });
     } catch (error) {
       console.error('[program-analysis] request failed', error);
@@ -6785,6 +6788,24 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 </div>
               )}
               {programAnalysisPreview.note && <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.7)' }}>{programAnalysisPreview.note}</p>}
+              {programAnalysisPreview.reviewCandidates.length > 0 && (
+                <div className="space-y-2 rounded-xl p-3" style={{ background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.28)' }}>
+                  <h6 className="text-sm font-bold" style={{ color: '#fcd34d' }}>منابع ردشده یا نیازمند بررسی مدیر / ادمین ({programAnalysisPreview.reviewCandidates.length})</h6>
+                  <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>این موارد به‌عنوان شاهد معتبر پذیرفته نشده‌اند. برای بررسی انسانی نمایش داده می‌شوند و تأیید آن‌ها کنترل‌های امنیتی دریافت صفحه یا اعتبارسنجی شواهد را دور نمی‌زند.</p>
+                  {programAnalysisPreview.reviewCandidates.map((item, index) => (
+                    <div key={(item.url || item.title) + index} className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(0,0,0,0.18)' }}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-xs" style={{ color: '#f0fdf4' }}>{index + 1}. {item.title || 'منبع بدون عنوان'}</strong>
+                        <span className="text-[10px]" style={{ color: item.status === 'unsafe' ? '#fca5a5' : item.status === 'unavailable' ? '#fcd34d' : '#a7f3d0' }}>{item.status === 'unsafe' ? 'لینک ناامن' : item.status === 'unavailable' ? 'دریافت ناموفق' : 'نیازمند بررسی'}</span>
+                      </div>
+                      {item.domain ? <div className="text-[11px]" style={{ color: '#a7f3d0' }}>{item.domain}</div> : null}
+                      <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.75)' }}>{item.reason}</p>
+                      {item.snippet ? <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.65)' }}>{item.snippet}</p> : null}
+                      {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>بازکردن صفحهٔ منبع</a> : <span className="text-[11px]" style={{ color: '#fca5a5' }}>برای جلوگیری از بازکردن مقصد ناامن، لینک پنهان شده است.</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
               {programAnalysisPreview.sources.length > 0 && (
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>منابع وب بررسی‌شده</h6>
