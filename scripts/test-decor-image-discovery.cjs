@@ -273,7 +273,7 @@ assert.match(page, /label="شبکه پخش"/, 'the programme form must expose th
 assert.match(route, /studio layout host desk guest seating arrangement/, 'automatic discovery must search distinct layout imagery');
 assert.match(route, /studio lighting LED wall backdrop design/, 'automatic discovery must search lighting and screen details');
 assert.match(route, /const searchSection = inferDecorImageSection\(imageQuery\)/, 'image queries must retain their target decor section');
-assert.match(route, /rssItems\.length < 3/, 'secondary text engines must be staged and skipped once the primary engine returns enough candidates');
+assert.match(route, /rssItems\.filter\(item => matchesTitle\(item\.title \+ ' ' \+ item\.snippet\)\)\.length < 3/, 'secondary text engines must be staged and skipped once at least three programme-matched candidates are available');
 assert.match(page, /decorSearchContext,/, 'automatic decor research must receive programme genre, format, description and network context');
 assert.match(page, /slice\(0, 6\)/, 'six section-targeted images may be sent to visual analysis');
 assert.match(page, /setDiscoveredDecorCandidates\(discoveredImages\.length \?/, 'automatic research images must appear in the existing review-first decor gallery');
