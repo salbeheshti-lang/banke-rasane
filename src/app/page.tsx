@@ -6158,12 +6158,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const textSuggestions = sources.filter((item: any) =>
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
         typeof item?.excerpt === 'string' && item.excerpt.trim()
-      ).slice(0, 8);
+      ).slice(0, 12);
       const persianSuggestionCount = textSuggestions.filter((item: any) =>
         ['translated', 'already_persian'].includes(String(item.translationStatus || '')) &&
         /[\u0600-\u06FF]/.test(item.excerpt)
       ).length;
-      setDecorTextSuggestions(textSuggestions);
+      setDecorTextSuggestions((current) => {
+        const merged = [...current, ...textSuggestions];
+        return [...new Map(merged.map((item) => [item.url, item])).values()].slice(0, 12);
+      });
       const imageCandidates = Array.isArray(payload.info?.decorImages)
         ? payload.info.decorImages.filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 20).map((item: any) => ({
             url: item.url,
