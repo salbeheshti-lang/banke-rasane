@@ -17,6 +17,9 @@ assert.doesNotMatch(decorProviderBlock, /include_domains: includeDomains|instagr
 assert.ok(route.includes('searchDecorResearchSources(db, decorQueries)') && route.includes('const decorQueries = ['), 'manual decor text research must use three targeted Tavily queries');
 assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']") && route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'social pages are excluded from decor text research and may only be inspected in image discovery');
 assert.ok(decorProvider.includes('items: items.slice(0, 12)') && decorProvider.includes("searchDepth: 'advanced'") && decorProvider.includes('includeRawContent: true'), 'decor text research uses advanced Tavily search, raw excerpts and a larger result pool');
+assert.ok(decorProvider.includes('outcome.value.slice(0, 3)'), 'Tavily retains up to three candidates from each priority lane');
+assert.ok(route.includes('rssItems.slice(0, 16)') && route.includes('priority?: number'), 'Tavily candidates without title words in snippets are retained for publisher-page verification');
+assert.ok(route.includes('result.sources.length >= 8'), 'decor research can return up to eight verified publisher sources');
 assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('searchDecorResearchSources(db, decorQueries)'), 'Tavily decor text research has its own explicit endpoint, which also returns related images');
 assert.ok(route.includes('fetchDecorImage(decorTitle, imdbId') && route.includes('searchDecorImagesWithTavily(db, imageQuery)') && route.includes("provider: 'web-bing-specialist-sources'"), 'manual decor image discovery combines the web/Bing route with Tavily Images');
 assert.ok(page.includes('mode: \'decorOnly\'') && page.includes('searchDecorImages'), 'the decor image search UI uses the dedicated image-only endpoint');
