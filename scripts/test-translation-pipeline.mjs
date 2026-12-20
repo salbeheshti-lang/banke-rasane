@@ -110,7 +110,7 @@ assert.ok(centralRoute.includes('authenticateCentralRequest') && centralRoute.in
 assert.ok(centralRoute.includes('translation_rate_buckets') && centralRoute.includes('RETURNING count, reset_at'));
 assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('translateWithWorkersAi') && centralRoute.includes('translateFieldsWithM2M100') && centralRoute.includes('getCloudflareContext'), 'central route authenticates, rate-limits and uses Google with a Workers AI fallback');
 assert.ok(legacyRoute.includes('translateFieldsWithFallback') && legacyRoute.includes('translateWithGoogle'), 'legacy route retains its server-side translation path');
-assert.ok(page.includes("'summary', 'descriptionFa', 'decorSummary', 'decorDescription'") && page.includes('translationResponse.json()') && !page.includes('translateWithGoogleFromBrowser'), 'show editor sends decor descriptions and summaries through the authenticated server translation route');
+assert.ok(page.includes("'summary', 'descriptionFa', 'decorSummary', 'decorDescription'") && page.includes('translateWithGoogleFromBrowser') && page.includes('authorizeOnly: true') && page.includes('fallbackResponse.json()'), 'show editor authorizes translation, tries browser-side Google GTX first, then sends only failed fields through the authenticated server fallback');
 const centralMetadata = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const legacyMetadata = readFileSync(new URL('../src/app/api/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const centralDescriptionTranslator = centralMetadata.slice(
