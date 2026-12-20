@@ -2783,7 +2783,7 @@ export async function POST(request: NextRequest) {
         const translatedExcerpt = String(translationResult.translations[`excerpt_${index}`] || '').trim();
         const excerptIsPersian = /[\u0600-\u06FF]/.test(translatedExcerpt);
         const originalIsPersian = /[\u0600-\u06FF]/.test(originalExcerpt);
-        const title = translatedTitle && /[\\u0600-\\u06FF]/.test(translatedTitle)
+        const title = translatedTitle && /[\u0600-\u06FF]/.test(translatedTitle)
           ? translatedTitle.slice(0, 300)
           : 'منبع پژوهشی ' + (index + 1).toLocaleString('fa-IR');
         const excerpt = excerptIsPersian
@@ -2795,7 +2795,7 @@ export async function POST(request: NextRequest) {
         translatedSources.push({
           title, url: item.url, excerpt, translationStatus,
           sourceType: 'tavily-decor-text', seasonLabel: '',
-        });;
+        });
       });
       const tavilyPreloaded = (tavilyImageSearch.items || []).map((item: any) => ({
         url: item.url, sourceUrl: item.sourceUrl || item.url, description: item.description || '', provider: item.provider || 'tavily-images',
