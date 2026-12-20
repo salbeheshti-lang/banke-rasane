@@ -301,6 +301,8 @@ assert.ok(read('src/app/page.tsx').includes('اعتبار حساب DeepSeek') &&
 
 const centralSocialConfig = read('src/app/api/central/v1/social-bot/config/route.ts');
 const centralProfileRoute = read('src/app/api/central/v1/profile/route.ts');
-assert.ok(page.includes('prepareProfileAvatar') && page.includes('blob.size <= 1_200_000') && page.includes('await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar })') && !page.includes("fetch(getApiUrl('api/profile')"), 'Every profile editor uses the central profile API and compresses photos below the server-side avatar limit');
+assert.ok(page.includes('prepareProfileAvatar') && page.includes('blob.size <= 600_000') && page.includes('await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar })') && !page.includes("fetch(getApiUrl('api/profile')"), 'Every profile editor uses the central profile API and compresses photos before B2 upload');
+const centralProfileAvatarRoute = read('src/app/api/central/v1/profile/avatar/route.ts');
+assert.ok(centralProfileAvatarRoute.includes('presignB2') && centralProfileAvatarRoute.includes('b2Head') && centralProfileAvatarRoute.includes('verifyB2ObjectSha256') && centralProfileAvatarRoute.includes("'/api/media/' + id"), 'Profile avatar upload is authenticated, stored and checksum-verified in Backblaze B2, then referenced from D1');
 assert.ok(centralProfileRoute.includes('authenticateCentralRequest') && centralProfileRoute.includes('WHERE id = ?') && centralProfileRoute.includes('avatar = ?'), 'Every authenticated role updates only its own profile and avatar through the central profile endpoint');
 assert.ok(centralSocialConfig.includes('legacyRows') && centralSocialConfig.includes('decryptSocialToken') && centralSocialConfig.includes('legacyUpdates') && centralSocialConfig.includes('token_fingerprint = ?'), 'Legacy personal bot credentials are safely fingerprinted before new per-user credentials are saved');
