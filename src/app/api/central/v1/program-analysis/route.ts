@@ -247,8 +247,8 @@ async function analyzeDecorImages(
       'ویژگی‌های بصری را فقط از پیکسل‌های تصویر استخراج کن؛ متن صفحه یا توضیح برنامه را برای استنباط رنگ، نور، چیدمان، مبلمان یا متریال به کار نبر.',
       'تصاویر بعد از این متن به ترتیب شماره‌گذاری شده‌اند. برای هر تصویر دقیقاً یک رکورد در آرایه images بساز و imageNumber را مطابق شماره اعلام‌شده نگه دار.',
       'برای هر تصویر علاوه بر توصیف، بخش بصری غالب را از روی خود تصویر تعیین کن: overview, layout, furniture, lighting, stage, audience یا other. برچسب بخش جست‌وجو فقط سرنخ است و اگر با تصویر سازگار نیست آن را نادیده بگیر.',
-      'اگر تصویر به‌وضوح فضای فیزیکی دکور، استودیو، صحنه یا لوکیشن داخلی را نشان می‌دهد، classification=decor انتخاب کن. اگر صفحه ناشر با برنامه هدف تطبیق ندارد، classification=unknown انتخاب کن. تعلق تاریخی را فقط با شاهد صریح منبع بیان کن.',
-      'اگر تصویر صرفاً بازیگر/شرکت‌کننده، صحنه مأموریت یا رویداد، پوستر، لوگو یا عکس قسمت را نشان می‌دهد و فضای دکور قابل مشاهده‌ای ندارد، آن را decor تأیید نکن؛ classification را به‌ترتیب event/person/poster/unknown قرار بده. یک اتاق یا فضای عمومی را فقط وقتی دکور تشخیص بده که نشانه‌های بصری کافی از فضای صحنه داشته باشد.',
+      'اگر تصویر فضای فیزیکی استودیو، صحنه، دکور یا لوکیشن داخلی برنامه را نشان می‌دهد، classification=decor انتخاب کن؛ حتی اگر عکس در جریان مسابقه، اجرای زنده، مراسم یا رویداد گرفته شده باشد. وجود صحنه واقعی برنامه و عناصر دکور مهم‌تر از برچسب event است.',
+      'classification=event را فقط وقتی انتخاب کن که تصویر رویداد عمومی، جمعیت یا لحظه اجرا را نشان می‌دهد و خود دکور یا صحنه فیزیکی برنامه قابل مشاهده نیست. تصویر صرفاً بازیگر/شرکت‌کننده، پوستر، لوگو یا عکس قسمت بدون فضای دکور به‌ترتیب person/poster/unknown است. رندر یا کانسپت را تصویر طراحی‌شده معرفی کن، نه عکس اجرای واقعی.',
       'در description فقط واقعیت‌های قابل مشاهده را شرح بده: نوع فضا، چیدمان، مبلمان، عناصر، رنگ، نور و بافت. جنس دقیق، ابعاد، تعداد صندلی، ظرفیت، هزینه، تجهیزات خارج از قاب و جزئیات نامرئی را حدس نزن. مشاهده مستقیم و برداشت احتمالی را جدا کن.',
       'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","section":"overview|layout|furniture|lighting|stage|audience|other","confidence":"high|medium|low","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
     ].join('\n\n');
@@ -329,10 +329,13 @@ async function analyzeDecorImages(
       for (const item of batch) {
         const result = records.find((record: any) => Number(record?.imageNumber) === item.imageNumber);
         const description = safeText(result?.description, 2200);
-        const accepted = result?.classification === 'decor' && result?.confidence === 'high' && description.length >= 45;
+        // Medium-confidence set/stage identifications are provisional evidence;
+        // the synthesis gate still requires source-linked support per field.
+        const accepted = result?.classification === 'decor' &&
+          ['high', 'medium'].includes(String(result?.confidence || '')) && description.length >= 30;
         if (!accepted) {
           const classification = safeText(result?.classification, 40) || 'unknown';
-          warnings.push('تصویر ' + item.imageNumber + ' به‌عنوان دکور قابل اتکا پذیرفته نشد (تشخیص: ' + classification + '، اطمینان: ' + safeText(result?.confidence, 20) + ')؛ تصاویر افراد، پوسترها و صحنه‌های رویداد وارد شواهد دکور نمی‌شوند.');
+          warnings.push('تصویر ' + item.imageNumber + ' به‌عنوان شاهد تصویری دکور پذیرفته نشد (تشخیص: ' + classification + '، اطمینان: ' + safeText(result?.confidence, 20) + ')؛ عکس عمومی رویداد، چهره یا پوستر بدون نمایش دکور همچنان شاهد دکور نیست.');
           continue;
         }
         const evidenceOrigin = 'web-visual' as const;
@@ -797,7 +800,7 @@ export async function POST(request: NextRequest) {
     // this produces a precise explanation without invoking a synthesis model.
     // Web evidence is the sole source. Text pages establish identity, season and explicit documented facts;
     // accepted web images support visible visual characteristics. Gallery references are intentionally ignored.
-    const decorEvidenceTextPattern = /\b(?:television studio|broadcast studio|filming studio|studio set|studio audience|studio interior|studio design|set design|stage design|stage layout|audience seating|filmed in a studio|recorded in a studio|filming location|production location|real estate office|office interior|workplace|office|property|properties|house|houses|home|homes|apartment|apartments|interior|interiors|architecture|restaurant|kitchen|hotel|store|shop|warehouse|factory|courtroom|classroom|hospital)\b|دکور استودیو|استودیوی برنامه|استودیوی تلویزیونی|طراحی صحنه|چیدمان استودیو|صحنه برنامه|جایگاه تماشاگران|محل ضبط برنامه|محل فیلمبرداری|لوکیشن ضبط|دفتر کار|دفتر املاک|املاک|ملک|خانه|منزل|آپارتمان|فضای داخلی|معماری|محیط کار|رستوران|آشپزخانه|هتل|فروشگاه|کارگاه|کارخانه|دادگاه|کلاس درس|بیمارستان/i;
+    const decorEvidenceTextPattern = /\b(?:television studio|broadcast studio|filming studio|studio set|studio audience|studio interior|studio design|set design|set designer|production design|production designer|production design credits|set design credits|designed by|art department|art director|scenic design|scenic designer|set construction|set builder|fabrication|broadcast design|television design|studio reveal|studio makeover|new studio|stage design|stage layout|audience seating|filmed in a studio|recorded in a studio|filming location|production location|real estate office|office interior|workplace|office|property|properties|house|houses|home|homes|apartment|apartments|interior|interiors|architecture|restaurant|kitchen|hotel|store|shop|warehouse|factory|courtroom|classroom|hospital)\b|دکور استودیو|استودیوی برنامه|استودیوی تلویزیونی|طراحی صحنه|طراح صحنه|طراحی تولید|طراح تولید|اعتبار طراح|نام طراح|طراحی و ساخت|ساخت دکور|اجرای دکور|دپارتمان هنری|مدیر هنری|طراح هنری|ساخت صحنه|چیدمان استودیو|صحنه برنامه|جایگاه تماشاگران|محل ضبط برنامه|محل فیلمبرداری|لوکیشن ضبط|دفتر کار|دفتر املاک|املاک|ملک|خانه|منزل|آپارتمان|فضای داخلی|معماری|محیط کار|رستوران|آشپزخانه|هتل|فروشگاه|کارگاه|کارخانه|دادگاه|کلاس درس|بیمارستان/i;
     // Documentary text may support only facts explicitly stated by a trusted
     // source. Visual claims still require an individually verified image.
     const decorFieldEvidencePatterns: Record<string, RegExp> = {
@@ -878,7 +881,9 @@ export async function POST(request: NextRequest) {
       const tokens = [...new Set(normalizeCategoryLabel(value).split(' ').filter((token) => token.length > 2 && !visualDecorStopWords.has(token)))];
       if (!tokens.length) return false;
       const shared = tokens.filter((token) => documentaryEvidenceTokens.has(token));
-      return shared.length >= Math.min(2, tokens.length) && shared.length / tokens.length >= 0.2;
+      // One explicit, source-backed design/credit fact can support a narrow
+      // textual statement; source-context and field checks still apply.
+      return shared.length >= 1 && shared.length / tokens.length >= 0.12;
     };
     const hasDecorSupport = (value: string) => hasVisualDecorSupport(value) || hasDocumentaryDecorSupport(value);
     const sourceValues: string[] = [...webResearchSources.map((item: any) => item.excerpt), ...webImages.map((item: any) => item.description)];
