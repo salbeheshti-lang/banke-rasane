@@ -218,6 +218,9 @@ assert.match(route, /Array\.isArray\(rawDecorSearchContext\.searchTerms\)/, 'ope
 assert.match(route, /const manualSearchQuery = cleanQuery\(String\(searchContext\.manualSearchQuery \|\| ''\)\)/, 'the exact operator-edited query must be included in the web image search');
 assert.ok(page.includes('decorSuggestionStorageKey') && page.includes("String(editingShow?.num ?? 'new')"), 'Tavily suggestions are scoped to the current programme record');
 assert.ok(page.includes('decorSuggestionTarget') && page.includes('appendDecorSuggestionToField'), 'Tavily text sources can be routed directly to the selected decor field');
+assert.ok(page.includes('fieldEvidence') && page.includes('نورپردازی') && page.includes('lighting:'), 'field routing filters source text to evidence relevant to the selected decor field');
+assert.ok(page.includes("در این منبع، جملهٔ مستندی دربارهٔ") && page.includes('منبع: ' + 'item.url'), 'field routing refuses unsupported field claims and preserves source attribution');
+assert.ok(page.includes("background: '#123b36', color: '#f0fdf4'"), 'decor field selector options retain readable contrast in the dropdown');
 assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain separate from programme poster import');
 
 
