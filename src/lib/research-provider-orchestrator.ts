@@ -61,11 +61,11 @@ async function reserveDailyCall(db: ResearchDatabase, provider: string, now: num
   return !!row;
 }
 
-async function callTavily(apiKey: string, query: string, includeDomains: string[] = [], excludeDomains: string[] = []): Promise<ResearchSearchItem[]> {
+async function callTavily(apiKey: string, query: string, includeDomains: string[] = [], excludeDomains: string[] = [], options: { searchDepth?: 'basic' | 'advanced'; maxResults?: number; includeRawContent?: boolean } = {}): Promise<ResearchSearchItem[]> {
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ api_key: apiKey, query, topic: 'general', search_depth: 'basic', max_results: 8, include_answer: false, include_raw_content: false, ...(includeDomains.length ? { include_domains: includeDomains } : {}), ...(excludeDomains.length ? { exclude_domains: excludeDomains } : {}) }),
+    body: JSON.stringify({ api_key: apiKey, query, topic: 'general', search_depth: options.searchDepth || 'basic', max_results: options.maxResults || 8, include_answer: false, include_raw_content: options.includeRawContent === true, ...(includeDomains.length ? { include_domains: includeDomains } : {}), ...(excludeDomains.length ? { exclude_domains: excludeDomains } : {}) }),
     signal: AbortSignal.timeout(9000),
     cache: 'no-store',
   });
@@ -75,7 +75,7 @@ async function callTavily(apiKey: string, query: string, includeDomains: string[
     const url = String(item?.url || '').trim();
     const title = String(item?.title || '').trim();
     if (!/^https:\/\//i.test(url) || !title) return [];
-    return [{ title, url, snippet: String(item?.content || '').slice(0, 1800), provider: 'tavily' }];
+    return [{ title, url, snippet: String((options.includeRawContent ? item?.raw_content : '') || item?.content || '').slice(0, options.includeRawContent ? 6000 : 1800), provider: 'tavily' }];
   });
 }
 
@@ -257,15 +257,16 @@ function isAllowedDecorTextSource(url: string): boolean {
 }
 
 async function callTavilyDecorText(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
-  const results = await callTavily(apiKey, query, [], ['instagram.com', 'facebook.com']);
+  const results = await callTavily(apiKey, query, [], ['instagram.com', 'facebook.com'], { searchDepth: 'advanced', maxResults: 10, includeRawContent: true });
   return results.filter((item) => isAllowedDecorTextSource(item.url));
 }
 
 export async function searchDecorResearchSources(
   db: ResearchDatabase,
-  generalQuery: string,
+  generalQuery: string | string[],
 ): Promise<ResearchSearchResult> {
-  const cleanGeneral = String(generalQuery || '').replace(/\s+/g, ' ').trim().slice(0, 420);
+  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean))].slice(0, 3);
+  const cleanGeneral = queries.join(' || ');
   if (!cleanGeneral) {
     return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
   }
@@ -294,9 +295,11 @@ export async function searchDecorResearchSources(
   const quotaBlocked: string[] = [];
   const providerErrors: string[] = [];
   const jobs: Array<Promise<ResearchSearchItem[]>> = [];
-  const generalReserved = !!cleanGeneral && await reserveDailyCall(db, 'tavily_decor', now);
-  if (cleanGeneral && generalReserved) jobs.push(callTavilyDecorText(apiKey, cleanGeneral));
-  else if (cleanGeneral) quotaBlocked.push('tavily_decor_general');
+  for (let index = 0; index < queries.length; index += 1) {
+    const reserved = await reserveDailyCall(db, 'tavily_decor', now);
+    if (reserved) jobs.push(callTavilyDecorText(apiKey, queries[index]));
+    else quotaBlocked.push('tavily_decor_query_' + String(index + 1));
+  }
 
   const settled = await Promise.allSettled(jobs);
   const items: ResearchSearchItem[] = [];
@@ -310,7 +313,7 @@ export async function searchDecorResearchSources(
     for (const item of outcome.value) if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
   }
   const result: ResearchSearchResult = {
-    items: items.slice(0, 4),
+    items: items.slice(0, 12),
     provider: items.length ? 'tavily-decor' : 'none',
     cached: false,
     fallbackUsed: false,
