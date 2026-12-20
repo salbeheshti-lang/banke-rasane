@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { translateWithGoogle } from '@/lib/translation-fallback';
-import { translateFieldsWithFallback, translateFieldsWithM2M100 } from '@/lib/translation-pipeline';
+import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,28 +16,6 @@ const MAX_FIELD_CHARS = 5000;
 const MAX_TOTAL_BYTES = 100 * 1024;
 const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
 
-type WorkersAIClient = { run: (model: string, input: Record<string, unknown>) => Promise<unknown> };
-
-async function translateWithWorkersAi(fields: Record<string, string>): Promise<Record<string, string> | null> {
-  try {
-    const env = getCloudflareContext().env as Record<string, unknown>;
-    const ai = env.AI as WorkersAIClient | undefined;
-    return await translateFieldsWithM2M100(fields, ai);
-  } catch (error) {
-    const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
-    const message = error instanceof Error ? error.message : String(value.message || error || '');
-    const code = typeof value.code === 'string' || typeof value.code === 'number'
-      ? value.code
-      : message.match(/\b(3036|4006|3040|5035)\b/)?.[1];
-    const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
-    console.warn('[central-translate] M2M100 fallback unavailable', {
-      code,
-      status: Number.isFinite(status) && status > 0 ? status : undefined,
-      message: message.slice(0, 300),
-    });
-    return null;
-  }
-}
 
 function fail(error: string, status: number, retryAfter?: number) {
   const headers = new Headers({ 'Cache-Control': 'no-store, private' });
@@ -107,7 +84,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const pipeline = await translateFieldsWithFallback(toTranslate, translateWithWorkersAi, async () => null, translateWithGoogle);
+    // Translation must not consume the account-wide Workers AI Neuron pool. Google GTX is the free primary path; if it fails, preserve that field unchanged and report it explicitly.
+    const pipeline = await translateFieldsWithFallback(toTranslate, async () => null, async () => null, translateWithGoogle);
     Object.assign(translations, pipeline.translations);
     warnings.push(...pipeline.warnings);
     return NextResponse.json({
