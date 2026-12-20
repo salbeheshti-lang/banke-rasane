@@ -5321,10 +5321,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       try {
         const saved = window.sessionStorage.getItem(decorSuggestionStorageKey);
         const parsed = saved ? JSON.parse(saved) : [];
-        setDecorTextSuggestions(Array.isArray(parsed) ? parsed.filter((item: any) =>
+        const restored = Array.isArray(parsed) ? parsed.filter((item: any) =>
           item && typeof item.url === 'string' && item.url.startsWith('https://') &&
           typeof item.excerpt === 'string'
-        ).slice(0, 12) : []);
+        ).slice(0, 12) : [];
+        void Promise.resolve().then(() => {
+          if (decorSuggestionHydratedKey.current === decorSuggestionStorageKey) setDecorTextSuggestions(restored);
+        });
       } catch { setDecorTextSuggestions([]); }
       return;
     }
