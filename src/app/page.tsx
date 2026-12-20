@@ -6145,7 +6145,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             country: String(form.country || ''),
             year: String(form.releaseYear || ''),
             description: String(form.descriptionFa || form.summary || '').slice(0, 700),
-            decorDetails: [form.style, form.layout, form.elements, form.materials, form.lighting, form.colors].filter(Boolean).join(' ').slice(0, 400),
+            decorDetails: [form.decorSummary, form.decorDescription, form.style, form.layout, form.elements, form.materials, form.effects, form.lighting, form.colors].filter(Boolean).join(' ').slice(0, 800),
             manualSearchQuery: [showName, form.format, form.category, 'television studio set design production design stage interior'].filter(Boolean).join(' '),
           },
         }),
