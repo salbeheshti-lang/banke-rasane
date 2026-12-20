@@ -263,7 +263,7 @@ assert.match(page, /imdbUrl,/, 'manual decor search must use the programme IMDb 
 assert.match(page, /skipDecorSearch: true/, 'metadata import must not launch decor discovery automatically');
 assert.equal((page.match(/mode: 'decorOnly'/g) || []).length, 1, 'only the explicit manual search button may run decor-only discovery');
 assert.match(page, /searchDecorImages/, 'the decor gallery must expose the explicit manager-triggered search action');
-assert.ok(!page.includes('structured_research_enrichment_failed') && !page.includes('proposal.confidence === \'high\' && !String(updated.category') && page.includes('handleSmartAssistant') && page.includes('onClick={handleSmartAssistant}'), 'metadata import must not run background AI proposals; programme-wide assistant and decor analysis remain explicit user-triggered actions');
+assert.ok(!page.includes('structured_research_enrichment_failed') && !page.includes('proposal.confidence === \'high\' && !String(updated.category') && !page.includes('handleSmartAssistant') && !page.includes('onClick={handleSmartAssistant}') && page.includes('onClick={handleProgramAnalysis}'), 'metadata import does not run background AI proposals; the unused programme-wide assistant is removed and decor analysis remains explicit');
 assert.match(route, /\/shows\/.*\/cast/, 'exact-match TV catalogue research must retrieve cast credits');
 assert.match(route, /\/shows\/.*\/crew/, 'exact-match TV catalogue research must retrieve crew credits');
 assert.ok(!route.includes('facts.tvmazeDirectors') && !analysis.includes('keyCredits.directors'), 'director credits must not be fetched into programme fields or proposed for archive metadata');
