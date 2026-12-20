@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { translateFieldsWithFallback } from '../src/lib/translation-pipeline.ts';
+import { translateFieldsWithFallback, translateFieldsWithM2M100 } from '../src/lib/translation-pipeline.ts';
 
 const fields = { summary: 'A new way of living', descriptionFa: 'Satirical newscaster Stephen Colbert', category: 'A talk show', mixed: 'برنامه The Talk airs on weekdays' };
 let fallbackCalls = 0;
@@ -83,12 +83,32 @@ assert.equal(failed.serviceError, true);
 assert.equal(failed.engine, 'none');
 assert.equal(failed.warnings.length, 1);
 
+let m2mCalls = 0;
+const m2mTranslated = await translateFieldsWithM2M100(
+  { excerpt: 'A detailed studio set with warm lighting. '.repeat(80) },
+  { run: async (model, input) => {
+    assert.equal(model, '@cf/meta/m2m100-1.2b');
+    assert.equal(input.source_lang, 'english');
+    assert.equal(input.target_lang, 'persian');
+    assert.ok(String(input.text).length <= 1500);
+    m2mCalls += 1;
+    return { translated_text: 'طراحی استودیو با نورپردازی گرم و جزئیات صحنه' };
+  } },
+);
+assert.ok(m2mCalls >= 2, 'long source text must be translated in bounded chunks');
+assert.ok(m2mTranslated?.excerpt.includes('طراحی استودیو'), 'M2M100 translated_text must be accepted');
+const mixedPersian = await translateFieldsWithM2M100(
+  { summary: 'این برنامه The Talk در روزهای کاری پخش می‌شود' },
+  { run: async () => { throw new Error('mixed Persian text must not be sent as English'); } },
+);
+assert.equal(mixedPersian, null, 'mostly-Persian text with Latin proper nouns must not be mistranslated');
+
 const centralRoute = readFileSync(new URL('../src/app/api/central/v1/translate/route.ts', import.meta.url), 'utf8');
 const legacyRoute = readFileSync(new URL('../src/app/api/translate/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert.ok(centralRoute.includes('authenticateCentralRequest') && centralRoute.includes("hasCentralPermission(user, 'edit_shows')"));
 assert.ok(centralRoute.includes('translation_rate_buckets') && centralRoute.includes('RETURNING count, reset_at'));
-assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('translateWithWorkersAi') && centralRoute.includes('getCloudflareContext'), 'central route authenticates, rate-limits and uses Google with a Workers AI fallback');
+assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('translateWithWorkersAi') && centralRoute.includes('translateFieldsWithM2M100') && centralRoute.includes('getCloudflareContext'), 'central route authenticates, rate-limits and uses Google with a Workers AI fallback');
 assert.ok(legacyRoute.includes('translateFieldsWithFallback') && legacyRoute.includes('translateWithGoogle'), 'legacy route retains its server-side translation path');
 assert.ok(page.includes("'summary', 'descriptionFa', 'decorSummary', 'decorDescription'") && page.includes('translationResponse.json()') && !page.includes('translateWithGoogleFromBrowser'), 'show editor sends decor descriptions and summaries through the authenticated server translation route');
 const centralMetadata = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
@@ -100,4 +120,4 @@ for (const route of [centralMetadata, legacyMetadata]) {
   assert.ok(translator.includes('translateWithGoogle'));
   assert.ok(!translator.includes('ZAI.create()'));
 }
-console.log('PASS translation pipeline: Google-first translation, batched Workers AI fallback, decor fields included, and original text preserved if both providers fail.');
+console.log('PASS translation pipeline: Google-first translation, low-neuron M2M100 Workers AI fallback, decor fields included, and original text preserved if both providers fail.');
