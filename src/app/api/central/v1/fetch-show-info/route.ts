@@ -966,18 +966,18 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   const year = cleanQuery(String(context.year || ''));
   const primaryTitle = titleVariants[0] || cleanTitle;
   const programmeContext = [network, country, year].filter(Boolean).join(' ');
-  // Four deliberately separate research angles: creative credits, studio/BTS,
-  // season-by-season changes, and physical set components/design.
+  // Search in the requested priority order: specialist design/build firms,
+  // broadcast trade media, official broadcasters, then international portfolios.
   const specialistQueries = [
-    '"' + primaryTitle + '" "production designer" OR "set designer" television programme ' + programmeContext,
-    '"' + primaryTitle + '" studio OR set behind the scenes filming location television ' + programmeContext,
-    '"' + primaryTitle + '" season set design studio decor stage ' + programmeContext,
-    '"' + primaryTitle + '" studio set furniture sofa desk lighting layout stage design ' + programmeContext,
+    '"' + primaryTitle + '" television set design studio production designer (site:newscaststudio.com OR site:jackmorton.com OR site:scottfleary.com OR site:scenapro.com OR site:53degrees.ie OR site:eyecatchingdesign.co.uk OR site:giordanodesign.com OR site:setdesign.tv OR site:creativesetconstruction.co.uk OR site:fenhagendesign.com OR site:ddgtv.com OR site:tvs.com.tr) ' + programmeContext,
+    '"' + primaryTitle + '" studio reveal set design broadcast television (site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org) ' + programmeContext,
+    '"' + primaryTitle + '" official press media centre newsroom production studio set design (site:bbc.co.uk OR site:itv.com OR site:channel4.com OR site:sky.com OR site:nbc.com OR site:abc.com OR site:cbs.com OR site:fox.com OR site:cnn.com OR site:france.tv OR site:zdf.de OR site:ard.de OR site:rai.it OR site:rtve.es OR site:nhk.or.jp OR site:sbs.co.kr OR site:mbc.net OR site:aljazeera.com) ' + programmeContext,
+    '"' + primaryTitle + '" television set design concept render behind the scenes (site:behance.net OR site:pinterest.com OR site:gettyimages.com OR site:flickr.com OR site:alamy.com OR site:commons.wikimedia.org OR site:shutterstock.com) ' + programmeContext,
   ];
   const contextualQueries = titleVariants.slice(0, 2).flatMap((variant) => [
     '"' + variant + '" ' + (contextualHints[0] || 'production designer set design television') + (year ? ' ' + year : ''),
-    '"' + variant + '" ' + (network ? '"' + network + '" ' : '') + 'studio set behind the scenes',
-    '"' + variant + '" ' + (country ? country + ' ' : '') + (contextualHints[1] || 'television stage design'),
+    '"' + variant + '" ' + (network ? '"' + network + '" ' : '') + 'official press studio reveal behind the scenes',
+    '"' + variant + '" ' + (country ? country + ' ' : '') + 'television set construction scenic design studio',
   ]);
   result.searchTerms = [...specialistQueries, ...contextualQueries, ...seasonSearchTerms].slice(0, 8);
   const titleTokenSets = titleVariants.map((variant) =>
@@ -990,7 +990,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       return matched >= (tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6)));
     });
   };
-  const decorContext = /\b(?:studio|stage|set design|set designer|production design|production designer|interior|interior design|filming location|filming studio|set build|scenography|art direction|television set|broadcast set|lighting design|decor|location|villa|castle|house|room|kitchen|ballroom|hall|library|architecture|set supplier)\b|دکور|طراحی صحنه|طراح صحنه|طراحی تولید|استودیو|لوکیشن|نورپردازی|ویلا|قلعه|خانه|اتاق|آشپزخانه|تالار|کتابخانه|معماری/i;
+  const decorContext = /\b(?:studio|stage|set design|set designer|production design|production designer|production design credits|set design credits|designed by|design by|art department|art director|scenic design|scenic designer|scenic artist|set construction|set builder|set build|fabrication|broadcast design|television design|studio reveal|studio makeover|new studio|interior|interior design|filming location|filming studio|scenography|art direction|television set|broadcast set|lighting design|decor|location|villa|castle|house|room|kitchen|ballroom|hall|library|architecture|set supplier|television production)\b|دکور|طراحی صحنه|طراح صحنه|طراحی تولید|طراح تولید|اعتبار طراح|نام طراح|طراحی و ساخت|ساخت دکور|اجرای دکور|دپارتمان هنری|مدیر هنری|طراح هنری|ساخت صحنه|استودیو|لوکیشن|نورپردازی|ویلا|قلعه|خانه|اتاق|آشپزخانه|تالار|کتابخانه|معماری/i;
   const queries = result.searchTerms.slice(0, 8);
   const tavilyQueries = specialistQueries.slice(0, 4);
 
