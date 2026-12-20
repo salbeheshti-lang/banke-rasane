@@ -1498,7 +1498,7 @@ function HomeInner() {
         {currentView === 'genre' && selectedGenre && <ProgramsView genre={selectedGenre} talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} onAdd={() => handleAddFromGenre(selectedGenre)} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
         {currentView === 'reports' && <ReportsView talkShows={talkShows} uploadedShows={uploadedShows} showToast={showToast} canManageSettings={hasPermission('manage_settings') || isAdmin} onExport={(shows, format, meta) => setExportPreview({ shows, format, ...meta })} />}
         {currentView === 'suggestions' && currentUser && <SuggestionsView currentUser={currentUser} showToast={showToast} />}
-        {currentView === 'add' && canEdit && <AddEditView key={editingShow?.num ?? 'new'} talkShows={talkShows} onSave={handleSaveShow} editingShow={editingShow} setEditingShow={setEditingShow} onDone={() => { setEditingShow(null); setSelectedGenre(null); setPresetCategory(undefined); setPresetGenre(null); setCurrentView('programs'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} showToast={showToast} presetCategory={presetCategory} presetGenre={presetGenre} genres={genres} canManageCapacity={isAdmin} canApproveInternalDecor={currentUser?.role === 'manager'} />}
+        {currentView === 'add' && canEdit && <AddEditView key={editingShow?.num ?? 'new'} talkShows={talkShows} onSave={handleSaveShow} editingShow={editingShow} setEditingShow={setEditingShow} onDone={() => { setEditingShow(null); setSelectedGenre(null); setPresetCategory(undefined); setPresetGenre(null); setCurrentView('programs'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} showToast={showToast} presetCategory={presetCategory} presetGenre={presetGenre} genres={genres} canManageCapacity={isAdmin} canApproveInternalDecor={currentUser?.role === 'manager'} canReviewDecorSources={currentUser?.role === 'manager' || currentUser?.role === 'admin'} />}
         {currentView === 'add' && !canEdit && (
           <div className="premium-glass p-8 text-center">
             <h2 className="text-2xl font-bold mb-2" style={{ color: '#dc2626' }}>دسترسی غیرمجاز</h2>
@@ -5152,7 +5152,7 @@ function DetailField({ label, value }: { label: string; value: string }) {
 // ============================================
 // ADD/EDIT VIEW
 // ============================================
-function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, showToast, presetCategory, presetGenre, genres = GENRES, canManageCapacity = false, canApproveInternalDecor = false }: {
+function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, showToast, presetCategory, presetGenre, genres = GENRES, canManageCapacity = false, canApproveInternalDecor = false, canReviewDecorSources = false }: {
   talkShows: TalkShow[];
   onSave: (show: TalkShow, isEdit: boolean) => Promise<void> | void;
   editingShow: TalkShow | null;
@@ -5164,6 +5164,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   genres?: Genre[];
   canManageCapacity?: boolean;
   canApproveInternalDecor?: boolean;
+  canReviewDecorSources?: boolean;
 }) {
   const { t } = useLang();
   const [form, setForm] = useState<Partial<TalkShow>>(
@@ -6841,7 +6842,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                       <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.75)' }}>{item.reason}</p>
                       {item.snippet ? <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.65)' }}>{item.snippet}</p> : null}
                       {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>بازکردن صفحهٔ منبع</a> : <span className="text-[11px]" style={{ color: '#fca5a5' }}>برای جلوگیری از بازکردن مقصد ناامن، لینک پنهان شده است.</span>}
-                      {item.url && (currentUser?.role === 'manager' || currentUser?.role === 'admin') ? (
+                      {item.url && canReviewDecorSources ? (
                         <div className="flex flex-wrap items-center gap-2 pt-2">
                           {item.decision ? <span className="text-[11px] font-bold" style={{ color: item.decision === 'rejected' ? '#fca5a5' : '#a7f3d0' }}>{item.decision === 'rejected' ? 'ردشده توسط مدیر/ادمین' : 'تأییدشده برای بررسی مجدد'}</span> : null}
                           <button type="button" onClick={() => void reviewDecorSourceCandidate(item, 'approved_for_recheck')} className="rounded-md px-2 py-1 text-[10px]" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید برای بررسی مجدد</button>
