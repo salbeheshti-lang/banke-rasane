@@ -4,7 +4,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
-import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
+import { translateFieldsWithFallback, translateFieldsWithM2M100 } from '@/lib/translation-pipeline';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { searchResearchSources, searchDecorResearchSources, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
 export const runtime = 'nodejs';
@@ -89,26 +89,10 @@ async function translateDecorFields(fields: Record<string, string>) {
   const workersAi = async (failedFields: Record<string, string>): Promise<Record<string, string> | null> => {
     try {
       const env = getCloudflareContext().env as Record<string, unknown>;
-      const ai = env.AI as { run?: (model: string, input: Record<string, unknown>) => Promise<any> } | undefined;
-      if (!ai || typeof ai.run !== 'function') return null;
-      const model = String(process.env.BANKRESANEH_AI_MODEL || '@cf/qwen/qwen3.8-27b').trim();
-      const result = await ai.run(model, {
-        messages: [
-          { role: 'system', content: 'Translate every supplied source title and source excerpt into accurate, fluent Persian (Farsi). Preserve all factual details, names, measurements, numbers, quotes, and paragraph structure. Do not summarize, omit, add facts, or translate object keys. Return only valid JSON in the exact shape {"translations":{"same_key":"Persian translation"}}.' },
-          { role: 'user', content: JSON.stringify({ fields: failedFields }) },
-        ],
-        temperature: 0.1,
-        max_tokens: 6500,
-        response_format: { type: 'json_object' },
-      });
-      const raw = typeof result?.response === 'string' ? result.response
-        : typeof result?.result?.response === 'string' ? result.result.response
-        : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
-      if (!raw.trim()) return null;
-      const parsed = JSON.parse(raw.replace(/^\u0060{3}(?:json)?\s*/i, '').replace(/\s*\u0060{3}$/, ''));
-      return parsed?.translations && typeof parsed.translations === 'object' ? parsed.translations : parsed;
+      const ai = env.AI as { run?: (model: string, input: Record<string, unknown>) => Promise<unknown> } | undefined;
+      return await translateFieldsWithM2M100(failedFields, ai as any);
     } catch (error) {
-      console.warn('[decor-text] Workers AI translation fallback unavailable', error instanceof Error ? error.name : 'unknown');
+      console.warn('[decor-text] M2M100 translation fallback unavailable', error instanceof Error ? error.name : 'unknown');
       return null;
     }
   };
@@ -2799,15 +2783,19 @@ export async function POST(request: NextRequest) {
         const translatedExcerpt = String(translationResult.translations[`excerpt_${index}`] || '').trim();
         const excerptIsPersian = /[\u0600-\u06FF]/.test(translatedExcerpt);
         const originalIsPersian = /[\u0600-\u06FF]/.test(originalExcerpt);
-        const title = translatedTitle && /[\u0600-\u06FF]/.test(translatedTitle) ? translatedTitle.slice(0, 300) : originalTitle;
-        const excerpt = excerptIsPersian ? translatedExcerpt.slice(0, 4500) : originalExcerpt;
+        const title = translatedTitle && /[\\u0600-\\u06FF]/.test(translatedTitle)
+          ? translatedTitle.slice(0, 300)
+          : 'منبع پژوهشی ' + (index + 1).toLocaleString('fa-IR');
+        const excerpt = excerptIsPersian
+          ? translatedExcerpt.slice(0, 4500)
+          : 'ترجمهٔ فارسی این منبع در دسترس نیست؛ متن اصلی نمایش داده نمی‌شود.';
         const translationStatus = excerptIsPersian
           ? (originalIsPersian ? 'already_persian' : 'translated')
-          : 'original_language';
+          : 'translation_failed';
         translatedSources.push({
-          title, url: item.url, excerpt, originalExcerpt, translationStatus,
+          title, url: item.url, excerpt, translationStatus,
           sourceType: 'tavily-decor-text', seasonLabel: '',
-        });
+        });;
       });
       const tavilyPreloaded = (tavilyImageSearch.items || []).map((item: any) => ({
         url: item.url, sourceUrl: item.sourceUrl || item.url, description: item.description || '', provider: item.provider || 'tavily-images',
