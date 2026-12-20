@@ -5408,7 +5408,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       };
       const translationFields: Record<string, string> = {};
       for (const key of translationKeys) {
-        const value = form[key];
+        const value = (form as any)[key];
         if (typeof value === 'string' && value.trim()) {
           translationFields[key] = value;
         } else if (arrayTranslationFields.has(key) && keyCreditsFieldMap[key]) {
