@@ -5328,7 +5328,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         void Promise.resolve().then(() => {
           if (decorSuggestionHydratedKey.current === decorSuggestionStorageKey) setDecorTextSuggestions(restored);
         });
-      } catch { setDecorTextSuggestions([]); }
+      } catch {
+        void Promise.resolve().then(() => {
+          if (decorSuggestionHydratedKey.current === decorSuggestionStorageKey) setDecorTextSuggestions([]);
+        });
+      }
       return;
     }
     try {
