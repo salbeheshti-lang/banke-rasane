@@ -5811,7 +5811,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         })) });
         showToast(candidates.length.toLocaleString('fa-IR') + ' پیشنهاد تصویر کاور هنگام دریافت خودکار پیدا شد؛ کاور اصلی حفظ شده است.');
       });
-      setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
+      // Programme-wide research assistant was removed; metadata import remains independent.
       // Restore the established import behavior: fill missing descriptive fields
       // from IMDb/Wikipedia without overwriting existing curated programme data.
       const updated = { ...form };
