@@ -14,10 +14,10 @@ assert.match(decorProvider, /TAVILY_DECOR_API_KEY.*TAVILY_DECOR_TEXT_API_KEY.*TA
 const decorProviderBlock = decorProvider.slice(decorProvider.indexOf('export async function searchDecorResearchSources('));
 assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY/, 'decor Tavily must never fall back to the general research key');
 assert.doesNotMatch(decorProviderBlock, /include_domains: includeDomains|instagram\.com|facebook\.com/, 'decor text research must not query social networks');
-assert.ok(route.includes('searchDecorResearchSources(db, manualQuery)'), 'manual decor text research must use the dedicated Tavily provider');
+assert.ok(route.includes('searchDecorResearchSources(db, decorQueries)') && route.includes('const decorQueries = ['), 'manual decor text research must use three targeted Tavily queries');
 assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']") && route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'social pages are excluded from decor text research and may only be inspected in image discovery');
-assert.ok(decorProvider.includes('items: items.slice(0, 4)'), 'decor text research is capped at four suggestions');
-assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('searchDecorResearchSources(db, manualQuery)'), 'Tavily decor text research has its own explicit endpoint, which also returns related images');
+assert.ok(decorProvider.includes('items: items.slice(0, 12)') && decorProvider.includes("searchDepth: 'advanced'") && decorProvider.includes('includeRawContent: true'), 'decor text research uses advanced Tavily search, raw excerpts and a larger result pool');
+assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('searchDecorResearchSources(db, decorQueries)'), 'Tavily decor text research has its own explicit endpoint, which also returns related images');
 assert.ok(route.includes('fetchDecorImage(decorTitle, imdbId') && route.includes('searchDecorImagesWithTavily(db, imageQuery)') && route.includes("provider: 'web-bing-specialist-sources'"), 'manual decor image discovery combines the web/Bing route with Tavily Images');
 assert.ok(page.includes('mode: \'decorOnly\'') && page.includes('searchDecorImages'), 'the decor image search UI uses the dedicated image-only endpoint');
 assert.ok(page.includes('mode: \'decorTextOnly\'') && page.includes('handleDecorTextSearch') && page.includes('decorTextSuggestions.map'), 'the decor description field has a separate Tavily button with translated text suggestions');
@@ -28,6 +28,9 @@ assert.ok(route.includes("'television studio set design'") && !route.includes("m
 assert.ok(route.includes('api.openverse.org/v1/images'), 'image discovery has an independent no-key image-index fallback');
 assert.ok(route.includes('translationStatus') && route.includes('originalExcerpt') && route.includes("translationStatus = 'original_language'"), 'decor text suggestions retain original-language evidence when translation is unavailable');
 assert.ok(page.includes('textSuggestions.filter') && page.includes('متن اصلی منبع نمایش داده شده است'), 'the editor must show valid source text even when Persian translation is unavailable');
+assert.ok(route.includes('translateDecorFields(translationFields)') && route.includes('translationEngine: translationResult.engine'), 'Tavily source excerpts use Google with Workers AI fallback and report the translation engine');
+assert.ok(page.includes("autoTranslateDecorField('decorSummary')") && page.includes("autoTranslateDecorField('decorDescription')"), 'the two free-text decor fields auto-translate on blur');
+assert.ok(page.includes('حداکثر ۸ منبع متنی') && page.includes(').slice(0, 8)'), 'the decor research UI exposes up to eight source suggestions');
 assert.ok(page.includes('posterResearchPromise') && page.includes('discoveredProgramCandidates'), 'poster candidates are fetched automatically alongside metadata import');
 assert.ok(page.includes('discoveredCandidates={discoveredProgramCandidates?'), 'automatic poster candidates reach the programme image gallery');
 assert.ok(page.includes('categoryRules') && route.includes('applyProgramStructure(info)'), 'archive category suggestions use high-confidence metadata mappings and programme structure is inferred from catalogue evidence');
