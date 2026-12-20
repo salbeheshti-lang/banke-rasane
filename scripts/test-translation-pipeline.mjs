@@ -113,11 +113,18 @@ assert.ok(legacyRoute.includes('translateFieldsWithFallback') && legacyRoute.inc
 assert.ok(page.includes("'summary', 'descriptionFa', 'decorSummary', 'decorDescription'") && page.includes('translationResponse.json()') && !page.includes('translateWithGoogleFromBrowser'), 'show editor sends decor descriptions and summaries through the authenticated server translation route');
 const centralMetadata = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const legacyMetadata = readFileSync(new URL('../src/app/api/fetch-show-info/route.ts', import.meta.url), 'utf8');
-for (const route of [centralMetadata, legacyMetadata]) {
-  const start = route.indexOf('async function ensurePersianDescription');
-  const end = route.indexOf('\n}\n', start);
-  const translator = route.slice(start, end);
-  assert.ok(translator.includes('translateWithGoogle'));
-  assert.ok(!translator.includes('ZAI.create()'));
-}
+const centralDescriptionTranslator = centralMetadata.slice(
+  centralMetadata.indexOf('async function ensurePersianDescription'),
+  centralMetadata.indexOf('\n}\n', centralMetadata.indexOf('async function ensurePersianDescription')),
+);
+const legacyDescriptionTranslator = legacyMetadata.slice(
+  legacyMetadata.indexOf('async function ensurePersianDescription'),
+  legacyMetadata.indexOf('\n}\n', legacyMetadata.indexOf('async function ensurePersianDescription')),
+);
+// The central route delegates to the shared Google -> Workers AI pipeline;
+// the legacy route still uses Google directly. Assert each route's real contract.
+assert.ok(centralDescriptionTranslator.includes('translateDecorFields'));
+assert.ok(centralMetadata.includes('translateFieldsWithFallback') && centralMetadata.includes('translateWithGoogle'));
+assert.ok(legacyDescriptionTranslator.includes('translateWithGoogle'));
+assert.ok(!centralMetadata.includes('ZAI.create()') && !legacyMetadata.includes('ZAI.create()'));
 console.log('PASS translation pipeline: Google-first translation, low-neuron M2M100 Workers AI fallback, decor fields included, and original text preserved if both providers fail.');
