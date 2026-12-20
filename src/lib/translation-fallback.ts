@@ -210,7 +210,7 @@ export async function translateWithGoogleFromBrowser(value: string): Promise<str
     }
     translated.push(translatedParagraph.join('\n\n'));
   }
-  return translated.join('\\n\\n');
+  return translated.join('\n\n');
 }
 
 export async function translateWithGoogle(value: string): Promise<string | null> {
