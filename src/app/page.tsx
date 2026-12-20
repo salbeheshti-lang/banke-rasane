@@ -6978,7 +6978,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   showToast('پیشنهاد فارسی به توضیحات دکور اضافه شد؛ برای ذخیره دائمی برنامه را ذخیره کنید.');
                 }} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن به توضیحات دکور</button>}
               </div>
-              </div>
             </div>)}
           </div> : null}
         </div>
