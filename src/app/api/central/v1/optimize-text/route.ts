@@ -34,7 +34,7 @@ function classifyWorkersAiFailure(error: unknown): 'AI_QUOTA' | 'AI_CAPACITY' | 
     value.errors,
     value.result,
   ].map((part) => typeof part === 'string' ? part : part ? JSON.stringify(part) : '').join(' ');
-  if (status === 402 || /\b3036\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\d,]+ neurons/i.test(detail)) return 'AI_QUOTA';
+  if (status === 402 || /\b(?:3036|4006)\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\d,]+ neurons/i.test(detail)) return 'AI_QUOTA';
   if (/\b3040\b|out of capacity|capacity temporarily exceeded/i.test(detail)) return 'AI_CAPACITY';
   if (/\b5035\b|requires? (?:the )?workers paid plan|workers free plan.{0,80}paid plan/i.test(detail)) return 'AI_PLAN_REQUIRED';
   if (status === 429 || /\b429\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail)) return 'AI_RATE_LIMITED';
