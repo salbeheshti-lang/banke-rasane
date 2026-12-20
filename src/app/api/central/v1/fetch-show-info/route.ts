@@ -973,10 +973,10 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   // Search in the requested priority order: specialist design/build firms,
   // broadcast trade media, official broadcasters, then international portfolios.
   const specialistQueries = [
-    '"' + primaryTitle + '" television set design studio production designer (site:newscaststudio.com OR site:jackmorton.com OR site:scottfleary.com OR site:scenapro.com OR site:53degrees.ie OR site:eyecatchingdesign.co.uk OR site:giordanodesign.com OR site:setdesign.tv OR site:creativesetconstruction.co.uk OR site:fenhagendesign.com OR site:ddgtv.com OR site:tvs.com.tr OR site:michaelgilldesigns.com OR site:andybroomell.com OR site:margotready.com OR site:marysader.com OR site:gillianspeers.com OR site:artdepartmental.com) ' + programmeContext,
-    '"' + primaryTitle + '" studio reveal set design broadcast television (site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org) ' + programmeContext,
-    '"' + primaryTitle + '" official press media centre newsroom production studio set design (site:bbc.co.uk OR site:itv.com OR site:channel4.com OR site:sky.com OR site:nbc.com OR site:abc.com OR site:cbs.com OR site:fox.com OR site:cnn.com OR site:france.tv OR site:zdf.de OR site:ard.de OR site:rai.it OR site:rtve.es OR site:nhk.or.jp OR site:sbs.co.kr OR site:mbc.net OR site:aljazeera.com) ' + programmeContext,
-    '"' + primaryTitle + '" television set design concept render behind the scenes (site:behance.net OR site:pinterest.com OR site:gettyimages.com OR site:flickr.com OR site:alamy.com OR site:commons.wikimedia.org OR site:shutterstock.com) ' + programmeContext,
+    '"' + primaryTitle + '" ("set designer" OR "production designer" OR "set design" OR "studio reveal" OR "set construction") television',
+    '"' + primaryTitle + '" ("studio reveal" OR "new studio" OR "behind the scenes" OR "broadcast design") (site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org)',
+    '"' + primaryTitle + '" official broadcaster press media centre newsroom studio production',
+    '"' + primaryTitle + '" "designed by" OR "production design" OR "art department" television set portfolio',
   ];
   const contextualQueries = titleVariants.slice(0, 2).flatMap((variant) => [
     '"' + variant + '" ' + (contextualHints[0] || 'production designer set design television') + (year ? ' ' + year : ''),
@@ -1012,17 +1012,23 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       result.diagnostics.researchProviderConfigured = providerSearch.configuredProviders;
       result.diagnostics.researchProviderErrors = providerSearch.providerErrors;
       for (const item of providerSearch.items) {
-        if (!matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
-        result.diagnostics.researchProviderCandidates = (result.diagnostics.researchProviderCandidates || 0) + 1;
+        if (!/^https:\/\//i.test(item.url)) continue;
+        const searchText = item.title + ' ' + item.snippet;
+        const titleMatch = matchesTitle(searchText);
+        const decorMatch = decorContext.test(searchText);
+        if (titleMatch) result.diagnostics.researchProviderCandidates = (result.diagnostics.researchProviderCandidates || 0) + 1;
+        // Search-result snippets are often generic headlines. Keep them for
+        // publisher-page verification; the programme identity and decor context
+        // are decided from the fetched page body below, not the snippet alone.
         if (!rssItems.some(existing => existing.url === item.url)) {
-          rssItems.push({ title: item.title, url: item.url, snippet: item.snippet });
+          rssItems.push({ title: item.title, url: item.url, snippet: item.snippet, priority: (titleMatch ? 4 : 0) + (decorMatch ? 2 : 0) });
         }
       }
     } catch (error) {
       console.warn('[fetch-show-info] paid research provider unavailable; using public fallbacks', String(error).slice(0, 160));
     }
   }
-  if (rssItems.length < 3) await Promise.all(queries.map(async query => {
+  if (rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) await Promise.all(queries.map(async query => {
     try {
       const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query);
       const response = await fetch(endpoint, {
@@ -1052,7 +1058,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
 
   // Bing RSS can return HTTP 200 with an empty feed from Worker egress. Use Google News RSS
   // as a no-key fallback, then inspect the publisher page before accepting any evidence.
-  if (rssItems.length < 3) {
+  if (rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) {
     const googleNewsQueries = queries.slice(0, 3);
     await Promise.all(googleNewsQueries.map(async query => {
       try {
@@ -1084,7 +1090,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   // Search-engine RSS feeds are frequently empty or blocked from Worker egress.
   // Fall back to public HTML result pages, then inspect publisher pages using the
   // same title, trust and decor-context checks used for RSS candidates.
-  if (rssItems.length < 3) {
+  if (rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) {
     const fallbackQueries = queries.slice(0, 3);
     await Promise.all(fallbackQueries.map(async query => {
       try {
@@ -1130,7 +1136,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     }));
   }
 
-  if (rssItems.length < 3) {
+  if (rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) {
     const fallbackQueries = queries.slice(0, 3);
     await Promise.all(fallbackQueries.map(async query => {
       try {
@@ -1180,7 +1186,8 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     acceptedCandidates: rssItems.length,
   });
 
-  const pages = await Promise.all(rssItems.slice(0, 8).map(async candidate => {
+  rssItems.sort((a, b) => Number((b as any).priority || 0) - Number((a as any).priority || 0));
+  const pages = await Promise.all(rssItems.slice(0, 16).map(async candidate => {
     result.diagnostics.publisherPagesInspected += 1;
     try {
       const pageUrl = new URL(candidate.url);
@@ -1238,7 +1245,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     if (!source || result.sources.some(existing => existing.url === source.url)) continue;
     result.sources.push(source);
     result.diagnostics.publisherPagesAccepted += 1;
-    if (result.sources.length >= 4) break;
+    if (result.sources.length >= 8) break;
   }
   return result;
 }
