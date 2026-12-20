@@ -840,7 +840,8 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   analyzedSeasons: string[];
   trendSeasons: string[];
   sources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>;
-  searchTerms: string[];
+  reviewCandidates: Array<{ title: string; url: string; domain: string; snippet: string; reason: string; status: 'needs_review' | 'unavailable' | 'unsafe' }>;
+  searchTerms: string;
   diagnostics: {
     seasonCatalogueFound: boolean; bingResponses: number; googleNewsResponses: number;
     bingCandidates: number; googleNewsCandidates: number; bingHtmlResponses: number; bingHtmlCandidates: number;
@@ -874,6 +875,29 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     },
   };
   if (!cleanTitle) return result;
+
+  const addReviewCandidate = (candidate: { title?: string; url?: string; snippet?: string }, reason: string, status: 'needs_review' | 'unavailable' | 'unsafe' = 'needs_review') => {
+    const rawUrl = String(candidate.url || '').slice(0, 1200);
+    let safeUrl = '';
+    let domain = '';
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === 'https:' && !parsed.username && !parsed.password && !isPrivateOrReservedHost(parsed.hostname)) {
+        safeUrl = parsed.href;
+        domain = parsed.hostname.toLowerCase();
+      }
+    } catch { /* retain title/reason without exposing an unsafe link */ }
+    if (result.reviewCandidates.length >= 30) return;
+    if (result.reviewCandidates.some((item) => item.url && item.url === safeUrl)) return;
+    result.reviewCandidates.push({
+      title: String(candidate.title || 'منبع بدون عنوان').slice(0, 260),
+      url: safeUrl,
+      domain,
+      snippet: String(candidate.snippet || '').slice(0, 1000),
+      reason: reason.slice(0, 300),
+      status: safeUrl ? status : 'unsafe',
+    });
+  };
 
   // TVmaze is used only as a season catalogue. A fuzzy title result is rejected.
   try {
@@ -1148,6 +1172,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname) ||
           (isLowTrustDecorSourceHost(pageUrl.hostname) && !isPublicSocialPage)) {
         result.diagnostics.rejectedLowTrust += 1;
+        addReviewCandidate(candidate, 'دامنه کم‌اعتماد یا نامعتبر است؛ برای تصمیم انسانی نمایش داده می‌شود و به‌عنوان شاهد پذیرفته نشده است.');
         return null;
       }
       const response = await fetch(pageUrl.href, {
@@ -1155,9 +1180,9 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
         signal: AbortSignal.timeout(6000),
         redirect: 'follow',
       });
-      if (!response.ok) { result.diagnostics.rejectedFetch += 1; return null; }
+      if (!response.ok) { result.diagnostics.rejectedFetch += 1; addReviewCandidate(candidate, 'صفحه ناشر دریافت نشد؛ وضعیت HTTP ' + response.status + '. ', 'unavailable'); return null; }
       const finalUrl = new URL(response.url || pageUrl.href);
-      if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname)) return null;
+      if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname)) { addReviewCandidate(candidate, 'تغییر مسیر به مقصد ناامن یا غیر HTTPS شناسایی شد؛ لینک قابل بازکردن نیست.', 'unsafe'); return null; }
       const html = (await response.text()).slice(0, 1_200_000);
       const title = decodeHtml((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || candidate.title).replace(/<[^>]*>/g, ' ')).slice(0, 260);
       const description = decodeHtml(
@@ -1172,8 +1197,8 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
         .replace(/[\t\r\n]+/g, ' ')
       ).replace(/\s+/g, ' ').trim().slice(0, 5000);
       const evidence = [title, description, candidate.snippet, visible].filter(Boolean).join(' ');
-      if (!matchesTitle(evidence)) { result.diagnostics.rejectedTitleMismatch += 1; return null; }
-      if (!decorContext.test(evidence)) { result.diagnostics.rejectedNoDecorContext += 1; return null; }
+      if (!matchesTitle(evidence)) { result.diagnostics.rejectedTitleMismatch += 1; addReviewCandidate({ ...candidate, title, snippet: [description, candidate.snippet].filter(Boolean).join(' — ') }, 'عنوان یا هویت برنامه با شواهد صفحه به‌اندازه کافی تطبیق ندارد.'); return null; }
+      if (!decorContext.test(evidence)) { result.diagnostics.rejectedNoDecorContext += 1; addReviewCandidate({ ...candidate, title, snippet: [description, candidate.snippet, visible.slice(0, 500)].filter(Boolean).join(' — ') }, 'شاهد کافی درباره استودیو، صحنه یا طراحی دکور در صفحه پیدا نشد.'); return null; }
       const seasonMatch = evidence.match(/\b(?:season|series)\s*(\d{1,2})\b/i);
       const seasonLabel = seasonMatch ? 'فصل ' + seasonMatch[1] : '';
       const year = evidence.match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
@@ -1189,6 +1214,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       };
     } catch {
       result.diagnostics.rejectedFetch += 1;
+      addReviewCandidate(candidate, 'دریافت یا پردازش صفحه ناشر با خطا یا مهلت زمانی مواجه شد.', 'unavailable');
       return null;
     }
   }));
