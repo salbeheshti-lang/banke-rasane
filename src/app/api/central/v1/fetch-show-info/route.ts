@@ -2822,13 +2822,11 @@ export async function POST(request: NextRequest) {
       ].map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
       const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
         [decorTitle, contextualTerms, 'television studio set design production design'].filter(Boolean).join(' ');
-      // Split the broad request into three precise angles. This prevents
-      // celebrity/interview coverage or filming-location articles from
-      // crowding out actual production-design and set-construction evidence.
+      // Two focused queries reduce D1's daily Tavily text quota while retaining
+      // direct production-design and set/studio evidence; broad "making of" searches are excluded.
       const decorQueries = [
         [`"${decorTitle}"`, '"production designer" OR "set designer" OR "production design"', contextualTerms].filter(Boolean).join(' '),
-        [`"${decorTitle}"`, '"set design" OR "stage design" OR "scenic design" OR props OR lighting', contextualTerms].filter(Boolean).join(' '),
-        [`"${decorTitle}"`, '"behind the scenes" OR "making of"', 'set build studio stage production design'].join(' '),
+        [`"${decorTitle}"`, '"set design" OR "stage design" OR "scenic design" OR props OR lighting OR "studio set"', contextualTerms].filter(Boolean).join(' '),
       ];
       const [providerSearch, webDecor, tavilyImageSearch] = await Promise.all([
         db ? searchDecorResearchSources(db, decorQueries).catch((error) => {

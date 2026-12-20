@@ -17,7 +17,7 @@ assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY|TA
 assert.match(decorImageProviderBlock, /const apiKey = readKey\(imageEnv, \['TAVILY_API_KEY'\]\)/, 'decor image search must use only TAVILY_API_KEY');
 assert.doesNotMatch(decorImageProviderBlock, /TAVILY_DECOR_API_KEY|TAVILY_DECOR_TEXT_API_KEY|TAVILY_DECOR_IMAGE_API_KEY/, 'decor image search must never fall back to the text key');
 assert.doesNotMatch(decorProviderBlock, /include_domains: includeDomains|instagram\.com|facebook\.com/, 'decor text research must not query social networks');
-assert.ok(route.includes('searchDecorResearchSources(db, decorQueries)') && route.includes('const decorQueries = ['), 'manual decor text research must use three targeted Tavily queries');
+assert.ok(route.includes('searchDecorResearchSources(db, decorQueries)') && route.includes('const decorQueries = [') && (route.match(/decorQueries = \[[\s\S]*?\n      \];/)?.[0].match(/\n        \[/g) || []).length === 2, 'manual decor text research must use two focused Tavily queries to conserve D1 daily quota');
 assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']") && route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'social pages are excluded from decor text research and may only be inspected in image discovery');
 assert.ok(decorProvider.includes('items: items.slice(0, 12)') && decorProvider.includes("searchDepth: 'advanced'") && decorProvider.includes('includeRawContent: true'), 'decor text research uses advanced Tavily search, raw excerpts and a larger result pool');
 assert.ok(decorProvider.includes('outcome.value.slice(0, 3)'), 'Tavily retains up to three candidates from each priority lane');
