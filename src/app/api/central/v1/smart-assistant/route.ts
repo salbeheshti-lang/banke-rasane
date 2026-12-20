@@ -36,7 +36,7 @@ function getWorkersAiErrorDetail(error: unknown): { status: number; detail: stri
 }
 function isWorkersAiQuotaError(error: unknown): boolean {
   const { status, detail } = getWorkersAiErrorDetail(error);
-  return status === 402 || /\b(?:3036|4006)\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\d,]+ neurons|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|exhausted|reached)\s+(?:the\s+)?(?:daily|monthly)?\s*(?:neuron|credit|usage)?\s*(?:quota|limit)|(?:quota|credit|neuron).{0,40}(?:exceeded|exhausted|insufficient)/i.test(detail);
+  return status === 402 || /\b3036\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\d,]+ neurons|(?:daily|monthly)\s+(?:neuron|credit|usage)\s+(?:quota|limit)\s+(?:exceeded|reached)|(?:exceeded|exhausted|reached)\s+(?:the\s+)?(?:daily|monthly)?\s*(?:neuron|credit|usage)?\s*(?:quota|limit)|(?:quota|credit|neuron).{0,40}(?:exceeded|exhausted|insufficient)/i.test(detail);
 }
 function isWorkersAiRateLimitedError(error: unknown): boolean {
   const { status, detail } = getWorkersAiErrorDetail(error);
@@ -96,6 +96,11 @@ const FIELD_EVIDENCE_TYPES: Partial<Record<FieldKey, string[]>> = {
 
 type FallbackEvidence = { field: FieldKey; source: string; note: string; quote: string };
 
+function isGenericNetworkLabel(value: unknown): boolean {
+  const normalized = cleanText(value, 160).toLocaleLowerCase().replace(/[\s._-]+/g, ' ').trim();
+  return /^(?:web|the web|website|web site|internet|online|world wide web|شبکه وب|وب|اینترنت|آنلاین|فضای مجازی)$/.test(normalized);
+}
+
 async function buildEvidenceFallback(
   current: Record<string, unknown>,
   sourceInfo: Record<string, any>,
@@ -116,7 +121,8 @@ async function buildEvidenceFallback(
   };
   const title = findLine('name', /^(?:title|name)\s*:\s*(.+)$/i);
   const country = findLine('country', /^(?:country(?: of origin)?|origin country)\s*:\s*(.+)$/i);
-  const network = findLine('source', /^(?:network(?:\/platform)?|platform|channel|broadcaster)\s*:\s*(.+)$/i);
+  const networkCandidate = findLine('source', /^(?:network(?:\/platform)?|platform|channel|broadcaster)\s*:\s*(.+)$/i);
+  const network = networkCandidate && !isGenericNetworkLabel(networkCandidate.value) ? networkCandidate : null;
   const format = findLine('format', /^(?:format|programme format|program format|type)\s*:\s*(.+)$/i);
   const plot = findLine('descriptionFa', /^(?:plot|description|overview|summary)\s*:\s*(.+)$/i);
 
@@ -532,7 +538,7 @@ export async function POST(request: NextRequest) {
       'اگر فیلد خالی است و شواهد معتبر برای تکمیل آن وجود دارد، status را needs_update قرار بده و پیشنهاد مستند بده. اگر خالی است و مدرک کافی نیست، missing قرار بده. اگر فیلد پر است اما شواهد مستقل برای تأیید آن وجود ندارد، unverified قرار بده؛ هرگز صرفاً به دلیل وجود متن، آن را adequate اعلام نکن.',
       'فقط وقتی status=adequate مجاز است که مقدار فعلی روشن و کافی باشد و شواهد موجود آن را نقض نکنند. اگر شواهد برای قضاوت کافی نیست، unverified را انتخاب کن، نه adequate.',
       'اگر داده‌ها ناقص یا متناقض‌اند، دقیقاً توضیح بده چه چیزی نامعلوم یا متناقض است. هیچ سال، شبکه، کشور، عامل، تعداد قسمت، ظرفیت یا مشخصه‌ای را حدس نزن.',
-      'قواعد ضدحدس الزامی: کشور را هرگز از دامنه وب‌سایت، زبان صفحه، نام شرکت/برند یا نام برنامه استنتاج نکن؛ فقط فیلد صریح country/countryOfOrigin یا متن صریح منبع معتبر. IMDb Originals به‌تنهایی شبکه یا پخش‌کننده را ثابت نمی‌کند. واژه‌هایی مثل interview، discussion یا cast به‌تنهایی چیدمان فیزیکی پنل/میزگرد را ثابت نمی‌کنند. عکس یا پوستر به‌تنهایی جنس مصالح، رنگ واقعی، ظرفیت یا ابعاد را ثابت نمی‌کند.',
+      'قواعد ضدحدس الزامی: کشور را هرگز از دامنه وب‌سایت، زبان صفحه، نام شرکت/برند یا نام برنامه استنتاج نکن؛ فقط فیلد صریح country/countryOfOrigin یا متن صریح منبع معتبر. IMDb Originals به‌تنهایی شبکه یا پخش‌کننده را ثابت نمی‌کند. مقدارهای عمومی مانند Web، Website، Internet، Online یا «شبکه وب» شبکه/پخش‌کننده محسوب نمی‌شوند و هرگز برای فیلد source پیشنهاد نشوند؛ فقط نام مشخص شبکه، کانال یا پلتفرم پخش را با مدرک مستقیم بپذیر. واژه‌هایی مثل interview، discussion یا cast به‌تنهایی چیدمان فیزیکی پنل/میزگرد را ثابت نمی‌کنند. عکس یا پوستر به‌تنهایی جنس مصالح، رنگ واقعی، ظرفیت یا ابعاد را ثابت نمی‌کند.',
       'برای هر evidence علاوه بر field/source/note، یک quote کوتاه و عیناً کپی‌شده از متن همان منبع در sourceInfo.research.sources[].text ارائه کن. quote باید گزاره مورد ادعا را مستقیماً پشتیبانی کند؛ نقل‌قول کلی یا عبارت نامرتبط پذیرفته نیست. برای هر فیلد بدون quote مستقیم، evidence نساز و آن را adequate یا needs_update نکن.',
       'برای descriptionFa و summary اگر منبع انگلیسی است، quote باید متن انگلیسی مبنای ترجمه را نشان دهد؛ صریحاً آن را «مبنای محتوایی ترجمه» بنام، نه متن فارسی استخراج‌شده از IMDb. اگر توضیح فارسی فعلی جزئیاتی فراتر از quote دارد، آن جزئیات را تأییدشده اعلام نکن.',
       'برای فیلدهای خالی که مدرک کافی ندارند، به‌جای ساختن متن پیشنهادی، در reason دقیقاً نوع منبع/مدرک موردنیاز را مشخص کن؛ مثلاً مشخصات رسمی تولید برای شبکه، صفحه اطلاعات تولید برای کشور، تصویر پشت‌صحنه یا توضیح رسمی استودیو برای دکور. هرگز وضعیت missing را با حدس به needs_update تبدیل نکن.',
@@ -638,6 +644,7 @@ export async function POST(request: NextRequest) {
       const review = reviewMap.get(field);
       const rawValue = rawSuggestions[field] ?? review?.suggestion;
       const value = cleanText(rawValue, field === 'descriptionFa' ? 5000 : 2000);
+      if (field === 'source' && isGenericNetworkLabel(value)) continue;
       const categoryAllowed = field !== 'category' || archiveCategories.includes(value);
       const decorSummaryMustBeEmpty = field !== 'decorSummary' || !cleanText(current.decorSummary, 2000);
       if (review?.status === 'needs_update' && value && evidenceFields.has(field) && categoryAllowed && decorSummaryMustBeEmpty) {
