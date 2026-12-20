@@ -28,7 +28,7 @@ function readText(result: any): string {
 function workersAiErrorMetadata(error: unknown) {
   const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
   const message = error instanceof Error ? error.message : String(value.message || error || '');
-  const match = message.match(/\\b(3036|4006|3040|5035)\\b/);
+  const match = message.match(/\b(3036|4006|3040|5035)\b/);
   const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
   return {
     status: Number.isFinite(status) && status > 0 ? status : undefined,
