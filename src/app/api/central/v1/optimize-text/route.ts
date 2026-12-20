@@ -25,6 +25,22 @@ function readText(result: any): string {
   return '';
 }
 
+function classifyWorkersAiFailure(error: unknown): 'AI_QUOTA' | 'AI_CAPACITY' | 'AI_RATE_LIMITED' | 'AI_PLAN_REQUIRED' | 'AI_FAILED' {
+  const value = error && typeof error === 'object' ? error as Record<string, unknown> : {};
+  const status = Number(value.status ?? value.statusCode ?? value.httpStatus);
+  const detail = [
+    error instanceof Error ? error.message : '',
+    value.code,
+    value.errors,
+    value.result,
+  ].map((part) => typeof part === 'string' ? part : part ? JSON.stringify(part) : '').join(' ');
+  if (status === 402 || /\\b3036\\b|used up (?:your )?(?:daily )?free allocation|daily free allocation|free allocation of [\\d,]+ neurons/i.test(detail)) return 'AI_QUOTA';
+  if (/\\b3040\\b|out of capacity|capacity temporarily exceeded/i.test(detail)) return 'AI_CAPACITY';
+  if (/\\b5035\\b|requires? (?:the )?workers paid plan|workers free plan.{0,80}paid plan/i.test(detail)) return 'AI_PLAN_REQUIRED';
+  if (status === 429 || /\\b429\\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail)) return 'AI_RATE_LIMITED';
+  return 'AI_FAILED';
+}
+
 function parseOptimizedText(raw: string): string {
   const cleaned = raw.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
   try {
@@ -37,7 +53,7 @@ function parseOptimizedText(raw: string): string {
 }
 
 async function runModel(ai: WorkersAIClient, model: string, text: string): Promise<string> {
-  const result = await ai.run(model, {
+  let result: any;\n  try {\n    result = await ai.run(model, {
     messages: [
       {
         role: 'system',
@@ -127,8 +143,11 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
-    if (code === 'AI_QUOTA') return fail('سهمیهٔ رایگان هوش مصنوعی Cloudflare فعلاً تمام شده است؛ متن اصلی حفظ شد', 503);
+    if (code === 'AI_QUOTA') return fail('سهمیهٔ رایگان روزانهٔ Cloudflare Workers AI در سطح کل حساب به سقف رسیده است؛ عدد مصرف داخلی بانک رسانه فقط درخواست‌های موفق همین برنامه را نشان می‌دهد. سهمیه در ساعت ۰۰:۰۰ UTC بازنشانی می‌شود؛ متن اصلی حفظ شد.', 429);
+    if (code === 'AI_CAPACITY') return fail('ظرفیت مدل Cloudflare موقتاً تکمیل است؛ این خطا به معنی اتمام سهمیه روزانه نیست. کمی بعد دوباره تلاش کنید؛ متن اصلی حفظ شد.', 503);
+    if (code === 'AI_RATE_LIMITED') return fail('تعداد درخواست‌های Cloudflare در بازه کوتاه محدود شده است؛ کمی بعد دوباره تلاش کنید. متن اصلی حفظ شد.', 429);
+    if (code === 'AI_PLAN_REQUIRED') return fail('مدل انتخاب‌شده در طرح رایگان Cloudflare در دسترس نیست؛ مدل جایگزین نیز پاسخ قابل استفاده نداد. متن اصلی حفظ شد.', 503);
     console.error('[central-optimize-text] failed', code || 'unknown');
-    return fail('بهینه‌سازی متن موقتاً در دسترس نیست؛ متن اصلی حفظ شد', 503);
+    return fail('بهینه‌سازی متن موقتاً در دسترس نیست؛ متن اصلی حفظ شد.', 503);
   }
 }
