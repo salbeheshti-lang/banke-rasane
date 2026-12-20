@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { translateWithGoogle } from '@/lib/translation-fallback';
-import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
+import { translateFieldsWithFallback, translateFieldsWithM2M100 } from '@/lib/translation-pipeline';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -23,42 +23,9 @@ async function translateWithWorkersAi(fields: Record<string, string>): Promise<R
   try {
     const env = getCloudflareContext().env as Record<string, unknown>;
     const ai = env.AI as WorkersAIClient | undefined;
-    if (!ai || typeof ai.run !== 'function') return null;
-    const model = String(process.env.BANKRESANEH_AI_MODEL || '@cf/qwen/qwen3.8-27b').trim();
-    const result = await ai.run(model, {
-      messages: [
-        {
-          role: 'system',
-          content: 'Translate every supplied field into accurate, fluent Persian (Farsi). Preserve meaning, names of people and programmes, numbers, dates, technical terms where appropriate, and paragraph structure. Do not summarize, omit, add facts, or translate object keys. Return only valid JSON in the exact shape {"translations":{"same_key":"Persian translation"}}.',
-        },
-        { role: 'user', content: JSON.stringify({ fields }) },
-      ],
-      temperature: 0.1,
-      max_tokens: 5000,
-      response_format: { type: 'json_object' },
-    }) as any;
-    const raw = typeof result?.response === 'string'
-      ? result.response
-      : typeof result?.result?.response === 'string'
-        ? result.result.response
-        : typeof result?.choices?.[0]?.message?.content === 'string'
-          ? result.choices[0].message.content
-          : '';
-    if (!raw.trim()) return null;
-    const parsed = JSON.parse(raw.replace(/^\u0060{3}(?:json)?\s*/i, '').replace(/\s*\u0060{3}$/, ''));
-    const translated = parsed?.translations && typeof parsed.translations === 'object'
-      ? parsed.translations
-      : parsed;
-    const output: Record<string, string> = {};
-    for (const [key, original] of Object.entries(fields)) {
-      const value = translated?.[key];
-      if (typeof value === 'string' && PERSIAN_RE.test(value) && value.trim() !== original.trim()) {
-        output[key] = value.trim();
-      }
-    }
-    return output;
+    return await translateFieldsWithM2M100(fields, ai);
   } catch (error) {
-    console.warn('[central-translate] Workers AI fallback unavailable', error instanceof Error ? error.name : 'unknown');
+    console.warn('[central-translate] M2M100 fallback unavailable', error instanceof Error ? error.name : 'unknown');
     return null;
   }
 }
