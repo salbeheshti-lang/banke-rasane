@@ -33,6 +33,14 @@ export async function GET(request: Request) {
       total_tokens: number; estimated_neurons: number; unmetered_calls: number;
     }>();
 
+  const attemptTotals = await db.prepare(`SELECT
+      COUNT(*) AS total_attempts,
+      COUNT(CASE WHEN outcome = 'success' THEN 1 END) AS successful_attempts,
+      COUNT(CASE WHEN outcome = 'failed' THEN 1 END) AS failed_attempts
+    FROM ai_usage_attempts WHERE day_utc = ?`)
+    .bind(dayUtc)
+    .first<{ total_attempts: number; successful_attempts: number; failed_attempts: number }>();
+
   const analysisCosts = await db.prepare(`SELECT
       COUNT(CASE WHEN operation IN ('decor-report-synthesis', 'decor-report-synthesis-fallback') AND usage_available = 1 THEN 1 END) AS synthesis_samples,
       AVG(CASE WHEN operation IN ('decor-report-synthesis', 'decor-report-synthesis-fallback') AND usage_available = 1 THEN estimated_neurons END) AS avg_synthesis_neurons,
@@ -79,6 +87,9 @@ export async function GET(request: Request) {
     dailyBudgetNeurons: DAILY_APP_BUDGET_NEURONS,
     app: {
       inferenceCount: Number(totals?.inference_count || 0),
+      attemptCount: Number(attemptTotals?.total_attempts || 0),
+      successfulAttempts: Number(attemptTotals?.successful_attempts || 0),
+      failedAttempts: Number(attemptTotals?.failed_attempts || 0),
       promptTokens: Number(totals?.prompt_tokens || 0),
       completionTokens: Number(totals?.completion_tokens || 0),
       totalTokens: Number(totals?.total_tokens || 0),
