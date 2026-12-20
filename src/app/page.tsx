@@ -6056,13 +6056,41 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       showToast('این منبع هنوز ترجمهٔ فارسیِ قابل استفاده ندارد.');
       return;
     }
-    const block = [item.title, item.excerpt, 'منبع: ' + item.url].filter(Boolean).join('\\n');
+    const fieldEvidence: Record<string, RegExp> = {
+      decorSummary: /\\b(?:studio set|studio design|set design|production design|stage design|overall design|visual identity|interior design)\\b|دکور|استودیو|طراحی صحنه|طراحی تولید|هویت بصری/i,
+      style: /\\b(?:design style|art direction|aesthetic|modern|minimalist|minimal|traditional|industrial|contemporary|rustic|futuristic)\\b|سبک|مدرن|مینیمال|سنتی|صنعتی|معاصر|کلاسیک|جهت.?گیری هنری/i,
+      layout: /\\b(?:layout|floor plan|spatial arrangement|seating arrangement|stage zones|room configuration|open.plan|camera position|audience seating)\\b|چیدمان|پلان|آرایش فضا|تقسیم فضا|جایگاه تماشاگر|موقعیت دوربین/i,
+      elements: /\\b(?:furniture|desk|chair|sofa|table|counter|shelving|backdrop|display|screen|monitor|props|plants|set pieces)\\b|مبلمان|میز|صندلی|مبل|پیشخوان|قفسه|پس.?زمینه|نمایشگر|مانیتور|وسایل صحنه|گیاه/i,
+      materials: /\\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick|acrylic|laminate)\\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر|پلکسی|لمینت/i,
+      lighting: /\\b(?:lighting|light design|stage lights?|spotlights?|softbox|key light|backlight|light rig|illumination|ambient light|LED strips?)\\b|نورپردازی|نور صحنه|روشنایی|چراغ|نورهای|نور محیط|نور اصلی|نور پس.?زمینه|ال.?ای.?دی/i,
+      colors: /\\b(?:colou?r palette|colou?r scheme|dominant colou?rs?|tones?|red|blue|green|black|white|gold|silver|grey|gray|brown|purple|pink|orange|yellow|beige|teal)\\b|پالت رنگ|ترکیب رنگ|رنگ.?های غالب|رنگ.?آمیزی|قرمز|آبی|سبز|مشکی|سیاه|سفید|طلایی|نقره.?ای|خاکستری|قهوه.?ای|بنفش|صورتی|نارنجی|زرد/i,
+      effects: /\\b(?:visual effects|special effects|projection|hologram|LED wall|video wall|smoke|haze|fog|stage effects|kinetic|interactive display)\\b|جلوه.?های صحنه|جلوه.?های بصری|پروژکشن|هولوگرام|دیوار.?ال.?ای.?دی|مه.?ساز|مه.?صحنه|نمایشگر تعاملی/i,
+    };
+    const excerpt = String(item.excerpt || '').trim();
+    let selectedExcerpt = excerpt;
+    if (field !== 'decorDescription') {
+      const pattern = fieldEvidence[field];
+      const sentences = excerpt.split(/(?<=[.!?؟])\\s+|\\n+/).map((part) => part.trim()).filter(Boolean);
+      selectedExcerpt = pattern ? sentences.filter((sentence) => pattern.test(sentence)).join('\\n') : '';
+      if (!selectedExcerpt) {
+        const fieldLabels: Record<string, string> = {
+          decorSummary: 'خلاصه دکور', style: 'سبک دکور', layout: 'چیدمان',
+          elements: 'عناصر دکور', materials: 'مواد و مصالح', lighting: 'نورپردازی',
+          colors: 'رنگ‌آمیزی', effects: 'جلوه‌های صحنه',
+        };
+        showToast('در متن این منبع، جملهٔ مستندی دربارهٔ «' + (fieldLabels[field] || 'فیلد انتخاب‌شده') + '» پیدا نشد؛ چیزی منتقل نشد. برای متن کامل، «توضیحات تفصیلی دکور» را انتخاب کنید.');
+        return;
+      }
+    }
+    const block = [item.title, selectedExcerpt, 'منبع: ' + item.url].filter(Boolean).join('\\n');
     setForm((current) => {
       const existing = String((current as any)[field] || '').trim();
       if (existing.includes(item.url)) return current;
       return { ...current, [field]: [existing, block].filter(Boolean).join('\\n\\n') };
     });
-    showToast('مطلب به فیلد انتخاب‌شده اضافه شد؛ برای ثبت دائمی، برنامه را ذخیره کنید.');
+    showToast(field === 'decorDescription'
+      ? 'متن کامل منبع به توضیحات تفصیلی دکور اضافه شد؛ برای ثبت دائمی، برنامه را ذخیره کنید.'
+      : 'فقط جمله‌های مرتبط با فیلد انتخاب‌شده به آن اضافه شدند؛ منبع هم حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.');
   };
 
   const handleDecorTextSearch = async () => {
@@ -7053,15 +7081,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <label htmlFor="decor-suggestion-target" style={{ color: '#d1fae5' }}>انتقال به فیلد:</label>
               <select id="decor-suggestion-target" value={decorSuggestionTarget} onChange={event => setDecorSuggestionTarget(event.target.value)} className="rounded-lg px-2 py-1.5" style={{ background: '#123b36', color: '#f0fdf4', border: '1px solid rgba(56,169,177,0.4)' }}>
-                <option value="decorDescription">توضیحات تفصیلی دکور</option>
-                <option value="decorSummary">خلاصه دکور</option>
-                <option value="style">سبک دکور</option>
-                <option value="layout">چیدمان</option>
-                <option value="elements">عناصر دکور</option>
-                <option value="materials">مواد و مصالح</option>
-                <option value="lighting">نورپردازی</option>
-                <option value="colors">رنگ‌آمیزی</option>
-                <option value="effects">جلوه‌های صحنه</option>
+                <option value="decorDescription" style={{ background: '#123b36', color: '#f0fdf4' }}>توضیحات تفصیلی دکور</option>
+                <option value="decorSummary" style={{ background: '#123b36', color: '#f0fdf4' }}>خلاصه دکور</option>
+                <option value="style" style={{ background: '#123b36', color: '#f0fdf4' }}>سبک دکور</option>
+                <option value="layout" style={{ background: '#123b36', color: '#f0fdf4' }}>چیدمان</option>
+                <option value="elements" style={{ background: '#123b36', color: '#f0fdf4' }}>عناصر دکور</option>
+                <option value="materials" style={{ background: '#123b36', color: '#f0fdf4' }}>مواد و مصالح</option>
+                <option value="lighting" style={{ background: '#123b36', color: '#f0fdf4' }}>نورپردازی</option>
+                <option value="colors" style={{ background: '#123b36', color: '#f0fdf4' }}>رنگ‌آمیزی</option>
+                <option value="effects" style={{ background: '#123b36', color: '#f0fdf4' }}>جلوه‌های صحنه</option>
               </select>
             </div>
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
