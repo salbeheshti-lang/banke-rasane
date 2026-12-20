@@ -2793,17 +2793,18 @@ export async function POST(request: NextRequest) {
         const translatedExcerpt = String(translationResult.translations[`excerpt_${index}`] || '').trim();
         const excerptIsPersian = /[\u0600-\u06FF]/.test(translatedExcerpt);
         const originalIsPersian = /[\u0600-\u06FF]/.test(originalExcerpt);
+        const originalTitle = String(item.title || 'منبع دکور').slice(0, 300);
         const title = translatedTitle && /[\u0600-\u06FF]/.test(translatedTitle)
           ? translatedTitle.slice(0, 300)
-          : 'منبع پژوهشی ' + (index + 1).toLocaleString('fa-IR');
+          : originalTitle;
         const excerpt = excerptIsPersian
           ? translatedExcerpt.slice(0, 4500)
-          : 'ترجمهٔ فارسی این منبع در دسترس نیست؛ متن اصلی نمایش داده نمی‌شود.';
+          : originalExcerpt.slice(0, 4500);
         const translationStatus = excerptIsPersian
           ? (originalIsPersian ? 'already_persian' : 'translated')
-          : 'translation_failed';
+          : 'original_language';
         translatedSources.push({
-          title, url: item.url, excerpt, translationStatus,
+          title, url: item.url, excerpt, originalExcerpt, translationStatus,
           sourceType: 'tavily-decor-text', seasonLabel: '',
         });
       });
