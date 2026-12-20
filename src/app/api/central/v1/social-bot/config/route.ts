@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
-import { encryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
+import { decryptSocialToken, encryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
