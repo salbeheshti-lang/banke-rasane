@@ -44,6 +44,15 @@ function isWorkersAiRateLimitedError(error: unknown): boolean {
   return status === 429 || /\bHTTP(?:\/\d(?:\.\d)?)?\s*429\b|\bstatus(?:\s+code)?\s*[:=]?\s*429\b|\b429\b|rate[- ]limit(?:ed|ing)?|too many requests/i.test(detail);
 }
 
+function normalizeWorkersAiFailure(error: unknown, code: 'AI_QUOTA_EXCEEDED' | 'AI_RATE_LIMITED' | 'AI_PROVIDER_REQUEST_FAILED') {
+  const { status, detail } = getWorkersAiErrorDetail(error);
+  const providerCode = detail.match(/\b(?:3036|3040|5035)\b/)?.[0];
+  const normalized = new Error(code) as Error & { status?: number; code?: string };
+  if (Number.isFinite(status) && status > 0) normalized.status = status;
+  if (providerCode) normalized.code = providerCode;
+  return normalized;
+}
+
 const FIELD_LABELS: Record<FieldKey, string> = {
   name: 'نام برنامه',
   descriptionFa: 'دربارهٔ برنامه',
@@ -242,15 +251,15 @@ async function requestModelJson(
     try {
       const result = await config.ai.run(model, requestBody) as any;
       if (result?.success === false) {
-        const details = JSON.stringify(result?.errors || []);
-        if (isWorkersAiQuotaError({ message: details })) throw new Error('AI_QUOTA_EXCEEDED');
-        if (isWorkersAiRateLimitedError({ message: details })) throw new Error('AI_RATE_LIMITED');
-        throw new Error('AI_PROVIDER_REQUEST_FAILED');
+        const providerError = { status: result?.status, errors: result?.errors, message: JSON.stringify(result?.errors || []) };
+        if (isWorkersAiQuotaError(providerError)) throw normalizeWorkersAiFailure(providerError, 'AI_QUOTA_EXCEEDED');
+        if (isWorkersAiRateLimitedError(providerError)) throw normalizeWorkersAiFailure(providerError, 'AI_RATE_LIMITED');
+        throw normalizeWorkersAiFailure(providerError, 'AI_PROVIDER_REQUEST_FAILED');
       }
       return result;
     } catch (error) {
-      if (isWorkersAiQuotaError(error)) throw new Error('AI_QUOTA_EXCEEDED');
-      if (isWorkersAiRateLimitedError(error)) throw new Error('AI_RATE_LIMITED');
+      if (isWorkersAiQuotaError(error)) throw normalizeWorkersAiFailure(error, 'AI_QUOTA_EXCEEDED');
+      if (isWorkersAiRateLimitedError(error)) throw normalizeWorkersAiFailure(error, 'AI_RATE_LIMITED');
       throw error;
     }
   };
