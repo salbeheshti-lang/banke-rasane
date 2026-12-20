@@ -112,4 +112,5 @@ jobs:
             echo "- Branch: $GITHUB_REF_NAME"
             echo "- Main Worker and Main D1 were not targeted."
             echo "- Additive schema migrations were applied only to isolated QA D1; no archive data or B2 objects were migrated."
+            echo "- AI model-attempt telemetry is additive and records only model, operation, outcome, status and error code; prompts and secrets are never stored."
           } >> "$GITHUB_STEP_SUMMARY"
