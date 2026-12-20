@@ -10,9 +10,12 @@ const mediaImportRoute = readFileSync('src/app/api/central/v1/media/import-image
 const attributionMigration = readFileSync('migrations/0015_media_attributions.sql', 'utf8');
 
 const decorProvider = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
-assert.match(decorProvider, /TAVILY_DECOR_API_KEY.*TAVILY_DECOR_TEXT_API_KEY.*TAVILY_DECOR_IMAGE_API_KEY/, 'decor text search must fall back through the configured decor keys when a dedicated text key is absent');
 const decorProviderBlock = decorProvider.slice(decorProvider.indexOf('export async function searchDecorResearchSources('));
-assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY/, 'decor Tavily must never fall back to the general research key');
+const decorImageProviderBlock = decorProvider.slice(decorProvider.indexOf('export async function searchDecorImagesWithTavily('), decorProvider.indexOf('function isAllowedDecorTextSource('));
+assert.match(decorProviderBlock, /const apiKey = readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor text search must use only TAVILY_DECOR_API_KEY');
+assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY|TAVILY_DECOR_TEXT_API_KEY|TAVILY_DECOR_IMAGE_API_KEY/, 'decor text search must never fall back to the image or general keys');
+assert.match(decorImageProviderBlock, /const apiKey = readKey\(imageEnv, \['TAVILY_API_KEY'\]\)/, 'decor image search must use only TAVILY_API_KEY');
+assert.doesNotMatch(decorImageProviderBlock, /TAVILY_DECOR_API_KEY|TAVILY_DECOR_TEXT_API_KEY|TAVILY_DECOR_IMAGE_API_KEY/, 'decor image search must never fall back to the text key');
 assert.doesNotMatch(decorProviderBlock, /include_domains: includeDomains|instagram\.com|facebook\.com/, 'decor text research must not query social networks');
 assert.ok(route.includes('searchDecorResearchSources(db, decorQueries)') && route.includes('const decorQueries = ['), 'manual decor text research must use three targeted Tavily queries');
 assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']") && route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'social pages are excluded from decor text research and may only be inspected in image discovery');
