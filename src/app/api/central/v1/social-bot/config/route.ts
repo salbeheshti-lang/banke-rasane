@@ -98,10 +98,38 @@ export async function POST(request: Request) {
 
   const key = await getSocialEncryptionKey();
   if (!key) return fail('کلید رمزگذاری پایدار توکن‌های انتشار روی Worker تنظیم نشده است', 503);
-  const legacy = await db.prepare("SELECT COUNT(*) AS count FROM social_bot_credentials WHERE token_fingerprint = ''")
-    .first<{ count: number }>();
-  if (Number(legacy?.count || 0) > 0) {
-    return fail('توکن‌های قدیمی هنوز با کلید اصلی تطبیق داده نشده‌اند؛ تا بازیابی کلید قبلی، تغییر تنظیمات مسدود است', 503);
+  // Older per-user credentials may predate token fingerprints. Backfill them
+  // with the same stable encryption key before applying the duplicate-token
+  // guard; a single legacy row must not prevent every other user from saving
+  // their own bot configuration.
+  const legacyRows = await db.prepare(
+    "SELECT user_id, platform, token_ciphertext, token_iv, token_auth_tag FROM social_bot_credentials WHERE token_fingerprint = ''",
+  ).all<{ user_id: number; platform: string; token_ciphertext: string; token_iv: string; token_auth_tag: string }>();
+  const legacyFingerprints = new Map<string, string>();
+  const legacyUpdates: BoundStatement[] = [];
+  try {
+    for (const row of legacyRows.results || []) {
+      const legacyToken = await decryptSocialToken(row.token_ciphertext, row.token_iv, row.token_auth_tag, key);
+      const legacyFingerprint = await socialTokenFingerprint(legacyToken);
+      const ownerKey = String(row.user_id) + ':' + row.platform;
+      const priorOwner = legacyFingerprints.get(legacyFingerprint);
+      if (priorOwner && priorOwner !== ownerKey) {
+        return fail('یک توکن قدیمی در بیش از یک حساب ثبت شده است؛ برای هر حساب باید ربات شخصی جداگانه ثبت شود', 409);
+      }
+      legacyFingerprints.set(legacyFingerprint, ownerKey);
+      const existing = await db.prepare(
+        'SELECT user_id, platform FROM social_bot_credentials WHERE token_fingerprint = ? AND NOT (user_id = ? AND platform = ?) LIMIT 1',
+      ).bind(legacyFingerprint, row.user_id, row.platform).first();
+      if (existing) {
+        return fail('یک توکن قدیمی قبلاً به حساب دیگری اختصاص یافته است؛ برای این حساب از توکن ربات جداگانه استفاده کنید', 409);
+      }
+      legacyUpdates.push(db.prepare(
+        "UPDATE social_bot_credentials SET token_fingerprint = ? WHERE user_id = ? AND platform = ? AND token_fingerprint = ''",
+      ).bind(legacyFingerprint, row.user_id, row.platform));
+    }
+    if (legacyUpdates.length) await (db as unknown as BatchDb).batch(legacyUpdates);
+  } catch {
+    return fail('توکن‌های قدیمی با کلید رمزگذاری فعلی قابل بازیابی نیستند؛ برای حفظ امنیت، تنظیمات ذخیره نشد', 503);
   }
 
   const fingerprint = await socialTokenFingerprint(token);
