@@ -48,7 +48,7 @@ assert.ok(fetchShowInfo.includes('const decorQueries = [') &&
 assert.ok(fetchShowInfo.includes('mode === \'decorTextOnly\'') && fetchShowInfo.includes('translateDecorFields') &&
   fetchShowInfo.includes('info.decorTextSuggestions = info.decorResearch.sources'),
   'the established Persian translation pipeline and decor-text-only response contract remain active');
-assert.ok(researchProvider.includes('TAVILY_DECOR_API_KEY') && researchProvider.includes('decor-text-six-lanes-serper-tavily-v3') && researchProvider.includes('callSerper(serperKey, query)') && researchProvider.includes("recordProviderCall(db, 'serper_decor'"),
-  'six-lane decor text research uses Serper followed by the dedicated Tavily text key and records Serper decor usage separately from image search');
+assert.ok(researchProvider.includes('TAVILY_DECOR_API_KEY') && researchProvider.includes('DECOR_TEXT_PAID_SEARCH_ENABLED') && researchProvider.includes("provider: 'free-first'") && researchProvider.includes('decor-text-six-lanes-v5-') && researchProvider.includes('callSerper(serperKey, query)') && researchProvider.includes("recordProviderCall(db, 'serper_decor'"),
+  'six-lane decor text research is free-first by default, uses the dedicated Tavily text key only after explicit paid-search opt-in, and meters Serper decor usage separately from image search');
 
 process.stdout.write('PASS: unused research assistant removed; decor analysis, translation, optimization, image discovery and enhanced field-routed Serper and Tavily research preserved.\\n');
