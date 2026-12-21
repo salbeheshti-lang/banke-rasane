@@ -325,8 +325,13 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
   return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
     const url = String(item?.url || '').trim();
     if (!url.toLowerCase().startsWith('https://')) return [];
-    const sourceUrl = String(item?.source_url || item?.source || '').trim();
-    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'tavily-images' }];
+    const rawSourceUrl = String(item?.source_url || item?.source || '').trim();
+    let sourceUrl = '';
+    try {
+      const publisherUrl = new URL(rawSourceUrl);
+      if (publisherUrl.protocol === 'https:' && publisherUrl.href !== url && !/\\.(?:jpe?g|png|webp|gif|avif)(?:$|\\?)/i.test(publisherUrl.pathname)) sourceUrl = publisherUrl.href;
+    } catch { /* missing/invalid publisher URL: retain image metadata only */ }
+    return [{ url, sourceUrl, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'tavily-images' }];
   });
 }
 
