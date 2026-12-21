@@ -3095,34 +3095,24 @@ export async function POST(request: NextRequest) {
       const requestedDecorTextProvider = requestBody?.decorTextProvider === 'pipeline' ? 'pipeline'
         : requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily' ? requestBody.decorTextProvider : 'web';
       let decorTextProvider: 'web' | 'serper' | 'tavily' = requestedDecorTextProvider === 'pipeline' ? 'tavily' : requestedDecorTextProvider;
-      const selectedTextKeywords: string[] = decorSearchContext.textKeywords
-        .map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10);
-      const manualTextQuery = cleanQuery(String(decorSearchContext.manualTextQuery || '')).slice(0, 420);
-      // Every query preserves the full programme name and TV-show/decor identity.
-      // IMDb identifiers are never used as a search query or as a substitute for the title.
+      // Decor text search uses exactly one query in Google All. No genres,
+      // categories, networks, automatic keywords, or custom phrases are appended.
+      const selectedTextKeywords: string[] = [];
+      const manualTextQuery = '';
       const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '"';
-      const programmeTypeTerms = [...new Set([
-        decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
-      ].flatMap(value => String(value || '').split(/[,،;؛|]+/)).map(value => cleanQuery(value)).filter(Boolean))].slice(0, 12);
-      const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor', ...programmeTypeTerms].join(' ').slice(0, 1000);
-      const freeWebQuery = [...new Set([baseDecorQuery, ...selectedTextKeywords, manualTextQuery]
-        .map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
-      const freeWebQueries = [...new Set([
-        freeWebQuery,
-        [baseDecorQuery, ...selectedTextKeywords].join(' '),
-        baseDecorQuery + ' "set design"',
-        baseDecorQuery + ' "production design"',
-        baseDecorQuery + ' "studio interior"',
-        manualTextQuery ? baseDecorQuery + ' ' + manualTextQuery : '',
-      ].map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 1000)).filter(Boolean))].slice(0, 6);
+      const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ');
+      const freeWebQuery = baseDecorQuery;
+      const freeWebQueries = [baseDecorQuery];
       const programmeIdentity = baseDecorQuery;
+      const requestedDecorTextProvider = 'web';
+      let decorTextProvider: 'web' | 'serper' | 'tavily' = 'web';
       if (decorTextProvider === 'web') {
         // Primary path: multiple title-preserving Bing Web query lanes, two pages each. Public no-key indexes are
         // recovery paths only; no Tavily/Serper key is touched by this route.
-        const query = freeWebQuery.slice(0, 1000);
+        const query = baseDecorQuery;
         const diagnostics: any = {
-          provider: 'bing-web-free+google-all-free+specialist', query, queries: freeWebQueries, pagesPerQuery: 2,
-          pagesRequested: freeWebQueries.length * 2 + 3, pagesFetched: 0, bingSpecialistPagesRequested: 1, bingSpecialistPagesFetched: 0,
+          provider: 'google-all-free', query, queries: freeWebQueries, pagesPerQuery: 1,
+          pagesRequested: 1, pagesFetched: 0, bingSpecialistPagesRequested: 1, bingSpecialistPagesFetched: 0,
           googleAllPagesRequested: 2, googleAllPagesFetched: 0,
           rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0, displayedSearchResults: 0,
           publicFallbackResults: 0, searxngFallbackResults: 0,
@@ -3166,7 +3156,7 @@ export async function POST(request: NextRequest) {
           });
           diagnostics.rawSearchResults += 1;
         };
-        for (let queryIndex = 0; queryIndex < freeWebQueries.length; queryIndex += 1) {
+        for (let queryIndex = 0; queryIndex < 0; queryIndex += 1) {
           const laneQuery = freeWebQueries[queryIndex];
           for (const pageNumber of [1, 2]) {
             const first = pageNumber === 1 ? 1 : 11;
@@ -3195,38 +3185,6 @@ export async function POST(request: NextRequest) {
               diagnostics.errors.push('BING_WEB_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
             }
           }
-        }
-
-        // Add one independent site-scoped search lane for the specialist
-        // broadcast/set-design publishers; the exact phrase lane above stays unchanged.
-        const specialistTextDomains = [
-          'newscaststudio.com', 'eiw.ca', 'ddgtv.com', 'tvs.com.tr',
-          'setheasterdesign.com', 'michaelgilldesigns.com', 'jackmorton.com',
-          'fenhagendesign.com', 'studiozier.com', 'mediastyles.de',
-          'scottfleary.com', 'behance.net',
-        ];
-        const specialistTextQuery = freeWebQuery + ' (' + specialistTextDomains.map(domain => 'site:' + domain).join(' OR ') + ')';
-        try {
-          const endpoint = 'https://www.bing.com/search?q=' + encodeURIComponent(specialistTextQuery) + '&count=10';
-          const response = await fetchRetry(endpoint, {
-            headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
-            signal: AbortSignal.timeout(9000),
-          }, 0);
-          if (!response) diagnostics.errors.push('BING_SPECIALIST_WEB_UNAVAILABLE');
-          else {
-            diagnostics.bingSpecialistPagesFetched = 1;
-            const html = (await response.text()).slice(0, 1800000);
-            const anchors = [...html.matchAll(/<h2\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
-            for (const anchor of anchors) {
-              const href = anchor[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
-              const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-              const after = html.slice((anchor.index || 0) + anchor[0].length, (anchor.index || 0) + anchor[0].length + 2200);
-              const snippet = decodeHtml((after.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-              addSearchResult({ title, url: decodeHtml(href), snippet, pageNumber: 3, engine: 'bing' });
-            }
-          }
-        } catch (error) {
-          diagnostics.errors.push('BING_SPECIALIST_WEB_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
         }
 
         // Google All is a second independent public web index. It receives
@@ -3260,40 +3218,11 @@ export async function POST(request: NextRequest) {
         } catch (error) {
           diagnostics.errors.push('GOOGLE_ALL_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
         }
-        try {
-          const endpoint = 'https://www.google.com/search?q=' + encodeURIComponent(specialistTextQuery) + '&num=10&filter=0';
-          const response = await fetchRetry(endpoint, {
-            headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
-            signal: AbortSignal.timeout(9000),
-          }, 0);
-          if (!response) diagnostics.errors.push('GOOGLE_SPECIALIST_ALL_UNAVAILABLE');
-          else {
-            diagnostics.googleAllPagesFetched += 1;
-            const html = (await response.text()).slice(0, 2200000);
-            const anchors = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>[\s\S]{0,2200}?<h3\b[^>]*>([\s\S]*?)<\/h3>[\s\S]{0,1200}?<\/a>/gi)];
-            for (const match of anchors) {
-              const href = decodeHtml(match[1]);
-              const title = decodeHtml(match[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-              const snippet = decodeHtml(match[0].replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
-                .replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
-                .replace(/\s+/g, ' ').trim()).slice(0, 1600);
-              if (title && href) addSearchResult({ title, url: href, snippet, pageNumber: 2, engine: 'google' });
-            }
-          }
-        } catch (error) {
-          diagnostics.errors.push('GOOGLE_SPECIALIST_ALL_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
-        }
-
         // If Bing's HTML parser or its exact-title snippets yield too few
         // candidates, recover through independent public indexes. Social queries
         // explicitly target public/indexed Instagram and Facebook pages.
-        const fallbackQueries = [...new Set([
-          programmeIdentity,
-          programmeIdentity + ' site:instagram.com',
-          programmeIdentity + ' site:facebook.com',
-          ...freeWebQueries.slice(1),
-        ])].map(value => value.slice(0, 1000));
-        if (results.length < 6 && db) {
+        const fallbackQueries = [baseDecorQuery];
+        if (false && results.length < 6 && db) {
           const fallback = await searchPublicDecorFallbackSources(db, fallbackQueries).catch(error => {
             diagnostics.errors.push('BING_PUBLIC_FALLBACK_FAILED');
             console.warn('[fetch-show-info] Bing public fallback unavailable', error instanceof Error ? error.name : 'unknown');
@@ -3306,7 +3235,7 @@ export async function POST(request: NextRequest) {
           });
           if (fallback.length) diagnostics.errors.push('BING_PUBLIC_WEB_FALLBACK_USED');
         }
-        if (results.length < 3 && db) {
+        if (false && results.length < 3 && db) {
           const searx = await searchSearxngDecorFallbackSources(db, fallbackQueries).catch(error => {
             diagnostics.errors.push('SEARXNG_PUBLIC_FALLBACK_FAILED');
             console.warn('[fetch-show-info] SearXNG free-web fallback unavailable', error instanceof Error ? error.name : 'unknown');
@@ -3323,12 +3252,12 @@ export async function POST(request: NextRequest) {
         diagnostics.searchResults = results.length;
         const sources: any[] = [];
         const reviewCandidates: any[] = [];
-        const bingQueue = results.filter(item => item.engine === 'bing');
+        const bingQueue: typeof results = [];
         const googleQueue = results.filter(item => item.engine === 'google');
         const selectedResults: typeof results = [];
-        while (selectedResults.length < 20 && (bingQueue.length || googleQueue.length)) {
+        while (selectedResults.length < 20 && googleQueue.length) {
           if (bingQueue.length) selectedResults.push(bingQueue.shift()!);
-          if (googleQueue.length && selectedResults.length < 10) selectedResults.push(googleQueue.shift()!);
+          if (googleQueue.length && selectedResults.length < 20) selectedResults.push(googleQueue.shift()!);
         }
         diagnostics.displayedSearchResults = selectedResults.length;
         diagnostics.bingResults = results.filter(item => item.engine === 'bing').length;
@@ -3348,7 +3277,7 @@ export async function POST(request: NextRequest) {
             diagnostics.publisherPagesRead += 1;
             if (result.status === 'blocked') {
               diagnostics.blockedPages += 1;
-              if (!isProgrammeSpecificDecorSource({ title: result.item.title, snippet: result.item.snippet, url: result.item.url }, [decorTitle])) {
+              if (false) {
                 diagnostics.rejectedIrrelevantCandidates += 1;
                 continue;
               }
@@ -3370,10 +3299,7 @@ export async function POST(request: NextRequest) {
             const page = result.page || {};
             const fullText = String(page.text || '').trim();
             const excerpt = fullText || String(result.item.snippet || '');
-            if (!isProgrammeSpecificDecorSource({
-              title: String(page.title || result.item.title), snippet: String(result.item.snippet || ''),
-              url: result.item.url, pageTitle: String(page.title || ''), pageText: excerpt,
-            }, [decorTitle])) {
+            if (false) {
               diagnostics.rejectedIrrelevantCandidates += 1;
               continue;
             }
@@ -3442,7 +3368,7 @@ export async function POST(request: NextRequest) {
           sources: acceptedTextSources, reviewCandidates,
           diagnostics: {
             ...diagnostics, selectedKeywords: selectedTextKeywords, acceptedTextSources: acceptedTextSources.length,
-            sourceGroups: ['Bing Web و Google All با عبارت اصلی، جست‌وجوی مستقل دامنه‌های تخصصی طراحی دکور؛ حداکثر ۱۰ نتیجهٔ ترکیبی'],
+            sourceGroups: ['Google All؛ فقط عبارت دقیق نام برنامه + TV show + decor؛ حداکثر ۲۰ نتیجه'],
             translationEngine: translationResult.engine,
             translationWarnings: translationResult.warnings,
             translationSkipped, notInspectedCandidates: 0,
