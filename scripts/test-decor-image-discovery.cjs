@@ -324,7 +324,7 @@ for (const [label, source] of [['central', route], ['legacy', legacyRoute]]) {
   assert.ok(source.includes('const titleAliases = [...new Set([') && source.includes('decorTitle,') || source.includes('titleAliases: [...new Set([decorTitle,'), label + ' decorOnly mode must preserve supplied title aliases');
 }
 assert.match(page, /manualSearchQuery: query/, 'manual decor search must send the manager-edited search phrase');
-assert.match(page, /searchTerms: decorSearchTerms/, 'manual decor search must send the selected English decor terms');
+assert.match(page, /searchTerms: providerTerms/, 'manual decor search must send the selected English decor terms');
 assert.match(page, /imdbUrl,/, 'manual decor search must use the programme IMDb identity when available');
 assert.match(page, /skipDecorSearch: true/, 'metadata import must not launch decor discovery automatically');
 assert.equal((page.match(/mode: 'decorOnly'/g) || []).length, 1, 'only the explicit manual search button may run decor-only discovery');
