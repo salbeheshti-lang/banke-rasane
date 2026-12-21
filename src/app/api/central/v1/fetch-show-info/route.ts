@@ -1639,7 +1639,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         '"' + variant + '" filming location interior architecture',
         '"' + variant + '" villa castle house kitchen ballroom',
         '"' + variant + '" studio construction materials set implementation',
-        '"' + variant + '" behind the scenes production design set designer',
+        '"' + variant + '" behind the scenes studio set design construction materials and stage layout',
         '"' + variant + '" round table room set interior',
         '"' + variant + '" library hall interior filming location',
         '"' + variant + '" site:architecturaldigest.com OR site:rts.org.uk studio set design',
