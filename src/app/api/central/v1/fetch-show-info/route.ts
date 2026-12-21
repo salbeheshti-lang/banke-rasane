@@ -3035,9 +3035,6 @@ export async function POST(request: NextRequest) {
               if (!title || results.some(item => item.url === url)) continue;
               diagnostics.rawSearchResults += 1;
               const evidence = normalizeDecorResearchText(title + ' ' + snippet + ' ' + url);
-              const programmeTokens = normalizeDecorResearchText(decorTitle).split(' ').filter((token: string) =>
-                token.length > 2 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
-              const matchedProgrammeTokens = programmeTokens.filter((token: string) => evidence.includes(token)).length;
               // Only retain free-web text results whose search evidence contains the complete exact programme title.
               const identityMatch = evidence.includes(normalizeDecorResearchText(decorTitle));
               const decorEvidence = /\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design|furniture|upholstery|sofa|table|chair|props|art department|soundstage|floor plan|studio layout|stage layout|color palette|materials)\b/i.test(title + ' ' + snippet + ' ' + url);
