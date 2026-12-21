@@ -5333,7 +5333,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const programmeType = [String(form.format || '').trim(), String(form.category || '').trim(), ...genres].filter(Boolean);
     const keywords = [...new Set((decorTextKeywordsByProvider[provider] || []).map(value => String(value || '').trim()).filter(Boolean))].slice(0, 10);
     const customPhrase = String(decorTextQueryByProvider[provider] || '').trim();
-    return [...new Set([\`"\${name.replace(/"/g, ' ').trim()}"\`, '"TV show"', 'decor', ...programmeType, ...keywords, customPhrase]
+    return [...new Set(['"' + name.replace(/"/g, ' ').trim() + '"', '"TV show"', 'decor', ...programmeType, ...keywords, customPhrase]
       .map(value => String(value || '').trim()).filter(Boolean))].join(' ');
   };
   const decorTextQueryPreview = buildDecorTextQueryPreview(decorTextActiveProvider);
@@ -7713,7 +7713,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     const terms = [...new Set((decorSearchTermsByProvider[provider] || []).map(value => String(value || '').trim()).filter(Boolean))];
     const programmeType = [String(format || '').trim(), String(category || '').trim(), ...String(genres || '').split(/[,،;؛|\\n]+/).map(value => value.trim()).filter(Boolean)].slice(0, 10);
     const customPhrase = String(decorSearchQueryByProvider[provider] || '').trim();
-    return [...new Set([\`"\${title.replace(/"/g, ' ').trim()}"\`, '"TV show"', 'decor', ...programmeType, ...terms, customPhrase]
+    return [...new Set(['"' + title.replace(/"/g, ' ').trim() + '"', '"TV show"', 'decor', ...programmeType, ...terms, customPhrase]
       .map(value => String(value || '').trim()).filter(Boolean))].join(' ');
   };
   const [searchingDecor, setSearchingDecor] = useState(false);
