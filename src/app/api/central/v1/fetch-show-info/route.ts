@@ -1334,10 +1334,21 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const candidates: DecorImageCandidate[] = [];
   const posterMode = searchContext.posterMode === true;
   const seen = new Map<string, number>();
+  const normalizeDecorImageUrl = (raw: string) => {
+    try {
+      const url = new URL(raw);
+      url.hash = '';
+      for (const key of [...url.searchParams.keys()]) {
+        if (/^(?:utm_.+|fbclid|gclid|igshid|igsh|ref_src|mc_cid|mc_eid|feature)$/i.test(key)) url.searchParams.delete(key);
+      }
+      return url.href;
+    } catch { return raw; }
+  };
   let inspectedImageSourcePages = 0;
   const addCandidate = (candidate: DecorImageCandidate | null) => {
     if (!candidate || (posterMode && candidate.candidateType !== 'poster')) return;
-    const existingIndex = seen.get(candidate.url);
+    const normalizedCandidateUrl = normalizeDecorImageUrl(candidate.url);
+    const existingIndex = seen.get(normalizedCandidateUrl);
     if (existingIndex !== undefined) {
       const existing = candidates[existingIndex];
       if (existing && existing.searchSection === 'overview' && candidate.searchSection && candidate.searchSection !== 'overview') existing.searchSection = candidate.searchSection;
@@ -1345,7 +1356,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     }
     if (candidates.length >= maxCandidates) return;
     if (searchContext.exactBingImagesOnly === true && !String(candidate.sourceUrl || '').trim()) {
-      seen.set(candidate.url, candidates.length);
+      seen.set(normalizedCandidateUrl, candidates.length);
       candidates.push({ ...candidate, candidateType: candidate.candidateType || 'decor', searchSection: candidate.searchSection || inferDecorImageSection(candidate.description) });
       return;
     }
@@ -1355,7 +1366,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       // preloaded-candidate validator has already checked its own title and
       // decor description; keep it reviewable without scraping the image URL.
       if (!String(candidate.sourceUrl || '').trim() && providerImageCandidate) {
-        seen.set(candidate.url, candidates.length);
+        seen.set(normalizedCandidateUrl, candidates.length);
         candidates.push({ ...candidate, candidateType: candidate.candidateType || 'decor', searchSection: candidate.searchSection || inferDecorImageSection(candidate.description) });
         return;
       }
@@ -1367,7 +1378,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         if (searchContext.exactBingImagesOnly !== true && isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate && !isReferenceImageArchive) return;
       } catch { return; }
     }
-    seen.set(candidate.url, candidates.length);
+    seen.set(normalizedCandidateUrl, candidates.length);
     candidates.push({ ...candidate, candidateType: candidate.candidateType || 'decor', searchSection: candidate.searchSection || inferDecorImageSection(candidate.description) });
   };
 
@@ -1445,16 +1456,15 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     let bingPagesFetched = 0;
     let bingCardsRead = 0;
     const bingErrors: string[] = [];
-    const fastTitleForSocial = queryVariants[0] || query;
     const exactBingImageQueries = [...new Set([
       effectiveManualSearchQuery,
-      'site:instagram.com "' + fastTitleForSocial + '" (set decoration OR studio OR stage OR behind the scenes)',
-      'site:facebook.com "' + fastTitleForSocial + '" (set decoration OR studio OR stage OR behind the scenes)',
+      'site:instagram.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
+      'site:facebook.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
     ])];
-    for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length && candidates.length < 10; imageQueryIndex += 1) {
+    for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length && candidates.length < maxCandidates; imageQueryIndex += 1) {
       const bingImageQuery = exactBingImageQueries[imageQueryIndex];
       const bingCandidatesBeforeQuery = candidates.length;
-      const bingLaneLimit = imageQueryIndex === 0 ? 6 : 2;
+      const bingLaneLimit = maxCandidates;
       for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
       if (candidates.length - bingCandidatesBeforeQuery >= bingLaneLimit) break;
       try {
@@ -1492,13 +1502,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             );
             if (!queryHasExactProgrammeTitle || !sourceUrl) continue;
             let sourceEvidence = metadataText;
-            if ((!matchesProgrammeTitle(sourceEvidence) || !/\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\\b/i.test(sourceEvidence)) && inspectedImageSourcePages < 16) {
+            if ((!matchesProgrammeTitle(sourceEvidence) || !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\b/i.test(sourceEvidence)) && inspectedImageSourcePages < 16) {
               inspectedImageSourcePages += 1;
               const page = await scrapeGenericPage(sourceUrl, 6000, 0);
               if (!page.blocked) sourceEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
             }
             const relevantImage = matchesProgrammeTitle(sourceEvidence) &&
-              /\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\\b|دکور|صحنه|استودیو/i.test(sourceEvidence);
+              /\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\b|دکور|صحنه|استودیو/i.test(sourceEvidence);
             if (!relevantImage) continue;
             addCandidate({
               url: imageUrl.href, candidateType: 'decor', sourceUrl: sourceUrl.href,
@@ -1532,8 +1542,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   if (!pageOnly && effectiveManualSearchQuery) {
     const googleImageQueries = [...new Set([
       effectiveManualSearchQuery,
-      'site:instagram.com "' + (queryVariants[0] || query) + '" (set decoration OR studio OR stage OR behind the scenes)',
-      'site:facebook.com "' + (queryVariants[0] || query) + '" (set decoration OR studio OR stage OR behind the scenes)',
+      'site:instagram.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
+      'site:facebook.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
     ])];
     let googleCandidatesAccepted = 0;
     const googleDiagnostics: any = { provider: 'google-images', query: effectiveManualSearchQuery, queries: googleImageQueries, pagesRequested: googleImageQueries.length, pagesFetched: 0, imageCardsRead: 0, candidates: 0, errors: [] as string[] };
@@ -1548,7 +1558,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         googleDiagnostics.pagesFetched += 1;
         const html = (await response.text()).slice(0, 3000000);
         let googleLaneAccepted = 0;
-        const googleLaneLimit = queryIndex === 0 ? 6 : 2;
+        const googleLaneLimit = maxCandidates;
         const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]{0,12000}?)<\/a>/gi)];
         for (const match of anchors) {
           if (!/<img\b/i.test(match[2])) continue;
@@ -3079,7 +3089,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (mode === 'decorTextOnly') {
-      const decorTitle = cleanQuery(String(showName || ''));
+      const decorTitle = String(showName || '').replace(/\s+/g, ' ').trim();
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
       const requestedDecorTextProvider = requestBody?.decorTextProvider === 'pipeline' ? 'pipeline'
@@ -3088,20 +3098,31 @@ export async function POST(request: NextRequest) {
       const selectedTextKeywords: string[] = decorSearchContext.textKeywords
         .map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10);
       const manualTextQuery = cleanQuery(String(decorSearchContext.manualTextQuery || '')).slice(0, 420);
-      // One literal phrase: programme title + selected filters + optional custom phrase.
-      // No quoted title, OR groups, metadata expansion, or parallel query lanes.
-      const freeWebQuery = [...new Set([decorTitle, ...selectedTextKeywords, manualTextQuery]
-        .map(value => cleanQuery(String(value || ''))).filter(Boolean))]
-        .join(' ').slice(0, 1000);
-      const freeWebQueries = freeWebQuery ? [freeWebQuery] : [];
-      const programmeIdentity = freeWebQuery;
+      // Every query preserves the full programme name and TV-show/decor identity.
+      // IMDb identifiers are never used as a search query or as a substitute for the title.
+      const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '"';
+      const programmeTypeTerms = [...new Set([
+        decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
+      ].flatMap(value => String(value || '').split(/[,،;؛|]+/)).map(value => cleanQuery(value)).filter(Boolean))].slice(0, 12);
+      const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor', ...programmeTypeTerms].join(' ').slice(0, 1000);
+      const freeWebQuery = [...new Set([baseDecorQuery, ...selectedTextKeywords, manualTextQuery]
+        .map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
+      const freeWebQueries = [...new Set([
+        freeWebQuery,
+        [baseDecorQuery, ...selectedTextKeywords].join(' '),
+        baseDecorQuery + ' "set design"',
+        baseDecorQuery + ' "production design"',
+        baseDecorQuery + ' "studio interior"',
+        manualTextQuery ? baseDecorQuery + ' ' + manualTextQuery : '',
+      ].map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 1000)).filter(Boolean))].slice(0, 6);
+      const programmeIdentity = baseDecorQuery;
       if (decorTextProvider === 'web') {
-        // Primary path: exactly two Bing Web pages. Public no-key indexes are
+        // Primary path: multiple title-preserving Bing Web query lanes, two pages each. Public no-key indexes are
         // recovery paths only; no Tavily/Serper key is touched by this route.
         const query = freeWebQuery.slice(0, 1000);
         const diagnostics: any = {
           provider: 'bing-web-free+google-all-free+specialist', query, queries: freeWebQueries, pagesPerQuery: 2,
-          pagesRequested: 5, pagesFetched: 0, bingSpecialistPagesRequested: 1, bingSpecialistPagesFetched: 0,
+          pagesRequested: freeWebQueries.length * 2 + 3, pagesFetched: 0, bingSpecialistPagesRequested: 1, bingSpecialistPagesFetched: 0,
           googleAllPagesRequested: 2, googleAllPagesFetched: 0,
           rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0, displayedSearchResults: 0,
           publicFallbackResults: 0, searxngFallbackResults: 0,
@@ -3145,8 +3166,8 @@ export async function POST(request: NextRequest) {
           });
           diagnostics.rawSearchResults += 1;
         };
-        for (let queryIndex = 0; queryIndex < 1; queryIndex += 1) {
-          const laneQuery = freeWebQuery;
+        for (let queryIndex = 0; queryIndex < freeWebQueries.length; queryIndex += 1) {
+          const laneQuery = freeWebQueries[queryIndex];
           for (const pageNumber of [1, 2]) {
             const first = pageNumber === 1 ? 1 : 11;
             try {
@@ -3305,7 +3326,7 @@ export async function POST(request: NextRequest) {
         const bingQueue = results.filter(item => item.engine === 'bing');
         const googleQueue = results.filter(item => item.engine === 'google');
         const selectedResults: typeof results = [];
-        while (selectedResults.length < 10 && (bingQueue.length || googleQueue.length)) {
+        while (selectedResults.length < 20 && (bingQueue.length || googleQueue.length)) {
           if (bingQueue.length) selectedResults.push(bingQueue.shift()!);
           if (googleQueue.length && selectedResults.length < 10) selectedResults.push(googleQueue.shift()!);
         }
@@ -3416,17 +3437,18 @@ export async function POST(request: NextRequest) {
             translationStatus: isPersianTranslation ? 'translated' : 'untranslated',
           };
         });
+        const acceptedTextSources = translatedSources.slice(0, 10);
         info.decorResearch = {
-          sources: translatedSources, reviewCandidates,
+          sources: acceptedTextSources, reviewCandidates,
           diagnostics: {
-            ...diagnostics, selectedKeywords: selectedTextKeywords,
+            ...diagnostics, selectedKeywords: selectedTextKeywords, acceptedTextSources: acceptedTextSources.length,
             sourceGroups: ['Bing Web و Google All با عبارت اصلی، جست‌وجوی مستقل دامنه‌های تخصصی طراحی دکور؛ حداکثر ۱۰ نتیجهٔ ترکیبی'],
             translationEngine: translationResult.engine,
             translationWarnings: translationResult.warnings,
             translationSkipped, notInspectedCandidates: 0,
           },
         };
-        info.decorTextSuggestions = translatedSources;
+        info.decorTextSuggestions = acceptedTextSources;
         return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
       }
       const decorQueries = [freeWebQuery];
@@ -3694,10 +3716,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (mode === 'decorOnly' || mode === 'decorResearch') {
-      const decorTitle = cleanQuery(String(showName || ''));
+      const decorTitle = String(showName || '').replace(/\s+/g, ' ').trim();
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       failureStage = 'decor_web_research';
-      const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
       const requestSearchTerms = [...new Set(
         Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []
       )].slice(0, 8);
@@ -3713,7 +3734,7 @@ export async function POST(request: NextRequest) {
         // only if the first image pass did not fill the six-image target.
         const [researchResult, initialDecor] = await Promise.all([
           fetchDecorWebResearch(decorTitle, decorSearchContext, db),
-          fetchDecorImage(decorTitle, imdbId, {
+          fetchDecorImage(decorTitle, '', {
             ...decorSearchContext,
             fastMode: true,
             maxCandidates: 20,
@@ -3726,7 +3747,7 @@ export async function POST(request: NextRequest) {
         decor = initialDecor;
         const remainingImageSlots = Math.max(0, 20 - (decor?.images.length || 0));
         if (remainingImageSlots > 0 && Array.isArray(decorResearch?.sources) && decorResearch.sources.length) {
-          const pageImages = await fetchDecorImage(decorTitle, imdbId, {
+          const pageImages = await fetchDecorImage(decorTitle, '', {
             ...decorSearchContext,
             fastMode: true,
             pageOnly: true,
@@ -3749,8 +3770,15 @@ export async function POST(request: NextRequest) {
         const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')).slice(0, 420);
         // Compose one literal phrase exactly as the manager expects Bing to search it:
         // programme title + selected image filters + optional custom phrase.
-        const imageQuery = [...new Set([decorTitle, ...requestSearchTerms, manualQuery]
-          .map(value => cleanQuery(String(value || ''))).filter(Boolean))]
+        const imageBaseQuery = [
+          '"' + String(decorTitle).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '"',
+          '"TV show"', 'decor',
+          ...[decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
+            .flatMap((value: unknown) => String(value || '').split(/[,،;؛|]+/))
+            .map((value: string) => cleanQuery(value)).filter(Boolean),
+        ].join(' ');
+        const imageQuery = [...new Set([imageBaseQuery, ...requestSearchTerms, manualQuery]
+          .map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))]
           .join(' ').slice(0, 1000);
         if (imageProvider === 'web') {
           // Free-web image discovery is a single direct Bing Images query.
@@ -3762,7 +3790,7 @@ export async function POST(request: NextRequest) {
           };
           // Keep the image lane independent: search Bing Images once with the
           // exact combined phrase and do not launch a separate broad text crawl.
-          const bingDecor = await fetchDecorImage(decorTitle, imdbId, {
+          const bingDecor = await fetchDecorImage(decorTitle, '', {
             ...webContext, fastMode: true, maxCandidates: 20,
             searchTerms: [], allowSocialSources: true,
             exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
@@ -3791,7 +3819,7 @@ export async function POST(request: NextRequest) {
               url: item.url, sourceUrl: item.sourceUrl || '', description: item.description || '',
               provider: item.provider || (provider === 'serper' ? 'serper-images' : 'tavily-images'),
             }));
-            const validated = preloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
+            const validated = preloaded.length ? await fetchDecorImage(decorTitle, '', {
               ...decorSearchContext, manualSearchQuery: imageQuery, fastMode: true, maxCandidates: 20, titleAliases,
               allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: preloaded,
             }).catch(() => null) : null;
