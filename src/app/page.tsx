@@ -8200,6 +8200,44 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     showToast('تصویر پوستر/معرفی از صف دکور به گالری تصاویر برنامه منتقل شد.');
   };
 
+  // Let the reviewer route any discovered image to the programme-poster gallery,
+  // importing it into central media storage first and preserving source attribution.
+  const moveDiscoveredCandidateToProgramGallery = async (candidate: PendingDecorCandidate) => {
+    if (!candidate.discovered || !candidate.sourceUrl?.startsWith('https://') || !onMoveToProgramGallery || checkingCandidate) return;
+    setCheckingCandidate(candidate.url);
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          url: candidate.url,
+          attribution: {
+            sourceUrl: candidate.sourceUrl,
+            license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
+            licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
+            creator: candidate.creator,
+            date: candidate.date,
+          },
+        }),
+        cache: 'no-store',
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      const imageReference = typeof payload.mediaUrl === 'string' && /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+        ? payload.mediaUrl
+        : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
+      if (!response.ok || !imageReference) throw new Error(payload.error || 'ذخیره تصویر در گالری پوستر ناموفق بود');
+      const moved = onMoveToProgramGallery(imageReference);
+      if (moved === false) throw new Error('ظرفیت گالری پوستر تکمیل است؛ تصویر به گالری منتقل نشد.');
+      setPendingCandidates((previous) => previous.filter((item) => item.url !== candidate.url));
+      showToast('تصویر به گالری پوستر/معرفی برنامه منتقل شد؛ اطلاعات منبع و مجوز حفظ شد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'انتقال تصویر به گالری پوستر ناموفق بود.');
+    } finally {
+      setCheckingCandidate('');
+    }
+  };
+
   const approveUncertainDecorCandidate = (candidate: PendingDecorCandidate) => {
     if (!candidate.mediaRef) return;
     if (candidate.discovered && candidate.licenseStatus !== 'reusable') {
@@ -8560,6 +8598,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                     )}
                     {candidate.mediaRef && candidate.status === 'program' && onMoveToProgramGallery && (
                       <button type="button" onClick={() => moveCandidateToProgramGallery(candidate)} className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'rgba(56,169,177,0.20)', color: '#d8ffff' }}>انتقال به تصاویر برنامه</button>
+                    )}
+                    {imageKind === 'decor' && candidate.discovered && onMoveToProgramGallery && (
+                      <button type="button" onClick={() => moveDiscoveredCandidateToProgramGallery(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.20)', color: '#ffe4f1', border: '1px solid rgba(211,142,175,0.35)' }}>
+                        {checkingCandidate === candidate.url ? 'در حال انتقال…' : 'انتقال به گالری پوستر'}
+                      </button>
                     )}
                     {candidate.discovered && candidate.licenseStatus === 'reusable' && candidate.status !== 'decor' && (
                       <button type="button" onClick={() => approveDiscoveredDecorCandidate(candidate)} disabled={!!checkingCandidate} className="rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>
