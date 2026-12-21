@@ -2926,15 +2926,26 @@ export async function POST(request: NextRequest) {
       };
       const rawInitialCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items : [];
       const inspectedPaid = await inspectPages(chooseLaneCandidates(rawInitialCandidates));
+      const inspectedPaidUrls = new Set(inspectedPaid.map(item => String(item.url || '')));
+      const notInspectedPaid = rawInitialCandidates.filter(item => !inspectedPaidUrls.has(String(item.url || '')));
       let accepted = inspectedPaid.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
-      let review = inspectedPaid.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+      let review = [
+        ...inspectedPaid.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
         title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
         snippet: String(item.pageText || item.snippet || '').slice(0, 4500),
         reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ برای جلوگیری از بازکردن نشانی داخلی، پیوند آن نمایش داده نمی‌شود.'
           : item.pageBlocked ? 'صفحهٔ ناشر قابل دریافت نبود؛ نتیجه برای بررسی دستی نگه داشته شد.'
           : 'عنوان برنامه یا شواهد مشخص طراحی دکور در صفحهٔ کامل به‌اندازهٔ کافی تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
         status: 'needs_review',
-      }));
+      })),
+        ...notInspectedPaid.map(item => ({
+          title: String(item.title || 'منبع بدون عنوان').slice(0, 260),
+          url: safeCandidateUrl(item.url),
+          snippet: String(item.snippet || '').slice(0, 900),
+          reason: 'این نتیجه از سرویس انتخاب‌شده دریافت شد، اما به‌دلیل سقف واکاوی صفحه در این درخواست هنوز صفحهٔ کاملش بررسی نشده است؛ متن اصلی برای بررسی دستی نگه داشته شد.',
+          status: 'needs_review',
+        })),
+      ];
       const acceptedLanes = new Set(accepted.map(item => Number(item.lane)));
       const missingLaneIndexes = decorQueries.map((_, index) => index).filter(index => !acceptedLanes.has(index));
       let publicFallbackItems: any[] = [];
