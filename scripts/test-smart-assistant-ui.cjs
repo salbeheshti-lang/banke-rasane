@@ -25,7 +25,7 @@ for (const field of ['decorDescription','decorSummary','style','layout','element
 assert.ok(page.includes('existing.includes(item.url)') && page.includes('const merged = [...current, ...textSuggestions]'),
   'adding is duplicate-safe and repeated searches retain earlier source suggestions');
 assert.ok(page.includes(".slice(0, 12)") && fetchShowInfo.includes('.slice(0, 12)'),
-  'up to twelve Persian suggestions are retained in the editor from the four programme-specific Tavily search lanes');
+  'up to twelve Persian suggestions are retained in the editor from six programme-specific Serper and Tavily search lanes');
 const decorTextStart = fetchShowInfo.indexOf("if (mode === 'decorTextOnly')");
 const decorTextEnd = fetchShowInfo.indexOf("if (mode === 'decorOnly' || mode === 'decorResearch')", decorTextStart);
 const decorTextBlock = fetchShowInfo.slice(decorTextStart, decorTextEnd);
@@ -35,16 +35,17 @@ assert.ok(decorTextBlock.includes('titleAliases') && decorTextBlock.includes('tr
   decorTextBlock.includes('sources: translatedSources.slice(0, 12)'),
   'decor text matching accepts programme aliases and returns up to twelve verified Persian translations only');
 assert.ok(fetchShowInfo.includes('const decorQueries = [') &&
-  fetchShowInfo.includes('"studio set design"') &&
-  fetchShowInfo.includes('"studio reveal"') &&
-  fetchShowInfo.includes('"set construction"') &&
-  fetchShowInfo.includes('"lighting design"') &&
-  fetchShowInfo.includes('"studio design budget"'),
-  'Tavily searches cover programme-specific design style, studio reveal/build, physical set components, lighting and construction budget');
+  fetchShowInfo.includes('site:newscaststudio.com') &&
+  fetchShowInfo.includes('site:tvtechnology.com') &&
+  fetchShowInfo.includes('France Télévisions') &&
+  fetchShowInfo.includes('Fenhagen Design') &&
+  fetchShowInfo.includes('site:behance.net') &&
+  (fetchShowInfo.slice(fetchShowInfo.indexOf('const decorQueries = ['), fetchShowInfo.indexOf('const providerSearch', fetchShowInfo.indexOf('const decorQueries = ['))).match(/\\n        \\[/g) || []).length === 6,
+  'six source lanes cover specialist firms, broadcast publications, official networks, designer portfolios, broad web and image-bank project metadata');
 assert.ok(fetchShowInfo.includes('mode === \'decorTextOnly\'') && fetchShowInfo.includes('translateDecorFields') &&
   fetchShowInfo.includes('info.decorTextSuggestions = info.decorResearch.sources'),
   'the established Persian translation pipeline and decor-text-only response contract remain active');
-assert.ok(researchProvider.includes('TAVILY_DECOR_API_KEY') && researchProvider.includes('decor-text-only-v2'),
-  'the dedicated Tavily decor-text provider and cache namespace remain separate from decor image search');
+assert.ok(researchProvider.includes('TAVILY_DECOR_API_KEY') && researchProvider.includes('decor-text-six-lanes-serper-tavily-v3') && researchProvider.includes('callSerper(serperKey, query)') && researchProvider.includes("recordProviderCall(db, 'serper_decor'"),
+  'six-lane decor text research uses Serper followed by the dedicated Tavily text key and records Serper decor usage separately from image search');
 
-process.stdout.write('PASS: unused research assistant removed; decor analysis, translation, optimization, image discovery and enhanced field-routed Tavily research preserved.\\n');
+process.stdout.write('PASS: unused research assistant removed; decor analysis, translation, optimization, image discovery and enhanced field-routed Serper and Tavily research preserved.\\n');
