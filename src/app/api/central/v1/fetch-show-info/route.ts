@@ -2713,7 +2713,8 @@ async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): 
       const alt = decode(altValue).slice(0, 500);
       const evidence = (alt + ' ' + imageUrl.pathname + ' ' + sizeHint).toLowerCase();
       if (/\b(?:logo|icon|avatar|sprite|pixel|tracking|favicon|badge|spinner|placeholder)\b/.test(evidence)) return;
-      if (/\b(?:width|height)\s*[:=]\s*(?:[1-9]?[0-9]|1[0-4][0-9])\b/i.test(sizeHint)) return;
+      const dimensions = sizeHint.match(/\d+/g)?.map(Number) || [];
+      if (dimensions.some(value => value > 0 && value < 150)) return;
       const key = imageUrl.href.split('#')[0];
       if (!pageImages.has(key) && pageImages.size < 12) pageImages.set(key, { url: key, alt });
     } catch { /* ignore malformed page image URLs */ }
@@ -2728,9 +2729,9 @@ async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): 
     const tag = match[0];
     const alt = getAttribute(tag, 'alt');
     const sizeHint = [getAttribute(tag, 'width'), getAttribute(tag, 'height')].join(' ');
-    const rawSrc = getAttribute(tag, 'src') || getAttribute(tag, 'data-src') || getAttribute(tag, 'data-original') || getAttribute(tag, 'data-lazy-src');
+    const rawSrc = getAttribute(tag, 'data-src') || getAttribute(tag, 'data-original') || getAttribute(tag, 'data-lazy-src') || getAttribute(tag, 'src');
     const rawSrcSet = getAttribute(tag, 'srcset') || getAttribute(tag, 'data-srcset');
-    const srcSetUrl = rawSrcSet.split(',').map(value => value.trim().split(/\s+/)[0]).filter(Boolean)[0] || '';
+    const srcSetUrl = rawSrcSet.split(',').map(value => value.trim().split(/\s+/)[0]).filter(Boolean).at(-1) || '';
     addPageImage(rawSrc || srcSetUrl, alt, sizeHint);
     if (pageImages.size >= 12) break;
   }
