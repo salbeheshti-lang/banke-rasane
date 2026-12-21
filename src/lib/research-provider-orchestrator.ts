@@ -462,7 +462,7 @@ async function callBingRssDecor(query: string, lane: number): Promise<ResearchSe
   const xml = (await response.text()).slice(0, 180000);
   return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 8).flatMap((match) => {
     const field = (name: string) => {
-      const raw = match[1].match(new RegExp('<' + name + '>([\s\S]*?)</' + name + '>', 'i'))?.[1] || '';
+      const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)</' + name + '>', 'i'))?.[1] || '';
       return decodeSearchText(raw.replace(/^<!\[CDATA\[|\]\]>$/g, ''));
     };
     const title = field('title'), url = field('link'), snippet = field('description');
@@ -495,7 +495,7 @@ async function callGoogleNewsDecorRss(query: string, lane: number): Promise<Rese
   if (!response.ok) throw new Error('GOOGLE_NEWS_RSS_HTTP_' + response.status);
   const xml = (await response.text()).slice(0, 160000);
   return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 8).flatMap((match) => {
-    const field = (name: string) => decodeSearchText(match[1].match(new RegExp('<' + name + '>([\s\S]*?)</' + name + '>', 'i'))?.[1] || '');
+    const field = (name: string) => decodeSearchText(match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)</' + name + '>', 'i'))?.[1] || '');
     const title = field('title'), rawUrl = field('link');
     try { const url = new URL(rawUrl); if (url.protocol !== 'https:' || !isAllowedDecorTextSource(url.href)) return []; return [{ title, url: url.href, snippet: field('description').slice(0, 4500), provider: 'google-news-rss', lane }]; } catch { return []; }
   });
