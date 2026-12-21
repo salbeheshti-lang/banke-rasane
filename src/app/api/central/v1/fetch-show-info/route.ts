@@ -3444,11 +3444,11 @@ export async function POST(request: NextRequest) {
         const requestedImageProvider = requestBody?.decorImageProvider === 'serper' || requestBody?.decorImageProvider === 'tavily'
           ? requestBody.decorImageProvider : 'web';
         const titlePhrase = '"' + String(decorTitle).replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
-        const apiImageQuery = [...new Set([
-          titlePhrase,
-          ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
-          String(decorSearchContext.manualSearchQuery || ''),
-        ].map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
+        const apiImageQuery = requestedImageProvider === 'web' ? titlePhrase
+          : String(decorSearchContext.manualSearchQuery || '').replace(/\s+/g, ' ').trim().slice(0, 1000) || [...new Set([
+              titlePhrase,
+              ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
+            ].map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
         if (requestedImageProvider === 'web') {
           const googleDecor = await fetchDecorImage(decorTitle, '', {
             ...decorSearchContext,
