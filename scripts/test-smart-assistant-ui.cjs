@@ -36,7 +36,9 @@ assert.ok(decorTextBlock.includes('const freeWebQuery =') && decorTextBlock.incl
   'decor text search uses the exact combined programme phrase and returns up to twelve translated or original source excerpts');
 assert.ok(fetchShowInfo.includes('const decorQueries = [freeWebQuery]') &&
   fetchShowInfo.includes('selectedTextKeywords') &&
-  fetchShowInfo.includes('const freeWebQuery = [...new Set([decorTitle, ...selectedTextKeywords, manualTextQuery]') &&
+  fetchShowInfo.includes('const baseDecorQuery = [quoteSearchPhrase(decorTitle)') &&
+  fetchShowInfo.includes('decorSearchContext.genres') &&
+  fetchShowInfo.includes('const freeWebQuery = [...new Set([baseDecorQuery, ...selectedTextKeywords, manualTextQuery]') &&
   fetchShowInfo.includes('manualTextQuery') &&
   !fetchShowInfo.includes('paidDecorQueries'),
   'web, Serper and Tavily use one exact full programme title plus the selected provider keywords and custom phrase');

@@ -5328,9 +5328,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const buildDecorTextQueryPreview = (provider: DecorSearchProvider) => {
     const name = String(form.name || '').trim();
     if (!name) return '';
+    const genres = [...new Set([...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])]
+      .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
+    const programmeType = [String(form.format || '').trim(), String(form.category || '').trim(), ...genres].filter(Boolean);
     const keywords = [...new Set((decorTextKeywordsByProvider[provider] || []).map(value => String(value || '').trim()).filter(Boolean))].slice(0, 10);
     const customPhrase = String(decorTextQueryByProvider[provider] || '').trim();
-    return [...new Set([name, ...keywords, customPhrase].map(value => String(value || '').trim()).filter(Boolean))].join(' ');
+    return [...new Set(['"' + name.replace(/"/g, ' ').trim() + '"', '"TV show"', 'decor', ...programmeType, ...keywords, customPhrase]
+      .map(value => String(value || '').trim()).filter(Boolean))].join(' ');
   };
   const decorTextQueryPreview = buildDecorTextQueryPreview(decorTextActiveProvider);
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
@@ -6237,8 +6241,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
       const textStatus = provider === 'web'
-        ? (Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحهٔ وب رایگان واکشی شد؛ ' +
-          Number(diagnostics.searchResults || 0).toLocaleString('fa-IR') + ' نتیجه پیدا شد؛ ' +
+        ? ('Bing Web: ' + Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحه؛ جست‌وجوی سایت‌های تخصصی Bing: ' +
+          Number(diagnostics.bingSpecialistPagesFetched || 0).toLocaleString('fa-IR') + ' از ۱ جست‌وجو؛ Google All: ' +
+          Number(diagnostics.googleAllPagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ جست‌وجو؛ ' +
+          Number(diagnostics.displayedSearchResults || 0).toLocaleString('fa-IR') + ' نتیجهٔ نهایی از مجموع ' +
+          Number(diagnostics.searchResults || 0).toLocaleString('fa-IR') + ' نتیجهٔ خام؛ ' +
           Number(diagnostics.fullTextPages || 0).toLocaleString('fa-IR') + ' متن کامل صفحهٔ ناشر استخراج شد' +
           (Number(diagnostics.blockedPages || 0) ? '؛ ' + Number(diagnostics.blockedPages).toLocaleString('fa-IR') + ' صفحه از سمت ناشر قابل واکشی نبود' : '') +
           (Number(diagnostics.insufficientPages || 0) ? '؛ ' + Number(diagnostics.insufficientPages).toLocaleString('fa-IR') + ' صفحه متن کافی نداشت' : '') +
@@ -7374,6 +7381,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showToast={showToast}
           showName={form.name || ''}
           category={form.category || ''}
+          format={form.format || ''}
+          genres={[...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])].join(', ')}
           imdbUrl={form.imdb || ''}
           onMoveToProgramGallery={(imageReference) => {
             const current = form.programImages || [];
@@ -7667,7 +7676,7 @@ function ProgramAIEngineStatus() {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', imdbUrl = '', onMetadata, onMoveToProgramGallery, onDecorSourcesSelected, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', format = '', genres = '', imdbUrl = '', onMetadata, onMoveToProgramGallery, onDecorSourcesSelected, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
@@ -7678,6 +7687,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   showLogoPicker?: boolean;
   showName?: string;
   category?: string;
+  format?: string;
+  genres?: string;
   imdbUrl?: string;
   onMetadata?: (info: Record<string, string>) => void;
   onMoveToProgramGallery?: (imageReference: string) => boolean;
@@ -7698,9 +7709,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const setDecorSearchQuery = (value: string) => setDecorSearchQueryByProvider(current => ({ ...current, [decorImageActiveProvider]: value }));
   const buildDecorImageQueryPreview = (provider: DecorImageProvider) => {
     const title = String(showName || '').trim();
+    if (!title) return '';
     const terms = [...new Set((decorSearchTermsByProvider[provider] || []).map(value => String(value || '').trim()).filter(Boolean))];
+    const programmeType = [String(format || '').trim(), String(category || '').trim(), ...String(genres || '').split(/[,،;؛|\n]+/).map(value => value.trim()).filter(Boolean)].slice(0, 10);
     const customPhrase = String(decorSearchQueryByProvider[provider] || '').trim();
-    return [...new Set([title, ...terms, customPhrase].map(value => String(value || '').trim()).filter(Boolean))].join(' ');
+    return [...new Set(['"' + title.replace(/"/g, ' ').trim() + '"', '"TV show"', 'decor', ...programmeType, ...terms, customPhrase]
+      .map(value => String(value || '').trim()).filter(Boolean))].join(' ');
   };
   const [searchingDecor, setSearchingDecor] = useState(false);
   const [decorImageStatus, setDecorImageStatus] = useState('');
@@ -7709,7 +7723,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; searchSection?: string; candidateType?: 'poster' | 'decor' };
-  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, imageKind === 'decor' ? 70 : 20));
+  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, imageKind === 'decor' ? 20 : 20));
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const autoReviewedCandidates = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -7755,7 +7769,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
     const query = providerQuery;
     setSearchingDecor(true);
-    setDecorImageStatus('در حال جست‌وجوی تصاویر دکور از مسیر ' + (provider === 'web' ? 'وب · Bing Images و صفحات عمومی' : 'پایپ‌لاین تصاویر · ابتدا Tavily، سپس Serper') + '؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider));
+    setDecorImageStatus('در حال جست‌وجوی تصاویر دکور از مسیر ' + (provider === 'web' ? 'وب · Bing Images، Google Images، سایت‌های تخصصی و شبکه‌های اجتماعی عمومی' : 'پایپ‌لاین تصاویر · ابتدا Tavily، سپس Serper') + '؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider));
     setPendingCandidates([]);
     setDecorTextSources([]);
     setSelectedDecorSourceUrls([]);
@@ -7774,11 +7788,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           isDecor: true,
           decorImageProvider: provider,
           showName,
-          imdbUrl,
           decorSearchContext: {
             manualSearchQuery: query,
             searchTerms: providerTerms,
             category,
+            format,
+            genres,
           },
         }),
       });
@@ -7801,7 +7816,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const candidates = Array.isArray(info.decorImages) ? info.decorImages : [];
       const valid = candidates
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
-        .slice(0, 70)
+        .slice(0, 20)
         .map((item: any) => ({
           url: item.url,
           candidateType: item.candidateType === 'poster' ? 'poster' as const : 'decor' as const,
@@ -7819,10 +7834,14 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }));
       const diagnostics = info.decorSearchDiagnostics || {};
       const bingDiagnostics = diagnostics.bingImages || {};
-      const providerLabel = provider === 'web' ? 'وب · Bing Images' : 'پایپ‌لاین Tavily → Serper';
+      const googleDiagnostics = diagnostics.googleImages || {};
+      const providerLabel = provider === 'web' ? 'وب · Bing Images + Google Images + منابع تخصصی و اجتماعی' : 'پایپ‌لاین Tavily → Serper';
       const pagesFetched = Number(provider === 'web' ? bingDiagnostics.pagesFetched || 0 : diagnostics.pagesFetched || 0);
       const pageStatus = provider === 'web'
-        ? pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Bing Images واکشی شد'
+        ? ('Bing Images: ' + pagesFetched.toLocaleString('fa-IR') + ' از ' + Number(bingDiagnostics.pagesRequested || 0).toLocaleString('fa-IR') +
+          ' صفحه؛ Google Images: ' + Number(googleDiagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ' +
+          Number(googleDiagnostics.pagesRequested || 0).toLocaleString('fa-IR') + ' جست‌وجو؛ ' +
+          valid.length.toLocaleString('fa-IR') + ' تصویر نهایی از سقف ۲۰ تصویر')
         : provider === 'pipeline'
           ? Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' نامزد تصویر از پایپ‌لاین API دریافت شد'
           : Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' تصویر از مسیر وب دریافت شد';
@@ -7835,7 +7854,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       }
       setPendingCandidates((previous) => {
         const known = new Set(previous.map((item) => item.url));
-        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 70);
+        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
       });
       const status = pageStatus + '؛ ' + valid.length.toLocaleString('fa-IR') + ' تصویر با ترتیب اصلی نتایج آمادهٔ بررسی است؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider) + (reasons ? '؛ هشدار: ' + reasons : '');
       setDecorImageStatus(status);
