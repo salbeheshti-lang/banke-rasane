@@ -15,7 +15,7 @@ assert.ok(text.includes(`const baseDecorQuery = [quoteSearchPhrase(decorTitle), 
   'the only text query is the exact full title + TV show + decor phrase');
 assert.ok(text.includes('const freeWebQuery = baseDecorQuery') && text.includes('const freeWebQueries = [baseDecorQuery]'),
   'no selected filters, genres, categories, network names, or custom keywords are appended');
-assert.ok(text.includes("const requestedDecorTextProvider = 'web'") && text.includes("provider: 'google-all-free'"),
+assert.ok(text.includes("const requestedDecorTextProvider: string = 'web'") && text.includes("provider: 'google-all-free'"),
   'the free text route is forced to Google All');
 assert.ok(text.includes("https://www.google.com/search?q=") && text.includes("encodeURIComponent(baseDecorQuery)") && text.includes("&num=20&filter=0"),
   'Google All receives the exact query and requests a 20-result window');
