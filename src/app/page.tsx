@@ -6183,15 +6183,22 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // This action is text-only. Image discovery has its own separate button and endpoint.
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
-      const textStatus = textSuggestions.length
-        ? (textSuggestions.length.toLocaleString('fa-IR') + ' منبع پذیرفته‌شده؛ ' + persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
-          (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع با متن اصلی و برچسب ترجمه‌نشده نگه داشته شد' : '') +
-          (Number(diagnostics.notInspectedCandidates || 0) ? '؛ ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') + ' نتیجه هنوز صفحه‌خوانی نشده' : ''))
-        : 'پیشنهاد فارسی پیدا نشد؛ منابع خام: ' + Number(diagnostics.rawCandidates || 0).toLocaleString('fa-IR') +
-          '، ردشده به‌دلیل ارتباط ناکافی: ' + Number(diagnostics.rejectedIrrelevantCandidates || 0).toLocaleString('fa-IR') +
-          '، ترجمه‌نشده: ' + failedTranslationCount.toLocaleString('fa-IR') +
-          (Number(diagnostics.notInspectedCandidates || 0) ? '؛ صفحه‌خوانی‌نشده: ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') : '') +
-          (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
+      const textStatus = provider === 'web'
+        ? (Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحهٔ نتایج وب واکشی شد؛ ' +
+          Number(diagnostics.searchResults || 0).toLocaleString('fa-IR') + ' نتیجه پیدا شد؛ ' +
+          Number(diagnostics.fullTextPages || 0).toLocaleString('fa-IR') + ' متن کامل صفحهٔ ناشر استخراج شد' +
+          (Number(diagnostics.blockedPages || 0) ? '؛ ' + Number(diagnostics.blockedPages).toLocaleString('fa-IR') + ' صفحه از سمت ناشر قابل واکشی نبود' : '') +
+          (Number(diagnostics.insufficientPages || 0) ? '؛ ' + Number(diagnostics.insufficientPages).toLocaleString('fa-IR') + ' صفحه متن کافی نداشت' : '') +
+          (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ خطا: ' + diagnostics.errors.join('، ') : ''))
+        : textSuggestions.length
+          ? (textSuggestions.length.toLocaleString('fa-IR') + ' منبع پذیرفته‌شده؛ ' + persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
+            (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع با متن اصلی و برچسب ترجمه‌نشده نگه داشته شد' : '') +
+            (Number(diagnostics.notInspectedCandidates || 0) ? '؛ ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') + ' نتیجه هنوز صفحه‌خوانی نشده' : ''))
+          : 'پیشنهاد فارسی پیدا نشد؛ منابع خام: ' + Number(diagnostics.rawCandidates || 0).toLocaleString('fa-IR') +
+            '، ردشده به‌دلیل ارتباط ناکافی: ' + Number(diagnostics.rejectedIrrelevantCandidates || 0).toLocaleString('fa-IR') +
+            '، ترجمه‌نشده: ' + failedTranslationCount.toLocaleString('fa-IR') +
+            (Number(diagnostics.notInspectedCandidates || 0) ? '؛ صفحه‌خوانی‌نشده: ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') : '') +
+            (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
       const reviewStatus = reviewCandidates.length ? '؛ ' + reviewCandidates.length.toLocaleString('fa-IR') + ' نتیجه با متن اصلی در بخش نیازمند بررسی قابل مشاهده است' : '';
       const selectedProviderLabel = provider === 'web' ? 'وب رایگان' : provider === 'serper' ? 'Serper' : 'Tavily';
       setDecorTextStatus('مسیر انتخاب‌شده: ' + selectedProviderLabel + '؛ ' + exactQuery + '؛ ' + textStatus + reviewStatus + '؛ تصاویر همان صفحه فقط هنگام افزودن متن به صف بررسی گالری می‌روند.');
