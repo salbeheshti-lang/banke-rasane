@@ -6109,8 +6109,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     // or the programme's main description; narrower decor fields stay sentence-filtered.
     if (field !== 'decorDescription' && field !== 'descriptionFa' && item.translationStatus !== 'untranslated') {
       const pattern = fieldEvidence[field];
-      const sentences = excerpt.split(/(?<=[.!?؟])\\s+|\n+/).map((part) => part.trim()).filter(Boolean);
-      selectedExcerpt = pattern ? sentences.filter((sentence) => pattern.test(sentence)).join('\n') : '';
+      const sentences = excerpt.split(/(?<=[.!?؟])\\s+|\\n+/).map((part) => part.trim()).filter(Boolean);
+      selectedExcerpt = pattern ? sentences.filter((sentence) => pattern.test(sentence)).join('\\n') : '';
       if (!selectedExcerpt) {
         const fieldLabels: Record<string, string> = {
           decorSummary: 'خلاصه دکور', style: 'سبک دکور', layout: 'چیدمان',
@@ -6121,11 +6121,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         return;
       }
     }
-    const block = [item.title, selectedExcerpt, 'منبع: ' + item.url].filter(Boolean).join('\n');
+    const block = [item.title, selectedExcerpt, 'منبع: ' + item.url].filter(Boolean).join('\\n');
     setForm((current) => {
       const existing = String((current as any)[field] || '').trim();
       if (existing.includes(item.url)) return current;
-      return { ...current, [field]: [existing, block].filter(Boolean).join('\n\n') };
+      return { ...current, [field]: [existing, block].filter(Boolean).join('\\n\\n') };
     });
     const pageImages = (Array.isArray(item.decorImages) ? item.decorImages : [])
       .filter((image) => typeof image?.url === 'string' && /^https:\/\//i.test(image.url))
