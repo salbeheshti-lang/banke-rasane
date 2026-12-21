@@ -7174,7 +7174,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             </div> : null}
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
-              {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' || item.translationStatus === 'untranslated' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده و قابل افزودن است.</div> : null}
+              {item.sourceType === 'free-web-bing' ? <div className="text-[11px]" style={{ color: '#a7f3d0' }}>متن اصلی صفحه بدون خلاصه‌سازی و بدون جایگزینی با ترجمه نمایش داده شده است.</div> : item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' || item.translationStatus === 'untranslated' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده و قابل افزودن است.</div> : null}
               <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
