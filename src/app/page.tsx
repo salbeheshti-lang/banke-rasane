@@ -7696,7 +7696,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
     const query = providerQuery;
     setSearchingDecor(true);
-    setDecorImageStatus(provider === 'web' ? 'در حال دریافت دو صفحهٔ اول Bing Images با عبارت برنامه و کلیدواژه‌ها…' : 'در حال جست‌وجوی تصاویر دکور از مسیر ' + (provider === 'serper' ? 'Serper Images' : 'Tavily Images') + '…');
+    setDecorImageStatus('در حال جست‌وجوی تصاویر دکور از مسیر ' + (provider === 'web' ? 'Bing Images · دو صفحهٔ اول' : provider === 'serper' ? 'Serper Images · دو صفحهٔ اول' : 'Tavily Images · بیست نتیجهٔ اول') + '؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider));
     setPendingCandidates([]);
     setDecorTextSources([]);
     setSelectedDecorSourceUrls([]);
@@ -7778,7 +7778,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         const known = new Set(previous.map((item) => item.url));
         return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 70);
       });
-      const status = pageStatus + '؛ ' + valid.length.toLocaleString('fa-IR') + ' تصویر با ترتیب اصلی نتایج آمادهٔ بررسی است' + (reasons ? '؛ هشدار: ' + reasons : '');
+      const status = pageStatus + '؛ ' + valid.length.toLocaleString('fa-IR') + ' تصویر با ترتیب اصلی نتایج آمادهٔ بررسی است؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider) + (reasons ? '؛ هشدار: ' + reasons : '');
       setDecorImageStatus(status);
       showToast(valid.length.toLocaleString('fa-IR') + ' تصویر از مسیر ' + providerLabel + ' دریافت شد.');
     } catch (error) {
