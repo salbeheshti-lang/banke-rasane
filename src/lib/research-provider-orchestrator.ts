@@ -211,7 +211,7 @@ export type TavilyUsageScope = {
  * Read-only Tavily usage endpoint. This endpoint reports the current billing
  * cycle without consuming search credits. Never returns or logs API keys.
  */
-export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; decorImages: TavilyUsageScope; serper: { configured: boolean; today: { general: number; images: number; total: number }; lifetime: { general: number; images: number; total: number }; dailyLimits: null }; localDaily: { general: { used: number; limit: number; remaining: number }; decor: { used: number; limit: number; remaining: number }; decorImages: { used: number; limit: number; remaining: number }; serper: { general: number; images: number; total: number } }; checkedAt: string }> {
+export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; decorImages: TavilyUsageScope; serper: { configured: boolean; today: { general: number; images: number; decor: number; total: number }; lifetime: { general: number; images: number; decor: number; total: number }; dailyLimits: null }; localDaily: { general: { used: number; limit: number; remaining: number }; decor: { used: number; limit: number; remaining: number }; decorImages: { used: number; limit: number; remaining: number }; serper: { general: number; images: number; decor: number; total: number } }; checkedAt: string }> {
   const env = getResearchEnv();
   const generalKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
@@ -258,24 +258,28 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   let dailyDecorImagesUsed = 0;
   let dailySerperUsed = 0;
   let dailySerperImagesUsed = 0;
+  let dailySerperDecorUsed = 0;
+  let lifetimeSerperDecorUsed = 0;
   let lifetimeSerperUsed = 0;
   let lifetimeSerperImagesUsed = 0;
   if (db) {
     try {
       await ensureResearchTables(db);
       const today = new Date().toISOString().slice(0, 10);
-      const result = await db.prepare("SELECT provider, request_count FROM research_provider_usage WHERE usage_day = ? AND provider IN ('tavily', 'tavily_decor', 'tavily_decor_images', 'serper', 'serper_images')").bind(today).all() as { results?: Array<{ provider: string; request_count: number }> };
+      const result = await db.prepare("SELECT provider, request_count FROM research_provider_usage WHERE usage_day = ? AND provider IN ('tavily', 'tavily_decor', 'tavily_decor_images', 'serper', 'serper_images', 'serper_decor')").bind(today).all() as { results?: Array<{ provider: string; request_count: number }> };
       for (const row of result.results || []) {
         if (row.provider === 'tavily') dailyGeneralUsed = Number(row.request_count || 0);
         if (row.provider === 'tavily_decor') dailyDecorUsed = Number(row.request_count || 0);
         if (row.provider === 'tavily_decor_images') dailyDecorImagesUsed = Number(row.request_count || 0);
         if (row.provider === 'serper') dailySerperUsed = Number(row.request_count || 0);
         if (row.provider === 'serper_images') dailySerperImagesUsed = Number(row.request_count || 0);
+        if (row.provider === 'serper_decor') dailySerperDecorUsed = Number(row.request_count || 0);
       }
-      const lifetime = await db.prepare("SELECT provider, COALESCE(SUM(request_count), 0) AS request_count FROM research_provider_usage WHERE provider IN ('serper', 'serper_images') GROUP BY provider").all() as { results?: Array<{ provider: string; request_count: number }> };
+      const lifetime = await db.prepare("SELECT provider, COALESCE(SUM(request_count), 0) AS request_count FROM research_provider_usage WHERE provider IN ('serper', 'serper_images', 'serper_decor') GROUP BY provider").all() as { results?: Array<{ provider: string; request_count: number }> };
       for (const row of lifetime.results || []) {
         if (row.provider === 'serper') lifetimeSerperUsed = Number(row.request_count || 0);
         if (row.provider === 'serper_images') lifetimeSerperImagesUsed = Number(row.request_count || 0);
+        if (row.provider === 'serper_decor') lifetimeSerperDecorUsed = Number(row.request_count || 0);
       }
     } catch { /* monthly provider usage remains available even if local daily stats cannot be read */ }
   }
@@ -287,12 +291,12 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
       general: { used: dailyGeneralUsed, limit: generalLimit, remaining: Math.max(0, generalLimit - dailyGeneralUsed) },
       decor: { used: dailyDecorUsed, limit: decorLimit, remaining: Math.max(0, decorLimit - dailyDecorUsed) },
       decorImages: { used: dailyDecorImagesUsed, limit: PROVIDER_LIMITS.tavily_decor_images, remaining: Math.max(0, PROVIDER_LIMITS.tavily_decor_images - dailyDecorImagesUsed) },
-      serper: { general: dailySerperUsed, images: dailySerperImagesUsed, total: dailySerperUsed + dailySerperImagesUsed },
+      serper: { general: dailySerperUsed, images: dailySerperImagesUsed, decor: dailySerperDecorUsed, total: dailySerperUsed + dailySerperImagesUsed + dailySerperDecorUsed },
     },
     serper: {
       configured: serperConfigured,
-      today: { general: dailySerperUsed, images: dailySerperImagesUsed, total: dailySerperUsed + dailySerperImagesUsed },
-      lifetime: { general: lifetimeSerperUsed, images: lifetimeSerperImagesUsed, total: lifetimeSerperUsed + lifetimeSerperImagesUsed },
+      today: { general: dailySerperUsed, images: dailySerperImagesUsed, decor: dailySerperDecorUsed, total: dailySerperUsed + dailySerperImagesUsed + dailySerperDecorUsed },
+      lifetime: { general: lifetimeSerperUsed, images: lifetimeSerperImagesUsed, decor: lifetimeSerperDecorUsed, total: lifetimeSerperUsed + lifetimeSerperImagesUsed + lifetimeSerperDecorUsed },
       dailyLimits: null,
     },
     checkedAt: new Date().toISOString(),
@@ -385,14 +389,17 @@ export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string | string[],
 ): Promise<ResearchSearchResult> {
-  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean))].slice(0, 4);
+  // Six independent source lanes: specialist set builders, broadcast trade press,
+  // official broadcasters, designer portfolios, broad web search, and image-bank
+  // project/caption pages. Image binaries remain in the separate image pipeline.
+  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\\s+/g, ' ').trim().slice(0, 420)).filter(Boolean))].slice(0, 6);
   const cleanGeneral = queries.join(' || ');
   if (!cleanGeneral) {
     return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
   }
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-text-only-v2::' + cleanGeneral);
+  const cacheKey = await hashQuery('decor-text-six-lanes-serper-tavily-v3::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -403,46 +410,68 @@ export async function searchDecorResearchSources(
   }
 
   const env = getResearchEnv();
-  // The dedicated decor text key is exclusive; never fall back to the image key.
-  const apiKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
-  if (!apiKey) {
-    return {
-      items: [], provider: 'none', cached: false, fallbackUsed: false,
-      quotaBlocked: [], configuredProviders: [], providerErrors: ['TAVILY_DECOR_NOT_CONFIGURED'],
-    };
-  }
-
+  const tavilyKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
+  const serperKey = readKey(env, ['SERPER_API_KEY']);
+  const configuredProviders = [...(serperKey ? ['serper-decor-web'] : []), ...(tavilyKey ? ['tavily-decor'] : [])];
   const quotaBlocked: string[] = [];
   const providerErrors: string[] = [];
-  const jobs: Array<Promise<ResearchSearchItem[]>> = [];
-  for (let index = 0; index < queries.length; index += 1) {
-    const reserved = await reserveDailyCall(db, 'tavily_decor', now);
-    if (reserved) jobs.push(callTavilyDecorText(apiKey, queries[index]));
-    else quotaBlocked.push('tavily_decor_query_' + String(index + 1));
+  const items: ResearchSearchItem[] = [];
+
+  // First pass: Google web results through Serper, one request per source lane.
+  // Serper usage is recorded separately from general web and image requests.
+  if (serperKey) {
+    const webJobs = await Promise.allSettled(queries.map(async (query, index) => {
+      await recordProviderCall(db, 'serper_decor', now);
+      return callSerper(serperKey, query);
+    }));
+    for (let index = 0; index < webJobs.length; index += 1) {
+      const outcome = webJobs[index];
+      if (outcome.status === 'rejected') {
+        const error = outcome.reason;
+        const message = error instanceof Error ? error.message : String(error);
+        providerErrors.push(message.match(/SERPER_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
+        continue;
+      }
+      for (const item of outcome.value.slice(0, 2)) {
+        if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
+      }
+    }
+  } else {
+    providerErrors.push('SERPER_NOT_CONFIGURED');
   }
 
-  const settled = await Promise.allSettled(jobs);
-  const items: ResearchSearchItem[] = [];
-  for (const outcome of settled) {
-    if (outcome.status === 'rejected') {
-      const error = outcome.reason;
-      const message = error instanceof Error ? error.message : String(error);
-      providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
-      continue;
+  // Second pass: Tavily advanced/raw-content search broadens and deepens the
+  // six web lanes. It is independent of the Serper key and has its own D1 cap.
+  if (tavilyKey) {
+    const jobs: Array<Promise<ResearchSearchItem[]>> = [];
+    for (let index = 0; index < queries.length; index += 1) {
+      const reserved = await reserveDailyCall(db, 'tavily_decor', now);
+      if (reserved) jobs.push(callTavilyDecorText(tavilyKey, queries[index]));
+      else quotaBlocked.push('tavily_decor_query_' + String(index + 1));
     }
-    // Keep the highest-priority search lanes represented instead of allowing
-    // one broad query to occupy the entire publisher-page inspection budget.
-    for (const item of outcome.value.slice(0, 3)) {
-      if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
+    const settled = await Promise.allSettled(jobs);
+    for (const outcome of settled) {
+      if (outcome.status === 'rejected') {
+        const error = outcome.reason;
+        const message = error instanceof Error ? error.message : String(error);
+        providerErrors.push(message.match(/TAVILY_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
+        continue;
+      }
+      for (const item of outcome.value.slice(0, 2)) {
+        if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
+      }
     }
+  } else {
+    providerErrors.push('TAVILY_DECOR_NOT_CONFIGURED');
   }
+
   const result: ResearchSearchResult = {
-    items: items.slice(0, 12),
-    provider: items.length ? 'tavily-decor' : 'none',
+    items: items.slice(0, 24),
+    provider: items.length ? (serperKey && tavilyKey ? 'serper+tavily-decor' : serperKey ? 'serper-decor' : 'tavily-decor') : 'none',
     cached: false,
-    fallbackUsed: false,
+    fallbackUsed: Boolean(serperKey && tavilyKey),
     quotaBlocked,
-    configuredProviders: ['tavily-decor'],
+    configuredProviders,
     providerErrors,
   };
   await db.prepare(`INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at)
