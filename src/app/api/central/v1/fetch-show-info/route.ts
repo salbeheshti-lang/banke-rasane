@@ -2914,8 +2914,8 @@ export async function POST(request: NextRequest) {
         }
         return selected.slice(0, 24);
       };
-      const rawPaidCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items : [];
-      const inspectedPaid = await inspectPages(chooseLaneCandidates(rawPaidCandidates));
+      const rawInitialCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items : [];
+      const inspectedPaid = await inspectPages(chooseLaneCandidates(rawInitialCandidates));
       let accepted = inspectedPaid.filter(item => !item.unsafeUrl && isProgrammeSpecificDecorSource(item, titleAliases));
       let review = inspectedPaid.filter(item => item.unsafeUrl || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
         title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
@@ -3020,7 +3020,7 @@ export async function POST(request: NextRequest) {
           seasonLabel: '',
         });
       });
-      const allRaw = [...rawPaidCandidates, ...publicFallbackItems, ...searxFallbackItems];
+      const allRaw = [...rawInitialCandidates, ...publicFallbackItems, ...searxFallbackItems];
       const providerNames = [...new Set(allRaw.map(item => String(item.provider || '')).filter(Boolean))];
       info.decorResearch = {
         sources: translatedSources.slice(0, 12), reviewCandidates,
