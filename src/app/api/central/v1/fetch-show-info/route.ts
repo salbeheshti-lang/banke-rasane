@@ -2863,13 +2863,19 @@ export async function POST(request: NextRequest) {
         console.warn('[fetch-show-info] decor text search unavailable', error instanceof Error ? error.name : 'unknown');
         return null;
       }) : null;
+      const safeCandidateUrl = (value: unknown): string => {
+        try {
+          const url = new URL(String(value || ''));
+          return url.protocol === 'https:' && !isPrivateOrReservedHost(url.hostname) ? url.href : '';
+        } catch { return ''; }
+      };
       const inspectPages = async (items: any[]) => {
         const output: any[] = [];
         for (let offset = 0; offset < items.length; offset += 4) {
           const batch = await Promise.all(items.slice(offset, offset + 4).map(async (item: any) => {
             try {
               const pageUrl = new URL(String(item.url || ''));
-              if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { ...item, pageBlocked: true };
+              if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { ...item, pageBlocked: true, unsafeUrl: true };
               const page = await scrapeGenericPage(pageUrl);
               return { ...item, pageTitle: String(page.title || ''), pageText: [page.description, page.text].filter(Boolean).join(' ').slice(0, 6500), pageBlocked: !!page.blocked };
             } catch { return { ...item, pageBlocked: true }; }
@@ -2890,9 +2896,9 @@ export async function POST(request: NextRequest) {
       };
       const rawPaidCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items : [];
       const inspectedPaid = await inspectPages(chooseLaneCandidates(rawPaidCandidates));
-      let accepted = inspectedPaid.filter(item => isProgrammeSpecificDecorSource(item, titleAliases));
-      let review = inspectedPaid.filter(item => !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
-        title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: String(item.url || ''),
+      let accepted = inspectedPaid.filter(item => !item.unsafeUrl && isProgrammeSpecificDecorSource(item, titleAliases));
+      let review = inspectedPaid.filter(item => item.unsafeUrl || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+        title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
         snippet: String(item.pageText || item.snippet || '').slice(0, 900),
         reason: item.pageBlocked ? 'صفحهٔ ناشر قابل دریافت نبود؛ نتیجه برای بررسی دستی نگه داشته شد.'
           : 'عنوان برنامه یا شواهد مشخص طراحی دکور در صفحهٔ کامل به‌اندازهٔ کافی تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
@@ -2909,10 +2915,10 @@ export async function POST(request: NextRequest) {
         });
         publicFallbackItems = freeResults.map(item => ({ ...item, lane: missingLaneIndexes[Number(item.lane)] ?? Number(item.lane) }));
         const inspectedFree = await inspectPages(chooseLaneCandidates(publicFallbackItems));
-        const freeAccepted = inspectedFree.filter(item => isProgrammeSpecificDecorSource(item, titleAliases));
+        const freeAccepted = inspectedFree.filter(item => !item.unsafeUrl && isProgrammeSpecificDecorSource(item, titleAliases));
         accepted = [...accepted, ...freeAccepted];
-        review = [...review, ...inspectedFree.filter(item => !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
-          title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: String(item.url || ''),
+        review = [...review, ...inspectedFree.filter(item => item.unsafeUrl || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+          title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
           snippet: String(item.pageText || item.snippet || '').slice(0, 900),
           reason: item.pageBlocked ? 'صفحهٔ ناشر از مسیر رایگان قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
             : 'نتیجهٔ جست‌وجوی رایگان با هویت برنامه و شواهد طراحی دکور تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
@@ -2933,10 +2939,10 @@ export async function POST(request: NextRequest) {
             lane: missingAfterFree[Number(item.lane)] ?? Number(item.lane),
           }));
           const inspectedSearx = await inspectPages(chooseLaneCandidates(mappedSearx));
-          const searxAccepted = inspectedSearx.filter(item => isProgrammeSpecificDecorSource(item, titleAliases));
+          const searxAccepted = inspectedSearx.filter(item => !item.unsafeUrl && isProgrammeSpecificDecorSource(item, titleAliases));
           accepted = [...accepted, ...searxAccepted];
-          review = [...review, ...inspectedSearx.filter(item => !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
-            title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: String(item.url || ''),
+          review = [...review, ...inspectedSearx.filter(item => item.unsafeUrl || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+            title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
             snippet: String(item.pageText || item.snippet || '').slice(0, 900),
             reason: item.pageBlocked ? 'صفحهٔ ناشر از نمونهٔ عمومی SearXNG قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
               : 'نتیجهٔ SearXNG پس از بررسی صفحه، شواهد کافی برای تأیید دکور نداشت؛ برای بررسی دستی نگه داشته شد.',
