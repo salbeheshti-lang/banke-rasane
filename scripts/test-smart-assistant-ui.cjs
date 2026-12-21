@@ -18,7 +18,7 @@ assert.ok(page.includes('decorSuggestionTarget') && page.includes('appendDecorSu
   'source suggestions can still be routed into the selected decor field');
 
 const textStart = fetchShowInfo.indexOf("if (mode === 'decorTextOnly')");
-const textEnd = fetchShowInfo.indexOf("const decorQueries = [freeWebQuery]", textStart);
+const textEnd = fetchShowInfo.indexOf("if (mode === 'decorOnly' || mode === 'decorResearch')", textStart);
 const decorTextBlock = fetchShowInfo.slice(textStart, textEnd);
 assert.ok(textStart >= 0 && textEnd > textStart, 'the text-only decor search remains independent from image discovery');
 assert.ok(!decorTextBlock.includes('fetchDecorImage(') && !decorTextBlock.includes('searchDecorImagesWithTavily('),
