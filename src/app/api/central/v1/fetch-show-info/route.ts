@@ -3086,16 +3086,47 @@ export async function POST(request: NextRequest) {
             });
           }
         }
+        const translationFields: Record<string, string> = {};
+        const translationRestorers: Record<string, (value: string) => string> = {};
+        sources.forEach((source, index) => {
+          const key = 'bing_source_' + index;
+          const original = String(source.excerpt || '').slice(0, 2600);
+          const protectedText = protectProgrammeTitle(original, decorTitle);
+          translationFields[key] = protectedText.text;
+          translationRestorers[key] = protectedText.restore;
+        });
+        const translationResult = Object.keys(translationFields).length
+          ? await translateDecorFields(translationFields)
+          : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
+        let translationSkipped = 0;
+        const translatedSources = sources.map((source, index) => {
+          const key = 'bing_source_' + index;
+          const original = String(source.excerpt || '');
+          const translated = String(translationResult.translations[key] || '').trim();
+          const candidate = translated || original;
+          const restored = translationRestorers[key] ? translationRestorers[key](candidate) : candidate;
+          const cleanTranslated = stripCjkText(restored).trim();
+          const persianCount = (cleanTranslated.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+          const latinCount = (cleanTranslated.match(/[A-Za-z]/g) || []).length;
+          const isPersianTranslation = persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25);
+          if (!isPersianTranslation) translationSkipped += 1;
+          return {
+            ...source,
+            excerpt: isPersianTranslation ? cleanTranslated : stripCjkText(original).trim(),
+            translationStatus: isPersianTranslation ? 'translated' : 'untranslated',
+          };
+        });
         info.decorResearch = {
-          sources, reviewCandidates,
+          sources: translatedSources, reviewCandidates,
           diagnostics: {
             ...diagnostics, selectedKeywords: selectedTextKeywords,
             sourceGroups: ['دو صفحهٔ اول Bing Web با نام برنامه و کلیدواژه‌های انتخاب‌شده'],
-            translationEngine: 'not-run-original-text-preserved',
-            translationSkipped: sources.length, rejectedIrrelevantCandidates: 0, notInspectedCandidates: 0,
+            translationEngine: translationResult.engine,
+            translationWarnings: translationResult.warnings,
+            translationSkipped, rejectedIrrelevantCandidates: 0, notInspectedCandidates: 0,
           },
         };
-        info.decorTextSuggestions = sources;
+        info.decorTextSuggestions = translatedSources;
         return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
       }
       const decorQueries = [freeWebQuery];
