@@ -110,8 +110,12 @@ function isProgrammeSpecificDecorSource(
     const tokens = identity.split(' ').filter(token => token.length > 1);
     return tokens.length >= 2 && tokens.filter(token => evidence.includes(token)).length >= Math.max(2, Math.ceil(tokens.length * 0.7));
   });
-  const designEvidence = /(?:set|stage|scenic|production design|studio|interior|backdrop|set dressing|props|lighting|floor plan|visual style|materials|fabrication|build process|installation|budget|construction cost|architecture|screen wall|audience seating|camera layout|scenography|soundstage|studio tour|set tour|stage layout|studio reveal|دکور|طراحی صحنه|استودیو|نورپردازی|چیدمان صحنه|ساخت صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا|فضای استودیو|صحنه برنامه)/i
-    .test(rawEvidence);
+  // Require concrete design/build evidence from the source title or excerpt.
+  // Generic words such as "studio", "stage" or "set" alone often describe the
+  // programme itself and were admitting biographies and episode summaries.
+  const designEvidenceText = String(item.title || '') + ' ' + String(item.snippet || '').slice(0, 4500);
+  const designEvidence = /(?:production design|set design|stage design|scenic design|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|soundstage|backdrop|props|lighting design|lighting rig|floor plan|stage layout|spatial layout|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|scenography|طراحی تولید|طراحی دکور|طراحی صحنه|ساخت دکور|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i
+    .test(designEvidenceText);
   return identityMatch && designEvidence;
 }
 
