@@ -7788,15 +7788,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           label: 'نیازمند بررسی',
         }));
       const diagnostics = info.decorSearchDiagnostics || {};
-      const bingDiagnostics = diagnostics.bingImages || {};
       const googleDiagnostics = diagnostics.googleImages || {};
       const providerLabel = 'Google Images';
       const pageStatus = 'Google Images: ' + Number(googleDiagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' جست‌وجو؛ ' +
-        valid.length.toLocaleString('fa-IR') + ' تصویر نهایی از سقف ۲۰ تصویر'
-        : provider === 'pipeline'
-          ? Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' نامزد تصویر از پایپ‌لاین API دریافت شد'
-          : Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' تصویر از مسیر وب دریافت شد';
-      const reasons = [diagnostics.error || (Array.isArray(bingDiagnostics.errors) ? bingDiagnostics.errors.join(' · ') : '')].filter(Boolean).join(' · ');
+        valid.length.toLocaleString('fa-IR') + ' تصویر نهایی از سقف ۲۰ تصویر';
+      const reasons = [diagnostics.error, ...(Array.isArray(googleDiagnostics.errors) ? googleDiagnostics.errors : [])].filter(Boolean).join(' · ');
       if (!valid.length) {
         const status = pageStatus + '؛ هیچ تصویر قابل‌نمایشی دریافت نشد' + (reasons ? '؛ وضعیت: ' + reasons : '');
         setDecorImageStatus(status);
