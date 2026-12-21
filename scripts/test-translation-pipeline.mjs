@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { translateFieldsWithFallback, translateFieldsWithM2M100 } from '../src/lib/translation-pipeline.ts';
+import { applyTelevisionGlossary } from '../src/lib/translation-fallback.ts';
+
+assert.equal(applyTelevisionGlossary('Running', 'در حال دویدن'), 'در حال پخش', 'standalone TV status Running means currently airing');
 
 const fields = { summary: 'A new way of living', descriptionFa: 'Satirical newscaster Stephen Colbert', category: 'A talk show', mixed: 'برنامه The Talk airs on weekdays' };
 let fallbackCalls = 0;
