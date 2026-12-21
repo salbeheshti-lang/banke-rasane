@@ -5310,7 +5310,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [decorTextLoading, setDecorTextLoading] = useState(false);
-  const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Set Decoration', 'Location Design', 'Interior Design', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Filming Location', 'Architecture'];
   type DecorSearchProvider = 'web' | 'tavily' | 'serper';
   const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Set Decoration', 'Studio Interior', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Stage Design', 'Studio Layout'];
   const defaultDecorTextKeywords = ['Set Decoration'];
@@ -5318,14 +5317,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextKeywordsByProvider, setDecorTextKeywordsByProvider] = useState<Record<DecorSearchProvider, string[]>>({
     web: [], tavily: [...defaultDecorTextKeywords], serper: [...defaultDecorTextKeywords],
   });
-  const [decorTextCustomKeywordByProvider, setDecorTextCustomKeywordByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', tavily: '', serper: '' });
   const [decorTextQueryByProvider, setDecorTextQueryByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', tavily: '', serper: '' });
   const decorTextKeywords = decorTextKeywordsByProvider[decorTextActiveProvider];
-  const decorTextCustomKeyword = decorTextCustomKeywordByProvider[decorTextActiveProvider];
   const setDecorTextKeywords = (update: string[] | ((current: string[]) => string[])) => setDecorTextKeywordsByProvider(current => ({
     ...current, [decorTextActiveProvider]: typeof update === 'function' ? update(current[decorTextActiveProvider]) : update,
   }));
-  const setDecorTextCustomKeyword = (value: string) => setDecorTextCustomKeywordByProvider(current => ({ ...current, [decorTextActiveProvider]: value }));
   const buildDecorTextQueryPreview = (provider: DecorSearchProvider) => {
     const name = String(form.name || '').trim();
     if (!name) return '';
