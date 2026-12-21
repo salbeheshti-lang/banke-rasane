@@ -552,7 +552,11 @@ export async function searchDecorResearchSources(
   }
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-text-six-lanes-serper-tavily-v4::' + cleanGeneral);
+  const env = getResearchEnv();
+  // Free/no-key discovery is the QA default so manual testing cannot spend the
+  // user's Serper or Tavily daily quota. Paid text providers require explicit opt-in.
+  const paidEnabled = String(env.DECOR_TEXT_PAID_SEARCH_ENABLED || '').trim().toLowerCase() === 'true';
+  const cacheKey = await hashQuery('decor-text-six-lanes-v5-' + (paidEnabled ? 'paid' : 'free') + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -562,7 +566,13 @@ export async function searchDecorResearchSources(
     } catch { /* discard malformed cache row */ }
   }
 
-  const env = getResearchEnv();
+  if (!paidEnabled) {
+    return {
+      items: [], provider: 'free-first', cached: false, fallbackUsed: false,
+      quotaBlocked: [], configuredProviders: ['bing-rss', 'duckduckgo-html', 'google-news-rss', 'searxng-public'],
+      providerErrors: [],
+    };
+  }
   const tavilyKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
   const serperKey = readKey(env, ['SERPER_API_KEY']);
   const configuredProviders = [...(serperKey ? ['serper-decor-web'] : []), ...(tavilyKey ? ['tavily-decor'] : [])];
