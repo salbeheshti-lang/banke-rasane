@@ -355,7 +355,7 @@ assert.ok(decorProvider.includes('decor-free-public-search-v1') && decorProvider
 assert.ok(decorProvider.includes("selectedProvider: 'web' | 'serper' | 'tavily' = 'web'") && decorProvider.includes("if (selectedProvider === 'web')") && route.includes('decorTextProvider'), 'web is the default no-key text path and paid providers run only after the user selects their own button');
 
 assert.ok(route.includes("const isPersianTranslation =") && route.includes("translationStatus: isPersianTranslation ? 'translated' : 'untranslated'"), 'relevant decor source text must remain visible when Persian translation is unavailable');
-assert.ok(route.includes("if (!restored || containsCjkText(restored))") && !route.includes("containsCjkText(restored) || persianCount < Math.max(3, Math.ceil(latinCount * 0.6)))"), 'Persian translation quality must not be a gate that discards otherwise relevant decor evidence');
+assert.ok(route.includes('stripCjkText(restoredRaw)') && !route.includes("if (!restored || containsCjkText(restored))"), 'CJK cleanup must never discard the complete English publisher excerpt');
 assert.ok(page.includes("} else {") && page.includes("const selectedInference = inferred[0]"), 'automatic category inference must still choose a best-fit archive category when several source genres match');
 assert.ok(page.includes("/^running$/i.test(rawBroadcastStatus) ? 'در حال پخش' : rawBroadcastStatus"), 'standalone Running catalogue status must be stored as در حال پخش');
 console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
