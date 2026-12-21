@@ -3092,7 +3092,7 @@ export async function POST(request: NextRequest) {
       const decorTitle = String(showName || '').replace(/\s+/g, ' ').trim();
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
-      const requestedDecorTextProvider = 'web';
+      const requestedDecorTextProvider: string = 'web';
       let decorTextProvider: 'web' | 'serper' | 'tavily' = 'web';
       // Decor text search uses exactly one query in Google All. No genres,
       // categories, networks, automatic keywords, or custom phrases are appended.
