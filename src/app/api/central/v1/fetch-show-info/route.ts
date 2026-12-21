@@ -3401,9 +3401,9 @@ export async function POST(request: NextRequest) {
         } else {
           const selectedResults = db
             ? await searchDecorImagesWithTavily(db, imageQuery, imageProvider).catch(error => ({
-                items: [], configured: false, cached: false, error: String(error).slice(0, 120),
+                items: [], configured: false, cached: false, error: String(error).slice(0, 120), pagesRequested: 2, pagesFetched: 0,
               }))
-            : { items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE' };
+            : { items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE', pagesRequested: 2, pagesFetched: 0 };
           const preloaded = (selectedResults.items || []).map((item: any) => ({
             url: item.url, sourceUrl: item.sourceUrl || '', description: item.description || '',
             provider: item.provider || (imageProvider === 'serper' ? 'serper-images' : 'tavily-images'),
