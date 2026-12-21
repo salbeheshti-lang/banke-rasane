@@ -2929,6 +2929,7 @@ export async function POST(request: NextRequest) {
       const missingLaneIndexes = decorQueries.map((_, index) => index).filter(index => !acceptedLanes.has(index));
       let publicFallbackItems: any[] = [];
       let inspectedPublicFallbackCount = 0;
+      let searxFallbackItems: any[] = [];
       let searxngFallbackTriggeredForLanes = 0;
       if (db && missingLaneIndexes.length) {
         const freeResults = await searchPublicDecorFallbackSources(db, missingLaneIndexes.map(index => decorQueries[index])).catch(error => {
@@ -2970,6 +2971,7 @@ export async function POST(request: NextRequest) {
             ...item,
             lane: missingAfterFree[Number(item.lane)] ?? Number(item.lane),
           }));
+          searxFallbackItems = mappedSearx;
           const inspectedSearx = await inspectPages(chooseLaneCandidates(mappedSearx));
           inspectedPublicFallbackCount += inspectedSearx.length;
           const searxAccepted = inspectedSearx.filter(item => !item.unsafeUrl && isProgrammeSpecificDecorSource(item, titleAliases));
@@ -3018,7 +3020,7 @@ export async function POST(request: NextRequest) {
           seasonLabel: '',
         });
       });
-      const allRaw = [...rawPaidCandidates, ...publicFallbackItems];
+      const allRaw = [...rawPaidCandidates, ...publicFallbackItems, ...searxFallbackItems];
       const providerNames = [...new Set(allRaw.map(item => String(item.provider || '')).filter(Boolean))];
       info.decorResearch = {
         sources: translatedSources.slice(0, 12), reviewCandidates,
