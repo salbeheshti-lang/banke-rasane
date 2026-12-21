@@ -5334,7 +5334,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     return ['"' + name.replace(/"/g, '') + '"', keywordGroup, customPhrase ? '"' + customPhrase.replace(/"/g, '') + '"' : ''].filter(Boolean).join(' ');
   };
   const decorTextQueryPreview = buildDecorTextQueryPreview(decorTextActiveProvider);
-  const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string; sourceType?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
+  const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
+  const [translatingDecorSourceUrl, setTranslatingDecorSourceUrl] = useState('');
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; snippet: string; reason: string; status?: string; pageNumber?: number }>>([]);
   const [decorTextStatus, setDecorTextStatus] = useState('');
   const [decorSuggestionTarget, setDecorSuggestionTarget] = useState('decorDescription');
@@ -6147,6 +6148,37 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ? 'متن کامل منبع به توضیحات تفصیلی دکور اضافه شد؛ برای ثبت دائمی، برنامه را ذخیره کنید.'
         : 'فقط جمله‌های مرتبط با فیلد انتخاب‌شده به آن اضافه شدند؛ منبع هم حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.';
     showToast(textAddedMessage + (pageImages.length ? ' ' + pageImages.length.toLocaleString('fa-IR') + ' تصویر همان صفحه نیز به صف پیشنهادهای گالری دکور اضافه شد؛ هر تصویر جداگانه نیازمند تأیید است.' : ''));
+  };
+
+  const translateDecorSuggestion = async (item: { title: string; url: string; excerpt: string; originalExcerpt?: string }) => {
+    const original = String(item.excerpt || '').trim();
+    if (!original || translatingDecorSourceUrl) return;
+    setTranslatingDecorSourceUrl(item.url);
+    try {
+      const route = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
+      const response = await fetchWithSessionRecovery(route, {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ fields: { excerpt: original.slice(0, 5000) } }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      const translated = String(payload?.translations?.excerpt || '').trim();
+      const persianCount = (translated.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+      const latinCount = (translated.match(/[A-Za-z]/g) || []).length;
+      if (!response.ok || persianCount < 3 || persianCount < Math.ceil(latinCount * 0.25) || translated === original) {
+        showToast('ترجمهٔ فارسی در دسترس نبود؛ متن اصلی حفظ شد.');
+        return;
+      }
+      setDecorTextSuggestions(current => current.map(source => source.url === item.url
+        ? { ...source, originalExcerpt: source.originalExcerpt || original, excerpt: translated, translationStatus: 'translated' }
+        : source));
+      showToast('متن این منبع به فارسی ترجمه شد.');
+    } catch {
+      showToast('ترجمه انجام نشد؛ متن اصلی حفظ شد.');
+    } finally {
+      setTranslatingDecorSourceUrl('');
+    }
   };
 
   const handleDecorTextSearch = async (provider: 'web' | 'serper' | 'tavily' = 'web') => {
@@ -7213,6 +7245,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
+                {!['translated', 'already_persian'].includes(String(item.translationStatus || '')) ? <button type="button" disabled={!String(item.excerpt || '').trim() || !!translatingDecorSourceUrl} onClick={() => translateDecorSuggestion(item)} className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed" style={{ background: 'rgba(56,169,177,0.18)', color: '#99f6e4', border: '1px solid rgba(56,169,177,0.32)' }}>{translatingDecorSourceUrl === item.url ? 'در حال ترجمه…' : 'ترجمه به فارسی'}</button> : null}
                 <button type="button" disabled={!String(item.excerpt || '').trim()} onClick={() => appendDecorSuggestionToField(item, decorSuggestionTarget)} className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>{['translated', 'already_persian'].includes(String(item.translationStatus || '')) ? 'افزودن ترجمه به فیلد' : 'افزودن متن اصلی به فیلد'}</button>
               </div>
             </div>)}
