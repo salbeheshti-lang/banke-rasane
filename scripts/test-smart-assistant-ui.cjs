@@ -24,8 +24,16 @@ for (const field of ['decorDescription','decorSummary','style','layout','element
 }
 assert.ok(page.includes('existing.includes(item.url)') && page.includes('const merged = [...current, ...textSuggestions]'),
   'adding is duplicate-safe and repeated searches retain earlier source suggestions');
-assert.ok(page.includes(".slice(0, 12)") && fetchShowInfo.includes('.slice(0, 6)'),
-  'up to twelve suggestions are retained in the editor, sourced from up to six programme-specific Tavily results');
+assert.ok(page.includes(".slice(0, 12)") && fetchShowInfo.includes('.slice(0, 12)'),
+  'up to twelve Persian suggestions are retained in the editor from the four programme-specific Tavily search lanes');
+const decorTextStart = fetchShowInfo.indexOf("if (mode === 'decorTextOnly')");
+const decorTextEnd = fetchShowInfo.indexOf("if (mode === 'decorOnly' || mode === 'decorResearch')", decorTextStart);
+const decorTextBlock = fetchShowInfo.slice(decorTextStart, decorTextEnd);
+assert.ok(decorTextBlock && !decorTextBlock.includes('fetchDecorImage(') && !decorTextBlock.includes('searchDecorImagesWithTavily('),
+  'text-only decor research never launches image discovery or mixes unrelated image candidates into text suggestions');
+assert.ok(decorTextBlock.includes('titleAliases') && decorTextBlock.includes('translationSkipped') &&
+  decorTextBlock.includes('sources: translatedSources.slice(0, 12)'),
+  'decor text matching accepts programme aliases and returns up to twelve verified Persian translations only');
 assert.ok(fetchShowInfo.includes('const decorQueries = [') &&
   fetchShowInfo.includes('"studio set design"') &&
   fetchShowInfo.includes('"studio reveal"') &&
