@@ -3052,7 +3052,7 @@ export async function POST(request: NextRequest) {
         ? [...new Set(rawDecorSearchContext.titleAliases.map((value: unknown) => cleanQuery(String(value || '')).slice(0, 180)).filter((value: string) => value.length >= 2))].slice(0, 5)
         : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
-      manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 1000),
+      manualSearchQuery: String(rawDecorSearchContext.manualSearchQuery || '').replace(/\\s+/g, ' ').trim().slice(0, 1000),
       manualTextQuery: cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420),
       imdbId: String(requestBody?.imdbId || requestBody?.imdbUrl || rawDecorSearchContext.imdbUrl || requestBody?.url || '').match(/\btt\d+\b/i)?.[0]?.toLowerCase() || '',
       searchTerms: Array.isArray(rawDecorSearchContext.searchTerms)
