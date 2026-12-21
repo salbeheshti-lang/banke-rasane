@@ -100,11 +100,11 @@ function isTavilyFallbackWorthy(code: string): boolean {
   return status === 402 || status >= 500;
 }
 
-async function callSerper(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
+async function callSerper(apiKey: string, query: string, page = 1): Promise<ResearchSearchItem[]> {
   const response = await fetch('https://google.serper.dev/search', {
     method: 'POST',
     headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ q: query, num: 10 }),
+    body: JSON.stringify({ q: query, num: 10, page: Math.max(1, Math.min(2, page)) }),
     signal: AbortSignal.timeout(10000), cache: 'no-store',
   });
   if (!response.ok) throw new Error('SERPER_HTTP_' + response.status);
@@ -592,7 +592,7 @@ export async function searchDecorResearchSources(
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const env = getResearchEnv();
-  const cacheKey = await hashQuery('decor-text-six-lanes-v6-' + selectedProvider + '::' + cleanGeneral);
+  const cacheKey = await hashQuery('decor-text-selected-keywords-v7-' + selectedProvider + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -621,20 +621,34 @@ export async function searchDecorResearchSources(
   if (isSerper) {
     if (!serperKey) providerErrors.push('SERPER_NOT_CONFIGURED');
     else {
-      const jobs = await Promise.allSettled(queries.map(async query => {
+      const jobs = await Promise.allSettled(queries.map(async (query, index) => {
         await recordProviderCall(db, 'serper_decor', now);
-        return callSerper(serperKey, query);
+        const firstPage = await callSerper(serperKey, query, 1);
+        let combined = [...firstPage];
+        // Serper supports page-based pagination. Fetch page two only when page
+        // one is full; other providers keep their own native result limits.
+        if (firstPage.length >= 10) {
+          try {
+            await recordProviderCall(db, 'serper_decor', now);
+            const secondPage = await callSerper(serperKey, query, 2);
+            const seen = new Set(combined.map(item => item.url));
+            combined.push(...secondPage.filter(item => !seen.has(item.url)));
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            providerErrors.push(message.match(/SERPER_HTTP_\d+/)?.[0] || 'SERPER_PAGE_2_FAILED');
+          }
+        }
+        return { index, items: combined };
       }));
-      for (let index = 0; index < jobs.length; index += 1) {
-        const outcome = jobs[index];
+      for (const outcome of jobs) {
         if (outcome.status === 'rejected') {
           const error = outcome.reason;
           const message = error instanceof Error ? error.message : String(error);
           providerErrors.push(message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
           continue;
         }
-        for (const item of outcome.value.slice(0, 4)) {
-          if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push({ ...item, lane: index });
+        for (const item of outcome.value.items) {
+          if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push({ ...item, lane: outcome.value.index });
         }
       }
     }
