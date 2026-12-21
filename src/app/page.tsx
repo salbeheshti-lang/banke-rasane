@@ -7757,7 +7757,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
     const query = providerQuery;
     setSearchingDecor(true);
-    setDecorImageStatus('در حال جست‌وجوی تصاویر دکور از مسیر ' + (provider === 'web' ? 'وب · Bing Images و صفحات عمومی' : 'پایپ‌لاین تصاویر · ابتدا Tavily، سپس Serper') + '؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider));
+    setDecorImageStatus('در حال جست‌وجوی تصاویر دکور از مسیر ' + (provider === 'web' ? 'وب · Bing Images، Google Images، سایت‌های تخصصی و شبکه‌های اجتماعی عمومی' : 'پایپ‌لاین تصاویر · ابتدا Tavily، سپس Serper') + '؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider));
     setPendingCandidates([]);
     setDecorTextSources([]);
     setSelectedDecorSourceUrls([]);
@@ -7821,10 +7821,14 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }));
       const diagnostics = info.decorSearchDiagnostics || {};
       const bingDiagnostics = diagnostics.bingImages || {};
-      const providerLabel = provider === 'web' ? 'وب · Bing Images' : 'پایپ‌لاین Tavily → Serper';
+      const googleDiagnostics = diagnostics.googleImages || {};
+      const providerLabel = provider === 'web' ? 'وب · Bing Images + Google Images + منابع تخصصی و اجتماعی' : 'پایپ‌لاین Tavily → Serper';
       const pagesFetched = Number(provider === 'web' ? bingDiagnostics.pagesFetched || 0 : diagnostics.pagesFetched || 0);
       const pageStatus = provider === 'web'
-        ? pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Bing Images واکشی شد'
+        ? ('Bing Images: ' + pagesFetched.toLocaleString('fa-IR') + ' از ' + Number(bingDiagnostics.pagesRequested || 0).toLocaleString('fa-IR') +
+          ' صفحه؛ Google Images: ' + Number(googleDiagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ' +
+          Number(googleDiagnostics.pagesRequested || 0).toLocaleString('fa-IR') + ' جست‌وجو؛ ' +
+          valid.length.toLocaleString('fa-IR') + ' تصویر نهایی از سقف ۲۰ تصویر')
         : provider === 'pipeline'
           ? Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' نامزد تصویر از پایپ‌لاین API دریافت شد'
           : Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' تصویر از مسیر وب دریافت شد';
