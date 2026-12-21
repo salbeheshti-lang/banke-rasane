@@ -3098,7 +3098,7 @@ export async function POST(request: NextRequest) {
       // Decor text search uses exactly one query in Google All. No genres,
       // categories, networks, automatic keywords, or custom phrases are appended.
       const selectedTextKeywords: string[] = [];
-      const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '"';
+      const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '"';
       const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ');
       const freeWebQuery = baseDecorQuery;
       const freeWebQueries = [baseDecorQuery];
@@ -3631,7 +3631,7 @@ export async function POST(request: NextRequest) {
         // Image provider is explicit: web, Serper Images, or Tavily Images. No cross-provider fallback.
         const requestedImageProvider = 'web';
         const imageProvider: 'web' | 'serper' | 'tavily' | 'pipeline' = requestedImageProvider;
-        const imageBaseQuery = '"' + String(decorTitle).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
+        const imageBaseQuery = '"' + String(decorTitle).replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
         const imageQuery = imageBaseQuery;
         if (imageProvider === 'web') {
           // Free-web image discovery uses Google Images only with the exact base query.
