@@ -2932,6 +2932,7 @@ export async function POST(request: NextRequest) {
       let inspectedPublicFallbackCount = 0;
       let searxFallbackItems: any[] = [];
       let searxngFallbackTriggeredForLanes = 0;
+      const freeSearchDiagnostics: string[] = [];
       if (db && missingLaneIndexes.length) {
         const freeResults = await searchPublicDecorFallbackSources(db, missingLaneIndexes.map(index => decorQueries[index])).catch(error => {
           console.warn('[fetch-show-info] free decor fallback unavailable', error instanceof Error ? error.name : 'unknown');
@@ -2973,6 +2974,7 @@ export async function POST(request: NextRequest) {
             lane: missingAfterFree[Number(item.lane)] ?? Number(item.lane),
           }));
           searxFallbackItems = mappedSearx;
+          if (!searxFallbackItems.length) freeSearchDiagnostics.push('SEARXNG_NO_RESULTS_OR_UNAVAILABLE');
           const inspectedSearx = await inspectPages(chooseLaneCandidates(mappedSearx));
           inspectedPublicFallbackCount += inspectedSearx.length;
           const searxAccepted = inspectedSearx.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
@@ -3027,11 +3029,12 @@ export async function POST(request: NextRequest) {
         sources: translatedSources.slice(0, 12), reviewCandidates,
         diagnostics: {
           provider: providerNames.join('+') || 'none',
-          configured: providerSearch?.configuredProviders || [], errors: providerSearch?.providerErrors || [],
+          configured: providerSearch?.configuredProviders || [], errors: [...(providerSearch?.providerErrors || []), ...freeSearchDiagnostics],
           rawCandidates: allRaw.length,
           serperCandidates: allRaw.filter(item => item.provider === 'serper').length,
           tavilyCandidates: allRaw.filter(item => item.provider === 'tavily').length,
           freeWebCandidates: publicFallbackItems.length,
+          searxngCandidates: searxFallbackItems.length,
           candidates: sourceItems.length, accepted: sourceItems.length, needsReview: reviewCandidates.length,
           translationSkipped,
           inspectedCandidates: inspectedPaid.length + inspectedPublicFallbackCount,
