@@ -52,8 +52,8 @@ assert.ok(image.includes('isPrivateOrReservedHost(image.hostname)') && image.inc
 assert.ok(route.includes("https://www.google.com/search?tbm=isch&q="),
   'the only image-search endpoint in the manual path is Google Images');
 
-assert.ok(page.includes('return name ? \'\"\' + name.replace') &&
-  page.includes('return title ? \'\"\' + title.replace'),
+assert.ok(page.includes(`return name ? '"' + name.replace`) &&
+  page.includes(`return title ? '"' + title.replace`),
   'both UI previews show the same short exact query');
 assert.ok(page.includes('جست‌وجو در Google All') && page.includes('جست‌وجو در Google Images'),
   'the UI exposes Google All text search and Google Images image search');
