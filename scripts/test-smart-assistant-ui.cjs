@@ -36,14 +36,14 @@ assert.ok(decorTextBlock.includes('titleAliases') && decorTextBlock.includes('tr
   'decor text matching accepts programme aliases and returns up to twelve verified Persian translations only');
 const decorQueryStart = fetchShowInfo.indexOf('const decorQueries = [');
 const decorQueryEnd = fetchShowInfo.indexOf('const providerSearch', decorQueryStart);
-const decorQueryCount = fetchShowInfo.slice(decorQueryStart, decorQueryEnd).split('\\n        [').length - 1;
+const decorQueryCount = fetchShowInfo.slice(decorQueryStart, decorQueryEnd).split('\n        [').length - 1;
 assert.ok(fetchShowInfo.includes('const decorQueries = [') &&
   fetchShowInfo.includes('site:newscaststudio.com') &&
   fetchShowInfo.includes('site:tvtechnology.com') &&
   fetchShowInfo.includes('France Télévisions') &&
   fetchShowInfo.includes('Fenhagen Design') &&
   fetchShowInfo.includes('site:behance.net') &&
-  (fetchShowInfo.slice(fetchShowInfo.indexOf('const decorQueries = ['), fetchShowInfo.indexOf('const providerSearch', fetchShowInfo.indexOf('const decorQueries = ['))).match(/\\n        \\[/g) || []).length === 6,
+  decorQueryCount === 6,
   'six source lanes cover specialist firms, broadcast publications, official networks, designer portfolios, broad web and image-bank project metadata');
 assert.ok(fetchShowInfo.includes('mode === \'decorTextOnly\'') && fetchShowInfo.includes('translateDecorFields') &&
   fetchShowInfo.includes('info.decorTextSuggestions = info.decorResearch.sources'),
