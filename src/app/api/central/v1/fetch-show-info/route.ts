@@ -1443,9 +1443,18 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     let bingPagesFetched = 0;
     let bingCardsRead = 0;
     const bingErrors: string[] = [];
-    for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
+    const exactBingImageQueries = exactBingManualMode
+      ? [...new Set([
+          effectiveManualSearchQuery,
+          '"' + queryVariants[0] + '" television studio set design',
+          '"' + queryVariants[0] + '" behind the scenes studio interior lighting stage',
+        ])].slice(0, 3)
+      : [effectiveManualSearchQuery];
+    for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length; imageQueryIndex += 1) {
+      const bingImageQuery = exactBingImageQueries[imageQueryIndex];
+      for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
       try {
-        const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(effectiveManualSearchQuery) + '&form=HDRSC3&first=' + first;
+        const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(bingImageQuery) + '&form=HDRSC3&first=' + first;
         const response = await fetchRetry(endpoint, {
           headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
           signal: AbortSignal.timeout(10000),
@@ -1492,11 +1501,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           if (candidates.length >= maxCandidates) break;
         }
       } catch (error) {
-        bingErrors.push('BING_IMAGES_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
+        bingErrors.push('BING_IMAGES_QUERY_' + (imageQueryIndex + 1) + '_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
+      }
       }
     }
     const bingDiagnostics = {
-      provider: 'bing-images', query: effectiveManualSearchQuery, pagesRequested: 2,
+      provider: 'bing-images', query: effectiveManualSearchQuery, queries: exactBingImageQueries,
+      pagesPerQuery: 2, pagesRequested: exactBingImageQueries.length * 2,
       pagesFetched: bingPagesFetched, imageCardsRead: bingCardsRead,
       candidates: candidates.length, errors: bingErrors,
     };
@@ -2995,21 +3006,32 @@ export async function POST(request: NextRequest) {
       ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
       const programmeIdentity = '"' + decorTitle.replace(/"/g, '') + '"';
       const selectedTextKeywords: string[] = decorSearchContext.textKeywords.map(value => String(value || '')).slice(0, 10);
-      // Every provider receives one exact programme query assembled from the
-      // full title, only the selected keywords for that provider, and its own
-      // optional query suffix. No generic keyword or cross-provider query plan.
       const manualTextQuery = cleanQuery(String(decorSearchContext.manualTextQuery || '')).slice(0, 420);
       const exactKeywordGroup = selectedTextKeywords.length
         ? '(' + selectedTextKeywords.map((keyword: string) => '"' + keyword.replace(/"/g, '') + '"').join(' OR ') + ')'
         : '';
       const exactManualTextPhrase = manualTextQuery ? '"' + manualTextQuery.replace(/"/g, '') + '"' : '';
-      const freeWebQuery = [programmeIdentity, exactKeywordGroup, exactManualTextPhrase].filter(Boolean).join(' ').slice(0, 1000);
+      // Keep the full programme title mandatory in every lane, but do not make
+      // every selected phrase mandatory in the same query. Separate broad and
+      // focused lanes prevent Bing's AND semantics from suppressing relevant pages.
+      const programmeMetadataTerms = cleanQuery([
+        decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
+        decorSearchContext.network, decorSearchContext.country, decorSearchContext.year,
+        ...(Array.isArray(decorSearchContext.topics) ? decorSearchContext.topics.slice(0, 5) : []),
+      ].filter(Boolean).join(' ')).slice(0, 220);
+      const freeWebQueries = [...new Set([
+        programmeIdentity,
+        [programmeIdentity, exactKeywordGroup, exactManualTextPhrase].filter(Boolean).join(' '),
+        [programmeIdentity, programmeMetadataTerms, 'studio OR set OR production design OR behind the scenes'].filter(Boolean).join(' '),
+      ].map(value => value.trim()).filter(Boolean))].slice(0, 3).map(value => value.slice(0, 1000));
+      const freeWebQuery = freeWebQueries[1] || programmeIdentity;
       if (decorTextProvider === 'web') {
         // Primary path: exactly two Bing Web pages. Public no-key indexes are
         // recovery paths only; no Tavily/Serper key is touched by this route.
         const query = freeWebQuery.slice(0, 1000);
         const diagnostics: any = {
-          provider: 'bing-web-free', query, pagesRequested: 2, pagesFetched: 0,
+          provider: 'bing-web-free', query, queries: freeWebQueries, pagesPerQuery: 2,
+          pagesRequested: freeWebQueries.length * 2, pagesFetched: 0,
           rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0,
           publicFallbackResults: 0, searxngFallbackResults: 0,
           rejectedIrrelevantCandidates: 0, publisherPagesRead: 0, fullTextPages: 0,
@@ -3047,44 +3069,46 @@ export async function POST(request: NextRequest) {
           });
           diagnostics.rawSearchResults += 1;
         };
-        for (const pageNumber of [1, 2]) {
-          const first = pageNumber === 1 ? 1 : 11;
-          try {
-            const endpoint = 'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&count=10&first=' + first;
-            const response = await fetchRetry(endpoint, {
-              headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
-              signal: AbortSignal.timeout(10000),
-            }, 1);
-            if (!response) { diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_UNAVAILABLE'); continue; }
-            diagnostics.pagesFetched += 1;
-            const html = (await response.text()).slice(0, 2500000);
-            // Do not depend on the b_algo <li> wrapper: Bing changes that wrapper
-            // more often than its result heading/link structure.
-            const anchors = [...html.matchAll(/<h2\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
-            diagnostics.bingHtmlAnchors += anchors.length;
-            for (const anchor of anchors) {
-              const href = anchor[1].match(/\bhref=[\"']([^\"']+)[\"']/i)?.[1] || '';
-              const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-              const after = html.slice((anchor.index || 0) + anchor[0].length, (anchor.index || 0) + anchor[0].length + 2600);
-              const snippetMarkup = after.match(/<(?:p|div)\b[^>]*class=[\"'][^\"']*(?:b_caption|b_snippet|b_lineclamp|snippet)[^\"']*[\"'][^>]*>([\s\S]*?)<\/(?:p|div)>/i)?.[1]
-                || after.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '';
-              const snippet = decodeHtml(snippetMarkup.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-              addSearchResult({ title, url: decodeHtml(href), snippet, pageNumber });
+        for (let queryIndex = 0; queryIndex < freeWebQueries.length; queryIndex += 1) {
+          const laneQuery = freeWebQueries[queryIndex];
+          for (const pageNumber of [1, 2]) {
+            const first = pageNumber === 1 ? 1 : 11;
+            try {
+              const endpoint = 'https://www.bing.com/search?q=' + encodeURIComponent(laneQuery) + '&count=10&first=' + first;
+              const response = await fetchRetry(endpoint, {
+                headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+                signal: AbortSignal.timeout(10000),
+              }, 1);
+              if (!response) { diagnostics.errors.push('BING_WEB_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_UNAVAILABLE'); continue; }
+              diagnostics.pagesFetched += 1;
+              const html = (await response.text()).slice(0, 2500000);
+              const anchors = [...html.matchAll(/<h2\\b[^>]*>\\s*<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)];
+              diagnostics.bingHtmlAnchors += anchors.length;
+              for (const anchor of anchors) {
+                const href = anchor[1].match(/\\bhref=[\\\"']([^\\\"']+)[\\\"']/i)?.[1] || '';
+                const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+                const after = html.slice((anchor.index || 0) + anchor[0].length, (anchor.index || 0) + anchor[0].length + 2600);
+                const snippetMarkup = after.match(/<(?:p|div)\\b[^>]*class=[\\\"'][^\\\"']*(?:b_caption|b_snippet|b_lineclamp|snippet)[^\\\"']*[\\\"'][^>]*>([\\s\\S]*?)<\\/(?:p|div)>/i)?.[1]
+                  || after.match(/<p\\b[^>]*>([\\s\\S]*?)<\\/p>/i)?.[1] || '';
+                const snippet = decodeHtml(snippetMarkup.replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+                addSearchResult({ title, url: decodeHtml(href), snippet, pageNumber: (queryIndex * 2) + pageNumber });
+              }
+              if (!anchors.length) diagnostics.errors.push('BING_WEB_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_NO_RESULT_HEADINGS');
+            } catch (error) {
+              diagnostics.errors.push('BING_WEB_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
             }
-            if (!anchors.length) diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_NO_RESULT_HEADINGS');
-          } catch (error) {
-            diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
           }
         }
 
         // If Bing's HTML parser or its exact-title snippets yield too few
         // candidates, recover through independent public indexes. Social queries
         // explicitly target public/indexed Instagram and Facebook pages.
-        const fallbackQueries = [
-          query,
-          query + ' site:instagram.com',
-          query + ' site:facebook.com',
-        ].map(value => value.slice(0, 1000));
+        const fallbackQueries = [...new Set([
+          programmeIdentity,
+          programmeIdentity + ' site:instagram.com',
+          programmeIdentity + ' site:facebook.com',
+          ...freeWebQueries.slice(1),
+        ])].map(value => value.slice(0, 1000));
         if (results.length < 6 && db) {
           const fallback = await searchPublicDecorFallbackSources(db, fallbackQueries).catch(error => {
             diagnostics.errors.push('BING_PUBLIC_FALLBACK_FAILED');
