@@ -869,7 +869,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       // from image metadata; do not reject a candidate on sparse metadata alone.
       if (sourceUrl && (!matchesProgrammeTitle(evidence) || !decorContextPattern.test(evidence)) && inspectedImageSourcePages < 12) {
         inspectedImageSourcePages += 1;
-        const sourcePage = await scrapeGenericPage(sourceUrl);
+        const sourcePage = await scrapeGenericPage(sourceUrl, 6000, 0);
         if (!sourcePage.blocked) pageEvidence = [sourcePage.title, sourcePage.description, sourcePage.text].filter(Boolean).join(' ');
       }
       const verifiedEvidence = evidence + ' ' + pageEvidence;
