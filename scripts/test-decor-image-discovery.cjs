@@ -12,7 +12,7 @@ const attributionMigration = readFileSync('migrations/0015_media_attributions.sq
 const decorProvider = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
 const decorProviderBlock = decorProvider.slice(decorProvider.indexOf('export async function searchDecorResearchSources('));
 const decorImageProviderBlock = decorProvider.slice(decorProvider.indexOf('export async function searchDecorImagesWithTavily('), decorProvider.indexOf('function isAllowedDecorTextSource('));
-assert.match(decorProviderBlock, /const tavilyKey = readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor text search must use only TAVILY_DECOR_API_KEY');
+assert.match(decorProviderBlock, /const tavilyKey = !isSerper \? readKey\(env, \['TAVILY_DECOR_API_KEY'\]\) : ''/, 'the Tavily text key is read only when the Tavily button is selected');
 assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY|TAVILY_DECOR_TEXT_API_KEY|TAVILY_DECOR_IMAGE_API_KEY/, 'decor text search must never fall back to the image or general keys');
 assert.ok(decorProviderBlock.includes("readKey(env, ['SERPER_API_KEY'])") && decorProviderBlock.includes("recordProviderCall(db, 'serper_decor'") && decorProviderBlock.includes('callSerper(serperKey, query)'), 'Serper web search must run as the first six-lane provider and record decor-specific usage separately');
 assert.ok(decorImageProviderBlock.includes("readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY'])") && decorImageProviderBlock.includes("readKey(env, ['SERPER_API_KEY'])"), 'decor image search must select only the dedicated Tavily image key or the shared Serper key');
