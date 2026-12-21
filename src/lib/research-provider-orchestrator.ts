@@ -512,9 +512,9 @@ async function callGoogleDecorWeb(query: string, lane: number): Promise<Research
   const seen = new Set<string>();
   // Google result anchors wrap an h3 and a short result block. Parse the
   // destination from the anchor, then let the caller read the publisher page.
-  for (const match of html.matchAll(/<a\\b([^>]*href=["']([^"']+)["'][^>]*)>([\\s\\S]{0,12000}?)<\\/a>/gi)) {
+  for (const match of html.matchAll(/<a\b([^>]*href=["']([^"']+)["'][^>]*)>([\s\S]{0,12000}?)<\/a>/gi)) {
     const block = match[3] || '';
-    const heading = block.match(/<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>/i)?.[1] || '';
+    const heading = block.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i)?.[1] || '';
     if (!heading) continue;
     const title = decodeSearchText(heading).slice(0, 300);
     const rawHref = decodeSearchText(match[2] || '');
@@ -525,14 +525,14 @@ async function callGoogleDecorWeb(query: string, lane: number): Promise<Research
         destination = parsed.searchParams.get('q') || parsed.searchParams.get('url') || '';
       }
       const url = new URL(destination);
-      if (url.protocol !== 'https:' || /(^|\\.)google\\.com$/i.test(url.hostname) || !isAllowedDecorTextSource(url.href) || seen.has(url.href)) continue;
+      if (url.protocol !== 'https:' || /(^|\.)google\.com$/i.test(url.hostname) || !isAllowedDecorTextSource(url.href) || seen.has(url.href)) continue;
       seen.add(url.href);
-      const snippet = decodeSearchText(block.replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ').replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ')).slice(0, 4500);
+      const snippet = decodeSearchText(block.replace(/<script\b[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ')).slice(0, 4500);
       output.push({ title, url: url.href, snippet, provider: 'google-web', lane });
       if (output.length >= 10) break;
     } catch { /* skip Google controls, malformed URLs and non-result links */ }
   }
-  if (!output.length && /unusual traffic|before you continue|consent\\.google|recaptcha/i.test(html)) throw new Error('GOOGLE_WEB_BLOCKED');
+  if (!output.length && /unusual traffic|before you continue|consent\.google|recaptcha/i.test(html)) throw new Error('GOOGLE_WEB_BLOCKED');
   return output;
 }
 
