@@ -3285,7 +3285,7 @@ export async function POST(request: NextRequest) {
       let searxFallbackItems: any[] = [];
       let searxngFallbackTriggeredForLanes = 0;
       const freeSearchDiagnostics: string[] = [];
-      if (db && decorTextProvider === 'web' && missingLaneIndexes.length) {
+      if (db && requestedDecorTextProvider === 'web' && missingLaneIndexes.length) {
         const freeResults = await searchPublicDecorFallbackSources(db, missingLaneIndexes.map(index => decorQueries[index])).catch(error => {
           console.warn('[fetch-show-info] free decor fallback unavailable', error instanceof Error ? error.name : 'unknown');
           return [];
