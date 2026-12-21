@@ -57,7 +57,7 @@ assert.match(page, /defaultDecorTerms = \['television studio'/, 'decor image que
 assert.ok(route.includes("'television studio set design'") && !route.includes("manualSearchQuery + ' دکور'"), 'decor image queries must not append a Persian keyword');
 assert.ok(route.includes('api.openverse.org/v1/images'), 'image discovery has an independent no-key image-index fallback');
 assert.ok(route.includes('let translationSkipped = 0;') && route.includes('const persianCount = (restored.match(') && route.includes('const latinCount = (restored.match(') && route.includes('persianCount >= Math.ceil(latinCount * 0.25)') && route.includes('stripCjkText(restoredRaw)') && !route.includes('if (!restored || containsCjkText(restored))') && route.includes('translationStatus: isPersianTranslation ? \'translated\' : \'untranslated\''), 'decor text suggestions preserve English originals, strip only CJK characters, and mark translation status accurately');
-assert.ok(page.includes('textSuggestions.filter') && page.includes('untranslated') && page.includes('متن اصلی منبع نمایش داده شده است'), 'the editor displays original source text and clearly marks it when translation fails');
+assert.ok(page.includes('textSuggestions.filter') && page.includes('untranslated') && page.includes('متن اصلی منبع نمایش داده شده و قابل افزودن است.'), 'the editor displays original source text and clearly marks it when translation fails');
 assert.ok(route.includes('translateDecorFields(translationFields)') && !route.includes('translateFieldsWithM2M100') && route.includes('translationEngine: translationResult.engine'), 'Tavily source excerpts share the free Google translation pipeline');
 assert.ok(route.includes('isProgrammeSpecificDecorSource(item, titleAliases)') && !route.includes('isProgrammeSpecificDecorSource(item, titleAliases, imdbId)') && route.includes('serperCandidates:') && route.includes('tavilyCandidates:') && route.includes('rejectedIrrelevantCandidates') && route.includes('sources: translatedSources.slice(0, 12)'), 'decor text matches title aliases without IMDb IDs and returns up to twelve relevant Persian sources');
 const decorTextRouteStart = route.indexOf("if (mode === 'decorTextOnly')");
@@ -92,7 +92,7 @@ assert.ok(page.includes('categoryRules') && route.includes('applyProgramStructur
 
 
 assert.ok(page.includes("disabled={!String(item.excerpt || '').trim()}") && page.includes('افزودن متن اصلی به فیلد'), 'untranslated English source excerpts must remain addable');
-assert.ok(page.includes('(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0)') && page.includes('افزودن متن اصلی به فیلد'), 'review-only results must render even when no accepted translated result exists');
+assert.ok(page.includes('(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus)') && page.includes('افزودن متن اصلی به فیلد'), 'review-only results must render even when no accepted translated result exists');
 assert.ok(page.includes("searchDecorImages('web')") && page.includes("searchDecorImages('serper')") && page.includes("searchDecorImages('tavily')"), 'decor image UI exposes three independent provider buttons');
 assert.ok(route.includes("requestBody?.decorImageProvider === 'serper'") && route.includes("requestBody?.decorImageProvider === 'tavily'"), 'the API routes the image request according to the clicked provider only');
 
