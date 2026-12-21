@@ -5312,7 +5312,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextLoading, setDecorTextLoading] = useState(false);
   const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Set Decoration', 'Location Design', 'Interior Design', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Filming Location', 'Architecture'];
   type DecorSearchProvider = 'web' | 'pipeline';
-  const defaultDecorTextKeywords = ['Set Design', 'Production Design', 'Set Decoration', 'Behind the Scenes'];
+  const defaultDecorTextKeywords = ['Set Decoration'];
   const [decorTextActiveProvider, setDecorTextActiveProvider] = useState<DecorSearchProvider>('web');
   const [decorTextKeywordsByProvider, setDecorTextKeywordsByProvider] = useState<Record<DecorSearchProvider, string[]>>({
     web: [...defaultDecorTextKeywords], pipeline: [...defaultDecorTextKeywords],
@@ -7686,7 +7686,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   allowInternalArchiveApproval?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
-  const defaultDecorTerms = ['set design', 'production design', 'studio interior', 'stage design'];
+  const defaultDecorTerms = ['set decoration'];
   type DecorImageProvider = 'web' | 'pipeline';
   const [decorImageActiveProvider, setDecorImageActiveProvider] = useState<DecorImageProvider>('web');
   const [decorSearchTermsByProvider, setDecorSearchTermsByProvider] = useState<Record<DecorImageProvider, string[]>>({
