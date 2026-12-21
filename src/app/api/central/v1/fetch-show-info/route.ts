@@ -1353,7 +1353,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     try {
       const imageUrl = new URL(String(raw?.url || ''));
       const rawSourceUrl = String(raw?.sourceUrl || '').trim();
-      const sourceUrl = rawSourceUrl ? new URL(rawSourceUrl) : null;
+      const sourceUrlCandidate = rawSourceUrl ? new URL(rawSourceUrl) : null;
+      const sourceUrl = sourceUrlCandidate && sourceUrlCandidate.href !== imageUrl.href && !/\\.(?:jpe?g|png|webp|gif|avif)(?:$|\\?)/i.test(sourceUrlCandidate.pathname) ? sourceUrlCandidate : null;
       const description = String(raw?.description || '').slice(0, 1200);
       if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname) ||
           (sourceUrl && (sourceUrl.protocol !== 'https:' || isPrivateOrReservedHost(sourceUrl.hostname)))) continue;
