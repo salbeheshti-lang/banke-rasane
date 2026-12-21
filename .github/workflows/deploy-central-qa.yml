@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   deploy-qa:
-    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/fix/qa-reports-users-activity-2026-12-09' || github.ref == 'refs/heads/fix/bing-search-redirect-resolution-2026-12-19' || github.ref == 'refs/heads/fix/decor-tavily-two-routes-metadata-2026-12-19' || github.ref == 'refs/heads/fix/free-web-two-page-decor-search-2026-12-21')
+    if: github.ref == 'refs/heads/fix/free-web-two-page-decor-search-2026-12-21'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
