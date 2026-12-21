@@ -1278,7 +1278,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
-  const candidateLimit = searchContext.exactBingImagesOnly === true ? 40 : 20;
+  const candidateLimit = searchContext.exactBingImagesOnly === true ? 70 : 20;
   const maxCandidates = Math.min(candidateLimit, Math.max(1, Number(searchContext.maxCandidates) || candidateLimit));
   const fastMode = searchContext.fastMode === true;
   const pageOnly = searchContext.pageOnly === true;
@@ -3351,7 +3351,7 @@ export async function POST(request: NextRequest) {
         const imageQuery = [manualQuery, ...requestSearchTerms].filter(Boolean).join(' ').slice(0, 420);
         if (imageProvider === 'web') {
           const webDecor = await fetchDecorImage(decorTitle, imdbId, {
-            ...decorSearchContext, fastMode: true, maxCandidates: 40,
+            ...decorSearchContext, fastMode: true, maxCandidates: 70,
             searchTerms: requestSearchTerms, titleAliases, allowSocialSources: true,
             exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
           }).catch(() => null);
