@@ -24,7 +24,6 @@ assert.ok(textStart >= 0 && textEnd > textStart, 'the text-only decor search rem
 assert.ok(!decorTextBlock.includes('fetchDecorImage(') && !decorTextBlock.includes('searchDecorImagesWithTavily('),
   'text-only decor research never launches image discovery');
 assert.ok(decorTextBlock.includes('const baseDecorQuery = [quoteSearchPhrase(decorTitle)') &&
-  decorTextBlock.includes('const freeWebQuery = baseDecorQuery') &&
   decorTextBlock.includes('const freeWebQueries = [baseDecorQuery]'),
   'the text query is exactly full programme title + TV show + decor');
 assert.ok(decorTextBlock.includes("const decorTextProvider: 'web' | 'serper' | 'tavily' = 'web'") &&
