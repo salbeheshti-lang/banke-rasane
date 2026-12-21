@@ -2890,14 +2890,27 @@ export async function POST(request: NextRequest) {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
-      const titleAliases = [decorTitle];
-      const searchTitleAliases = [decorTitle];
-      const programmeIdentity = '"' + decorTitle + '"';
-      const selectedTextKeywords = decorSearchContext.textKeywords.slice(0, 10);
-      // Exact operator intent only: programme name plus selected keywords.
-      // Do not add hidden design terms, genres, networks, years or domain lanes.
-      const decorQueries = [[programmeIdentity, ...selectedTextKeywords.map((keyword: string) => '"' + keyword + '"')].join(' ')];
       const decorTextProvider = requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily' ? requestBody.decorTextProvider : 'web';
+      const titleAliases = [...new Set([
+        decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
+      ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
+      const searchTitleAliases = [...new Set([...titleAliases, ...(titleAliases.some(value => /\bcelebrity\s+traitors?\b/i.test(value)) ? ['The Traitors'] : [])])];
+      const programmeIdentity = '(' + searchTitleAliases.map(value => '"' + value + '"').join(' OR ') + ')';
+      const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
+        .map(value => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
+      const selectedTextKeywords = decorSearchContext.textKeywords.slice(0, 10);
+      // The manual keyword picker is intentionally scoped to the free-web text
+      // route. Serper and Tavily retain their established six-lane query plan.
+      const freeWebQuery = ['"' + decorTitle + '"', ...selectedTextKeywords.map((keyword: string) => '"' + keyword + '"')].join(' ');
+      const paidDecorQueries = [
+        [programmeIdentity, programmeStyle, '"set design" OR "production designer" OR "set decoration" OR "set construction" OR "studio build"', 'site:newscaststudio.com OR "SetStudio" OR site:jackmorton.com OR site:scottfleary.com OR site:setdesign.tv OR "53 Degrees" OR "Eye Catching" OR Scena OR Giordano OR "Creative Set Construction"', decorSearchContext.network, decorSearchContext.country].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"studio reveal" OR "set redesign" OR "behind the scenes" OR "production design" OR "set decorator"', 'site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org', decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"official studio" OR "studio tour" OR "new studio" OR "set design" OR "studio interior"', 'BBC OR ITV OR "Channel 4" OR "Sky News" OR NBC OR ABC OR CBS OR FOX OR CNN OR "France Télévisions" OR ZDF OR ARD OR RAI OR RTVE OR NHK OR SBS OR MBC OR "Al Jazeera"', decorSearchContext.country].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"television set design" OR "studio interior" OR "scenic design" OR "set build" OR "production designer"', 'Fenhagen Design OR Devlin Design Group OR TVS WorkHouse OR Michael Gill Designs OR Andy Broomell OR Margot Ready OR Mary Sader OR Gillian Speers OR Art Departmental', decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"studio layout" OR "lighting design" OR "set materials" OR "audience seating" OR "camera layout" OR "stage design"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"set design" OR "studio tour" OR "production design" OR "stage design" OR "set decoration"', 'site:behance.net OR site:pinterest.com OR site:gettyimages.com OR site:flickr.com OR site:shutterstock.com OR site:alamy.com OR site:commons.wikimedia.org OR site:unsplash.com', decorSearchContext.network].filter(Boolean).join(' '),
+      ];
+      const decorQueries = decorTextProvider === 'web' ? [freeWebQuery] : paidDecorQueries;
       const providerSearchFailure: string[] = [];
       const providerSearch = db ? await searchDecorResearchSources(db, decorQueries, decorTextProvider).catch(error => {
         const message = error instanceof Error ? error.message : String(error || '');
