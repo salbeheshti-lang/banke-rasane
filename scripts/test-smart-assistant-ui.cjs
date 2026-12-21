@@ -34,17 +34,19 @@ assert.ok(decorTextBlock && !decorTextBlock.includes('fetchDecorImage(') && !dec
 assert.ok(decorTextBlock.includes('titleAliases') && decorTextBlock.includes('translationSkipped') &&
   decorTextBlock.includes('sources: translatedSources.slice(0, 12)'),
   'decor text matching accepts programme aliases and returns up to twelve verified Persian translations only');
-const decorQueryStart = fetchShowInfo.indexOf('const decorQueries = [');
-const decorQueryEnd = fetchShowInfo.indexOf('const providerSearch', decorQueryStart);
-const decorQueryCount = fetchShowInfo.slice(decorQueryStart, decorQueryEnd).split('\n        [').length - 1;
-assert.ok(fetchShowInfo.includes('const decorQueries = [') &&
+const paidQueryStart = fetchShowInfo.indexOf('const paidDecorQueries = [');
+const paidQueryEnd = fetchShowInfo.indexOf('const decorQueries = decorTextProvider', paidQueryStart);
+const paidQueryCount = fetchShowInfo.slice(paidQueryStart, paidQueryEnd).split('\n        [').length - 1;
+assert.ok(fetchShowInfo.includes('const paidDecorQueries = [') &&
+  fetchShowInfo.includes("decorTextProvider === 'web' ? [freeWebQuery] : paidDecorQueries") &&
+  fetchShowInfo.includes('selectedTextKeywords') &&
   fetchShowInfo.includes('site:newscaststudio.com') &&
   fetchShowInfo.includes('site:tvtechnology.com') &&
   fetchShowInfo.includes('France Télévisions') &&
   fetchShowInfo.includes('Fenhagen Design') &&
   fetchShowInfo.includes('site:behance.net') &&
-  decorQueryCount === 6,
-  'six source lanes cover specialist firms, broadcast publications, official networks, designer portfolios, broad web and image-bank project metadata');
+  paidQueryCount === 6,
+  'free web uses only the operator-selected keywords while Serper and Tavily retain their six specialist query lanes');
 assert.ok(fetchShowInfo.includes('mode === \'decorTextOnly\'') && fetchShowInfo.includes('translateDecorFields') &&
   fetchShowInfo.includes('info.decorTextSuggestions = info.decorResearch.sources'),
   'the established Persian translation pipeline and decor-text-only response contract remain active');
