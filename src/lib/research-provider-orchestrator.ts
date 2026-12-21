@@ -100,11 +100,11 @@ function isTavilyFallbackWorthy(code: string): boolean {
   return status === 402 || status >= 500;
 }
 
-async function callSerper(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
+async function callSerper(apiKey: string, query: string, page = 1): Promise<ResearchSearchItem[]> {
   const response = await fetch('https://google.serper.dev/search', {
     method: 'POST',
     headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ q: query, num: 10 }),
+    body: JSON.stringify({ q: query, num: 10, page: Math.max(1, Math.min(2, page)) }),
     signal: AbortSignal.timeout(10000), cache: 'no-store',
   });
   if (!response.ok) throw new Error('SERPER_HTTP_' + response.status);
@@ -118,11 +118,11 @@ async function callSerper(apiKey: string, query: string): Promise<ResearchSearch
   });
 }
 
-async function callSerperImages(apiKey: string, query: string): Promise<DecorImageSearchItem[]> {
+async function callSerperImages(apiKey: string, query: string, page = 1): Promise<DecorImageSearchItem[]> {
   const response = await fetch('https://google.serper.dev/images', {
     method: 'POST',
     headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ q: query, num: 10 }),
+    body: JSON.stringify({ q: query, num: 10, page: Math.max(1, Math.min(2, page)) }),
     signal: AbortSignal.timeout(12000), cache: 'no-store',
   });
   if (!response.ok) throw new Error('SERPER_IMAGE_HTTP_' + response.status);
@@ -309,7 +309,7 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ api_key: apiKey, query, topic: 'general', search_depth: 'basic', max_results: 8, include_answer: false, include_raw_content: false, include_images: true, include_image_descriptions: true }),
+    body: JSON.stringify({ api_key: apiKey, query, topic: 'general', search_depth: 'basic', max_results: 20, include_answer: false, include_raw_content: false, include_images: true, include_image_descriptions: true }),
     signal: AbortSignal.timeout(12000), cache: 'no-store',
   });
   if (!response.ok) throw new Error('TAVILY_IMAGE_HTTP_' + response.status);
@@ -333,7 +333,7 @@ export async function searchDecorImagesWithTavily(
   db: ResearchDatabase | undefined,
   query: string,
   selectedProvider: 'serper' | 'tavily' = 'tavily',
-): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string; provider?: string; fallbackUsed?: boolean }> {
+): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string; provider?: string; fallbackUsed?: boolean; pagesRequested?: number; pagesFetched?: number }> {
   const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
   if (!clean) return { items: [], configured: false, cached: false };
   if (db) await ensureResearchTables(db);
@@ -364,15 +364,32 @@ export async function searchDecorImagesWithTavily(
   }
   if (!isTavily && db) await recordProviderCall(db, usageKey, now);
   try {
-    const items = (isTavily
-      ? await callTavilyDecorImages(apiKey, clean)
-      : await callSerperImages(apiKey, clean)).slice(0, 20);
+    let items: DecorImageSearchItem[] = [];
+    let pagesFetched = 0;
+    if (isTavily) {
+      // Tavily exposes a ranked result set rather than page-number pagination;
+      // max_results=20 returns the first two conventional 10-result pages in one call.
+      items = await callTavilyDecorImages(apiKey, clean);
+      pagesFetched = items.length ? 2 : 0;
+    } else {
+      const pages = await Promise.allSettled([1, 2].map(page => callSerperImages(apiKey, clean, page)));
+      for (const result of pages) {
+        if (result.status === 'fulfilled') {
+          pagesFetched += 1;
+          items.push(...result.value);
+        }
+      }
+      items = [...new Map(items.map(item => [item.url, item])).values()];
+    }
+    items = items.slice(0, 20);
     const result = {
       items,
       configured: true,
       cached: false,
       provider: isTavily ? 'tavily-images' : 'serper-images',
       fallbackUsed: false,
+      pagesRequested: 2,
+      pagesFetched,
     };
     if (db) {
       await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
@@ -399,7 +416,7 @@ function isAllowedDecorTextSource(url: string): boolean {
 }
 
 async function callTavilyDecorText(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
-  const results = await callTavily(apiKey, query, [], ['instagram.com', 'facebook.com'], { searchDepth: 'advanced', maxResults: 10, includeRawContent: true });
+  const results = await callTavily(apiKey, query, [], ['instagram.com', 'facebook.com'], { searchDepth: 'advanced', maxResults: 20, includeRawContent: true });
   return results.filter((item) => isAllowedDecorTextSource(item.url));
 }
 
@@ -597,7 +614,7 @@ export async function searchDecorResearchSources(
   selectedProvider: 'web' | 'serper' | 'tavily' = 'web',
 ): Promise<ResearchSearchResult> {
   // The six lanes are preserved, but the selected provider is the only one called.
-  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean))].slice(0, 6);
+  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 1000)).filter(Boolean))].slice(0, 1);
   const cleanGeneral = queries.join(' || ');
   if (!cleanGeneral) {
     return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
@@ -605,7 +622,7 @@ export async function searchDecorResearchSources(
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const env = getResearchEnv();
-  const cacheKey = await hashQuery('decor-text-six-lanes-v6-' + selectedProvider + '::' + cleanGeneral);
+  const cacheKey = await hashQuery('decor-text-exact-two-pages-v7-' + selectedProvider + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -634,10 +651,10 @@ export async function searchDecorResearchSources(
   if (isSerper) {
     if (!serperKey) providerErrors.push('SERPER_NOT_CONFIGURED');
     else {
-      const jobs = await Promise.allSettled(queries.map(async query => {
+      const jobs = await Promise.allSettled(queries.flatMap((query, queryIndex) => [1, 2].map(async page => {
         await recordProviderCall(db, 'serper_decor', now);
-        return callSerper(serperKey, query);
-      }));
+        return { queryIndex, page, items: await callSerper(serperKey, query, page) };
+      })));
       for (let index = 0; index < jobs.length; index += 1) {
         const outcome = jobs[index];
         if (outcome.status === 'rejected') {
@@ -646,8 +663,8 @@ export async function searchDecorResearchSources(
           providerErrors.push(message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
           continue;
         }
-        for (const item of outcome.value.slice(0, 4)) {
-          if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push({ ...item, lane: index });
+        for (const item of outcome.value.items.slice(0, 12)) {
+          if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push({ ...item, lane: outcome.value.queryIndex });
         }
       }
     }
@@ -670,7 +687,7 @@ export async function searchDecorResearchSources(
           providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
           continue;
         }
-        for (const item of outcome.value.slice(0, 4)) {
+        for (const item of outcome.value.slice(0, 20)) {
           if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push({ ...item, lane: laneIndex });
         }
       }
@@ -678,7 +695,7 @@ export async function searchDecorResearchSources(
   }
 
   const result: ResearchSearchResult = {
-    items: items.slice(0, 48),
+    items: items.slice(0, 24),
     provider: isSerper ? 'serper-decor' : 'tavily-decor',
     cached: false,
     fallbackUsed: false,
