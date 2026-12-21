@@ -5328,8 +5328,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const buildDecorTextQueryPreview = (provider: DecorSearchProvider) => {
     const name = String(form.name || '').trim();
     if (!name) return '';
-    const keywords = [...new Set([...(decorTextKeywordsByProvider[provider] || []), decorTextQueryByProvider[provider]].map(value => String(value || '').trim()).filter(Boolean))].slice(0, 14);
-    return ['"' + name.replace(/"/g, '') + '"', keywords.length ? '(' + keywords.map(value => '"' + value.replace(/"/g, '') + '"').join(' OR ') + ')' : ''].filter(Boolean).join(' ');
+    const keywords = [...new Set((decorTextKeywordsByProvider[provider] || []).map(value => String(value || '').trim()).filter(Boolean))].slice(0, 10);
+    const keywordGroup = keywords.length ? '(' + keywords.map(value => '"' + value.replace(/"/g, '') + '"').join(' OR ') + ')' : '';
+    const customPhrase = String(decorTextQueryByProvider[provider] || '').trim();
+    return ['"' + name.replace(/"/g, '') + '"', keywordGroup, customPhrase ? '"' + customPhrase.replace(/"/g, '') + '"' : ''].filter(Boolean).join(' ');
   };
   const decorTextQueryPreview = buildDecorTextQueryPreview(decorTextActiveProvider);
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string; sourceType?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
@@ -6203,15 +6205,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // This action is text-only. Image discovery has its own separate button and endpoint.
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
-      const textStatus = provider === 'web'
-        ? (Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحهٔ نتایج وب واکشی شد؛ ' +
+      const textStatus = provider === 'web' || provider === 'serper'
+        ? (Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحهٔ ' + (provider === 'web' ? 'وب رایگان' : 'Serper') + ' واکشی شد؛ '
           Number(diagnostics.searchResults || 0).toLocaleString('fa-IR') + ' نتیجه پیدا شد؛ ' +
           Number(diagnostics.fullTextPages || 0).toLocaleString('fa-IR') + ' متن کامل صفحهٔ ناشر استخراج شد' +
           (Number(diagnostics.blockedPages || 0) ? '؛ ' + Number(diagnostics.blockedPages).toLocaleString('fa-IR') + ' صفحه از سمت ناشر قابل واکشی نبود' : '') +
           (Number(diagnostics.insufficientPages || 0) ? '؛ ' + Number(diagnostics.insufficientPages).toLocaleString('fa-IR') + ' صفحه متن کافی نداشت' : '') +
           (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ خطا: ' + diagnostics.errors.join('، ') : ''))
         : textSuggestions.length
-          ? (textSuggestions.length.toLocaleString('fa-IR') + ' منبع پذیرفته‌شده؛ ' + persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
+          ? (textSuggestions.length.toLocaleString('fa-IR') + ' منبع از ۲۰ نتیجهٔ اول Tavily پذیرفته شد؛ ' + persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
             (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع با متن اصلی و برچسب ترجمه‌نشده نگه داشته شد' : '') +
             (Number(diagnostics.notInspectedCandidates || 0) ? '؛ ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') + ' نتیجه هنوز صفحه‌خوانی نشده' : ''))
           : 'پیشنهاد فارسی پیدا نشد؛ منابع خام: ' + Number(diagnostics.rawCandidates || 0).toLocaleString('fa-IR') +
@@ -7636,8 +7638,10 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const setDecorSearchQuery = (value: string) => setDecorSearchQueryByProvider(current => ({ ...current, [decorImageActiveProvider]: value }));
   const buildDecorImageQueryPreview = (provider: DecorImageProvider) => {
     const title = String(showName || '').trim();
-    const terms = [...new Set([...(decorSearchTermsByProvider[provider] || []), decorSearchQueryByProvider[provider]].map(value => String(value || '').trim()).filter(Boolean))];
-    return ['"' + title.replace(/"/g, '') + '"', terms.length ? '(' + terms.map(value => '"' + value.replace(/"/g, '') + '"').join(' OR ') + ')' : ''].filter(Boolean).join(' ');
+    const terms = [...new Set((decorSearchTermsByProvider[provider] || []).map(value => String(value || '').trim()).filter(Boolean))];
+    const termGroup = terms.length ? '(' + terms.map(value => '"' + value.replace(/"/g, '') + '"').join(' OR ') + ')' : '';
+    const customPhrase = String(decorSearchQueryByProvider[provider] || '').trim();
+    return ['"' + title.replace(/"/g, '') + '"', termGroup, customPhrase ? '"' + customPhrase.replace(/"/g, '') + '"' : ''].filter(Boolean).join(' ');
   };
   const [searchingDecor, setSearchingDecor] = useState(false);
   const [decorImageStatus, setDecorImageStatus] = useState('');
@@ -7758,7 +7762,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const bingDiagnostics = diagnostics.bingImages || {};
       const providerLabel = provider === 'web' ? 'Bing Images · دو صفحهٔ اول' : provider === 'serper' ? 'Serper Images' : 'Tavily Images';
       const pagesFetched = Number(bingDiagnostics.pagesFetched || 0);
-      const pageStatus = provider === 'web' ? pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Bing Images واکشی شد' : providerLabel + '؛ ' + Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' نامزد دریافت شد';
+      const pageStatus = provider === 'web'
+        ? pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Bing Images واکشی شد'
+        : provider === 'serper'
+          ? pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Serper Images واکشی شد'
+          : Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' تصویر از ۲۰ نتیجهٔ اول Tavily دریافت شد';
       const reasons = [diagnostics.error || (Array.isArray(bingDiagnostics.errors) ? bingDiagnostics.errors.join(' · ') : '')].filter(Boolean).join(' · ');
       if (!valid.length) {
         const status = pageStatus + '؛ هیچ تصویر قابل‌نمایشی دریافت نشد' + (reasons ? '؛ وضعیت: ' + reasons : '');
