@@ -443,8 +443,8 @@ async function callPublicSearxng(instance: string, query: string): Promise<Resea
 function decodeSearchText(value: string): string {
   return String(value || '').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
-    .replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-    .replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 async function callBingRssDecor(query: string, lane: number): Promise<ResearchSearchItem[]> {
@@ -452,10 +452,10 @@ async function callBingRssDecor(query: string, lane: number): Promise<ResearchSe
   const response = await fetch(endpoint, { headers: { Accept: 'application/rss+xml, application/xml, text/xml', 'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/2.0)' }, signal: AbortSignal.timeout(6500), cache: 'no-store' });
   if (!response.ok) throw new Error('BING_RSS_HTTP_' + response.status);
   const xml = (await response.text()).slice(0, 180000);
-  return [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].slice(0, 8).flatMap((match) => {
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 8).flatMap((match) => {
     const field = (name: string) => {
-      const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)</' + name + '>', 'i'))?.[1] || '';
-      return decodeSearchText(raw.replace(/^<!\\[CDATA\\[|\\]\\]>$/g, ''));
+      const raw = match[1].match(new RegExp('<' + name + '>([\s\S]*?)</' + name + '>', 'i'))?.[1] || '';
+      return decodeSearchText(raw.replace(/^<!\[CDATA\[|\]\]>$/g, ''));
     };
     const title = field('title'), url = field('link'), snippet = field('description');
     try { const parsed = new URL(url); if (parsed.protocol !== 'https:' || !isAllowedDecorTextSource(parsed.href)) return []; return [{ title, url: parsed.href, snippet: snippet.slice(0, 4500), provider: 'bing-rss', lane }]; } catch { return []; }
@@ -467,9 +467,9 @@ async function callDuckDuckGoDecorText(query: string, lane: number): Promise<Res
   const response = await fetch(endpoint, { headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/2.0)' }, signal: AbortSignal.timeout(6500), cache: 'no-store' });
   if (!response.ok) throw new Error('DUCKDUCKGO_HTTP_' + response.status);
   const html = (await response.text()).slice(0, 700000);
-  return [...html.matchAll(/<a\\b([^>]*)class=["'][^"']*\\bresult__a\\b[^"']*["']([^>]*)>([\\s\\S]*?)<\\/a>/gi)].slice(0, 8).flatMap((match) => {
+  return [...html.matchAll(/<a\b([^>]*)class=["'][^"']*\bresult__a\b[^"']*["']([^>]*)>([\s\S]*?)<\/a>/gi)].slice(0, 8).flatMap((match) => {
     const tag = '<a ' + match[1] + ' ' + match[2] + '>';
-    const raw = tag.match(/\\bhref=["']([^"']+)["']/i)?.[1] || '';
+    const raw = tag.match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
     try {
       const parsed = new URL(decodeSearchText(raw), 'https://html.duckduckgo.com');
       const target = parsed.searchParams.get('uddg') || parsed.href;
@@ -486,8 +486,8 @@ async function callGoogleNewsDecorRss(query: string, lane: number): Promise<Rese
   const response = await fetch(endpoint, { headers: { Accept: 'application/rss+xml, application/xml, text/xml', 'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/2.0)' }, signal: AbortSignal.timeout(6500), cache: 'no-store' });
   if (!response.ok) throw new Error('GOOGLE_NEWS_RSS_HTTP_' + response.status);
   const xml = (await response.text()).slice(0, 160000);
-  return [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].slice(0, 8).flatMap((match) => {
-    const field = (name: string) => decodeSearchText(match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)</' + name + '>', 'i'))?.[1] || '');
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 8).flatMap((match) => {
+    const field = (name: string) => decodeSearchText(match[1].match(new RegExp('<' + name + '>([\s\S]*?)</' + name + '>', 'i'))?.[1] || '');
     const title = field('title'), rawUrl = field('link');
     try { const url = new URL(rawUrl); if (url.protocol !== 'https:' || !isAllowedDecorTextSource(url.href)) return []; return [{ title, url: url.href, snippet: field('description').slice(0, 4500), provider: 'google-news-rss', lane }]; } catch { return []; }
   });
@@ -495,7 +495,7 @@ async function callGoogleNewsDecorRss(query: string, lane: number): Promise<Rese
 
 /** Free/no-key web discovery used only after paid candidates fail page-level relevance checks. */
 export async function searchPublicDecorFallbackSources(db: ResearchDatabase, queries: string[]): Promise<ResearchSearchItem[]> {
-  const cleanQueries = queries.map(value => String(value || '').replace(/\\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
+  const cleanQueries = queries.map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
   const output: ResearchSearchItem[] = [];
