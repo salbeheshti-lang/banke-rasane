@@ -3098,21 +3098,19 @@ export async function POST(request: NextRequest) {
       const selectedTextKeywords: string[] = [];
       const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '"';
       const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ');
-      const freeWebQuery = baseDecorQuery;
       const freeWebQueries = [baseDecorQuery];
       if (decorTextProvider === 'web') {
         // Google All is the sole free-web provider for this text-only decor search.
         const query = baseDecorQuery;
         const diagnostics: any = {
           provider: 'google-all-free', query, queries: freeWebQueries, pagesPerQuery: 1,
-          pagesRequested: 1, pagesFetched: 0, bingSpecialistPagesRequested: 0, bingSpecialistPagesFetched: 0,
-          googleAllPagesRequested: 1, googleAllPagesFetched: 0,
-          rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0, displayedSearchResults: 0,
+          pagesRequested: 1, pagesFetched: 0, googleAllPagesRequested: 1, googleAllPagesFetched: 0,
+          rawSearchResults: 0, searchResults: 0, displayedSearchResults: 0,
           publicFallbackResults: 0, searxngFallbackResults: 0,
           rejectedIrrelevantCandidates: 0, publisherPagesRead: 0, fullTextPages: 0,
           blockedPages: 0, insufficientPages: 0, errors: [],
         };
-        const safeBingResultUrl = (value: unknown): string => {
+        const safeGoogleResultUrl = (value: unknown): string => {
           try {
             let parsed = new URL(String(value || ''), 'https://www.google.com');
             if (/(^|\.)bing\.com$/i.test(parsed.hostname)) {
@@ -3137,15 +3135,15 @@ export async function POST(request: NextRequest) {
               !/(^|\.)(?:bing|google)\.com$/i.test(parsed.hostname) ? parsed.href : '';
           } catch { return ''; }
         };
-        const results: Array<{ title: string; url: string; snippet: string; pageNumber: number; engine: 'bing' | 'google' }> = [];
-        const addSearchResult = (item: { title?: string; url?: string; snippet?: string; pageNumber?: number; engine?: 'bing' | 'google' }) => {
+        const results: Array<{ title: string; url: string; snippet: string; pageNumber: number; engine: 'google' }> = [];
+        const addSearchResult = (item: { title?: string; url?: string; snippet?: string; pageNumber?: number; engine?: 'google' }) => {
           const title = String(item.title || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-          const url = safeBingResultUrl(item.url);
+          const url = safeGoogleResultUrl(item.url);
           if (!title || !url || results.some(existing => existing.url === url)) return;
           results.push({
             title, url, snippet: String(item.snippet || '').slice(0, 1600),
             pageNumber: Number(item.pageNumber || 1),
-            engine: item.engine || 'bing',
+            engine: item.engine || 'google',
           });
           diagnostics.rawSearchResults += 1;
         };
@@ -3182,15 +3180,12 @@ export async function POST(request: NextRequest) {
         diagnostics.searchResults = results.length;
         const sources: any[] = [];
         const reviewCandidates: any[] = [];
-        const bingQueue: typeof results = [];
-        const googleQueue = results.filter(item => item.engine === 'google');
+        const googleQueue = results;
         const selectedResults: typeof results = [];
         while (selectedResults.length < 20 && googleQueue.length) {
-          if (bingQueue.length) selectedResults.push(bingQueue.shift()!);
           if (googleQueue.length && selectedResults.length < 20) selectedResults.push(googleQueue.shift()!);
         }
         diagnostics.displayedSearchResults = selectedResults.length;
-        diagnostics.bingResults = results.filter(item => item.engine === 'bing').length;
         for (let offset = 0; offset < selectedResults.length; offset += 5) {
           const batch = await Promise.all(selectedResults.slice(offset, offset + 5).map(async item => {
             try {
