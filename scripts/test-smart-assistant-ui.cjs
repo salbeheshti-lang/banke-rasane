@@ -42,8 +42,8 @@ assert.ok(decorTextBlock.includes('translationSkipped') && decorTextBlock.includ
 assert.ok(page.includes('جست‌وجو در Google All') && page.includes('جست‌وجو در Google Images') &&
   page.includes('عبارت جست‌وجو ثابت است'),
   'the UI exposes the exact Google-only text and image search modes');
-assert.ok(page.includes('return name ? \'\"\' + name.replace') &&
-  page.includes('return title ? \'\"\' + title.replace'),
+assert.ok(page.includes(`return name ? '"' + name.replace`) &&
+  page.includes(`return title ? '"' + title.replace`),
   'text and image previews show the same short query');
 assert.ok(!page.includes('Bing Images · دو صفحه اول') && !page.includes('پایپ‌لاین API · Tavily سپس Serper'),
   'the decor UI no longer exposes other search engines');
