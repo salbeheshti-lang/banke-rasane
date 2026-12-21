@@ -6123,7 +6123,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             decorDetails: [form.decorSummary, form.decorDescription, form.style, form.layout, form.elements, form.materials, form.effects, form.lighting, form.colors].filter(Boolean).join(' ').slice(0, 800),
           },
         }),
-        signal: AbortSignal.timeout(45000),
+        signal: AbortSignal.timeout(90000),
       });
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
