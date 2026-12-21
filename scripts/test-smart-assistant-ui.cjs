@@ -27,7 +27,7 @@ assert.ok(decorTextBlock.includes('const baseDecorQuery = [quoteSearchPhrase(dec
   decorTextBlock.includes('const freeWebQuery = baseDecorQuery') &&
   decorTextBlock.includes('const freeWebQueries = [baseDecorQuery]'),
   'the text query is exactly full programme title + TV show + decor');
-assert.ok(decorTextBlock.includes("const requestedDecorTextProvider = 'web'") &&
+assert.ok(decorTextBlock.includes("const requestedDecorTextProvider: string = 'web'") &&
   decorTextBlock.includes("provider: 'google-all-free'") &&
   decorTextBlock.includes('encodeURIComponent(baseDecorQuery)'),
   'text research uses Google All only');
