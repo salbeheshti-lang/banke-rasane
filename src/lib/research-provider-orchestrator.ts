@@ -572,7 +572,15 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
     ]);
     const laneItems: ResearchSearchItem[] = [];
     for (const job of jobs) if (job.status === 'fulfilled') laneItems.push(...job.value);
-    return [...new Map(laneItems.map(item => [item.url, item])).values()].slice(0, 8);
+    const unique = [...new Map(laneItems.map(item => [item.url, item])).values()];
+    const providerQueues = [...new Set(unique.map(item => item.provider))].map(provider => unique.filter(item => item.provider === provider));
+    const balanced: ResearchSearchItem[] = [];
+    while (providerQueues.some(queue => queue.length) && balanced.length < 10) {
+      for (const queue of providerQueues) {
+        if (queue.length && balanced.length < 10) balanced.push(queue.shift()!);
+      }
+    }
+    return balanced;
   }));
   const items = [...new Map(output.flat().map(item => [item.url, item])).values()].slice(0, 60);
   if (items.length) {
