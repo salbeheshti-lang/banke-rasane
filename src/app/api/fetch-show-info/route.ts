@@ -1708,7 +1708,7 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
  * program link works in the add/edit flow — network sites, news pages, show
  * pages, streaming portals — not just IMDb/Wikipedia.
  */
-async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; text?: string; blocked?: boolean }> {
+async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; text?: string; blocked?: boolean }> {
   const out: { title?: string; description?: string; image?: string; imageAlt?: string; text?: string; blocked?: boolean } = {};
   if (isPrivateOrReservedHost(pageUrl.hostname)) return { blocked: true };
   const response = await fetchRetry(pageUrl.href, {
@@ -1717,7 +1717,8 @@ async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; descri
       'Accept': 'text/html,application/xhtml+xml',
       'Accept-Language': 'fa,en;q=0.8',
     },
-  }, 1);
+    signal: AbortSignal.timeout(timeoutMs),
+  }, retries);
   // Non-OK / unreachable / bot-challenge: the source refused server-side access.
   if (!response) return { blocked: true };
   let html = '';
@@ -1760,7 +1761,7 @@ async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; descri
     if (description) out.description = description.slice(0, 2000);
   }
   if (rawImage) {
-    const raw = decode(rawImage).replace(/\\u0026/g, '&');
+    const raw = decode(rawImage).replace(/\u0026/g, '&');
     try {
       const resolved = new URL(raw, pageUrl);
       if (resolved.protocol === 'https:' && !isPrivateOrReservedHost(resolved.hostname)) {
