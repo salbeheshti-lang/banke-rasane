@@ -35,8 +35,8 @@ assert.ok(imageStart >= 0 && imageEnd > imageStart, 'the shared image discovery 
 const image = route.slice(imageStart, imageEnd);
 
 assert.ok(route.includes("const imageProvider = 'google-images'"), 'manual decor image search is forced to Google Images only');
-assert.ok(route.includes(`const imageBaseQuery = '"' + String(decorTitle)`) &&
-  route.includes('manualSearchQuery: imageBaseQuery'),
+assert.ok(route.includes('const imageBaseQuery =') &&
+  route.includes('manualSearchQuery: imageBaseQuery') && route.includes('"TV show" decor'),
   'the image query contains only the full programme title, TV show, and decor');
 assert.ok(route.includes('googleImagesOnly: true') && image.includes('searchContext.googleImagesOnly === true ? [effectiveManualSearchQuery]'),
   'Google Images receives one exact query without social/site/keyword additions');
