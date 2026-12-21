@@ -94,6 +94,17 @@ function normalizeDecorResearchText(value: unknown): string {
     .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
+function hasExactProgrammeTitle(
+  item: { title?: string; snippet?: string; url?: string; pageTitle?: string; pageText?: string },
+  programmeTitle: string,
+): boolean {
+  const exactTitle = normalizeDecorResearchText(programmeTitle);
+  if (!exactTitle || exactTitle.length < 3) return false;
+  const evidence = normalizeDecorResearchText([item.title, item.snippet, item.url, item.pageTitle, item.pageText]
+    .map(value => String(value || '')).join(' ').slice(0, 16000));
+  return evidence.includes(exactTitle);
+}
+
 function isProgrammeSpecificDecorSource(
   item: { title?: string; snippet?: string; url?: string; pageTitle?: string; pageText?: string },
   programmeNames: string[],
@@ -2965,7 +2976,9 @@ export async function POST(request: NextRequest) {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
-      const decorTextProvider = requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily' ? requestBody.decorTextProvider : 'web';
+      const requestedDecorTextProvider = requestBody?.decorTextProvider === 'pipeline' ? 'pipeline'
+        : requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily' ? requestBody.decorTextProvider : 'web';
+      let decorTextProvider: 'web' | 'serper' | 'tavily' = requestedDecorTextProvider === 'pipeline' ? 'tavily' : requestedDecorTextProvider;
       const titleAliases = [...new Set([
         decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
       ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
@@ -3157,13 +3170,31 @@ export async function POST(request: NextRequest) {
       }
       const decorQueries = [freeWebQuery];
       const providerSearchFailure: string[] = [];
-      const providerSearch = db ? await searchDecorResearchSources(db, decorQueries, decorTextProvider).catch(error => {
+      let providerSearch = db ? await searchDecorResearchSources(db, decorQueries, decorTextProvider).catch(error => {
         const message = error instanceof Error ? error.message : String(error || '');
         const diagnostic = message.match(/(?:SERPER|TAVILY)_[A-Z0-9_]+/)?.[0] || 'DECOR_PROVIDER_REQUEST_FAILED';
         providerSearchFailure.push(diagnostic);
         console.warn('[fetch-show-info] decor text search unavailable', diagnostic);
         return null;
       }) : null;
+      // API pipeline: Tavily is always first. Serper is called only if Tavily
+      // returns no candidate carrying the exact programme title and decor evidence.
+      if (requestedDecorTextProvider === 'pipeline') {
+        const tavilyHasUsableTitleMatch = (providerSearch?.items || []).some((item: any) =>
+          hasExactProgrammeTitle(item, decorTitle) && isProgrammeSpecificDecorSource(item, [decorTitle]));
+        if (!tavilyHasUsableTitleMatch && db) {
+          const serperSearch = await searchDecorResearchSources(db, decorQueries, 'serper').catch(error => {
+            const message = error instanceof Error ? error.message : String(error || '');
+            const diagnostic = message.match(/SERPER_[A-Z0-9_]+/)?.[0] || 'SERPER_REQUEST_FAILED';
+            providerSearchFailure.push(diagnostic);
+            return null;
+          });
+          if (serperSearch) {
+            providerSearch = serperSearch;
+            decorTextProvider = 'serper';
+          }
+        }
+      }
       const safeCandidateUrl = (value: unknown): string => {
         try {
           const url = new URL(String(value || ''));
@@ -3231,9 +3262,9 @@ export async function POST(request: NextRequest) {
       const inspectedPaid = await inspectPages(chooseLaneCandidates(rawInitialCandidates));
       const inspectedPaidUrls = new Set(inspectedPaid.map(item => String(item.url || '')));
       const notInspectedPaid = rawInitialCandidates.filter(item => !inspectedPaidUrls.has(String(item.url || '')));
-      let accepted = inspectedPaid.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
+      let accepted = inspectedPaid.filter(item => !item.unsafeUrl && !item.pageBlocked && hasExactProgrammeTitle(item, decorTitle) && isProgrammeSpecificDecorSource(item, [decorTitle]));
       let review = [
-        ...inspectedPaid.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+        ...inspectedPaid.filter(item => item.unsafeUrl || item.pageBlocked || !hasExactProgrammeTitle(item, decorTitle) && isProgrammeSpecificDecorSource(item, [decorTitle])).map(item => ({
         title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
         snippet: String(item.pageText || item.snippet || '').slice(0, 4500),
         decorImages: (Array.isArray(item.pageImages) ? item.pageImages : []).slice(0, 8).map((image: any) => ({ url: image.url, sourceUrl: item.url, description: [item.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200), licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است' })),
@@ -3242,7 +3273,7 @@ export async function POST(request: NextRequest) {
           : 'عنوان برنامه یا شواهد مشخص طراحی دکور در صفحهٔ کامل به‌اندازهٔ کافی تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
         status: 'needs_review',
       })),
-        ...notInspectedPaid.map(item => ({
+        ...notInspectedPaid.filter(item => hasExactProgrammeTitle(item, decorTitle)).map(item => ({
           title: String(item.title || 'منبع بدون عنوان').slice(0, 260),
           url: safeCandidateUrl(item.url),
           snippet: String(item.snippet || '').slice(0, 900),
@@ -3267,9 +3298,9 @@ export async function POST(request: NextRequest) {
         inspectedPublicFallbackCount += inspectedFree.length;
         const inspectedFreeUrls = new Set(inspectedFree.map(item => String(item.url || '')));
         const notInspectedFree = publicFallbackItems.filter(item => !inspectedFreeUrls.has(String(item.url || '')));
-        const freeAccepted = inspectedFree.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
+        const freeAccepted = inspectedFree.filter(item => !item.unsafeUrl && !item.pageBlocked && hasExactProgrammeTitle(item, decorTitle) && isProgrammeSpecificDecorSource(item, [decorTitle]));
         accepted = [...accepted, ...freeAccepted];
-        review = [...review, ...inspectedFree.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+        review = [...review, ...inspectedFree.filter(item => item.unsafeUrl || item.pageBlocked || !hasExactProgrammeTitle(item, decorTitle) && isProgrammeSpecificDecorSource(item, [decorTitle])).map(item => ({
           title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
           snippet: String(item.pageText || item.snippet || '').slice(0, 4500),
           decorImages: (Array.isArray(item.pageImages) ? item.pageImages : []).slice(0, 8).map((image: any) => ({ url: image.url, sourceUrl: item.url, description: [item.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200), licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است' })),
@@ -3278,7 +3309,7 @@ export async function POST(request: NextRequest) {
             : 'نتیجهٔ جست‌وجوی رایگان با هویت برنامه و شواهد طراحی دکور تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
           status: 'needs_review',
         }))];
-        review = [...review, ...notInspectedFree.map(item => ({
+        review = [...review, ...notInspectedFree.filter(item => hasExactProgrammeTitle(item, decorTitle)).map(item => ({
           title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
           snippet: String(item.snippet || '').slice(0, 700),
           reason: 'این نتیجه از جست‌وجوی رایگان دریافت شد، اما به‌دلیل سقف تعداد واکاوی صفحه در این درخواست هنوز صفحهٔ کاملش بررسی نشده است؛ برای بررسی دستی نگه داشته شد.',
@@ -3305,9 +3336,9 @@ export async function POST(request: NextRequest) {
           if (!searxFallbackItems.length) freeSearchDiagnostics.push('SEARXNG_NO_RESULTS_OR_UNAVAILABLE');
           const inspectedSearx = await inspectPages(chooseLaneCandidates(mappedSearx), 4000);
           inspectedPublicFallbackCount += inspectedSearx.length;
-          const searxAccepted = inspectedSearx.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
+          const searxAccepted = inspectedSearx.filter(item => !item.unsafeUrl && !item.pageBlocked && hasExactProgrammeTitle(item, decorTitle) && isProgrammeSpecificDecorSource(item, [decorTitle]));
           accepted = [...accepted, ...searxAccepted];
-          review = [...review, ...inspectedSearx.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+          review = [...review, ...inspectedSearx.filter(item => item.unsafeUrl || item.pageBlocked || !hasExactProgrammeTitle(item, decorTitle) && isProgrammeSpecificDecorSource(item, [decorTitle])).map(item => ({
             title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
             snippet: String(item.pageText || item.snippet || '').slice(0, 4500),
             decorImages: (Array.isArray(item.pageImages) ? item.pageImages : []).slice(0, 8).map((image: any) => ({ url: image.url, sourceUrl: item.url, description: [item.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200), licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است' })),
@@ -3450,8 +3481,10 @@ export async function POST(request: NextRequest) {
         }
       } else {
         // Image provider is explicit: web, Serper Images, or Tavily Images. No cross-provider fallback.
-        const imageProvider = requestBody?.decorImageProvider === 'serper' || requestBody?.decorImageProvider === 'tavily'
-          ? requestBody.decorImageProvider : 'web';
+        const requestedImageProvider = requestBody?.decorImageProvider === 'pipeline' ? 'pipeline'
+          : requestBody?.decorImageProvider === 'serper' || requestBody?.decorImageProvider === 'tavily'
+            ? requestBody.decorImageProvider : 'web';
+        const imageProvider: 'web' | 'serper' | 'tavily' | 'pipeline' = requestedImageProvider;
         const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')).slice(0, 420);
         const imageKeywordGroup = requestSearchTerms.length
           ? '(' + requestSearchTerms.map((term: string) => '"' + term.replace(/"/g, '') + '"').join(' OR ') + ')'
@@ -3472,28 +3505,41 @@ export async function POST(request: NextRequest) {
             error: info.decorBingImageDiagnostics?.errors?.join(',') || null,
           };
         } else {
-          const selectedResults = db
-            ? await searchDecorImagesWithTavily(db, imageQuery, imageProvider).catch(error => ({
-                items: [], configured: false, cached: false, error: String(error).slice(0, 120), pagesRequested: 2, pagesFetched: 0,
-              }))
-            : { items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE', pagesRequested: 2, pagesFetched: 0 };
-          const preloaded = (selectedResults.items || []).map((item: any) => ({
-            url: item.url, sourceUrl: item.sourceUrl || '', description: item.description || '',
-            provider: item.provider || (imageProvider === 'serper' ? 'serper-images' : 'tavily-images'),
-          }));
-          const validated = preloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
-            ...decorSearchContext, manualSearchQuery: imageQuery, fastMode: true, maxCandidates: 20, titleAliases,
-            allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: preloaded,
-          }).catch(() => null) : null;
-          decor = validated?.images?.length ? { ...validated.images[0], images: validated.images } : null;
+          const runImageProvider = async (provider: 'serper' | 'tavily') => {
+            const selectedResults = db
+              ? await searchDecorImagesWithTavily(db, imageQuery, provider).catch(error => ({
+                  items: [], configured: false, cached: false, error: String(error).slice(0, 120), pagesRequested: 2, pagesFetched: 0,
+                }))
+              : { items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE', pagesRequested: 2, pagesFetched: 0 };
+            const preloaded = (selectedResults.items || []).map((item: any) => ({
+              url: item.url, sourceUrl: item.sourceUrl || '', description: item.description || '',
+              provider: item.provider || (provider === 'serper' ? 'serper-images' : 'tavily-images'),
+            }));
+            const validated = preloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
+              ...decorSearchContext, manualSearchQuery: imageQuery, fastMode: true, maxCandidates: 20, titleAliases,
+              allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: preloaded,
+            }).catch(() => null) : null;
+            return { selectedResults, validated };
+          };
+          let chosenProvider: 'serper' | 'tavily' = requestedImageProvider === 'serper' ? 'serper' : 'tavily';
+          let outcome = await runImageProvider(chosenProvider);
+          let fallbackUsed = false;
+          if (requestedImageProvider === 'pipeline' && !outcome.validated?.images?.length) {
+            chosenProvider = 'serper';
+            outcome = await runImageProvider('serper');
+            fallbackUsed = true;
+          }
+          decor = outcome.validated?.images?.length
+            ? { ...outcome.validated.images[0], images: outcome.validated.images } : null;
           info.decorSearchDiagnostics = {
-            provider: imageProvider, configured: selectedResults.configured, cached: selectedResults.cached,
-            error: selectedResults.error || null, query: imageQuery,
-            candidates: selectedResults.items?.length || 0,
-            validatedCandidates: validated?.images?.length || 0,
-            pagesRequested: selectedResults.pagesRequested || 2,
-            pagesFetched: selectedResults.pagesFetched ?? (selectedResults.items?.length ? 1 : 0),
-            fallbackUsed: false,
+            provider: requestedImageProvider === 'pipeline' ? 'pipeline:' + chosenProvider : chosenProvider,
+            configured: outcome.selectedResults.configured, cached: outcome.selectedResults.cached,
+            error: outcome.selectedResults.error || null, query: imageQuery,
+            candidates: outcome.selectedResults.items?.length || 0,
+            validatedCandidates: outcome.validated?.images?.length || 0,
+            pagesRequested: outcome.selectedResults.pagesRequested || 2,
+            pagesFetched: outcome.selectedResults.pagesFetched ?? (outcome.selectedResults.items?.length ? 1 : 0),
+            fallbackUsed,
           };
         }
         decorResearch = {
