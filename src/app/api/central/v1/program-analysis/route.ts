@@ -477,7 +477,24 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
       if (isWorkersAiQuotaError(error) && provider.endsWith('workers-ai')) break;
     }
   }
-  if (isWorkersAiQuotaError(lastError)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+  if (isWorkersAiQuotaError(lastError)) {
+    const deepSeekKey = getDeepSeekVisionApiKey();
+    if (!deepSeekKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
+    // The standalone gallery-photo classifier follows the same quota policy:
+    // do not retry another Cloudflare model after the shared daily limit is hit.
+    const deepSeek = await requestDeepSeekChatCompletion({
+      apiKey: deepSeekKey,
+      model: 'deepseek-flash',
+      messages: [{ role: 'user', content: [
+        { type: 'text', text: prompt },
+        { type: 'image_url', image_url: { url: image, detail: 'low' } },
+      ] }],
+      maxTokens: 900,
+      temperature: 0.1,
+    });
+    await recordCentralDeepSeekUsage(db, actor, deepSeek.model, deepSeek.usage, 'decor-image-classification');
+    return deepSeek.content;
+  }
   if (isWorkersAiRateLimitedError(lastError)) throw new Error('AI_WORKERS_AI_RATE_LIMITED');
   throw lastError instanceof Error ? lastError : new Error('AI_DECOR_CLASSIFICATION_FAILED');
 }
