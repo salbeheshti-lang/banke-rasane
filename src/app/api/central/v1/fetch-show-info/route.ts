@@ -2720,8 +2720,9 @@ async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): 
   };
   if (rawImage) addPageImage(rawImage, rawImageAlt, 'Open Graph image');
   const getAttribute = (tag: string, name: string) => {
-    const match = tag.match(new RegExp('\\s' + name + '\\s*=\\s*(?:"([^"]*)"|\\'([^\\']*)\\')', 'i'));
-    return match?.[1] || match?.[2] || '';
+    const attributes = [...tag.matchAll(/([a-zA-Z:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)];
+    const match = attributes.find(attribute => attribute[1].toLowerCase() === name.toLowerCase());
+    return match?.[2] || match?.[3] || '';
   };
   for (const match of html.matchAll(/<(?:img|source)\b[^>]*>/gi)) {
     const tag = match[0];
