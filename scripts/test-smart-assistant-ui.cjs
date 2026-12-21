@@ -25,21 +25,21 @@ for (const field of ['decorDescription','decorSummary','style','layout','element
 assert.ok(page.includes('existing.includes(item.url)') && page.includes('const merged = [...current, ...textSuggestions]'),
   'adding is duplicate-safe and repeated searches retain earlier source suggestions');
 assert.ok(page.includes(".slice(0, 12)") && fetchShowInfo.includes('.slice(0, 12)'),
-  'up to twelve Persian suggestions are retained in the editor from six programme-specific Serper and Tavily search lanes');
+  'up to twelve Persian suggestions are retained in the editor from the selected exact-query text provider');
 const decorTextStart = fetchShowInfo.indexOf("if (mode === 'decorTextOnly')");
 const decorTextEnd = fetchShowInfo.indexOf("if (mode === 'decorOnly' || mode === 'decorResearch')", decorTextStart);
 const decorTextBlock = fetchShowInfo.slice(decorTextStart, decorTextEnd);
 assert.ok(decorTextBlock && !decorTextBlock.includes('fetchDecorImage(') && !decorTextBlock.includes('searchDecorImagesWithTavily('),
   'text-only decor research never launches image discovery or mixes unrelated image candidates into text suggestions');
-assert.ok(decorTextBlock.includes('titleAliases') && decorTextBlock.includes('translationSkipped') &&
+assert.ok(decorTextBlock.includes('const freeWebQuery =') && decorTextBlock.includes('translationSkipped') &&
   decorTextBlock.includes('sources: translatedSources.slice(0, 12)'),
-  'decor text matching accepts programme aliases and returns up to twelve verified Persian translations only');
+  'decor text search uses the exact combined programme phrase and returns up to twelve translated or original source excerpts');
 assert.ok(fetchShowInfo.includes('const decorQueries = [freeWebQuery]') &&
   fetchShowInfo.includes('selectedTextKeywords') &&
-  fetchShowInfo.includes('exactKeywordGroup') &&
+  fetchShowInfo.includes('const freeWebQuery = [...new Set([decorTitle, ...selectedTextKeywords, manualTextQuery]') &&
   fetchShowInfo.includes('manualTextQuery') &&
   !fetchShowInfo.includes('paidDecorQueries'),
-  'web, Serper and Tavily use the exact full programme title with only the selected provider keywords and independent query suffix');
+  'web, Serper and Tavily use one exact full programme title plus the selected provider keywords and custom phrase');
 assert.ok(fetchShowInfo.includes('mode === \'decorTextOnly\'') && fetchShowInfo.includes('translateDecorFields') &&
   fetchShowInfo.includes('info.decorTextSuggestions = info.decorResearch.sources'),
   'the established Persian translation pipeline and decor-text-only response contract remain active');
