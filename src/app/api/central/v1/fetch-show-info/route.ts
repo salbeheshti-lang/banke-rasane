@@ -3113,9 +3113,7 @@ export async function POST(request: NextRequest) {
         const safeGoogleResultUrl = (value: unknown): string => {
           try {
             let parsed = new URL(String(value || ''), 'https://www.google.com');
-            if (/(^|\.)bing\.com$/i.test(parsed.hostname)) {
-              const encoded = parsed.searchParams.get('u') || '';
-              if (encoded.startsWith('a1')) {
+            if (encoded.startsWith('a1')) {
                 const base64Url = encoded.slice(2).replace(/-/g, '+').replace(/_/g, '/');
                 const padded = base64Url.padEnd(Math.ceil(base64Url.length / 4) * 4, '=');
                 const binary = atob(padded);
@@ -3132,7 +3130,7 @@ export async function POST(request: NextRequest) {
               if (destination) parsed = new URL(destination);
             }
             return parsed.protocol === 'https:' && !isPrivateOrReservedHost(parsed.hostname) &&
-              !/(^|\.)(?:bing|google)\.com$/i.test(parsed.hostname) ? parsed.href : '';
+              !/(^|\.)(?:google)\.com$/i.test(parsed.hostname) ? parsed.href : '';
           } catch { return ''; }
         };
         const results: Array<{ title: string; url: string; snippet: string; pageNumber: number; engine: 'google' }> = [];
@@ -3204,7 +3202,7 @@ export async function POST(request: NextRequest) {
               diagnostics.blockedPages += 1;
               reviewCandidates.push({
                 title: result.item.title, url: result.item.url, snippet: result.item.snippet,
-                reason: 'Google All این صفحه را برای عبارت کامل پیدا کرده، اما سرور بانک‌رسانه نتوانست متن کامل ناشر را واکشی کند؛ نتیجه و خلاصهٔ Bing برای بررسی نمایش داده می‌شود.',
+                reason: 'Google All این صفحه را برای عبارت کامل پیدا کرده، اما سرور بانک‌رسانه نتوانست متن کامل ناشر را واکشی کند؛ نتیجه و خلاصهٔ Google All برای بررسی نمایش داده می‌شود.',
                 status: 'page_unavailable', pageNumber: result.item.pageNumber,
               });
               sources.push({
@@ -3231,7 +3229,7 @@ export async function POST(request: NextRequest) {
             } else {
               diagnostics.fullTextPages += 1;
             }
-            // Bing's exact phrase ranking is the relevance filter. Keep every
+            // Google All's exact phrase ranking is the relevance filter. Keep every
             // result from its first two pages; publisher text can omit the query
             // phrase even when the page is a valid result for that search.
             sources.push({
@@ -3253,7 +3251,7 @@ export async function POST(request: NextRequest) {
         const translationFields: Record<string, string> = {};
         const translationRestorers: Record<string, (value: string) => string> = {};
         sources.forEach((source, index) => {
-          const key = 'bing_source_' + index;
+          const key = 'google_source_' + index;
           const original = String(source.excerpt || '').slice(0, 2600);
           const protectedText = protectProgrammeTitle(original, decorTitle);
           translationFields[key] = protectedText.text;
