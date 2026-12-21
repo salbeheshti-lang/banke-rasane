@@ -100,6 +100,8 @@ assert.ok(route.includes('const translationCandidate = translated || originalTex
 assert.ok(route.includes("String(item.pageText || item.snippet || '').slice(0, 4500)"), 'review cards retain a long original publisher excerpt instead of only a short snippet');
 assert.ok(page.includes('|| !!decorTextStatus'), 'provider errors and zero-result diagnostics remain visible even when no candidates are returned');
 
+assert.ok(page.includes("field !== 'decorDescription' && field !== 'descriptionFa' && item.translationStatus !== 'untranslated'"), 'untranslated English source text bypasses field-specific sentence filters so it cannot be blocked');
+
 const start = route.indexOf('async function fetchDecorImage(');
 const end = route.indexOf('\n/**\n * Collect independent', start);
 assert.ok(start >= 0 && end > start, 'decor image discovery function must exist');
