@@ -345,6 +345,10 @@ assert.ok(decorProvider.includes('export async function searchPublicDecorFallbac
 assert.ok(decorProvider.includes('decor-free-public-search-v1') && decorProvider.includes('decor-searxng-public-fallback-v1'), 'free public search results are cached for six hours to avoid repeated external requests');
 assert.ok(decorProvider.includes('DECOR_TEXT_PAID_SEARCH_ENABLED') && decorProvider.includes("provider: 'free-first'"), 'QA decor text discovery is free-only by default and cannot consume Serper/Tavily text quota without explicit opt-in');
 
+assert.ok(route.includes("const isPersianTranslation =") && route.includes("translationStatus: isPersianTranslation ? 'translated' : 'untranslated'"), 'relevant decor source text must remain visible when Persian translation is unavailable');
+assert.ok(route.includes("if (!restored || containsCjkText(restored))") && !route.includes("containsCjkText(restored) || persianCount < Math.max(3, Math.ceil(latinCount * 0.6)))"), 'Persian translation quality must not be a gate that discards otherwise relevant decor evidence');
+assert.ok(page.includes("} else {") && page.includes("const selectedInference = inferred[0]"), 'automatic category inference must still choose a best-fit archive category when several source genres match');
+assert.ok(page.includes("/^running$/i.test(rawBroadcastStatus) ? 'در حال پخش' : rawBroadcastStatus"), 'standalone Running catalogue status must be stored as در حال پخش');
 console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
 
 assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
