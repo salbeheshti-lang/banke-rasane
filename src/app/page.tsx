@@ -6061,8 +6061,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const appendDecorSuggestionToField = (item: { title: string; url: string; excerpt: string; translationStatus?: string }, field: string) => {
-    if (!['translated', 'already_persian'].includes(String(item.translationStatus || ''))) {
-      showToast('این منبع هنوز ترجمهٔ فارسیِ قابل استفاده ندارد.');
+    if (!String(item.url || '').startsWith('https://') || !String(item.excerpt || '').trim()) {
+      showToast('متن یا نشانی منبع برای افزودن کامل نیست.');
       return;
     }
     const fieldEvidence: Record<string, RegExp> = {
@@ -6106,18 +6106,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         : 'فقط جمله‌های مرتبط با فیلد انتخاب‌شده به آن اضافه شدند؛ منبع هم حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.');
   };
 
-  const handleDecorTextSearch = async () => {
+  const handleDecorTextSearch = async (provider: 'web' | 'serper' | 'tavily' = 'web') => {
     const showName = String(form.name || '').trim();
     if (!showName) { showToast('ابتدا نام برنامه را وارد کنید.'); return; }
     setDecorTextLoading(true);
     setDecorTextReviewCandidates([]);
-    setDecorTextStatus('در حال جست‌وجوی متن دکور در شش گروه منبع و بررسی صفحه‌های ناشر…');
+    setDecorTextStatus('در حال جست‌وجوی متن دکور فقط از مسیر ' + (provider === 'web' ? 'وب رایگان' : provider === 'serper' ? 'Serper' : 'Tavily') + ' و بررسی صفحه‌های ناشر…');
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
         method: 'POST', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
-          mode: 'decorTextOnly', showName, isDecor: true,
+          mode: 'decorTextOnly', showName, isDecor: true, decorTextProvider: provider,
           decorSearchContext: {
             category: String(form.category || ''),
             format: String(form.format || ''),
@@ -6158,7 +6158,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
       const textStatus = textSuggestions.length
-        ? (persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
+        ? (textSuggestions.length.toLocaleString('fa-IR') + ' منبع پذیرفته‌شده؛ ' + persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
           (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع با متن اصلی و برچسب ترجمه‌نشده نگه داشته شد' : '') +
           (Number(diagnostics.notInspectedCandidates || 0) ? '؛ ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') + ' نتیجه هنوز صفحه‌خوانی نشده' : ''))
         : 'پیشنهاد فارسی پیدا نشد؛ منابع خام: ' + Number(diagnostics.rawCandidates || 0).toLocaleString('fa-IR') +
@@ -6166,7 +6166,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           '، ترجمه‌نشده: ' + failedTranslationCount.toLocaleString('fa-IR') +
           (Number(diagnostics.notInspectedCandidates || 0) ? '؛ صفحه‌خوانی‌نشده: ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') : '') +
           (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
-      const reviewStatus = reviewCandidates.length ? '؛ ' + reviewCandidates.length.toLocaleString('fa-IR') + ' نتیجه در بخش نیازمند بررسی نگه داشته شد' : '';
+      const reviewStatus = reviewCandidates.length ? '؛ ' + reviewCandidates.length.toLocaleString('fa-IR') + ' نتیجه با متن اصلی در بخش نیازمند بررسی قابل مشاهده است' : '';
       setDecorTextStatus(textStatus + reviewStatus + '؛ جست‌وجوی متن و تصویر از هم جدا هستند.');
       showToast(textStatus + reviewStatus);
     } catch (error) {
@@ -7084,13 +7084,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} onBlur={() => void autoTranslateDecorField('decorSummary')} placeholder="خلاصهٔ مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
           <label className="text-sm font-bold block pt-2" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
           <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} onBlur={() => void autoTranslateDecorField('decorDescription')} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
-          <button type="button" onClick={handleDecorTextSearch} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="mt-2 rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>
-            {decorTextLoading ? '⏳ در حال جست‌وجوی وب و Tavily و ترجمه پیشنهادها…' : '✦ جست‌وجوی شش‌گانه وب + Tavily برای توضیحات دکور'}
-          </button>
-          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>جست‌وجو بر پایه نام و عنوان‌های جایگزین برنامه انجام می‌شود، نه شناسه IMDb؛ شش مسیر شامل شرکت‌های دکور، رسانه‌های تخصصی، شبکه‌ها، طراحان، وب عمومی و متادیتای بانک‌های تصویر است. ابتدا Serper و سپس Tavily هر مسیر را بررسی می‌کنند.</p>
-          {decorTextSuggestions.length ? <div className="mt-3 space-y-3">
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={() => handleDecorTextSearch('web')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'وب رایگان'}</button>
+            <button type="button" onClick={() => handleDecorTextSearch('serper')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.38)', color: '#a7f3d0' }}>Serper</button>
+            <button type="button" onClick={() => handleDecorTextSearch('tavily')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.38)', color: '#a7f3d0' }}>Tavily</button>
+          </div>
+          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>هر دکمه فقط همان مسیر را اجرا می‌کند: وب رایگان (Bing، DuckDuckGo و SearXNG)، Serper یا Tavily. در صورت شکست ترجمه، متن انگلیسی منبع حفظ و قابل افزودن است. جست‌وجو در شش گروه منبع انجام می‌شود و شناسه IMDb وارد عبارت جست‌وجو نمی‌شود.</p>
+          {(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0) ? <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} منبع پژوهشی ذخیره‌شده برای همین برنامه؛ فقط متن فارسی یا ترجمه‌شده قابل افزودن است.</div>
+              <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} منبع پذیرفته‌شده؛ متن اصلی انگلیسی هم قابل مشاهده و افزودن است.</div>
               <button type="button" onClick={() => setDecorTextSuggestions([])} className="text-xs underline" style={{ color: '#fcd34d' }}>پاک‌کردن پیشنهادها</button>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -7111,21 +7113,22 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             {decorTextStatus ? <div role="status" aria-live="polite" className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.28)', color: '#d1fae5' }}>{decorTextStatus}</div> : null}
             {decorTextReviewCandidates.length > 0 ? <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.25)', maxHeight: 460, overflowY: 'auto' }}>
               <div className="text-xs font-bold" style={{ color: '#fcd34d' }}>نتایج نیازمند بررسی ({decorTextReviewCandidates.length.toLocaleString('fa-IR')})</div>
-              <p className="text-[11px] leading-6" style={{ color: 'rgba(240,253,244,0.75)' }}>این نتایج حذف نشده‌اند؛ اما چون صفحهٔ ناشر هویت برنامه یا شواهد دکور را به‌طور کافی تأیید نکرده، تا بررسی انسانی قابل افزودن به توضیحات نیستند.</p>
+              <p className="text-[11px] leading-6" style={{ color: 'rgba(240,253,244,0.75)' }}>این نتایج با حذف‌نشدن در فهرست بررسی باقی مانده‌اند. متن اصلی آن‌ها را بخوان و در صورت ارتباط، حتی اگر انگلیسی است، به فیلد انتخاب‌شده اضافه کن.</p>
               {decorTextReviewCandidates.map((item, index) => <div key={item.url || item.title + index} className="rounded-lg p-2 space-y-1" style={{ background: 'rgba(0,0,0,0.16)' }}>
                 <div className="text-xs font-bold" style={{ color: '#f0fdf4' }}>{item.title || 'منبع بدون عنوان'}</div>
                 <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.72)' }}>{item.reason}</p>
                 {item.snippet ? <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.65)' }}>{item.snippet}</p> : null}
                 {item.url ? <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>بازکردن صفحهٔ ناشر</a> : <span className="text-[11px]" style={{ color: 'rgba(240,253,244,0.5)' }}>پیوند قابل نمایش نیست</span>}
+                {item.url && item.snippet ? <button type="button" onClick={() => appendDecorSuggestionToField({ title: item.title || 'منبع دکور', url: item.url, excerpt: item.snippet, translationStatus: 'untranslated' }, decorSuggestionTarget)} className="mr-2 rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن متن اصلی به فیلد</button> : null}
               </div>)}
             </div> : null}
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
-              {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' || item.translationStatus === 'untranslated' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده است و می‌توانید متن اصلی را ببینید؛ برای افزودن به توضیحات، ابتدا آن را ترجمه کنید.</div> : null}
+              {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' || item.translationStatus === 'untranslated' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده و قابل افزودن است.</div> : null}
               <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
-                <button type="button" disabled={!['translated', 'already_persian'].includes(String(item.translationStatus || ''))} onClick={() => appendDecorSuggestionToField(item, decorSuggestionTarget)} className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>{['translated', 'already_persian'].includes(String(item.translationStatus || '')) ? 'افزودن به فیلد انتخاب‌شده' : 'ترجمه نشده'}</button>
+                <button type="button" disabled={!String(item.excerpt || '').trim()} onClick={() => appendDecorSuggestionToField(item, decorSuggestionTarget)} className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>{['translated', 'already_persian'].includes(String(item.translationStatus || '')) ? 'افزودن ترجمه به فیلد' : 'افزودن متن اصلی به فیلد'}</button>
               </div>
             </div>)}
           </div> : null}
@@ -7579,7 +7582,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     });
   }, [discoveredCandidates, imageKind]);
 
-  const searchDecorImages = async () => {
+  const searchDecorImages = async (provider: 'web' | 'serper' | 'tavily' = 'web') => {
     if (imageKind !== 'decor' || searchingDecor) return;
     if (!showName.trim()) {
       showToast('ابتدا نام برنامه را از بخش اطلاعات برنامه وارد کنید.');
@@ -7599,6 +7602,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         body: JSON.stringify({
           mode: 'decorOnly',
           isDecor: true,
+          decorImageProvider: provider,
           showName,
           imdbUrl,
           decorSearchContext: {
@@ -7645,10 +7649,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }));
       if (!valid.length) {
         const diagnostics = info.decorSearchDiagnostics || {};
-        const routeOne = diagnostics.routeOne || {};
-        const routeTwo = diagnostics.routeTwo || {};
-        const reasons = [routeOne.error, routeTwo.error].filter(Boolean).join(' · ');
-        showToast('از دو مسیر مستقل تصویر معتبری پیدا نشد.' + (reasons ? ' وضعیت: ' + reasons : ' عبارت جست‌وجو را دقیق‌تر کنید.'));
+        const reasons = [diagnostics.error].filter(Boolean).join(' · ');
+        showToast('از مسیر ' + (provider === 'web' ? 'وب' : provider === 'serper' ? 'Serper' : 'Tavily') + ' تصویر معتبری پیدا نشد.' + (reasons ? ' وضعیت: ' + reasons : ' عبارت جست‌وجو را دقیق‌تر کنید.'));
         return;
       }
       setPendingCandidates((previous) => {
@@ -7656,9 +7658,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
       });
       const diagnostics = info.decorSearchDiagnostics || {};
-      const routeOneCount = Number(diagnostics.routeOne?.candidates || 0);
-      const routeTwoCount = Number(diagnostics.routeTwo?.candidates || 0);
-      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ مسیر اول: ' + routeOneCount.toLocaleString('fa-IR') + '، مسیر دوم Tavily: ' + routeTwoCount.toLocaleString('fa-IR') + '.');
+      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر از مسیر ' + (provider === 'web' ? 'وب' : provider === 'serper' ? 'Serper' : 'Tavily') + ' پیدا شد.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
     } finally {
@@ -8235,7 +8235,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               </label>
             ))}
           </div>
-          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>مسیر تصویر: Bing و منابع تخصصی + Tavily Images. مسیر متن: شش گروه منبع با Serper و سپس Tavily؛ این دو مسیر جدا هستند.</p>
+          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>مسیر تصویر مستقل است؛ دکمهٔ وب، Serper یا Tavily فقط همان منبع را اجرا می‌کند. مسیر متن دکور نیز کلیدهای مستقل خودش را دارد.</p>
           <div className="flex gap-2">
             <input
               type="text"
@@ -8246,9 +8246,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               disabled={searchingDecor}
               style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: '10px', background: '#fff', color: '#0d2818', border: '1px solid rgba(13,124,74,0.25)', direction: 'ltr', textAlign: 'left', fontSize: '13px', fontFamily: 'inherit' }}
             />
-            <button type="button" onClick={searchDecorImages} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white', whiteSpace: 'nowrap' }}>
-              {searchingDecor ? 'در حال جست‌وجوی وب و Tavily…' : '🔎 جست‌وجوی تصویر (وب + Tavily)'}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{searchingDecor ? 'در حال جست‌وجو…' : 'وب'}</button>
+              <button type="button" onClick={() => searchDecorImages('serper')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.2)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.4)' }}>Serper</button>
+              <button type="button" onClick={() => searchDecorImages('tavily')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.2)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.4)' }}>Tavily</button>
+            </div>
           </div>
         </div>
       )}
