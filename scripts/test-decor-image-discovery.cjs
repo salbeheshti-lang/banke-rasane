@@ -96,8 +96,8 @@ assert.ok(page.includes('categoryRules') && route.includes('applyProgramStructur
 
 assert.ok(page.includes("disabled={!String(item.excerpt || '').trim()}") && page.includes('افزودن متن اصلی به فیلد'), 'untranslated English source excerpts must remain addable');
 assert.ok(page.includes('(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus)') && page.includes('افزودن متن اصلی به فیلد'), 'review-only results must render even when no accepted translated result exists');
-assert.ok(page.includes("searchDecorImages('web')") && page.includes("searchDecorImages('serper')") && page.includes("searchDecorImages('tavily')"), 'decor image UI keeps Bing Images, Serper Images and Tavily Images as separately selectable routes');
-assert.ok(route.includes("requestBody?.decorImageProvider === 'serper'") && route.includes("requestBody?.decorImageProvider === 'tavily'"), 'the API routes the image request according to the clicked provider only');
+assert.ok(page.includes("searchDecorImages('web')") && page.includes("searchDecorImages('pipeline')") && !page.includes("searchDecorImages('serper')") && !page.includes("searchDecorImages('tavily')"), 'decor image UI exposes free web and the sequential Tavily-to-Serper pipeline');
+assert.ok(route.includes("requestBody?.decorImageProvider === 'pipeline'") && route.includes("requestedImageProvider === 'pipeline'") && route.includes("runImageProvider('serper')"), 'the API runs Tavily first and only calls Serper when image validation returns no usable candidate');
 
 assert.ok(route.includes('const translationCandidate = translated || originalText') && route.includes('isPersianTranslation ? translatedRestored : stripCjkText(originalText).trim()'), 'an empty or failed translation must fall back to the exact original publisher text');
 assert.ok(route.includes("String(item.pageText || item.snippet || '').slice(0, 4500)"), 'review cards retain a long original publisher excerpt instead of only a short snippet');
