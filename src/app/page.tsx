@@ -5311,14 +5311,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetching, setFetching] = useState(false);
   const [decorTextLoading, setDecorTextLoading] = useState(false);
   const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Set Decoration', 'Location Design', 'Interior Design', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Filming Location', 'Architecture'];
-  type DecorSearchProvider = 'web' | 'serper' | 'tavily';
+  type DecorSearchProvider = 'web' | 'pipeline';
   const defaultDecorTextKeywords = ['Set Design', 'Production Design', 'Set Decoration', 'Behind the Scenes'];
   const [decorTextActiveProvider, setDecorTextActiveProvider] = useState<DecorSearchProvider>('web');
   const [decorTextKeywordsByProvider, setDecorTextKeywordsByProvider] = useState<Record<DecorSearchProvider, string[]>>({
-    web: [...defaultDecorTextKeywords], serper: [...defaultDecorTextKeywords], tavily: [...defaultDecorTextKeywords],
+    web: [...defaultDecorTextKeywords], pipeline: [...defaultDecorTextKeywords],
   });
-  const [decorTextCustomKeywordByProvider, setDecorTextCustomKeywordByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', serper: '', tavily: '' });
-  const [decorTextQueryByProvider, setDecorTextQueryByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', serper: '', tavily: '' });
+  const [decorTextCustomKeywordByProvider, setDecorTextCustomKeywordByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', pipeline: '' });
+  const [decorTextQueryByProvider, setDecorTextQueryByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', pipeline: '' });
   const decorTextKeywords = decorTextKeywordsByProvider[decorTextActiveProvider];
   const decorTextCustomKeyword = decorTextCustomKeywordByProvider[decorTextActiveProvider];
   const setDecorTextKeywords = (update: string[] | ((current: string[]) => string[])) => setDecorTextKeywordsByProvider(current => ({
@@ -6181,7 +6181,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
-  const handleDecorTextSearch = async (provider: 'web' | 'serper' | 'tavily' = 'web') => {
+  const handleDecorTextSearch = async (provider: 'web' | 'pipeline' = 'web') => {
     const showName = String(form.name || '').trim();
     if (!showName) { showToast('ابتدا نام برنامه را وارد کنید.'); return; }
     setDecorTextLoading(true);
@@ -6189,7 +6189,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setDecorTextReviewCandidates([]);
     const providerKeywords = decorTextKeywordsByProvider[provider];
     const exactQuery = buildDecorTextQueryPreview(provider);
-    setDecorTextStatus('در حال جست‌وجوی متن دکور فقط از مسیر ' + (provider === 'web' ? 'وب رایگان' : provider === 'serper' ? 'Serper' : 'Tavily') + '؛ عبارت دقیق: ' + exactQuery + ' …');
+    setDecorTextStatus('در حال جست‌وجوی متن دکور فقط از مسیر ' + (provider === 'web' ? 'وب رایگان' : 'پایپ‌لاین Tavily → Serper') + '؛ عبارت دقیق: ' + exactQuery + ' …');
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
         method: 'POST', cache: 'no-store',
@@ -7203,10 +7203,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => handleDecorTextSearch('web')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'جست‌وجو با وب رایگان · دو صفحه اول'}</button>
-            <button type="button" onClick={() => handleDecorTextSearch('serper')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.15)', border: '1px solid rgba(211,142,175,0.38)', color: '#fbcfe8' }}>جست‌وجو با Serper · دو صفحه اول</button>
-            <button type="button" onClick={() => handleDecorTextSearch('tavily')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.12)', border: '1px solid rgba(56,169,177,0.3)', color: '#ccfbf1' }}>جست‌وجو با Tavily · ۲۰ نتیجهٔ اول</button>
+            <button type="button" onClick={() => handleDecorTextSearch('pipeline')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.15)', border: '1px solid rgba(211,142,175,0.38)', color: '#fbcfe8' }}>جست‌وجو با پایپ‌لاین · ابتدا Tavily، سپس Serper</button>
           </div>
-          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>هر موتور عبارت مستقل خودش را دارد و نام کامل برنامه همیشه به ابتدای جست‌وجو اضافه می‌شود. وب رایگان و Serper دو صفحهٔ اول را می‌خوانند؛ Tavily بیست نتیجهٔ اول API را می‌گیرد. متن اصلی صفحه‌های قابل‌دریافت نمایش داده می‌شود.</p>
+          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>دو مسیر مستقل وجود دارد: وب رایگان و پایپ‌لاین API. در پایپ‌لاین ابتدا Tavily بررسی می‌شود و فقط در صورت نبود متن معتبرِ دارای عنوان دقیق برنامه، Serper اجرا خواهد شد. متن اصلی در صورت شکست ترجمه حفظ می‌شود.</p>
           {(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus) ? <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} منبع پذیرفته‌شده؛ متن اصلی انگلیسی هم قابل مشاهده و افزودن است.</div>
@@ -7660,10 +7659,10 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 }) {
   const [urlInput, setUrlInput] = useState('');
   const defaultDecorTerms = ['set design', 'production design', 'studio interior', 'stage design'];
-  type DecorImageProvider = 'web' | 'serper' | 'tavily';
+  type DecorImageProvider = 'web' | 'pipeline';
   const [decorImageActiveProvider, setDecorImageActiveProvider] = useState<DecorImageProvider>('web');
   const [decorSearchTermsByProvider, setDecorSearchTermsByProvider] = useState<Record<DecorImageProvider, string[]>>({
-    web: [...defaultDecorTerms], serper: [...defaultDecorTerms], tavily: [...defaultDecorTerms],
+    web: [...defaultDecorTerms], pipeline: [...defaultDecorTerms],
   });
   const [decorSearchQueryByProvider, setDecorSearchQueryByProvider] = useState<Record<DecorImageProvider, string>>({ web: '', serper: '', tavily: '' });
   const decorSearchTerms = decorSearchTermsByProvider[decorImageActiveProvider];
@@ -7715,7 +7714,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     });
   }, [discoveredCandidates, imageKind]);
 
-  const searchDecorImages = async (provider: 'web' | 'serper' | 'tavily' = 'web') => {
+  const searchDecorImages = async (provider: 'web' | 'pipeline' = 'web') => {
     if (imageKind !== 'decor' || searchingDecor) return;
     if (!showName.trim()) {
       showToast('ابتدا نام برنامه را از بخش اطلاعات برنامه وارد کنید.');
@@ -7729,7 +7728,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
     const query = providerQuery;
     setSearchingDecor(true);
-    setDecorImageStatus('در حال جست‌وجوی تصاویر دکور از مسیر ' + (provider === 'web' ? 'Bing Images · دو صفحهٔ اول' : provider === 'serper' ? 'Serper Images · دو صفحهٔ اول' : 'Tavily Images · بیست نتیجهٔ اول') + '؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider));
+    setDecorImageStatus('در حال جست‌وجوی تصاویر دکور از مسیر ' + (provider === 'web' ? 'وب · Bing Images و صفحات عمومی' : 'پایپ‌لاین تصاویر · ابتدا Tavily، سپس Serper') + '؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider));
     setPendingCandidates([]);
     setDecorTextSources([]);
     setSelectedDecorSourceUrls([]);
@@ -7793,13 +7792,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }));
       const diagnostics = info.decorSearchDiagnostics || {};
       const bingDiagnostics = diagnostics.bingImages || {};
-      const providerLabel = provider === 'web' ? 'Bing Images · دو صفحهٔ اول' : provider === 'serper' ? 'Serper Images' : 'Tavily Images';
+      const providerLabel = provider === 'web' ? 'وب · Bing Images' : 'پایپ‌لاین Tavily → Serper';
       const pagesFetched = Number(provider === 'web' ? bingDiagnostics.pagesFetched || 0 : diagnostics.pagesFetched || 0);
       const pageStatus = provider === 'web'
         ? pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Bing Images واکشی شد'
-        : provider === 'serper'
-          ? pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Serper Images واکشی شد'
-          : Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' تصویر از ۲۰ نتیجهٔ اول Tavily دریافت شد';
+        : provider === 'pipeline'
+          ? Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' نامزد تصویر از پایپ‌لاین API دریافت شد'
+          : Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' تصویر از مسیر وب دریافت شد';
       const reasons = [diagnostics.error || (Array.isArray(bingDiagnostics.errors) ? bingDiagnostics.errors.join(' · ') : '')].filter(Boolean).join(' · ');
       if (!valid.length) {
         const status = pageStatus + '؛ هیچ تصویر قابل‌نمایشی دریافت نشد' + (reasons ? '؛ وضعیت: ' + reasons : '');
@@ -8424,11 +8423,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>سه موتور مستقل جست‌وجوی تصویر دکور</div>
           <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>برای هر موتور، کلیدواژه‌ها و عبارت تکمیلی جداگانه نگهداری می‌شود. نام کامل برنامه در همهٔ درخواست‌ها خودکار و به‌صورت عبارت دقیق افزوده می‌شود.</p>
           <div className="flex flex-wrap gap-2">
-            {(['web', 'tavily', 'serper'] as DecorImageProvider[]).map(provider => (
+            {(['web', 'pipeline'] as DecorImageProvider[]).map(provider => (
               <button key={provider} type="button" onClick={() => setDecorImageActiveProvider(provider)} aria-pressed={decorImageActiveProvider === provider}
                 className="rounded-lg px-3 py-1.5 text-xs font-bold"
                 style={{ background: decorImageActiveProvider === provider ? 'rgba(16,185,129,0.28)' : 'rgba(255,255,255,0.06)', border: '1px solid ' + (decorImageActiveProvider === provider ? 'rgba(16,185,129,0.7)' : 'rgba(255,255,255,0.16)'), color: decorImageActiveProvider === provider ? '#a7f3d0' : '#e5e7eb' }}>
-                {provider === 'web' ? 'وب رایگان · Bing Images' : provider === 'tavily' ? 'Tavily API Images' : 'Serper API Images'}
+                {provider === 'web' ? 'وب رایگان · Bing Images + صفحات عمومی' : 'پایپ‌لاین API · Tavily سپس Serper'}
               </button>
             ))}
           </div>
@@ -8455,8 +8454,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             {decorImageStatus ? <p role="status" aria-live="polite" className="text-[11px] leading-5" style={{ color: '#a7f3d0' }}>{decorImageStatus}</p> : null}
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim() || (!decorSearchQueryByProvider.web.trim() && !decorSearchTermsByProvider.web.length)} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>Bing Images · دو صفحه اول</button>
-              <button type="button" onClick={() => searchDecorImages('serper')} disabled={searchingDecor || !showName.trim() || (!decorSearchQueryByProvider.serper.trim() && !decorSearchTermsByProvider.serper.length)} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.15)', border: '1px solid rgba(211,142,175,0.38)', color: '#fbcfe8' }}>Serper Images · دو صفحه اول</button>
-              <button type="button" onClick={() => searchDecorImages('tavily')} disabled={searchingDecor || !showName.trim() || (!decorSearchQueryByProvider.tavily.trim() && !decorSearchTermsByProvider.tavily.length)} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.12)', border: '1px solid rgba(56,169,177,0.3)', color: '#ccfbf1' }}>Tavily Images · ۲۰ نتیجه اول</button>
+              <button type="button" onClick={() => searchDecorImages('pipeline')} disabled={searchingDecor || !showName.trim() || (!decorSearchQueryByProvider.pipeline.trim() && !decorSearchTermsByProvider.pipeline.length)} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.15)', border: '1px solid rgba(211,142,175,0.38)', color: '#fbcfe8' }}>پایپ‌لاین تصاویر · ابتدا Tavily، سپس Serper</button>
             </div>
           </div>
         </div>
