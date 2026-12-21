@@ -3271,6 +3271,10 @@ export async function POST(request: NextRequest) {
             diagnostics.publisherPagesRead += 1;
             if (result.status === 'blocked') {
               diagnostics.blockedPages += 1;
+              if (!isProgrammeSpecificDecorSource({ title: result.item.title, snippet: result.item.snippet, url: result.item.url }, [decorTitle])) {
+                diagnostics.rejectedIrrelevantCandidates += 1;
+                continue;
+              }
               reviewCandidates.push({
                 title: result.item.title, url: result.item.url, snippet: result.item.snippet,
                 reason: 'Bing این صفحه را برای عبارت کامل پیدا کرده، اما سرور بانک‌رسانه نتوانست متن کامل ناشر را واکشی کند؛ نتیجه و خلاصهٔ Bing برای بررسی نمایش داده می‌شود.',
@@ -3289,6 +3293,13 @@ export async function POST(request: NextRequest) {
             const page = result.page || {};
             const fullText = String(page.text || '').trim();
             const excerpt = fullText || String(result.item.snippet || '');
+            if (!isProgrammeSpecificDecorSource({
+              title: String(page.title || result.item.title), snippet: String(result.item.snippet || ''),
+              url: result.item.url, pageTitle: String(page.title || ''), pageText: excerpt,
+            }, [decorTitle])) {
+              diagnostics.rejectedIrrelevantCandidates += 1;
+              continue;
+            }
             if (result.status === 'insufficient') {
               diagnostics.insufficientPages += 1;
               reviewCandidates.push({
