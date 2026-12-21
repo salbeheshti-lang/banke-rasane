@@ -5310,16 +5310,28 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [decorTextLoading, setDecorTextLoading] = useState(false);
-  const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Location Design', 'Interior Design', 'Decor', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Set Location', 'Architecture'];
-  const [decorTextKeywords, setDecorTextKeywords] = useState<string[]>([]);
-  const [decorTextCustomKeyword, setDecorTextCustomKeyword] = useState('');
-  const decorTextQueryPreview = (() => {
+  const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Set Decoration', 'Location Design', 'Interior Design', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Filming Location', 'Architecture'];
+  type DecorSearchProvider = 'web' | 'serper' | 'tavily';
+  const defaultDecorTextKeywords = ['Set Design', 'Production Design', 'Set Decoration', 'Behind the Scenes'];
+  const [decorTextActiveProvider, setDecorTextActiveProvider] = useState<DecorSearchProvider>('web');
+  const [decorTextKeywordsByProvider, setDecorTextKeywordsByProvider] = useState<Record<DecorSearchProvider, string[]>>({
+    web: [...defaultDecorTextKeywords], serper: [...defaultDecorTextKeywords], tavily: [...defaultDecorTextKeywords],
+  });
+  const [decorTextCustomKeywordByProvider, setDecorTextCustomKeywordByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', serper: '', tavily: '' });
+  const [decorTextQueryByProvider, setDecorTextQueryByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', serper: '', tavily: '' });
+  const decorTextKeywords = decorTextKeywordsByProvider[decorTextActiveProvider];
+  const decorTextCustomKeyword = decorTextCustomKeywordByProvider[decorTextActiveProvider];
+  const setDecorTextKeywords = (update: string[] | ((current: string[]) => string[])) => setDecorTextKeywordsByProvider(current => ({
+    ...current, [decorTextActiveProvider]: typeof update === 'function' ? update(current[decorTextActiveProvider]) : update,
+  }));
+  const setDecorTextCustomKeyword = (value: string) => setDecorTextCustomKeywordByProvider(current => ({ ...current, [decorTextActiveProvider]: value }));
+  const buildDecorTextQueryPreview = (provider: DecorSearchProvider) => {
     const name = String(form.name || '').trim();
     if (!name) return '';
-    const aliases = [name, ...( /\bcelebrity\s+traitors?\b/i.test(name) ? ['The Traitors'] : [])];
-    const keywords = [...new Set([...decorTextKeywords, 'Set Design', 'Production Design', 'Set Decoration', 'Studio Interior', 'Filming Location', 'Behind the Scenes'])].slice(0, 12);
-    return '(' + aliases.map(value => '"' + value + '"').join(' OR ') + ') (' + keywords.map(value => '"' + value + '"').join(' OR ') + ')';
-  })();
+    const keywords = [...new Set([...(decorTextKeywordsByProvider[provider] || []), decorTextQueryByProvider[provider]].map(value => String(value || '').trim()).filter(Boolean))].slice(0, 14);
+    return ['"' + name.replace(/"/g, '') + '"', keywords.length ? '(' + keywords.map(value => '"' + value.replace(/"/g, '') + '"').join(' OR ') + ')' : ''].filter(Boolean).join(' ');
+  };
+  const decorTextQueryPreview = buildDecorTextQueryPreview(decorTextActiveProvider);
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string; sourceType?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; snippet: string; reason: string; status?: string; pageNumber?: number }>>([]);
   const [decorTextStatus, setDecorTextStatus] = useState('');
@@ -6141,7 +6153,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setDecorTextLoading(true);
     setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
-    const exactQuery = provider === 'web' ? 'عبارت دقیق: ' + decorTextQueryPreview : 'راهبرد جست‌وجوی استاندارد ' + (provider === 'serper' ? 'Serper' : 'Tavily') + '؛ کلیدواژه‌های این بخش فقط برای وب رایگان هستند';
+    const providerKeywords = decorTextKeywordsByProvider[provider];
+    const exactQuery = buildDecorTextQueryPreview(provider);
     setDecorTextStatus('در حال جست‌وجوی متن دکور فقط از مسیر ' + (provider === 'web' ? 'وب رایگان' : provider === 'serper' ? 'Serper' : 'Tavily') + '؛ عبارت دقیق: ' + exactQuery + ' …');
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
@@ -6150,7 +6163,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         body: JSON.stringify({
           mode: 'decorTextOnly', showName, isDecor: true, decorTextProvider: provider,
           decorSearchContext: {
-            textKeywords: decorTextKeywords,
+            textKeywords: providerKeywords,
+            manualTextQuery: decorTextQueryByProvider[provider],
             category: String(form.category || ''),
             format: String(form.format || ''),
             genres: [...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])].join(', '),
@@ -7128,6 +7142,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <div className="text-xs font-bold" style={{ color: '#d1fae5' }}>کلیدواژه‌های جست‌وجوی متن وب</div>
             <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.68)' }}>نام برنامه به‌تنهایی وارد عبارت می‌شود. هیچ کلیدواژه‌ای خودکار اضافه نمی‌شود؛ یک یا چند مورد را انتخاب کن یا کلیدواژهٔ دلخواه بنویس.</p>
             <div className="flex flex-wrap gap-2">
+              {(['web', 'tavily', 'serper'] as DecorSearchProvider[]).map((provider) => (
+                <button key={provider} type="button" onClick={() => setDecorTextActiveProvider(provider)} aria-pressed={decorTextActiveProvider === provider}
+                  className="rounded-lg px-3 py-1.5 text-xs font-bold"
+                  style={{ background: decorTextActiveProvider === provider ? 'rgba(16,185,129,0.28)' : 'rgba(255,255,255,0.06)', border: '1px solid ' + (decorTextActiveProvider === provider ? 'rgba(16,185,129,0.7)' : 'rgba(255,255,255,0.16)'), color: decorTextActiveProvider === provider ? '#a7f3d0' : '#e5e7eb' }}>
+                  {provider === 'web' ? 'وب رایگان' : provider === 'tavily' ? 'Tavily API' : 'Serper API'}
+                </button>
+              ))}
+            </div>
+            <div className="text-[11px]" style={{ color: '#d1fae5' }}>کلیدواژه‌ها و عبارت تکمیلی فقط برای موتور انتخاب‌شده ذخیره می‌شوند.</div>
+            <div className="flex flex-wrap gap-2">
               {decorTextKeywordOptions.map((keyword) => {
                 const selected = decorTextKeywords.includes(keyword);
                 return <button key={keyword} type="button" aria-pressed={selected} onClick={() => setDecorTextKeywords((current) => selected ? current.filter((item) => item !== keyword) : [...current, keyword].slice(0, 10))} className="rounded-full px-3 py-1.5 text-xs font-semibold" style={{ background: selected ? 'rgba(16,185,129,0.28)' : 'rgba(255,255,255,0.07)', border: '1px solid ' + (selected ? 'rgba(16,185,129,0.7)' : 'rgba(255,255,255,0.18)'), color: selected ? '#a7f3d0' : '#e5e7eb' }}>{keyword}</button>;
@@ -7137,17 +7161,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <input value={decorTextCustomKeyword} onChange={(event) => setDecorTextCustomKeyword(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); const keyword = decorTextCustomKeyword.trim(); if (keyword && !decorTextKeywords.some((item) => item.toLocaleLowerCase() === keyword.toLocaleLowerCase())) setDecorTextKeywords((current) => [...current, keyword].slice(0, 10)); setDecorTextCustomKeyword(''); } }} placeholder="کلیدواژهٔ دلخواه؛ مثلاً Castle Interior" className="min-w-[220px] flex-1 rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)' }} />
               <button type="button" onClick={() => { const keyword = decorTextCustomKeyword.trim(); if (keyword && !decorTextKeywords.some((item) => item.toLocaleLowerCase() === keyword.toLocaleLowerCase())) setDecorTextKeywords((current) => [...current, keyword].slice(0, 10)); setDecorTextCustomKeyword(''); }} disabled={!decorTextCustomKeyword.trim()} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن کلیدواژه</button>
             </div>
+            <input value={decorTextQueryByProvider[decorTextActiveProvider]} onChange={(event) => setDecorTextQueryByProvider(current => ({ ...current, [decorTextActiveProvider]: event.target.value }))} placeholder="عبارت تکمیلی مستقل برای این موتور؛ مثلاً Ardross Castle studio reveal" className="w-full rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)', direction: 'ltr', textAlign: 'left' }} />
             {decorTextKeywords.filter((keyword) => !decorTextKeywordOptions.includes(keyword)).length ? <div className="flex flex-wrap gap-2">{decorTextKeywords.filter((keyword) => !decorTextKeywordOptions.includes(keyword)).map((keyword) => <button key={keyword} type="button" onClick={() => setDecorTextKeywords((current) => current.filter((item) => item !== keyword))} className="rounded-full px-3 py-1 text-[11px]" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)', color: '#fde68a' }}>{keyword} ×</button>)}</div> : null}
             <div className="text-[11px] font-semibold" style={{ color: '#d1fae5' }}>عبارت دقیق قبل از جست‌وجو</div>
             <input readOnly value={decorTextQueryPreview} className="w-full rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)', direction: 'ltr', textAlign: 'left' }} />
             {decorTextKeywords.length ? <button type="button" onClick={() => setDecorTextKeywords([])} className="text-[11px] underline" style={{ color: '#fcd34d' }}>پاک‌کردن کلیدواژه‌های انتخاب‌شده</button> : null}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => handleDecorTextSearch('web')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'وب رایگان · دو صفحه اول'}</button>
-            <button type="button" onClick={() => handleDecorTextSearch('serper')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.15)', border: '1px solid rgba(211,142,175,0.38)', color: '#fbcfe8' }}>Serper · متن دکور</button>
-            <button type="button" onClick={() => handleDecorTextSearch('tavily')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.12)', border: '1px solid rgba(56,169,177,0.3)', color: '#ccfbf1' }}>Tavily · متن دکور</button>
+            <button type="button" onClick={() => handleDecorTextSearch('web')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'جست‌وجو با وب رایگان · دو صفحه اول'}</button>
+            <button type="button" onClick={() => handleDecorTextSearch('serper')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.15)', border: '1px solid rgba(211,142,175,0.38)', color: '#fbcfe8' }}>جست‌وجو با Serper · دو صفحه اول</button>
+            <button type="button" onClick={() => handleDecorTextSearch('tavily')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.12)', border: '1px solid rgba(56,169,177,0.3)', color: '#ccfbf1' }}>جست‌وجو با Tavily · ۲۰ نتیجهٔ اول</button>
           </div>
-          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>جست‌وجوی متن فقط دو صفحهٔ اول وب رایگان را بررسی می‌کند و متن اصلی قابل دریافت هر صفحه را بدون جایگزینی با خلاصه نمایش می‌دهد.</p>
+          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>هر موتور عبارت مستقل خودش را دارد و نام کامل برنامه همیشه به ابتدای جست‌وجو اضافه می‌شود. وب رایگان و Serper دو صفحهٔ اول را می‌خوانند؛ Tavily بیست نتیجهٔ اول API را می‌گیرد. متن اصلی صفحه‌های قابل‌دریافت نمایش داده می‌شود.</p>
           {(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus) ? <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} منبع پذیرفته‌شده؛ متن اصلی انگلیسی هم قابل مشاهده و افزودن است.</div>
