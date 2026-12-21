@@ -13,18 +13,18 @@ const text = route.slice(textStart, textEnd);
 
 assert.ok(text.includes(`const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ')`),
   'the only text query is the exact full title + TV show + decor phrase');
-assert.ok(text.includes('const freeWebQuery = baseDecorQuery') && text.includes('const freeWebQueries = [baseDecorQuery]'),
+assert.ok(text.includes('const freeWebQueries = [baseDecorQuery]'),
   'no selected filters, genres, categories, network names, or custom keywords are appended');
 assert.ok(text.includes("const decorTextProvider: 'web' | 'serper' | 'tavily' = 'web'") && text.includes("provider: 'google-all-free'"),
   'the free text route is forced to Google All');
 assert.ok(text.includes("https://www.google.com/search?q=") && text.includes("encodeURIComponent(baseDecorQuery)") && text.includes("&num=20&filter=0"),
   'Google All receives the exact query and requests a 20-result window');
-assert.ok(!text.includes('https://www.bing.com/search') && !text.includes('specialistTextQuery') &&
+assert.ok(!text.includes('bing\\.com') && !text.includes('https://www.bing.com/search') && !text.includes('specialistTextQuery') &&
   !text.includes('searchPublicDecorFallbackSources') && !text.includes('searchSearxngDecorFallbackSources'),
   'free text search does not call Bing, specialist-domain search, or fallback engines');
 assert.ok(!text.includes('isProgrammeSpecificDecorSource') && !text.includes('hasExactProgrammeTitle'),
   'Google All results are never discarded because the publisher title or body omits the programme name');
-assert.ok(text.includes("const bingQueue: typeof results = [];") && text.includes('while (selectedResults.length < 20 && googleQueue.length)'),
+assert.ok(text.includes('const googleQueue = results;') && text.includes('while (selectedResults.length < 20 && googleQueue.length)'),
   'the result window is populated only from Google All');
 assert.ok(text.includes("diagnostics.googleAllPagesFetched = 1") && text.includes('diagnostics.fullTextPages += 1'),
   'Google All and actual publisher full-text extraction are reported separately');
