@@ -6237,8 +6237,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // This action is text-only. Image discovery has its own separate button and endpoint.
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
-      const textStatus = provider === 'web' || provider === 'serper'
-        ? (Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحهٔ ' + (provider === 'web' ? 'وب رایگان' : 'Serper') + ' واکشی شد؛ ' +
+      const textStatus = provider === 'web' || provider === 'pipeline'
+        ? (Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحهٔ ' + (provider === 'web' ? 'وب رایگان' : 'پایپ‌لاین API') + ' واکشی شد؛ ' +
           Number(diagnostics.searchResults || 0).toLocaleString('fa-IR') + ' نتیجه پیدا شد؛ ' +
           Number(diagnostics.fullTextPages || 0).toLocaleString('fa-IR') + ' متن کامل صفحهٔ ناشر استخراج شد' +
           (Number(diagnostics.blockedPages || 0) ? '؛ ' + Number(diagnostics.blockedPages).toLocaleString('fa-IR') + ' صفحه از سمت ناشر قابل واکشی نبود' : '') +
@@ -6254,7 +6254,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             (Number(diagnostics.notInspectedCandidates || 0) ? '؛ صفحه‌خوانی‌نشده: ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') : '') +
             (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
       const reviewStatus = reviewCandidates.length ? '؛ ' + reviewCandidates.length.toLocaleString('fa-IR') + ' نتیجه با متن اصلی در بخش نیازمند بررسی قابل مشاهده است' : '';
-      const selectedProviderLabel = provider === 'web' ? 'وب رایگان' : provider === 'serper' ? 'Serper' : 'Tavily';
+      const selectedProviderLabel = provider === 'web' ? 'وب رایگان' : 'پایپ‌لاین Tavily → Serper';
       setDecorTextStatus('مسیر انتخاب‌شده: ' + selectedProviderLabel + '؛ ' + exactQuery + '؛ ' + textStatus + reviewStatus + '؛ تصاویر همان صفحه فقط هنگام افزودن متن به صف بررسی گالری می‌روند.');
       showToast('مسیر ' + selectedProviderLabel + '؛ ' + textStatus + reviewStatus);
     } catch (error) {
@@ -7176,11 +7176,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <div className="text-xs font-bold" style={{ color: '#d1fae5' }}>کلیدواژه‌های جست‌وجوی متن وب</div>
             <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.68)' }}>نام کامل برنامه همیشه به‌صورت عبارت دقیق جست‌وجو می‌شود. چند کلیدواژهٔ تخصصی اولیه برای هر موتور انتخاب شده؛ می‌توانی آن‌ها را تغییر بدهی یا کلیدواژهٔ دلخواه اضافه کنی. تنظیم هر موتور مستقل می‌ماند.</p>
             <div className="flex flex-wrap gap-2">
-              {(['web', 'tavily', 'serper'] as DecorSearchProvider[]).map((provider) => (
+              {(['web', 'pipeline'] as DecorSearchProvider[]).map((provider) => (
                 <button key={provider} type="button" onClick={() => setDecorTextActiveProvider(provider)} aria-pressed={decorTextActiveProvider === provider}
                   className="rounded-lg px-3 py-1.5 text-xs font-bold"
                   style={{ background: decorTextActiveProvider === provider ? 'rgba(16,185,129,0.28)' : 'rgba(255,255,255,0.06)', border: '1px solid ' + (decorTextActiveProvider === provider ? 'rgba(16,185,129,0.7)' : 'rgba(255,255,255,0.16)'), color: decorTextActiveProvider === provider ? '#a7f3d0' : '#e5e7eb' }}>
-                  {provider === 'web' ? 'وب رایگان' : provider === 'tavily' ? 'Tavily API' : 'Serper API'}
+                  {provider === 'web' ? 'وب رایگان' : 'پایپ‌لاین Tavily → Serper'}
                 </button>
               ))}
             </div>
@@ -7664,7 +7664,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [decorSearchTermsByProvider, setDecorSearchTermsByProvider] = useState<Record<DecorImageProvider, string[]>>({
     web: [...defaultDecorTerms], pipeline: [...defaultDecorTerms],
   });
-  const [decorSearchQueryByProvider, setDecorSearchQueryByProvider] = useState<Record<DecorImageProvider, string>>({ web: '', serper: '', tavily: '' });
+  const [decorSearchQueryByProvider, setDecorSearchQueryByProvider] = useState<Record<DecorImageProvider, string>>({ web: '', pipeline: '' });
   const decorSearchTerms = decorSearchTermsByProvider[decorImageActiveProvider];
   const decorSearchQuery = decorSearchQueryByProvider[decorImageActiveProvider];
   const setDecorSearchQuery = (value: string) => setDecorSearchQueryByProvider(current => ({ ...current, [decorImageActiveProvider]: value }));
