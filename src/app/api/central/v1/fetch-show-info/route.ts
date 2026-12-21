@@ -1289,7 +1289,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
-  const candidateLimit = searchContext.exactBingImagesOnly === true ? 70 : 20;
+  const candidateLimit = 20;
   const maxCandidates = Math.min(candidateLimit, Math.max(1, Number(searchContext.maxCandidates) || candidateLimit));
   const fastMode = searchContext.fastMode === true;
   const pageOnly = searchContext.pageOnly === true;
@@ -1437,7 +1437,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   ].filter(Boolean).join(' ')).slice(0, 320);
   const exactBingManualMode = searchContext.exactBingImagesOnly === true && !!manualSearchQuery;
   const skipLegacySearch = searchContext.skipLegacySearch === true || exactBingManualMode;
-  const directSpecialistPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const directSpecialistPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
   const duckDuckGoPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
   if (!pageOnly && effectiveManualSearchQuery && (exactBingManualMode || !skipLegacySearch)) {
     // Bing Images pages contain roughly 35 cards. first=1 and first=36
@@ -1445,7 +1445,12 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     let bingPagesFetched = 0;
     let bingCardsRead = 0;
     const bingErrors: string[] = [];
-    const exactBingImageQueries = [effectiveManualSearchQuery];
+    const fastTitleForSocial = queryVariants[0] || query;
+    const exactBingImageQueries = [...new Set([
+      effectiveManualSearchQuery,
+      'site:instagram.com "' + fastTitleForSocial + '" (set decoration OR studio OR stage OR behind the scenes)',
+      'site:facebook.com "' + fastTitleForSocial + '" (set decoration OR studio OR stage OR behind the scenes)',
+    ])];
     for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length; imageQueryIndex += 1) {
       const bingImageQuery = exactBingImageQueries[imageQueryIndex];
       for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
@@ -1479,15 +1484,21 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             const metadataText = String([metadata.t, metadata.desc, metadata.alt, sourceUrl?.href].filter(Boolean).join(' ')).trim();
             const imagePath = decodeURIComponent(imageUrl.pathname);
             if (/\b(?:logo|favicon|avatar|icon|sprite|tracking)\b/i.test(metadataText + ' ' + imagePath)) continue;
-            // The request query itself contains the full programme title. Bing's
-            // ranking is sufficient for a review candidate; image captions often
-            // omit the programme name. Nothing is auto-saved to either gallery.
             const queryHasExactProgrammeTitle = queryVariants.some(alias =>
               normalizeTitle(effectiveManualSearchQuery).includes(normalizeTitle(alias))
             );
-            if (!queryHasExactProgrammeTitle) continue;
+            if (!queryHasExactProgrammeTitle || !sourceUrl) continue;
+            let sourceEvidence = metadataText;
+            if ((!matchesProgrammeTitle(sourceEvidence) || !/\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\\b/i.test(sourceEvidence)) && inspectedImageSourcePages < 16) {
+              inspectedImageSourcePages += 1;
+              const page = await scrapeGenericPage(sourceUrl, 6000, 0);
+              if (!page.blocked) sourceEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
+            }
+            const relevantImage = matchesProgrammeTitle(sourceEvidence) &&
+              /\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\\b|دکور|صحنه|استودیو/i.test(sourceEvidence);
+            if (!relevantImage) continue;
             addCandidate({
-              url: imageUrl.href, candidateType: 'decor', sourceUrl: sourceUrl?.href || '',
+              url: imageUrl.href, candidateType: 'decor', sourceUrl: sourceUrl.href,
               description: [metadata.t, metadata.desc, metadata.alt, 'Bing Images page ' + pageNumber].filter(Boolean).join(' — ').slice(0, 1200),
               licenseStatus: 'unknown', license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
               searchSection: inferDecorImageSection(effectiveManualSearchQuery), provider: 'bing-images',
@@ -1511,6 +1522,75 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       searchContext.searchDiagnosticsTarget.decorBingImageDiagnostics = bingDiagnostics;
     }
     console.info('[fetch-show-info] exact_bing_images', bingDiagnostics);
+  }
+  // Google Images is a second independent visual index. Search the exact
+  // phrase and public Instagram/Facebook indexes, then merge into the same
+  // twenty-result review window.
+  if (!pageOnly && effectiveManualSearchQuery) {
+    const googleImageQueries = [...new Set([
+      effectiveManualSearchQuery,
+      'site:instagram.com "' + (queryVariants[0] || query) + '" (set decoration OR studio OR stage OR behind the scenes)',
+      'site:facebook.com "' + (queryVariants[0] || query) + '" (set decoration OR studio OR stage OR behind the scenes)',
+    ])];
+    const googleDiagnostics: any = { provider: 'google-images', query: effectiveManualSearchQuery, queries: googleImageQueries, pagesRequested: googleImageQueries.length, pagesFetched: 0, imageCardsRead: 0, candidates: 0, errors: [] as string[] };
+    await Promise.all(googleImageQueries.map(async (googleQuery, queryIndex) => {
+      try {
+        const endpoint = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(googleQuery) + '&num=20';
+        const response = await fetchRetry(endpoint, {
+          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+          signal: AbortSignal.timeout(9000),
+        }, 0);
+        if (!response?.ok) { googleDiagnostics.errors.push('GOOGLE_IMAGES_QUERY_' + queryIndex + '_UNAVAILABLE'); return; }
+        googleDiagnostics.pagesFetched += 1;
+        const html = (await response.text()).slice(0, 3000000);
+        const anchors = [...html.matchAll(/<a\\b([^>]*)>([\\s\\S]{0,12000}?)<\\/a>/gi)];
+        for (const match of anchors) {
+          if (!/<img\\b/i.test(match[2])) continue;
+          const href = decodeHtml(match[1].match(/\\bhref=["']([^"']+)["']/i)?.[1] || '');
+          const imgTag = match[2].match(/<img\\b[^>]*>/i)?.[0] || '';
+          const alt = decodeHtml(imgTag.match(/\\balt=["']([^"']*)["']/i)?.[1] || '');
+          const imageSrc = imgTag.match(/\\b(?:data-src|src)=["']([^"']+)["']/i)?.[1] || '';
+          let imageUrl = '';
+          let sourceUrl = '';
+          try {
+            const parsedHref = new URL(href, 'https://www.google.com');
+            imageUrl = parsedHref.searchParams.get('imgurl') || parsedHref.searchParams.get('mediaurl') || '';
+            sourceUrl = parsedHref.searchParams.get('imgrefurl') || parsedHref.searchParams.get('url') || '';
+          } catch { /* malformed Google image result */ }
+          if (!imageUrl && /^https:\\/\\//i.test(imageSrc)) imageUrl = imageSrc;
+          if (!sourceUrl && href.startsWith('https://')) sourceUrl = href;
+          try {
+            const image = new URL(imageUrl);
+            const source = sourceUrl ? new URL(sourceUrl) : null;
+            if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname) ||
+                !source || source.protocol !== 'https:' || isPrivateOrReservedHost(source.hostname)) continue;
+            let evidence = [alt, source.href].join(' ');
+            if ((!matchesProgrammeTitle(evidence) || !/\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\\b|دکور|صحنه|استودیو/i.test(evidence)) && inspectedImageSourcePages < 20) {
+              inspectedImageSourcePages += 1;
+              const page = await scrapeGenericPage(source, 6000, 0);
+              if (!page.blocked) evidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
+            }
+            if (!matchesProgrammeTitle(evidence) ||
+                !/\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\\b|دکور|صحنه|استودیو/i.test(evidence)) continue;
+            if (/\\b(?:logo|favicon|avatar|icon|sprite|tracking)\\b/i.test(alt + ' ' + image.pathname)) continue;
+            addCandidate({
+              url: image.href, candidateType: 'decor', sourceUrl: source.href,
+              description: [alt, 'Google Images', queryIndex ? 'public social image search' : 'exact phrase'].filter(Boolean).join(' — ').slice(0, 1200),
+              licenseStatus: 'unknown', license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
+              searchSection: inferDecorImageSection(googleQuery), provider: 'google-images',
+            } as DecorImageCandidate);
+            googleDiagnostics.imageCardsRead += 1;
+          } catch { /* malformed Google image candidate */ }
+          if (candidates.length >= maxCandidates) break;
+        }
+      } catch (error) {
+        googleDiagnostics.errors.push('GOOGLE_IMAGES_QUERY_' + queryIndex + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
+      }
+    }));
+    googleDiagnostics.candidates = candidates.filter(item => item.provider === 'google-images').length;
+    if (searchContext.searchDiagnosticsTarget && typeof searchContext.searchDiagnosticsTarget === 'object') {
+      searchContext.searchDiagnosticsTarget.decorGoogleImageDiagnostics = googleDiagnostics;
+    }
   }
   // Independent direct portfolio adapters and DuckDuckGo do not depend on Bing.
   const directSpecialistResults = await directSpecialistPromise;
@@ -3036,18 +3116,23 @@ export async function POST(request: NextRequest) {
                 parsed = new URL(destination);
               }
             }
+            if (/(^|\.)google\.com$/i.test(parsed.hostname)) {
+              const destination = parsed.searchParams.get('q') || parsed.searchParams.get('url') || '';
+              if (destination) parsed = new URL(destination);
+            }
             return parsed.protocol === 'https:' && !isPrivateOrReservedHost(parsed.hostname) &&
-              !/(^|\.)bing\.com$/i.test(parsed.hostname) ? parsed.href : '';
+              !/(^|\.)(?:bing|google)\.com$/i.test(parsed.hostname) ? parsed.href : '';
           } catch { return ''; }
         };
-        const results: Array<{ title: string; url: string; snippet: string; pageNumber: number }> = [];
-        const addSearchResult = (item: { title?: string; url?: string; snippet?: string; pageNumber?: number }) => {
+        const results: Array<{ title: string; url: string; snippet: string; pageNumber: number; engine: 'bing' | 'google' }> = [];
+        const addSearchResult = (item: { title?: string; url?: string; snippet?: string; pageNumber?: number; engine?: 'bing' | 'google' }) => {
           const title = String(item.title || '').replace(/\s+/g, ' ').trim().slice(0, 300);
           const url = safeBingResultUrl(item.url);
           if (!title || !url || results.some(existing => existing.url === url)) return;
           results.push({
             title, url, snippet: String(item.snippet || '').slice(0, 1600),
             pageNumber: Number(item.pageNumber || 1),
+            engine: item.engine || 'bing',
           });
           diagnostics.rawSearchResults += 1;
         };
@@ -3073,13 +3158,44 @@ export async function POST(request: NextRequest) {
                 const snippetMarkup = after.match(/<(?:p|div)\b[^>]*class=[\\"'][^\\"']*(?:b_caption|b_snippet|b_lineclamp|snippet)[^\\"']*[\\"'][^>]*>([\s\S]*?)<\/(?:p|div)>/i)?.[1]
                   || after.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '';
                 const snippet = decodeHtml(snippetMarkup.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-                addSearchResult({ title, url: decodeHtml(href), snippet, pageNumber: (queryIndex * 2) + pageNumber });
+                addSearchResult({ title, url: decodeHtml(href), snippet, pageNumber, engine: 'bing' });
               }
               if (!anchors.length) diagnostics.errors.push('BING_WEB_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_NO_RESULT_HEADINGS');
             } catch (error) {
               diagnostics.errors.push('BING_WEB_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
             }
           }
+        }
+
+        // Google All is a second independent public web index. Its results
+        // enter the same candidate pool; the final display window is ten total.
+        try {
+          const endpoint = 'https://www.google.com/search?q=' + encodeURIComponent(freeWebQuery) + '&num=10&filter=0';
+          const response = await fetchRetry(endpoint, {
+            headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+            signal: AbortSignal.timeout(10000),
+          }, 1);
+          if (!response) diagnostics.errors.push('GOOGLE_ALL_UNAVAILABLE');
+          else {
+            const html = (await response.text()).slice(0, 2500000);
+            const anchors = [...html.matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>[\\s\\S]{0,2200}?<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>[\\s\\S]{0,1200}?<\\/a>/gi)];
+            const seenGoogle = new Set<string>();
+            for (const match of anchors) {
+              const href = decodeHtml(match[1]);
+              const title = decodeHtml(match[2].replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+              const snippet = decodeHtml(match[0].replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
+                .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
+                .replace(/\\s+/g, ' ').trim()).slice(0, 1600);
+              if (!title || !href || seenGoogle.has(href)) continue;
+              seenGoogle.add(href);
+              addSearchResult({ title, url: href, snippet, pageNumber: 1, engine: 'google' });
+              if (seenGoogle.size >= 10) break;
+            }
+            diagnostics.googleAllResults = seenGoogle.size;
+            if (!seenGoogle.size) diagnostics.errors.push('GOOGLE_ALL_NO_RESULT_CARDS');
+          }
+        } catch (error) {
+          diagnostics.errors.push('GOOGLE_ALL_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
         }
 
         // If Bing's HTML parser or its exact-title snippets yield too few
@@ -3121,8 +3237,17 @@ export async function POST(request: NextRequest) {
         diagnostics.searchResults = results.length;
         const sources: any[] = [];
         const reviewCandidates: any[] = [];
-        for (let offset = 0; offset < results.length; offset += 5) {
-          const batch = await Promise.all(results.slice(offset, offset + 5).map(async item => {
+        const bingQueue = results.filter(item => item.engine === 'bing');
+        const googleQueue = results.filter(item => item.engine === 'google');
+        const selectedResults: typeof results = [];
+        while (selectedResults.length < 10 && (bingQueue.length || googleQueue.length)) {
+          if (bingQueue.length) selectedResults.push(bingQueue.shift()!);
+          if (googleQueue.length && selectedResults.length < 10) selectedResults.push(googleQueue.shift()!);
+        }
+        diagnostics.displayedSearchResults = selectedResults.length;
+        diagnostics.bingResults = results.filter(item => item.engine === 'bing').length;
+        for (let offset = 0; offset < selectedResults.length; offset += 5) {
+          const batch = await Promise.all(selectedResults.slice(offset, offset + 5).map(async item => {
             try {
               const pageUrl = new URL(item.url);
               if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { item, status: 'blocked' as const };
@@ -3148,7 +3273,7 @@ export async function POST(request: NextRequest) {
                 originalExcerpt: String(result.item.snippet || ''),
                 translationStatus: 'untranslated', extractionStatus: 'search_result_snippet',
                 extractedCharacters: String(result.item.snippet || '').length, pageNumber: result.item.pageNumber,
-                sourceType: 'free-web-bing', decorImages: [], seasonLabel: '',
+                sourceType: 'free-web-' + result.item.engine, decorImages: [], seasonLabel: '',
               });
               continue;
             }
@@ -3175,7 +3300,7 @@ export async function POST(request: NextRequest) {
               translationStatus: 'untranslated',
               extractionStatus: String(page.extractionStatus || (fullText ? 'article_text' : 'search_result_snippet')),
               extractedCharacters: excerpt.length, pageNumber: result.item.pageNumber,
-              sourceType: 'free-web-bing',
+              sourceType: 'free-web-' + result.item.engine,
               decorImages: (Array.isArray(page.images) ? page.images : []).slice(0, 12).map((image: any) => ({
                 url: image.url, sourceUrl: result.item.url,
                 description: [page.title, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
@@ -3219,7 +3344,7 @@ export async function POST(request: NextRequest) {
           sources: translatedSources, reviewCandidates,
           diagnostics: {
             ...diagnostics, selectedKeywords: selectedTextKeywords,
-            sourceGroups: ['دو صفحهٔ اول Bing Web، سپس منابع عمومی جایگزین و صفحات عمومی Instagram و Facebook'],
+            sourceGroups: ['Bing Web و Google All؛ حداکثر ۱۰ نتیجهٔ ترکیبی پس از ادغام و حذف تکراری‌ها'],
             translationEngine: translationResult.engine,
             translationWarnings: translationResult.warnings,
             translationSkipped, notInspectedCandidates: 0,
@@ -3562,17 +3687,18 @@ export async function POST(request: NextRequest) {
           // Keep the image lane independent: search Bing Images once with the
           // exact combined phrase and do not launch a separate broad text crawl.
           const bingDecor = await fetchDecorImage(decorTitle, imdbId, {
-            ...webContext, fastMode: true, maxCandidates: 70,
+            ...webContext, fastMode: true, maxCandidates: 20,
             searchTerms: [], allowSocialSources: true,
             exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
           }).catch(() => null);
           const mergedWebImages = [...(bingDecor?.images || [])];
-          const uniqueWebImages = [...new Map(mergedWebImages.map((item: any) => [item.url, item])).values()].slice(0, 70);
+          const uniqueWebImages = [...new Map(mergedWebImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
           decor = uniqueWebImages.length ? { ...uniqueWebImages[0], images: uniqueWebImages } : null;
           info.decorSearchDiagnostics = {
             provider: 'web', configured: true, cached: false,
             candidates: uniqueWebImages.length, fallbackUsed: false,
             bingImages: info.decorBingImageDiagnostics || null,
+            googleImages: info.decorGoogleImageDiagnostics || null,
             bingWebPages: 0,
             publisherPageImages: 0,
             freeWebResearch: null,
