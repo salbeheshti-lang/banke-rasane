@@ -847,32 +847,31 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   for (const raw of (Array.isArray(searchContext.preloadedImageCandidates) ? searchContext.preloadedImageCandidates : []).slice(0, 20)) {
     try {
       const imageUrl = new URL(String(raw?.url || ''));
-      const sourceUrl = new URL(String(raw?.sourceUrl || raw?.url || ''));
+      const rawSourceUrl = String(raw?.sourceUrl || '').trim();
+      const sourceUrl = rawSourceUrl ? new URL(rawSourceUrl) : null;
       const description = String(raw?.description || '').slice(0, 1200);
-      if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
-          isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
-      const evidence = description + ' ' + sourceUrl.hostname + ' ' + sourceUrl.pathname;
+      if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname) ||
+          (sourceUrl && (sourceUrl.protocol !== 'https:' || isPrivateOrReservedHost(sourceUrl.hostname)))) continue;
+      // Do not mistake an image binary URL for its publisher page.
+      const evidence = description + (sourceUrl ? ' ' + sourceUrl.hostname + ' ' + sourceUrl.pathname : '');
       let pageEvidence = '';
-      if (!matchesProgrammeTitle(evidence) && inspectedImageSourcePages < 12) {
+      if (sourceUrl && !matchesProgrammeTitle(evidence) && inspectedImageSourcePages < 12) {
         inspectedImageSourcePages += 1;
         const sourcePage = await scrapeGenericPage(sourceUrl);
         if (!sourcePage.blocked) pageEvidence = [sourcePage.title, sourcePage.description, sourcePage.text].filter(Boolean).join(' ');
       }
       const verifiedEvidence = evidence + ' ' + pageEvidence;
       const titleMatched = matchesProgrammeTitle(verifiedEvidence);
-      const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|production design|lighting|furniture|set construction|materials|floor plan|stage layout)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان|ساخت دکور|متریال|پلان/i.test(verifiedEvidence);
-      // A targeted provider query is not proof: both the programme identity and
-      // real studio/set context must be visible in image metadata or its source page.
+      const decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|location|production design(?:er)?|set decoration|set decorator|lighting|furniture|set construction|materials|floor plan|stage layout)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان|ساخت دکور|متریال|پلان/i.test(verifiedEvidence);
       if (!titleMatched || !decorContext) continue;
       addCandidate({
-        url: imageUrl.href, sourceUrl: sourceUrl.href,
+        url: imageUrl.href, sourceUrl: sourceUrl?.href || '',
         description: description || 'نامزد تصویر از جست‌وجوی تصویری مستقل',
         licenseStatus: 'unknown',
         license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
         searchSection: inferDecorImageSection(description),
         provider: String(raw?.provider || 'decor-image-search'),
       } as DecorImageCandidate);
-      
     } catch { /* reject malformed provider image URLs */ }
   }
 
