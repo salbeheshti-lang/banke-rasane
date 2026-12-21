@@ -7657,7 +7657,6 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         const known = new Set(previous.map((item) => item.url));
         return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
       });
-      const diagnostics = info.decorSearchDiagnostics || {};
       showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر از مسیر ' + (provider === 'web' ? 'وب' : provider === 'serper' ? 'Serper' : 'Tavily') + ' پیدا شد.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
