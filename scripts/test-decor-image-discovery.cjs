@@ -388,6 +388,7 @@ assert.ok(page.includes('slice(0, 20)') && page.includes("imageKind === 'decor' 
 
 assert.ok(route.includes("www.google.com/search?q=") && route.includes("www.google.com/search?tbm=isch") && route.includes("googleAllResults") && route.includes("decorGoogleImageDiagnostics"), 'Google All and Google Images are both queried independently and expose result diagnostics');
 assert.ok(route.includes("'site:instagram.com \"' + fastTitleForSocial") && route.includes("'site:facebook.com \"' + fastTitleForSocial"), 'Bing Images also performs dedicated public Instagram and Facebook image-index searches');
+assert.ok(route.includes('isProgrammeSpecificDecorSource({ title: result.item.title, snippet: result.item.snippet, url: result.item.url }, [decorTitle])') && route.includes('diagnostics.rejectedIrrelevantCandidates += 1'), 'free-web text results must prove programme identity and decor evidence before being shown as review candidates');
 console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
 
 assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
