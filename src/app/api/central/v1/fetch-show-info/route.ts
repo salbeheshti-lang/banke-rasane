@@ -2975,7 +2975,7 @@ export async function POST(request: NextRequest) {
           searxngFallbackTriggeredForLanes = missingAfterFree.length;
           const searxResults = await searchSearxngDecorFallbackSources(db, missingAfterFree.map(index => decorQueries[index])).catch(error => {
             const message = error instanceof Error ? error.message : String(error || '');
-            const diagnostic = message.match(/SEARXNG_(?:DIRECTORY_HTTP|HTTP)_\\d+/)?.[0] || 'SEARXNG_UNAVAILABLE';
+            const diagnostic = message.match(/SEARXNG_(?:DIRECTORY_HTTP|HTTP)_\d+/)?.[0] || 'SEARXNG_UNAVAILABLE';
             freeSearchDiagnostics.push(diagnostic);
             console.warn('[fetch-show-info] public SearXNG fallback unavailable', diagnostic);
             return [];
