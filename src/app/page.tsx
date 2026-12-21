@@ -7137,7 +7137,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>هر دکمه فقط همان مسیر را اجرا می‌کند. در وب رایگان، فقط نام برنامه و کلیدواژه‌هایی که انتخاب کرده‌ای جست‌وجو می‌شوند؛ این انتخاب‌ها روی Serper و Tavily اثر ندارد و راهبرد فعلی آن دو سرویس حفظ شده است. اگر ترجمه انجام نشود، متن اصلی منبع همچنان قابل افزودن است.</p>
           {(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus) ? <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} منبع پذیرفته‌شده؛ متن اصلی انگلیسی هم قابل مشاهده و افزودن است.</div>
+              <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} پیشنهاد قابل بررسی؛ متن اصلی منبع هم در صورت ناموفق‌بودن ترجمه قابل افزودن است.</div>
               <button type="button" onClick={() => setDecorTextSuggestions([])} className="text-xs underline" style={{ color: '#fcd34d' }}>پاک‌کردن پیشنهادها</button>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
