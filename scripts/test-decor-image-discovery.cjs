@@ -21,7 +21,7 @@ assert.doesNotMatch(decorProviderBlock, /include_domains: includeDomains|instagr
 assert.ok(route.includes('searchDecorResearchSources(db, decorQueries)') && route.includes('const decorQueries = [') && (route.match(/decorQueries = \[[\s\S]*?\n      \];/)?.[0].match(/\n        \[/g) || []).length === 6 && route.includes('sourceGroups:'), 'manual decor text research uses six source lanes based on the supplied specialist catalogue');
 assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']") && route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'social pages are excluded from decor text research and may only be inspected in image discovery');
 assert.ok(decorProvider.includes('items: items.slice(0, 12)') && decorProvider.includes("searchDepth: 'advanced'") && decorProvider.includes('includeRawContent: true'), 'decor text research uses advanced Tavily search, raw excerpts and a larger result pool');
-assert.ok(decorProvider.includes('outcome.value.slice(0, 3)'), 'Tavily retains up to three candidates from each priority lane');
+assert.ok(decorProvider.includes('outcome.value.slice(0, 1)') && (decorProvider.match(/outcome.value.slice\(0, 1\)/g) || []).length === 2, 'Serper and Tavily each contribute one candidate per lane so all six source groups remain represented');
 
 const generalSearchBlock = decorProvider.slice(
   decorProvider.indexOf('export async function searchResearchSources('),
