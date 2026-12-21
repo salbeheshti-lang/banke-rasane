@@ -3012,7 +3012,7 @@ export async function POST(request: NextRequest) {
         const safeBingResultUrl = (value: unknown): string => {
           try {
             let parsed = new URL(String(value || ''));
-            if (/(^|\\.)bing\\.com$/i.test(parsed.hostname)) {
+            if (/(^|\.)bing\.com$/i.test(parsed.hostname)) {
               const encoded = parsed.searchParams.get('u') || '';
               if (encoded.startsWith('a1')) {
                 const base64Url = encoded.slice(2).replace(/-/g, '+').replace(/_/g, '/');
@@ -3027,12 +3027,12 @@ export async function POST(request: NextRequest) {
               }
             }
             return parsed.protocol === 'https:' && !isPrivateOrReservedHost(parsed.hostname) &&
-              !/(^|\\.)bing\\.com$/i.test(parsed.hostname) ? parsed.href : '';
+              !/(^|\.)bing\.com$/i.test(parsed.hostname) ? parsed.href : '';
           } catch { return ''; }
         };
         const results: Array<{ title: string; url: string; snippet: string; pageNumber: number }> = [];
         const addSearchResult = (item: { title?: string; url?: string; snippet?: string; pageNumber?: number }) => {
-          const title = String(item.title || '').replace(/\\s+/g, ' ').trim().slice(0, 300);
+          const title = String(item.title || '').replace(/\s+/g, ' ').trim().slice(0, 300);
           const url = safeBingResultUrl(item.url);
           if (!title || !url || results.some(existing => existing.url === url)) return;
           results.push({
@@ -3054,15 +3054,15 @@ export async function POST(request: NextRequest) {
             const html = (await response.text()).slice(0, 2500000);
             // Do not depend on the b_algo <li> wrapper: Bing changes that wrapper
             // more often than its result heading/link structure.
-            const anchors = [...html.matchAll(/<h2\\b[^>]*>\\s*<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)];
+            const anchors = [...html.matchAll(/<h2\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
             diagnostics.bingHtmlAnchors += anchors.length;
             for (const anchor of anchors) {
-              const href = anchor[1].match(/\\bhref=[\"']([^\"']+)[\"']/i)?.[1] || '';
-              const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+              const href = anchor[1].match(/\bhref=[\"']([^\"']+)[\"']/i)?.[1] || '';
+              const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
               const after = html.slice((anchor.index || 0) + anchor[0].length, (anchor.index || 0) + anchor[0].length + 2600);
-              const snippetMarkup = after.match(/<(?:p|div)\\b[^>]*class=[\"'][^\"']*(?:b_caption|b_snippet|b_lineclamp|snippet)[^\\"']*[\"'][^>]*>([\\s\\S]*?)<\\/(?:p|div)>/i)?.[1]
-                || after.match(/<p\\b[^>]*>([\\s\\S]*?)<\\/p>/i)?.[1] || '';
-              const snippet = decodeHtml(snippetMarkup.replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+              const snippetMarkup = after.match(/<(?:p|div)\b[^>]*class=[\"'][^\"']*(?:b_caption|b_snippet|b_lineclamp|snippet)[^\"']*[\"'][^>]*>([\s\S]*?)<\/(?:p|div)>/i)?.[1]
+                || after.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '';
+              const snippet = decodeHtml(snippetMarkup.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
               addSearchResult({ title, url: decodeHtml(href), snippet, pageNumber });
             }
             if (!anchors.length) diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_NO_RESULT_HEADINGS');
@@ -3109,7 +3109,7 @@ export async function POST(request: NextRequest) {
         diagnostics.searchResults = results.length;
         const sources: any[] = [];
         const reviewCandidates: any[] = [];
-        const decorEvidencePattern = /\\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design|furniture|upholstery|sofa|table|chair|props|art department|soundstage|floor plan|studio layout|stage layout|color palette|materials)\\b|دکور|طراحی صحنه|طراحی تولید|استودیو|نورپردازی|چیدمان|مبلمان/i;
+        const decorEvidencePattern = /\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design|furniture|upholstery|sofa|table|chair|props|art department|soundstage|floor plan|studio layout|stage layout|color palette|materials)\b|دکور|طراحی صحنه|طراحی تولید|استودیو|نورپردازی|چیدمان|مبلمان/i;
         for (let offset = 0; offset < results.length; offset += 5) {
           const batch = await Promise.all(results.slice(offset, offset + 5).map(async item => {
             try {
@@ -3199,7 +3199,7 @@ export async function POST(request: NextRequest) {
           const candidate = translated || original;
           const restored = translationRestorers[key] ? translationRestorers[key](candidate) : candidate;
           const cleanTranslated = stripCjkText(restored).trim();
-          const persianCount = (cleanTranslated.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+          const persianCount = (cleanTranslated.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
           const latinCount = (cleanTranslated.match(/[A-Za-z]/g) || []).length;
           const isPersianTranslation = persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25);
           if (!isPersianTranslation) translationSkipped += 1;
