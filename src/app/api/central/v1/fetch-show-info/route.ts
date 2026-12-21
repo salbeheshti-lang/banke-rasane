@@ -3092,9 +3092,8 @@ export async function POST(request: NextRequest) {
       const decorTitle = String(showName || '').replace(/\s+/g, ' ').trim();
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
-      const requestedDecorTextProvider = requestBody?.decorTextProvider === 'pipeline' ? 'pipeline'
-        : requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily' ? requestBody.decorTextProvider : 'web';
-      let decorTextProvider: 'web' | 'serper' | 'tavily' = requestedDecorTextProvider === 'pipeline' ? 'tavily' : requestedDecorTextProvider;
+      const requestedDecorTextProvider = 'web';
+      let decorTextProvider: 'web' | 'serper' | 'tavily' = 'web';
       // Decor text search uses exactly one query in Google All. No genres,
       // categories, networks, automatic keywords, or custom phrases are appended.
       const selectedTextKeywords: string[] = [];
@@ -3102,8 +3101,6 @@ export async function POST(request: NextRequest) {
       const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ');
       const freeWebQuery = baseDecorQuery;
       const freeWebQueries = [baseDecorQuery];
-      const requestedDecorTextProvider = 'web';
-      let decorTextProvider: 'web' | 'serper' | 'tavily' = 'web';
       if (decorTextProvider === 'web') {
         // Google All is the sole free-web provider for this text-only decor search.
         const query = baseDecorQuery;
