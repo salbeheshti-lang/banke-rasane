@@ -43,7 +43,7 @@ assert.ok(fetchShowInfo.includes('const decorQueries = [freeWebQuery]') &&
 assert.ok(fetchShowInfo.includes('mode === \'decorTextOnly\'') && fetchShowInfo.includes('translateDecorFields') &&
   fetchShowInfo.includes('info.decorTextSuggestions = info.decorResearch.sources'),
   'the established Persian translation pipeline and decor-text-only response contract remain active');
-assert.ok(researchProvider.includes('TAVILY_DECOR_API_KEY') && researchProvider.includes("selectedProvider: 'web' | 'serper' | 'tavily' = 'web'") && researchProvider.includes("if (selectedProvider === 'web')") && researchProvider.includes('decor-text-exact-two-pages-v7-') && researchProvider.includes('callSerper(serperKey, query, page)') && researchProvider.includes('maxResults: 20') && researchProvider.includes("recordProviderCall(db, 'serper_decor'"),
+assert.ok(researchProvider.includes('TAVILY_DECOR_API_KEY') && researchProvider.includes("selectedProvider: 'web' | 'serper' | 'tavily' = 'web'") && researchProvider.includes("if (selectedProvider === 'web')") && researchProvider.includes('decor-text-exact-two-pages-v8-') && researchProvider.includes('callSerper(serperKey, query, page)') && researchProvider.includes('maxResults: 20') && researchProvider.includes("recordProviderCall(db, 'serper_decor'"),
   'exact-query decor text research defaults to free web, calls only the selected provider and meters Serper separately');
 
 process.stdout.write('PASS: unused research assistant removed; decor analysis, translation, optimization, image discovery and enhanced field-routed Serper and Tavily research preserved.\\n');
