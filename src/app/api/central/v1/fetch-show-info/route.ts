@@ -3198,7 +3198,7 @@ export async function POST(request: NextRequest) {
         decorResearch.diagnostics.imageCandidates = decor?.images.length || 0;
         decorResearch.diagnostics.imageSearchStatus = decor ? 'candidates_found' : 'no_candidates';
         info.decorResearch = decorResearch;
-        info.decorResearchMode = 'web-only';
+        info.decorResearchMode = String(info.decorSearchDiagnostics?.provider || 'web');
       }
       return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private', 'x-bankresaneh-info-resolver': 'web-decor-research-v2', 'x-request-id': requestId } });
     }
