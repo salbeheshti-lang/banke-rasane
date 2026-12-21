@@ -385,6 +385,60 @@ async function callTavilyDecorText(apiKey: string, query: string): Promise<Resea
   return results.filter((item) => isAllowedDecorTextSource(item.url));
 }
 
+const PUBLIC_SEARXNG_DIRECTORY_URL = 'https://searx.space/data/instances.json';
+
+async function discoverPublicSearxngInstances(): Promise<string[]> {
+  const response = await fetch(PUBLIC_SEARXNG_DIRECTORY_URL, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(6000),
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('SEARXNG_DIRECTORY_HTTP_' + response.status);
+  const payload = await response.json() as any;
+  const entries = payload?.instances && typeof payload.instances === 'object'
+    ? Object.entries(payload.instances) as Array<[string, any]>
+    : [];
+  return entries.flatMap(([rawUrl, metadata]) => {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return [];
+      const status = Number(metadata?.http?.status_code ?? metadata?.http?.status ?? 0);
+      if (status && status !== 200) return [];
+      if (String(metadata?.network_type || '').toLowerCase() === 'tor') return [];
+      return [{
+        url: parsed.origin,
+        success: Number(metadata?.timing?.search?.success_percentage ?? 0),
+        responseTime: Number(metadata?.timing?.search?.all ?? metadata?.timing?.search?.initial ?? 99999),
+      }];
+    } catch { return []; }
+  }).sort((a, b) => (b.success - a.success) || (a.responseTime - b.responseTime))
+    .map(item => item.url)
+    .filter((url, index, all) => all.indexOf(url) === index)
+    .slice(0, 4);
+}
+
+async function callPublicSearxng(instance: string, query: string): Promise<ResearchSearchItem[]> {
+  const url = new URL('/search', instance);
+  url.searchParams.set('q', query);
+  url.searchParams.set('format', 'json');
+  url.searchParams.set('language', 'en');
+  url.searchParams.set('safesearch', '0');
+  const response = await fetch(url, {
+    headers: { Accept: 'application/json', 'User-Agent': 'BankResaneh/2.0 (public research fallback)' },
+    signal: AbortSignal.timeout(9000),
+    cache: 'no-store',
+    redirect: 'error',
+  });
+  if (!response.ok) throw new Error('SEARXNG_HTTP_' + response.status);
+  const payload = await response.json() as any;
+  return (Array.isArray(payload?.results) ? payload.results : []).flatMap((item: any) => {
+    const resultUrl = String(item?.url || '').trim();
+    const title = String(item?.title || '').trim();
+    if (!title || !resultUrl.toLowerCase().startsWith('https://') || !isAllowedDecorTextSource(resultUrl)) return [];
+    return [{ title, url: resultUrl, snippet: String(item?.content || item?.snippet || '').slice(0, 4500), provider: 'searxng-public' }];
+  }).slice(0, 8);
+}
+
 export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string | string[],
@@ -416,11 +470,12 @@ export async function searchDecorResearchSources(
   const quotaBlocked: string[] = [];
   const providerErrors: string[] = [];
   const items: ResearchSearchItem[] = [];
+  const laneHasResult = queries.map(() => false);
+  let publicWebUsed = false;
 
   // First pass: Google web results through Serper, one request per source lane.
-  // Serper usage is recorded separately from general web and image requests.
   if (serperKey) {
-    const webJobs = await Promise.allSettled(queries.map(async (query) => {
+    const webJobs = await Promise.allSettled(queries.map(async query => {
       await recordProviderCall(db, 'serper_decor', now);
       return callSerper(serperKey, query);
     }));
@@ -433,24 +488,26 @@ export async function searchDecorResearchSources(
         continue;
       }
       for (const item of outcome.value.slice(0, 1)) {
-        if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
+        if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) {
+          items.push(item);
+          laneHasResult[index] = true;
+        }
       }
     }
-  } else {
-    providerErrors.push('SERPER_NOT_CONFIGURED');
-  }
+  } else providerErrors.push('SERPER_NOT_CONFIGURED');
 
-  // Second pass: Tavily advanced/raw-content search broadens and deepens the
-  // six web lanes. It is independent of the Serper key and has its own D1 cap.
+  // Second pass: Tavily advanced/raw-content search across the same six lanes.
   if (tavilyKey) {
-    const jobs: Array<Promise<ResearchSearchItem[]>> = [];
+    const jobs: Array<{ index: number; promise: Promise<ResearchSearchItem[]> }> = [];
     for (let index = 0; index < queries.length; index += 1) {
       const reserved = await reserveDailyCall(db, 'tavily_decor', now);
-      if (reserved) jobs.push(callTavilyDecorText(tavilyKey, queries[index]));
+      if (reserved) jobs.push({ index, promise: callTavilyDecorText(tavilyKey, queries[index]) });
       else quotaBlocked.push('tavily_decor_query_' + String(index + 1));
     }
-    const settled = await Promise.allSettled(jobs);
-    for (const outcome of settled) {
+    const settled = await Promise.allSettled(jobs.map(job => job.promise));
+    for (let jobIndex = 0; jobIndex < settled.length; jobIndex += 1) {
+      const outcome = settled[jobIndex];
+      const laneIndex = jobs[jobIndex].index;
       if (outcome.status === 'rejected') {
         const error = outcome.reason;
         const message = error instanceof Error ? error.message : String(error);
@@ -458,18 +515,59 @@ export async function searchDecorResearchSources(
         continue;
       }
       for (const item of outcome.value.slice(0, 1)) {
-        if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
+        if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) {
+          items.push(item);
+          laneHasResult[laneIndex] = true;
+        }
       }
     }
-  } else {
-    providerErrors.push('TAVILY_DECOR_NOT_CONFIGURED');
+  } else providerErrors.push('TAVILY_DECOR_NOT_CONFIGURED');
+
+  // Third pass: no-key public web search only for lanes with no paid-provider
+  // candidate. Each lane gets at most two instance attempts; JSON-disabled,
+  // rate-limited or unavailable instances are skipped without hiding failure.
+  const missingLaneIndexes = laneHasResult.map((found, index) => found ? -1 : index).filter(index => index >= 0);
+  if (missingLaneIndexes.length) {
+    try {
+      const instances = await discoverPublicSearxngInstances();
+      if (!instances.length) throw new Error('SEARXNG_NO_HEALTHY_INSTANCES');
+      if (!configuredProviders.includes('searxng-public')) configuredProviders.push('searxng-public');
+      for (const laneIndex of missingLaneIndexes) {
+        const attempts = Math.min(2, instances.length);
+        for (let attempt = 0; attempt < attempts; attempt += 1) {
+          await recordProviderCall(db, 'searxng_public_decor', now);
+          try {
+            const candidates = await callPublicSearxng(instances[(laneIndex + attempt) % instances.length], queries[laneIndex]);
+            const candidate = candidates.find(item => !items.some(existing => existing.url === item.url));
+            if (candidate) {
+              items.push(candidate);
+              laneHasResult[laneIndex] = true;
+              publicWebUsed = true;
+            }
+            break;
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            const code = message.match(/SEARXNG_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SEARXNG_TIMEOUT' : 'SEARXNG_REQUEST_FAILED');
+            if (attempt === attempts - 1) providerErrors.push(code);
+          }
+        }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      providerErrors.push(message.match(/SEARXNG_(?:DIRECTORY_HTTP_\d+|NO_HEALTHY_INSTANCES)/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SEARXNG_DIRECTORY_TIMEOUT' : 'SEARXNG_DIRECTORY_UNAVAILABLE'));
+    }
   }
 
+  const providerNames = [
+    ...(items.some(item => item.provider === 'serper') ? ['serper-decor'] : []),
+    ...(items.some(item => item.provider === 'tavily') ? ['tavily-decor'] : []),
+    ...(publicWebUsed ? ['searxng-public'] : []),
+  ];
   const result: ResearchSearchResult = {
     items: items.slice(0, 24),
-    provider: items.length ? (serperKey && tavilyKey ? 'serper+tavily-decor' : serperKey ? 'serper-decor' : 'tavily-decor') : 'none',
+    provider: providerNames.length ? providerNames.join('+') : 'none',
     cached: false,
-    fallbackUsed: Boolean(serperKey && tavilyKey),
+    fallbackUsed: publicWebUsed || Boolean(serperKey && tavilyKey),
     quotaBlocked,
     configuredProviders,
     providerErrors,
