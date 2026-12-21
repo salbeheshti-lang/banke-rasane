@@ -6237,8 +6237,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
       const textStatus = provider === 'web'
-        ? ('Bing Web: ' + Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحه؛ Google All: ' +
-          Number(diagnostics.googleAllPagesFetched || 0).toLocaleString('fa-IR') + ' از ۱ جست‌وجو؛ ' +
+        ? ('Bing Web: ' + Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحه؛ جست‌وجوی سایت‌های تخصصی Bing: ' +
+          Number(diagnostics.bingSpecialistPagesFetched || 0).toLocaleString('fa-IR') + ' از ۱ جست‌وجو؛ Google All: ' +
+          Number(diagnostics.googleAllPagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ جست‌وجو؛ ' +
           Number(diagnostics.displayedSearchResults || 0).toLocaleString('fa-IR') + ' نتیجهٔ نهایی از مجموع ' +
           Number(diagnostics.searchResults || 0).toLocaleString('fa-IR') + ' نتیجهٔ خام؛ ' +
           Number(diagnostics.fullTextPages || 0).toLocaleString('fa-IR') + ' متن کامل صفحهٔ ناشر استخراج شد' +
