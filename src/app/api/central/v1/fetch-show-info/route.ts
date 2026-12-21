@@ -1535,6 +1535,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       'site:instagram.com "' + (queryVariants[0] || query) + '" (set decoration OR studio OR stage OR behind the scenes)',
       'site:facebook.com "' + (queryVariants[0] || query) + '" (set decoration OR studio OR stage OR behind the scenes)',
     ])];
+    let googleCandidatesAccepted = 0;
     const googleDiagnostics: any = { provider: 'google-images', query: effectiveManualSearchQuery, queries: googleImageQueries, pagesRequested: googleImageQueries.length, pagesFetched: 0, imageCardsRead: 0, candidates: 0, errors: [] as string[] };
     await Promise.all(googleImageQueries.map(async (googleQuery, queryIndex) => {
       try {
@@ -1586,6 +1587,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             } as DecorImageCandidate);
             googleDiagnostics.imageCardsRead += 1;
             googleLaneAccepted += 1;
+            googleCandidatesAccepted += 1;
           } catch { /* malformed Google image candidate */ }
           if (googleLaneAccepted >= googleLaneLimit || candidates.length >= maxCandidates) break;
         }
@@ -1593,7 +1595,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         googleDiagnostics.errors.push('GOOGLE_IMAGES_QUERY_' + queryIndex + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
       }
     }));
-    googleDiagnostics.candidates = candidates.filter(item => item.provider === 'google-images').length;
+    googleDiagnostics.candidates = googleCandidatesAccepted;
     if (searchContext.searchDiagnosticsTarget && typeof searchContext.searchDiagnosticsTarget === 'object') {
       searchContext.searchDiagnosticsTarget.decorGoogleImageDiagnostics = googleDiagnostics;
     }
