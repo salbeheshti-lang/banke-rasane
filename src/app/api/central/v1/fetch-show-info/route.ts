@@ -1866,7 +1866,7 @@ function applyStructuredResearchMetadata(info: Record<string, any>): void {
   if (!info.source) {
     const imdbId = String(info.imdbUrl || '').match(/\\btt\\d+\\b/i)?.[0]?.toLowerCase() || '';
     const tvmazeId = String(facts.tvmazeImdbId || '').trim().toLowerCase();
-    const tvmazeExact = !!facts.tvmazeNetwork && (!imdbId || !tvmazeId || tvmazeId === imdbId);
+    const tvmazeExact = !!facts.tvmazeNetwork && (!imdbId || tvmazeId === imdbId);
     const wikidataNetworks = splitImportedMetadataList(String(facts.wikidataNetwork || ''));
     const wikidataExact = !!imdbId && String(facts.wikidataImdbId || '').trim().toLowerCase() === imdbId && wikidataNetworks.length === 1;
     const primaryNetwork = tvmazeExact ? String(facts.tvmazeNetwork) : wikidataExact ? wikidataNetworks[0] : '';
