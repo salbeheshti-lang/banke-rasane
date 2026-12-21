@@ -1451,10 +1451,10 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       'site:instagram.com "' + fastTitleForSocial + '" (set decoration OR studio OR stage OR behind the scenes)',
       'site:facebook.com "' + fastTitleForSocial + '" (set decoration OR studio OR stage OR behind the scenes)',
     ])];
-    for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length && candidates.length < 10; imageQueryIndex += 1) {
+    for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length && candidates.length < maxCandidates; imageQueryIndex += 1) {
       const bingImageQuery = exactBingImageQueries[imageQueryIndex];
       const bingCandidatesBeforeQuery = candidates.length;
-      const bingLaneLimit = imageQueryIndex === 0 ? 6 : 2;
+      const bingLaneLimit = maxCandidates;
       for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
       if (candidates.length - bingCandidatesBeforeQuery >= bingLaneLimit) break;
       try {
@@ -1492,13 +1492,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             );
             if (!queryHasExactProgrammeTitle || !sourceUrl) continue;
             let sourceEvidence = metadataText;
-            if ((!matchesProgrammeTitle(sourceEvidence) || !/\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\\b/i.test(sourceEvidence)) && inspectedImageSourcePages < 16) {
+            if ((!matchesProgrammeTitle(sourceEvidence) || !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\b/i.test(sourceEvidence)) && inspectedImageSourcePages < 16) {
               inspectedImageSourcePages += 1;
               const page = await scrapeGenericPage(sourceUrl, 6000, 0);
               if (!page.blocked) sourceEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
             }
             const relevantImage = matchesProgrammeTitle(sourceEvidence) &&
-              /\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\\b|دکور|صحنه|استودیو/i.test(sourceEvidence);
+              /\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\b|دکور|صحنه|استودیو/i.test(sourceEvidence);
             if (!relevantImage) continue;
             addCandidate({
               url: imageUrl.href, candidateType: 'decor', sourceUrl: sourceUrl.href,
@@ -3056,7 +3056,6 @@ export async function POST(request: NextRequest) {
     if (mode === 'posterResearch') {
       const posterTitle = cleanQuery(String(showName || ''));
       if (!posterTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی کاور لازم است' }, { status: 400 });
-      const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
       const posterResult = await fetchDecorImage(posterTitle, imdbId, {
         posterMode: true,
         fastMode: true,
@@ -3088,20 +3087,31 @@ export async function POST(request: NextRequest) {
       const selectedTextKeywords: string[] = decorSearchContext.textKeywords
         .map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10);
       const manualTextQuery = cleanQuery(String(decorSearchContext.manualTextQuery || '')).slice(0, 420);
-      // One literal phrase: programme title + selected filters + optional custom phrase.
-      // No quoted title, OR groups, metadata expansion, or parallel query lanes.
-      const freeWebQuery = [...new Set([decorTitle, ...selectedTextKeywords, manualTextQuery]
-        .map(value => cleanQuery(String(value || ''))).filter(Boolean))]
-        .join(' ').slice(0, 1000);
-      const freeWebQueries = freeWebQuery ? [freeWebQuery] : [];
-      const programmeIdentity = freeWebQuery;
+      // Every query preserves the full programme name and TV-show/decor identity.
+      // IMDb identifiers are never used as a search query or as a substitute for the title.
+      const quoteSearchPhrase = (value: string) => '"' + cleanQuery(value).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '"';
+      const programmeTypeTerms = [...new Set([
+        decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
+      ].flatMap(value => String(value || '').split(/[,،;؛|]+/)).map(value => cleanQuery(value)).filter(Boolean))].slice(0, 12);
+      const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor', ...programmeTypeTerms].join(' ').slice(0, 1000);
+      const freeWebQuery = [...new Set([baseDecorQuery, ...selectedTextKeywords, manualTextQuery]
+        .map(value => cleanQuery(String(value || ''))).filter(Boolean))].join(' ').slice(0, 1000);
+      const freeWebQueries = [...new Set([
+        freeWebQuery,
+        [baseDecorQuery, ...selectedTextKeywords].join(' '),
+        baseDecorQuery + ' "set design"',
+        baseDecorQuery + ' "production design"',
+        baseDecorQuery + ' "studio interior"',
+        manualTextQuery ? baseDecorQuery + ' ' + manualTextQuery : '',
+      ].map(value => cleanQuery(value).slice(0, 1000)).filter(Boolean))].slice(0, 6);
+      const programmeIdentity = baseDecorQuery;
       if (decorTextProvider === 'web') {
         // Primary path: exactly two Bing Web pages. Public no-key indexes are
         // recovery paths only; no Tavily/Serper key is touched by this route.
         const query = freeWebQuery.slice(0, 1000);
         const diagnostics: any = {
           provider: 'bing-web-free+google-all-free+specialist', query, queries: freeWebQueries, pagesPerQuery: 2,
-          pagesRequested: 5, pagesFetched: 0, bingSpecialistPagesRequested: 1, bingSpecialistPagesFetched: 0,
+          pagesRequested: freeWebQueries.length * 2 + 3, pagesFetched: 0, bingSpecialistPagesRequested: 1, bingSpecialistPagesFetched: 0,
           googleAllPagesRequested: 2, googleAllPagesFetched: 0,
           rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0, displayedSearchResults: 0,
           publicFallbackResults: 0, searxngFallbackResults: 0,
@@ -3145,7 +3155,7 @@ export async function POST(request: NextRequest) {
           });
           diagnostics.rawSearchResults += 1;
         };
-        for (let queryIndex = 0; queryIndex < 1; queryIndex += 1) {
+        for (let queryIndex = 0; queryIndex < freeWebQueries.length; queryIndex += 1) {
           const laneQuery = freeWebQuery;
           for (const pageNumber of [1, 2]) {
             const first = pageNumber === 1 ? 1 : 11;
@@ -3713,7 +3723,7 @@ export async function POST(request: NextRequest) {
         // only if the first image pass did not fill the six-image target.
         const [researchResult, initialDecor] = await Promise.all([
           fetchDecorWebResearch(decorTitle, decorSearchContext, db),
-          fetchDecorImage(decorTitle, imdbId, {
+          fetchDecorImage(decorTitle, '', {
             ...decorSearchContext,
             fastMode: true,
             maxCandidates: 20,
@@ -3749,7 +3759,14 @@ export async function POST(request: NextRequest) {
         const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')).slice(0, 420);
         // Compose one literal phrase exactly as the manager expects Bing to search it:
         // programme title + selected image filters + optional custom phrase.
-        const imageQuery = [...new Set([decorTitle, ...requestSearchTerms, manualQuery]
+        const imageBaseQuery = [
+          '"' + cleanQuery(decorTitle).replace(/["']/g, ' ').trim() + '"',
+          '"TV show"', 'decor',
+          ...[decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
+            .flatMap((value: unknown) => String(value || '').split(/[,،;؛|]+/))
+            .map((value: string) => cleanQuery(value)).filter(Boolean),
+        ].join(' ');
+        const imageQuery = [...new Set([imageBaseQuery, ...requestSearchTerms, manualQuery]
           .map(value => cleanQuery(String(value || ''))).filter(Boolean))]
           .join(' ').slice(0, 1000);
         if (imageProvider === 'web') {
