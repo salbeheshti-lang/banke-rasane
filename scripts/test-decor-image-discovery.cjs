@@ -130,7 +130,7 @@ assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must
 assert.match(discovery, /if \(!titleMatched \|\| !decorContext\) continue/, 'image candidates must prove both programme identity and studio/set context; query targeting alone is not proof');
 assert.match(discovery, /const sourcePage = await scrapeGenericPage\(sourceUrl, 6000, 0\)/, 'image results missing title metadata must verify the publisher page with a bounded timeout before entering the review gallery');
 assert.ok(discovery.indexOf('const manualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the exact manager query must run before broad Commons discovery');
-assert.ok(discovery.includes("'&first=' + first") && discovery.includes('[[1, 1], [2, 36]]'), 'the exact manual query must target the first Bing Images result page');
+assert.ok(discovery.includes("&form=HDRSC3&first=' + first") && discovery.includes('[[1, 1], [2, 36]]'), 'the exact manual query must target the first Bing Images result page');
 assert.ok(discovery.includes('Math.ceil(aliasTokens.length * 0.6)') && discovery.includes('aliasTokens.length <= 3'), 'programme matching must require all short title aliases or a strong majority of longer titles');
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
 assert.ok(discovery.includes('api.openverse.org/v1/images/'), 'Openverse provides a supplementary openly licensed image index');
@@ -366,7 +366,7 @@ assert.ok(page.includes("/^running$/i.test(rawBroadcastStatus) ? 'در حال پ
 assert.ok(route.includes("provider: 'bing-web-free'") && route.includes("pagesRequested: 2") && route.includes("first=11") && route.includes("&count=10&first="), 'free decor text search fetches exactly the first two Bing Web result pages');
 assert.ok(route.includes('excerpt: fullText') && route.includes('originalExcerpt: fullText') && route.includes("translationStatus: 'untranslated'"), 'free-web text results preserve the full original-language article body without translation gating');
 assert.ok(route.includes("source: 'article'") && route.includes("source: 'main'") && route.includes("source: 'jsonld_articleBody'") && route.includes("slice(0, 80000)"), 'full publisher article text is extracted from article/main/JSON-LD containers with an explicit size ceiling');
-assert.ok(route.includes('exactBingImagesOnly: true') && route.includes('skipLegacySearch: true') && route.includes("'&first=' + first"), 'free decor image search isolates Bing Images and requests both result pages');
+assert.ok(route.includes('exactBingImagesOnly: true') && route.includes('skipLegacySearch: true') && route.includes("&form=HDRSC3&first=' + first"), 'free decor image search isolates Bing Images and requests both result pages');
 assert.ok(route.includes('[[1, 1], [2, 36]]') && route.includes('pagesRequested: 2') && route.includes('bingImages:'), 'Bing Images page one and page two are both requested and diagnostics are returned');
 assert.ok(page.includes('slice(0, 40)') && page.includes("imageKind === 'decor' ? 40 : 20"), 'up to 40 Bing image candidates can be reviewed while the saved decor gallery remains separately capped');
 
