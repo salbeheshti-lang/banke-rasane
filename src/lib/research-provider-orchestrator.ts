@@ -497,6 +497,7 @@ async function callGoogleNewsDecorRss(query: string, lane: number): Promise<Rese
 export async function searchPublicDecorFallbackSources(db: ResearchDatabase, queries: string[]): Promise<ResearchSearchItem[]> {
   const cleanQueries = queries.map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
   if (!cleanQueries.length) return [];
+  await ensureResearchTables(db);
   const output: ResearchSearchItem[] = [];
   for (let lane = 0; lane < cleanQueries.length; lane += 1) {
     const jobs = await Promise.allSettled([
