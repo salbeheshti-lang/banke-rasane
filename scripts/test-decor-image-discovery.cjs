@@ -5,59 +5,50 @@ const { readFileSync } = require('node:fs');
 
 const route = readFileSync('src/app/api/central/v1/fetch-show-info/route.ts', 'utf8');
 const page = readFileSync('src/app/page.tsx', 'utf8');
+const providers = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
 
 const textStart = route.indexOf("if (mode === 'decorTextOnly')");
 const textEnd = route.indexOf("if (mode === 'decorOnly' || mode === 'decorResearch')", textStart);
-assert.ok(textStart >= 0 && textEnd > textStart, 'the dedicated text-only decor search branch exists');
+assert.ok(textStart >= 0 && textEnd > textStart, 'dedicated text-only decor route exists');
 const text = route.slice(textStart, textEnd);
-
-assert.ok(text.includes(`const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ')`),
-  'the only text query is the exact full title + TV show + decor phrase');
+assert.ok(text.includes("const baseDecorQuery = [quoteSearchPhrase(decorTitle), '\"TV show\"', 'decor'].join(' ')"),
+  'Google All query is the exact quoted title + TV show + decor');
+assert.ok(text.includes("const requestedTextProvider = requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily'"),
+  'text route accepts independent Google, Tavily and Serper selections');
+assert.ok(text.includes("searchDecorResearchSources(db, [apiDecorQuery], decorTextProvider)"),
+  'selected API text provider is called directly without chaining another provider');
+assert.ok(text.includes("provider: 'google-all-free'") && text.includes('encodeURIComponent(baseDecorQuery)'),
+  'free web text path is Google All only and uses the exact base query');
 assert.ok(text.includes('const freeWebQueries = [baseDecorQuery]'),
-  'no selected filters, genres, categories, network names, or custom keywords are appended');
-assert.ok(text.includes("const decorTextProvider = 'web'") && text.includes("provider: 'google-all-free'"),
-  'the free text route is forced to Google All');
-assert.ok(text.includes("https://www.google.com/search?q=") && text.includes("encodeURIComponent(baseDecorQuery)") && text.includes("&num=20&filter=0"),
-  'Google All receives the exact query and requests a 20-result window');
-assert.ok(!text.includes('bing\\.com') && !text.includes('https://www.bing.com/search') && !text.includes('specialistTextQuery') &&
-  !text.includes('searchPublicDecorFallbackSources') && !text.includes('searchSearxngDecorFallbackSources'),
-  'free text search does not call Bing, specialist-domain search, or fallback engines');
-assert.ok(!text.includes('isProgrammeSpecificDecorSource') && !text.includes('hasExactProgrammeTitle'),
-  'Google All results are never discarded because the publisher title or body omits the programme name');
-assert.ok(text.includes('const googleQueue = results;') && text.includes('while (selectedResults.length < 20 && googleQueue.length)'),
-  'the result window is populated only from Google All');
-assert.ok(text.includes("diagnostics.googleAllPagesFetched = 1") && text.includes('diagnostics.fullTextPages += 1'),
-  'Google All and actual publisher full-text extraction are reported separately');
+  'Google All receives no category, genre, keyword or custom suffix');
+assert.ok(!text.includes('hasExactProgrammeTitle') && !text.includes('isProgrammeSpecificDecorSource'),
+  'manual text results are not filtered because the programme title is absent from a result page');
+assert.ok(text.includes('scrapeGenericPage(parsed, 12000, 0)') && text.includes('translationStatus: isPersian'),
+  'Tavily and Serper results are opened, extracted, translated when possible and retained in original form otherwise');
 
-const imageStart = route.indexOf('async function fetchDecorImage(');
-const imageEnd = route.indexOf('async function scrapeGenericPage(', imageStart);
-assert.ok(imageStart >= 0 && imageEnd > imageStart, 'the shared image discovery function exists');
+const imageStart = route.indexOf("const requestedImageProvider = requestBody?.decorImageProvider");
+const imageEnd = route.indexOf("if (decor) {", imageStart);
+assert.ok(imageStart >= 0 && imageEnd > imageStart, 'image route has provider-specific selection');
 const image = route.slice(imageStart, imageEnd);
+assert.ok(image.includes("requestedImageProvider === 'web'") && image.includes('googleImagesOnly: true'),
+  'free image path uses Google Images only');
+assert.ok(image.includes('searchDecorImagesWithTavily(db, apiImageQuery, requestedImageProvider)'),
+  'Tavily Images and Serper Images are invoked directly as separate providers');
+assert.ok(!image.includes('runImageProvider') && !image.includes('fallbackUsed: true'),
+  'image provider paths do not auto-fallback into each other');
+assert.ok(providers.includes("readKey(env, ['TAVILY_DECOR_API_KEY'])") &&
+  providers.includes("readKey(env, ['SERPER_API_KEY'])") &&
+  providers.includes("readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])"),
+  'Tavily text, Serper, and Tavily image credentials remain separately scoped');
 
-assert.ok(route.includes("const imageProvider = 'google-images'"), 'manual decor image search is forced to Google Images only');
-assert.ok(route.includes('const imageBaseQuery =') &&
-  route.includes('manualSearchQuery: imageBaseQuery') && route.includes('"TV show" decor'),
-  'the image query contains only the full programme title, TV show, and decor');
-assert.ok(route.includes('googleImagesOnly: true') && image.includes('searchContext.googleImagesOnly === true ? [effectiveManualSearchQuery]'),
-  'Google Images receives one exact query without social/site/keyword additions');
-assert.ok(image.includes('!searchContext.googleImagesOnly && (exactBingManualMode || !skipLegacySearch)'),
-  'Bing Images is bypassed for the manual Google-only path');
-assert.ok(image.includes('searchContext.googleImagesOnly === true ? Promise.resolve([] as DecorImageCandidate[])'),
-  'direct specialist image sources are bypassed');
-assert.ok(image.includes('searchContext.googleImagesOnly !== true && (!matchesProgrammeTitle(evidence)'),
-  'Google Images results are not rejected for lacking the programme name in image metadata or source-page text');
-assert.ok(image.includes('isPrivateOrReservedHost(image.hostname)') && image.includes('normalizeDecorImageUrl') &&
-  image.includes('licenseStatus: \'unknown\''),
-  'URL safety, duplicate handling, and unknown-license review safeguards remain in place');
-assert.ok(route.includes("https://www.google.com/search?tbm=isch&q="),
-  'the only image-search endpoint in the manual path is Google Images');
+assert.ok(page.includes("type DecorSearchProvider = 'web' | 'tavily' | 'serper'") &&
+  page.includes("type DecorImageProvider = 'web' | 'tavily' | 'serper'"),
+  'UI exposes three separate providers for both text and image search');
+assert.ok(page.includes("handleDecorTextSearch(decorTextActiveProvider)") &&
+  page.includes("searchDecorImages(decorImageActiveProvider)"),
+  'the selected provider is sent to the matching independent API route');
+assert.ok(page.includes('Google All · رایگان') && page.includes('Tavily · API مستقل') && page.includes('Serper · API مستقل') &&
+  page.includes('Tavily Images · API مستقل') && page.includes('Serper Images · API مستقل'),
+  'UI exposes Google, Tavily and Serper as separate choices');
 
-assert.ok(page.includes(`return name ? '"' + name.replace`) &&
-  page.includes(`return title ? '"' + title.replace`),
-  'both UI previews show the same short exact query');
-assert.ok(page.includes('جست‌وجو در Google All') && page.includes('جست‌وجو در Google Images'),
-  'the UI exposes Google All text search and Google Images image search');
-assert.ok(!page.includes('Bing Images · دو صفحه اول') && !page.includes('پایپ‌لاین API · Tavily سپس Serper'),
-  'the decor search UI no longer offers Bing, Tavily, or Serper routes');
-
-process.stdout.write('PASS: decor text and image search use only exact Google All / Google Images queries; no programme-name result filtering.\\n');
+process.stdout.write('PASS: Google All/Images remain isolated free paths; Tavily and Serper text/image paths are restored independently.\n');
