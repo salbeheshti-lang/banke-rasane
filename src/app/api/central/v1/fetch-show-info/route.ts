@@ -3021,7 +3021,7 @@ export async function POST(request: NextRequest) {
               const matchedProgrammeTokens = programmeTokens.filter((token: string) => evidence.includes(token)).length;
               const identityMatch = evidence.includes(normalizeDecorResearchText(decorTitle)) ||
                 (programmeTokens.length > 0 && matchedProgrammeTokens >= Math.max(2, Math.ceil(programmeTokens.length * 0.6)));
-              const decorEvidence = /\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design)\b/i.test(title + ' ' + snippet + ' ' + url);
+              const decorEvidence = /\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design|furniture|upholstery|sofa|table|chair|props|art department|soundstage|floor plan|studio layout|stage layout|color palette|materials)\b/i.test(title + ' ' + snippet + ' ' + url);
               if (!identityMatch || !decorEvidence) {
                 diagnostics.rejectedIrrelevantCandidates += 1;
                 continue;
@@ -3172,7 +3172,20 @@ export async function POST(request: NextRequest) {
               const pageUrl = new URL(String(item.url || ''));
               if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { ...item, pageBlocked: true, unsafeUrl: true };
               const page = await scrapeGenericPage(pageUrl, pageTimeoutMs, 0);
-              return { ...item, pageTitle: String(page.title || ''), pageText: [page.description, page.text].filter(Boolean).join(' ').slice(0, 6500), pageImages: Array.isArray(page.images) ? page.images.slice(0, 12) : [], pageBlocked: !!page.blocked || ![page.title, page.description, page.text].some(value => String(value || '').trim()) };
+              const publisherText = [page.description, page.text].filter(Boolean).join(' ').trim();
+              const providerExcerpt = String(item.snippet || '').trim();
+              const usableText = publisherText || providerExcerpt;
+              return {
+                ...item,
+                pageTitle: String(page.title || item.title || ''),
+                pageText: usableText.slice(0, 6500),
+                pageImages: Array.isArray(page.images) ? page.images.slice(0, 12) : [],
+                // Tavily can provide substantial raw_content even when the
+                // publisher blocks our crawler. Preserve that text rather than
+                // silently losing an otherwise useful search result.
+                searchSnippetFallback: publisherText.length < 240 && providerExcerpt.length >= 240,
+                pageBlocked: publisherText.length < 240 && providerExcerpt.length < 240,
+              };
             } catch { return { ...item, pageBlocked: true }; }
           }));
           output.push(...batch);
