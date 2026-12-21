@@ -94,15 +94,22 @@ function normalizeDecorResearchText(value: unknown): string {
     .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function isProgrammeSpecificDecorSource(item: { title?: string; snippet?: string }, programmeName: string): boolean {
-  const identity = normalizeDecorResearchText(programmeName);
-  if (!identity) return false;
-  const evidence = normalizeDecorResearchText(String(item.title || '') + ' ' + String(item.snippet || '').slice(0, 4500));
-  const tokens = identity.split(' ').filter(token => token.length > 1);
-  const identityMatch = evidence.includes(identity) ||
-    (tokens.length >= 2 && tokens.filter(token => evidence.includes(token)).length >= Math.ceil(tokens.length * 0.8));
-  const designEvidence = /(?:set design|stage design|scenic design|production design|studio set|television studio|studio design|stage build|set construction|set dressing|props|lighting design|stage layout|studio layout|floor plan|design concept|visual style|materials|fabrication|build process|installation|studio budget|construction cost|دکور|طراحی صحنه|استودیو|نورپردازی|چیدمان صحنه|ساخت صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا)/i
-    .test(String(item.title || '') + ' ' + String(item.snippet || ''));
+function isProgrammeSpecificDecorSource(
+  item: { title?: string; snippet?: string },
+  programmeNames: string[],
+  imdbId = '',
+): boolean {
+  const rawEvidence = String(item.title || '') + ' ' + String(item.snippet || '').slice(0, 4500);
+  const evidence = normalizeDecorResearchText(rawEvidence);
+  const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(Boolean))];
+  const imdbMatch = Boolean(imdbId && rawEvidence.toLowerCase().includes(imdbId.toLowerCase()));
+  const identityMatch = imdbMatch || normalizedNames.some((identity) => {
+    if (evidence.includes(identity)) return true;
+    const tokens = identity.split(' ').filter(token => token.length > 1);
+    return tokens.length >= 2 && tokens.filter(token => evidence.includes(token)).length >= Math.max(2, Math.ceil(tokens.length * 0.7));
+  });
+  const designEvidence = /(?:set|stage|scenic|production design|studio|interior|backdrop|set dressing|props|lighting|floor plan|visual style|materials|fabrication|build process|installation|budget|construction cost|architecture|screen wall|audience seating|camera layout|دکور|طراحی صحنه|استودیو|نورپردازی|چیدمان صحنه|ساخت صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا)/i
+    .test(rawEvidence);
   return identityMatch && designEvidence;
 }
 
@@ -2822,117 +2829,84 @@ export async function POST(request: NextRequest) {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
+      const titleAliases = [...new Set([
+        decorTitle,
+        ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
+      ].map((value) => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
+      const imdbId = String(decorSearchContext.imdbId || requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
       const contextualTerms = [
         decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
         decorSearchContext.network, decorSearchContext.country, decorSearchContext.year,
       ].map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
-      const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
-        [decorTitle, contextualTerms, 'actual television studio set interior stage layout materials lighting design construction'].filter(Boolean).join(' ');
-      // Search the physical design and implementation of this programme's set, not designer biographies or portfolios.
-      const titleAliases = [...new Set([decorTitle, ...decorSearchContext.titleAliases].map((value) => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 3);
-      const imdbIdentity = decorSearchContext.imdbId ? '"' + decorSearchContext.imdbId + '"' : '';
-      const programmeIdentity = [...titleAliases.map((value) => '"' + value + '"'), imdbIdentity].filter(Boolean).join(' ');
-      const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres].map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
+      const programmeIdentity = [...titleAliases.map((value) => '"' + value + '"'), imdbId ? '"' + imdbId + '"' : ''].filter(Boolean).join(' ');
+      const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
+        .map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
+      // Keep the four focused research lanes, but do not run image discovery from the text-only action.
       const decorQueries = [
         [programmeIdentity, programmeStyle, '"television studio set design"', '"design concept" OR "visual style" OR "stage layout" OR "studio interior"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"studio reveal" OR "behind the scenes" OR "new studio"', '"set construction" OR "studio build" OR "installation" OR "fabrication"', contextualTerms].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"set dressing" OR materials OR textures OR furniture OR "color palette"', '"lighting design" OR "LED wall" OR screens OR acoustics OR "camera layout"'].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"studio design budget" OR "set construction cost" OR "studio build cost" OR "production set budget"', decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
       ];
-      const [providerSearch, webDecor, tavilyImageSearch] = await Promise.all([
-        db ? searchDecorResearchSources(db, decorQueries).catch((error) => {
-          console.warn('[fetch-show-info] decor Tavily text search unavailable', String(error).slice(0, 160));
-          return null;
-        }) : Promise.resolve(null),
-        fetchDecorImage(decorTitle, decorSearchContext.imdbId, {
-          ...decorSearchContext, titleAliases, fastMode: true, maxCandidates: 20,
-          manualSearchQuery: manualQuery, searchTerms: [manualQuery], allowSocialSources: true,
-        }).catch(() => null),
-        db ? searchDecorImagesWithTavily(db, manualQuery).catch((error) => ({
-          items: [], configured: false, cached: false, error: String(error).slice(0, 120),
-        })) : Promise.resolve({ items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE' }),
-      ]);
-      // Require both programme identity and explicit design evidence; no generic filler sources.
+      const providerSearch = db ? await searchDecorResearchSources(db, decorQueries).catch((error) => {
+        console.warn('[fetch-show-info] decor Tavily text search unavailable', String(error).slice(0, 160));
+        return null;
+      }) : null;
+
+      // The four search lanes can return up to twelve distinct sources. Match known title aliases
+      // (and IMDb ID when present), rather than requiring only the form's display title.
       const sourceItems = (providerSearch?.items || [])
-        .filter((item: any) => /^https:\/\//i.test(String(item.url || '')) && isProgrammeSpecificDecorSource(item, decorTitle))
-        .slice(0, 6);
+        .filter((item: any) => /^https:\/\//i.test(String(item.url || '')) &&
+          isProgrammeSpecificDecorSource(item, titleAliases, imdbId))
+        .slice(0, 12);
       const translationFields: Record<string, string> = {};
       const translationRestorers: Record<string, (value: string) => string> = {};
       sourceItems.forEach((item: any, index: number) => {
-        const titleKey = `title_${index}`;
-        const excerptKey = `excerpt_${index}`;
-        const protectedTitle = protectProgrammeTitle(String(item.title || 'منبع دکور').slice(0, 180), decorTitle);
-        const protectedExcerpt = protectProgrammeTitle(String(item.snippet || '').slice(0, 1800), decorTitle);
-        translationFields[titleKey] = protectedTitle.text;
-        translationFields[excerptKey] = protectedExcerpt.text;
-        translationRestorers[titleKey] = protectedTitle.restore;
-        translationRestorers[excerptKey] = protectedExcerpt.restore;
+        const key = `source_${index}`;
+        const combined = [String(item.title || 'منبع دکور').slice(0, 180), String(item.snippet || '').slice(0, 1800)].filter(Boolean).join('\n');
+        const protectedText = protectProgrammeTitle(combined, decorTitle);
+        translationFields[key] = protectedText.text;
+        translationRestorers[key] = protectedText.restore;
       });
       const translationResult = Object.keys(translationFields).length
         ? await translateDecorFields(translationFields)
         : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
-      for (const [key, restore] of Object.entries(translationRestorers)) {
-        const translated = translationResult.translations[key];
-        if (typeof translated === 'string') translationResult.translations[key] = restore(translated);
-      }
       const translatedSources: any[] = [];
+      let translationSkipped = 0;
       sourceItems.forEach((item: any, index: number) => {
-        const originalExcerpt = String(item.snippet || '').slice(0, 1800);
-        if (!originalExcerpt.trim()) return;
-        const translatedTitle = String(translationResult.translations[`title_${index}`] || '').trim();
-        const translatedExcerpt = String(translationResult.translations[`excerpt_${index}`] || '').trim();
-        const isMostlyPersian = (value: string) => {
-          const persian = (value.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
-          const latin = (value.match(/[A-Za-z]/g) || []).length;
-          return persian >= Math.max(3, Math.ceil(latin * 0.6));
-        };
-        const excerptIsPersian = isMostlyPersian(translatedExcerpt);
-        const originalIsPersian = isMostlyPersian(originalExcerpt);
-        const originalTitle = String(item.title || 'منبع دکور').slice(0, 300);
-        const title = translatedTitle && /[\u0600-\u06FF]/.test(translatedTitle)
-          ? translatedTitle.slice(0, 300)
-          : originalTitle;
-        const excerpt = excerptIsPersian
-          ? translatedExcerpt.slice(0, 4500)
-          : originalExcerpt.slice(0, 4500);
-        const translationStatus = excerptIsPersian
-          ? (originalIsPersian ? 'already_persian' : 'translated')
-          : 'original_language';
+        const key = `source_${index}`;
+        const translated = String(translationResult.translations[key] || '').trim();
+        const restored = translationRestorers[key] ? translationRestorers[key](translated) : translated;
+        const persianCount = (restored.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+        const latinCount = (restored.match(/[A-Za-z]/g) || []).length;
+        // Never present untranslated English as if it were a Persian decor suggestion.
+        if (!restored || containsCjkText(restored) || persianCount < Math.max(3, Math.ceil(latinCount * 0.6))) {
+          translationSkipped += 1;
+          return;
+        }
+        const parts = restored.split(/\n+/).map((part) => part.trim()).filter(Boolean);
+        const title = parts.length > 1 ? parts[0].slice(0, 300) : String(item.title || 'منبع دکور').slice(0, 300);
+        const excerpt = (parts.length > 1 ? parts.slice(1).join('\n') : restored).slice(0, 4500);
         translatedSources.push({
-          title, url: item.url, excerpt, originalExcerpt, translationStatus,
-          sourceType: 'tavily-decor-text', seasonLabel: '',
+          title, url: item.url, excerpt, originalExcerpt: String(item.snippet || '').slice(0, 1800),
+          translationStatus: 'translated', sourceType: 'tavily-decor-text', seasonLabel: '',
         });
       });
-      const tavilyPreloaded = (tavilyImageSearch.items || []).map((item: any) => ({
-        url: item.url, sourceUrl: item.sourceUrl || item.url, description: item.description || '', provider: item.provider || 'tavily-images',
-      }));
-      const filteredTavily = tavilyPreloaded.length ? await fetchDecorImage(decorTitle, decorSearchContext.imdbId, {
-        ...decorSearchContext, titleAliases, fastMode: true, maxCandidates: 20, skipLegacySearch: true,
-        allowSocialSources: true, preloadedImageCandidates: tavilyPreloaded,
-      }).catch(() => null) : null;
-      const mergedImages = [...(webDecor?.images || []), ...(filteredTavily?.images || [])];
-      const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
-      info.decorImages = uniqueImages;
-      info.decorImage = uniqueImages[0]?.url || '';
-      info.decorImageSource = uniqueImages[0]?.sourceUrl || '';
-      info.decorImageDescription = uniqueImages[0]?.description || '';
-      info.decorSearchDiagnostics = {
-        routeOne: { provider: 'web-bing-specialist-sources', configured: true, cached: false, error: null, candidates: webDecor?.images?.length || 0 },
-        routeTwo: { provider: 'tavily-images', configured: tavilyImageSearch.configured, cached: tavilyImageSearch.cached, error: tavilyImageSearch.error || null, candidates: tavilyImageSearch.items?.length || 0 },
-      };
       info.decorResearch = {
-        sources: translatedSources.slice(0, 6),
+        sources: translatedSources.slice(0, 12),
         diagnostics: {
           provider: providerSearch?.provider || 'none',
           configured: providerSearch?.configuredProviders || [],
           errors: providerSearch?.providerErrors || ['TAVILY_DECOR_NOT_CONFIGURED_OR_UNAVAILABLE'],
-          candidates: translatedSources.length,
+          candidates: sourceItems.length,
+          translated: translatedSources.length,
+          translationSkipped,
           rejectedIrrelevantCandidates: Math.max(0, (providerSearch?.items || []).length - sourceItems.length),
           queries: decorQueries,
           translationEngine: translationResult.engine,
           translationWarnings: translationResult.warnings,
           cached: !!providerSearch?.cached,
-          imageCandidates: uniqueImages.length,
+          imageCandidates: 0,
         },
       };
       info.decorTextSuggestions = info.decorResearch.sources;
