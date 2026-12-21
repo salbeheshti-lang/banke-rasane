@@ -3089,7 +3089,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (mode === 'decorTextOnly') {
-      const decorTitle = cleanQuery(String(showName || ''));
+      const decorTitle = String(showName || '').replace(/\s+/g, ' ').trim();
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
       const requestedDecorTextProvider = requestBody?.decorTextProvider === 'pipeline' ? 'pipeline'
@@ -3716,7 +3716,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (mode === 'decorOnly' || mode === 'decorResearch') {
-      const decorTitle = cleanQuery(String(showName || ''));
+      const decorTitle = String(showName || '').replace(/\s+/g, ' ').trim();
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       failureStage = 'decor_web_research';
       const requestSearchTerms = [...new Set(
