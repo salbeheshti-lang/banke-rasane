@@ -2901,6 +2901,7 @@ export async function POST(request: NextRequest) {
       const acceptedLanes = new Set(accepted.map(item => Number(item.lane)));
       const missingLaneIndexes = decorQueries.map((_, index) => index).filter(index => !acceptedLanes.has(index));
       let publicFallbackItems: any[] = [];
+      let searxngFallbackTriggeredForLanes = 0;
       if (db && missingLaneIndexes.length) {
         const freeResults = await searchPublicDecorFallbackSources(db, missingLaneIndexes.map(index => decorQueries[index])).catch(error => {
           console.warn('[fetch-show-info] free decor fallback unavailable', error instanceof Error ? error.name : 'unknown');
@@ -2922,6 +2923,7 @@ export async function POST(request: NextRequest) {
           !acceptedFreeLanes.has(originalLane) && !acceptedLanes.has(originalLane)
         );
         if (missingAfterFree.length) {
+          searxngFallbackTriggeredForLanes = missingAfterFree.length;
           const searxResults = await searchSearxngDecorFallbackSources(db, missingAfterFree.map(index => decorQueries[index])).catch(error => {
             console.warn('[fetch-show-info] public SearXNG fallback unavailable', error instanceof Error ? error.name : 'unknown');
             return [];
@@ -2991,7 +2993,7 @@ export async function POST(request: NextRequest) {
           translationSkipped,
           rejectedIrrelevantCandidates: Math.max(0, inspectedPaid.length + publicFallbackItems.length - sourceItems.length - reviewCandidates.length),
           fallbackTriggeredForLanes: missingLaneIndexes.length,
-          searxngFallbackTriggeredForLanes: missingLaneIndexes.filter(index => !acceptedLanes.has(index)).length,
+          searxngFallbackTriggeredForLanes,
           queries: decorQueries,
           sourceGroups: ['شرکت‌های طراحی و ساخت دکور', 'رسانه‌های تخصصی صنعت تلویزیون', 'وب‌سایت رسمی شبکه‌ها', 'طراحان و استودیوهای طراحی', 'جست‌وجوی عمومی وب', 'بانک‌های تصویر و نمونه‌کار (متادیتا/کپشن)'],
           translationEngine: translationResult.engine, translationWarnings: translationResult.warnings,
