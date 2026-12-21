@@ -319,7 +319,7 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
 }
 
 /** Dedicated image-search key and cache/quota namespace; never consumes the text-research key. */
-export async function searchDecorImagesWithTavily(db: ResearchDatabase | undefined, query: string): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string }> {
+export async function searchDecorImagesWithTavily(db: ResearchDatabase | undefined, query: string): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string; provider?: string; fallbackUsed?: boolean; primaryError?: string }> {
   const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
   if (!clean) return { items: [], configured: false, cached: false };
   if (db) await ensureResearchTables(db);
