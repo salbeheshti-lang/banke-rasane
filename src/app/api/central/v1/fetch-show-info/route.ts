@@ -1399,9 +1399,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // user's exact query. In exact mode Bing's query ranking is the relevance filter; only obvious non-photo assets are removed.
   const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 1000);
   const programmeTitleIncluded = queryVariants.some(alias => normalizeTitle(manualSearchQuery).includes(normalizeTitle(alias)));
-  const titleScopedManualQuery = manualSearchQuery && !programmeTitleIncluded
-    ? [queryVariants[0], manualSearchQuery].filter(Boolean).join(' ')
+  const titleIndex = queryVariants[0] ? manualSearchQuery.toLocaleLowerCase().indexOf(queryVariants[0].toLocaleLowerCase()) : -1;
+  const manualRemainder = titleIndex >= 0
+    ? (manualSearchQuery.slice(0, titleIndex) + ' ' + manualSearchQuery.slice(titleIndex + queryVariants[0].length)).replace(/["']/g, ' ').replace(/\\s+/g, ' ').trim()
     : manualSearchQuery;
+  const titleScopedManualQuery = manualSearchQuery
+    ? ['"' + queryVariants[0] + '"', manualRemainder].filter(Boolean).join(' ')
+    : (programmeTitleIncluded ? manualSearchQuery : [queryVariants[0], manualSearchQuery].filter(Boolean).join(' '));
   const effectiveManualSearchQuery = posterMode
     ? (titleScopedManualQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 1000)
     : (titleScopedManualQuery || [queryVariants[0], searchContext.format, searchContext.category, searchHints[0], 'television studio set design'].filter(Boolean).join(' ')).slice(0, 1000);
@@ -1441,9 +1445,11 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             const sourceUrl = rawSource ? new URL(rawSource) : null;
             if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname) ||
                 (sourceUrl && (sourceUrl.protocol !== 'https:' || isPrivateOrReservedHost(sourceUrl.hostname)))) continue;
-            const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' ')).trim();
+            const metadataText = String([metadata.t, metadata.desc, metadata.alt, sourceUrl?.href].filter(Boolean).join(' ')).trim();
             const imagePath = decodeURIComponent(imageUrl.pathname);
             if (/\b(?:logo|favicon|avatar|icon|sprite|tracking)\b/i.test(metadataText + ' ' + imagePath)) continue;
+            // Keep the original Bing ranking, but discard cards with no programme evidence.
+            if (!matchesProgrammeTitle(metadataText)) continue;
             addCandidate({
               url: imageUrl.href, candidateType: 'decor', sourceUrl: sourceUrl?.href || '',
               description: [metadata.t, metadata.desc, metadata.alt, 'Bing Images page ' + pageNumber].filter(Boolean).join(' — ').slice(0, 1200),
@@ -2958,16 +2964,23 @@ export async function POST(request: NextRequest) {
       const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
         .map(value => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
       const selectedTextKeywords = decorSearchContext.textKeywords.slice(0, 10);
-      // The manual keyword picker is intentionally scoped to the free-web text
-      // route. Serper and Tavily retain their established six-lane query plan.
-      const freeWebQuery = ['"' + String(showName || '').trim() + '"', ...selectedTextKeywords.map((keyword: unknown) => '"' + String(keyword) + '"')].join(' ');
+      // Search the full programme identity (including its franchise alias)
+      // with focused design/location terms. A generic "Decor" keyword alone
+      // must not return dictionary pages for the word "The".
+      const freeWebKeywords = [...new Set([
+        ...selectedTextKeywords,
+        'Set Design', 'Production Design', 'Set Decoration',
+        'Studio Interior', 'Filming Location', 'Behind the Scenes',
+      ])].slice(0, 12);
+      const freeWebQuery = programmeIdentity + ' (' + freeWebKeywords.map((keyword: string) => '"' + keyword + '"').join(' OR ') + ')';
       if (decorTextProvider === 'web') {
         // Exactly the first two free Bing Web result pages; no paid providers,
         // AI-generated replacement text, or cross-provider fallback.
         const query = freeWebQuery.slice(0, 1000);
         const diagnostics: any = {
           provider: 'bing-web-free', query, pagesRequested: 2, pagesFetched: 0,
-          searchResults: 0, publisherPagesRead: 0, fullTextPages: 0,
+          rawSearchResults: 0, searchResults: 0, rejectedIrrelevantCandidates: 0,
+          publisherPagesRead: 0, fullTextPages: 0,
           blockedPages: 0, insufficientPages: 0, errors: [],
         };
         const safeBingResultUrl = (value: unknown): string => {
@@ -3000,6 +3013,22 @@ export async function POST(request: NextRequest) {
               const snippetMarkup = markup.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '';
               const snippet = decodeHtml(snippetMarkup.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
               if (!title || results.some(item => item.url === url)) continue;
+              diagnostics.rawSearchResults += 1;
+              const evidence = normalizeDecorResearchText(title + ' ' + snippet + ' ' + url);
+              const programmeTokens = normalizeDecorResearchText(decorTitle).split(' ').filter((token: string) =>
+                token.length > 2 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
+              const matchedProgrammeTokens = programmeTokens.filter((token: string) => evidence.includes(token)).length;
+              const celebrityTraitorsEdition = /\\bcelebrity\\s+traitors?\\b/i.test(normalizeDecorResearchText(decorTitle));
+              const franchiseMatch = celebrityTraitorsEdition && /\\btraitors?\\b/i.test(evidence) &&
+                /\\b(?:ardross|castle|round table|filming|studio|set design|production design|lighting|interior)\\b/i.test(title + ' ' + snippet + ' ' + url);
+              const identityMatch = evidence.includes(normalizeDecorResearchText(decorTitle)) ||
+                (programmeTokens.length > 0 && matchedProgrammeTokens >= Math.max(2, Math.ceil(programmeTokens.length * 0.6))) ||
+                franchiseMatch;
+              const decorEvidence = /\\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design)\\b/i.test(title + ' ' + snippet + ' ' + url);
+              if (!identityMatch || !decorEvidence) {
+                diagnostics.rejectedIrrelevantCandidates += 1;
+                continue;
+              }
               results.push({ title: title.slice(0, 300), url, snippet: snippet.slice(0, 1600), pageNumber });
             }
           } catch (error) {
