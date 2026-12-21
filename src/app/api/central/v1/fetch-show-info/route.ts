@@ -3195,12 +3195,12 @@ export async function POST(request: NextRequest) {
           else {
             diagnostics.bingSpecialistPagesFetched = 1;
             const html = (await response.text()).slice(0, 1800000);
-            const anchors = [...html.matchAll(/<h2\\b[^>]*>\\s*<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)];
+            const anchors = [...html.matchAll(/<h2\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
             for (const anchor of anchors) {
-              const href = anchor[1].match(/\\bhref=["']([^"']+)["']/i)?.[1] || '';
-              const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+              const href = anchor[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
+              const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
               const after = html.slice((anchor.index || 0) + anchor[0].length, (anchor.index || 0) + anchor[0].length + 2200);
-              const snippet = decodeHtml((after.match(/<p\\b[^>]*>([\\s\\S]*?)<\\/p>/i)?.[1] || '').replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+              const snippet = decodeHtml((after.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
               addSearchResult({ title, url: decodeHtml(href), snippet, pageNumber: 3, engine: 'bing' });
             }
           }
@@ -3249,13 +3249,13 @@ export async function POST(request: NextRequest) {
           else {
             diagnostics.googleAllPagesFetched += 1;
             const html = (await response.text()).slice(0, 2200000);
-            const anchors = [...html.matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>[\\s\\S]{0,2200}?<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>[\\s\\S]{0,1200}?<\\/a>/gi)];
+            const anchors = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>[\s\S]{0,2200}?<h3\b[^>]*>([\s\S]*?)<\/h3>[\s\S]{0,1200}?<\/a>/gi)];
             for (const match of anchors) {
               const href = decodeHtml(match[1]);
-              const title = decodeHtml(match[2].replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
-              const snippet = decodeHtml(match[0].replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
-                .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
-                .replace(/\\s+/g, ' ').trim()).slice(0, 1600);
+              const title = decodeHtml(match[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+              const snippet = decodeHtml(match[0].replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+                .replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ').trim()).slice(0, 1600);
               if (title && href) addSearchResult({ title, url: href, snippet, pageNumber: 2, engine: 'google' });
             }
           }
