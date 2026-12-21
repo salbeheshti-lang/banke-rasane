@@ -1007,7 +1007,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       return matched >= (tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6)));
     });
   };
-  const decorContext = /\\b(?:studio|stage|set design|production design|set construction|set build|set dressing|fabrication|broadcast design|television design|studio reveal|studio makeover|new studio|interior|interior design|filming location|filming studio|scenography|television set|broadcast set|lighting design|decor|location|architecture|materials|floor plan|stage layout|studio layout|design concept|visual style|construction cost|studio budget|television production)\\b|دکور|طراحی صحنه|طراحی تولید|طراحی و ساخت|ساخت دکور|اجرای دکور|ساخت صحنه|استودیو|لوکیشن|نورپردازی|متریال|مصالح|هزینه ساخت|چیدمان صحنه|پلان/i;
+  const decorContext = /\b(?:studio|stage|set design|production design|set construction|set build|set dressing|fabrication|broadcast design|television design|studio reveal|studio makeover|new studio|interior|interior design|filming location|filming studio|scenography|television set|broadcast set|lighting design|decor|location|architecture|materials|floor plan|stage layout|studio layout|design concept|visual style|construction cost|studio budget|television production)\b|دکور|طراحی صحنه|طراحی تولید|طراحی و ساخت|ساخت دکور|اجرای دکور|ساخت صحنه|استودیو|لوکیشن|نورپردازی|متریال|مصالح|هزینه ساخت|چیدمان صحنه|پلان/i;
 
   const queries = result.searchTerms.slice(0, 8);
   const tavilyQueries = specialistQueries.slice(0, 4);
@@ -1351,7 +1351,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       }
       const verifiedEvidence = evidence + ' ' + pageEvidence;
       const titleMatched = matchesProgrammeTitle(verifiedEvidence);
-      const decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|location|production design|lighting|furniture|set construction|materials|floor plan|stage layout)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان|ساخت دکور|متریال|پلان/i.test(verifiedEvidence);
+      const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|production design|lighting|furniture|set construction|materials|floor plan|stage layout)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان|ساخت دکور|متریال|پلان/i.test(verifiedEvidence);
       // A targeted provider query is not proof: both the programme identity and
       // real studio/set context must be visible in image metadata or its source page.
       if (!titleMatched || !decorContext) continue;
@@ -2784,7 +2784,7 @@ export async function POST(request: NextRequest) {
         : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
       manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 320),
-      imdbId: String(requestBody?.imdbId || requestBody?.imdbUrl || rawDecorSearchContext.imdbUrl || requestBody?.url || '').match(/\\btt\\d+\\b/i)?.[0]?.toLowerCase() || '',
+      imdbId: String(requestBody?.imdbId || requestBody?.imdbUrl || rawDecorSearchContext.imdbUrl || requestBody?.url || '').match(/\btt\d+\b/i)?.[0]?.toLowerCase() || '',
       searchTerms: Array.isArray(rawDecorSearchContext.searchTerms)
         ? rawDecorSearchContext.searchTerms.slice(0, 8).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)
         : [],
