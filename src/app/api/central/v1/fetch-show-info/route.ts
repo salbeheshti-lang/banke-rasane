@@ -3157,7 +3157,7 @@ export async function POST(request: NextRequest) {
       let translationSkipped = 0;
       sourceItems.forEach((item, index) => {
         const key = 'source_' + index;
-        const originalText = [String(item.title || 'منبع دکور').slice(0, 180), String(item.pageText || item.snippet || '').slice(0, 2600)].filter(Boolean).join('\n');
+        const originalText = [String(item.title || 'منبع دکور').slice(0, 180), String(item.pageText || item.snippet || '').slice(0, 4500)].filter(Boolean).join('\n');
         const translated = String(translationResult.translations[key] || '').trim();
         const translationCandidate = translated || originalText;
         const restoredRaw = translationRestorers[key] ? translationRestorers[key](translationCandidate) : translationCandidate;
@@ -3176,7 +3176,7 @@ export async function POST(request: NextRequest) {
         const excerpt = (parts.length > 1 ? parts.slice(1).join('\n') : restored).slice(0, 4500);
         const provider = String(item.provider || '');
         translatedSources.push({
-          title, url: item.url, excerpt, originalExcerpt: String(item.pageText || item.snippet || '').slice(0, 1800),
+          title, url: item.url, excerpt, originalExcerpt: String(item.pageText || item.snippet || '').slice(0, 4500),
           translationStatus: isPersianTranslation ? 'translated' : 'untranslated',
           relevanceStatus: isProgrammeSpecificDecorSource(item, titleAliases) ? 'verified' : 'needs_review',
           decorImages: (Array.isArray(item.pageImages) ? item.pageImages : []).slice(0, 8).map((image: any) => ({ url: image.url, sourceUrl: item.url, description: [item.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200), licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است' })),
