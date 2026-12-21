@@ -6168,8 +6168,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           (Number(diagnostics.notInspectedCandidates || 0) ? '؛ صفحه‌خوانی‌نشده: ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') : '') +
           (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
       const reviewStatus = reviewCandidates.length ? '؛ ' + reviewCandidates.length.toLocaleString('fa-IR') + ' نتیجه با متن اصلی در بخش نیازمند بررسی قابل مشاهده است' : '';
-      setDecorTextStatus(textStatus + reviewStatus + '؛ جست‌وجوی متن و تصویر از هم جدا هستند.');
-      showToast(textStatus + reviewStatus);
+      const selectedProviderLabel = provider === 'web' ? 'وب رایگان' : provider === 'serper' ? 'Serper' : 'Tavily';
+      setDecorTextStatus('مسیر انتخاب‌شده: ' + selectedProviderLabel + '؛ ' + textStatus + reviewStatus + '؛ جست‌وجوی متن و تصویر از هم جدا هستند.');
+      showToast('مسیر ' + selectedProviderLabel + '؛ ' + textStatus + reviewStatus);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'دریافت توضیحات دکور ناموفق بود.';
       setDecorTextStatus(message);
@@ -7090,7 +7091,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <button type="button" onClick={() => handleDecorTextSearch('serper')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.38)', color: '#a7f3d0' }}>Serper</button>
             <button type="button" onClick={() => handleDecorTextSearch('tavily')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.38)', color: '#a7f3d0' }}>Tavily</button>
           </div>
-          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>هر دکمه فقط همان مسیر را اجرا می‌کند: وب رایگان (Bing، DuckDuckGo و SearXNG)، Serper یا Tavily. در صورت شکست ترجمه، متن انگلیسی منبع حفظ و قابل افزودن است. جست‌وجو در شش گروه منبع انجام می‌شود و شناسه IMDb وارد عبارت جست‌وجو نمی‌شود.</p>
+          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>هر دکمه فقط همان مسیر را اجرا می‌کند: وب رایگان (Bing، DuckDuckGo و SearXNG)، Serper یا Tavily. هر جست‌وجوی متنی Serper/Tavily حداکثر ۶ درخواست (یک درخواست برای هر گروه) دارد؛ جست‌وجوی تصویر یک درخواست دارد. در صورت شکست ترجمه، متن انگلیسی منبع حفظ و قابل افزودن است. شناسه IMDb وارد عبارت جست‌وجو نمی‌شود.</p>
           {(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus) ? <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} منبع پذیرفته‌شده؛ متن اصلی انگلیسی هم قابل مشاهده و افزودن است.</div>
