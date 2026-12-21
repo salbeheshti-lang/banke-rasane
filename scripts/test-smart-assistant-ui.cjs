@@ -26,9 +26,13 @@ assert.ok(page.includes('existing.includes(item.url)') && page.includes('const m
   'adding is duplicate-safe and repeated searches retain earlier source suggestions');
 assert.ok(page.includes(".slice(0, 12)") && fetchShowInfo.includes('.slice(0, 6)'),
   'up to twelve suggestions are retained in the editor, sourced from up to six programme-specific Tavily results');
-assert.ok(fetchShowInfo.includes("'studio layout stage architecture floor plan set construction'") &&
-  fetchShowInfo.includes("'camera angles stage zones textures'"),
-  'Tavily searches cover set structure, layout, materials, lighting, colour and staging detail');
+assert.ok(fetchShowInfo.includes('const decorQueries = [') &&
+  fetchShowInfo.includes('"studio set design"') &&
+  fetchShowInfo.includes('"studio reveal"') &&
+  fetchShowInfo.includes('"set construction"') &&
+  fetchShowInfo.includes('"lighting design"') &&
+  fetchShowInfo.includes('"studio design budget"'),
+  'Tavily searches cover programme-specific design style, studio reveal/build, physical set components, lighting and construction budget');
 assert.ok(fetchShowInfo.includes('mode === \'decorTextOnly\'') && fetchShowInfo.includes('translateDecorFields') &&
   fetchShowInfo.includes('info.decorTextSuggestions = info.decorResearch.sources'),
   'the established Persian translation pipeline and decor-text-only response contract remain active');
