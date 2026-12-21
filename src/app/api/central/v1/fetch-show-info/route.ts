@@ -1448,9 +1448,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   ].filter(Boolean).join(' ')).slice(0, 320);
   const exactBingManualMode = searchContext.exactBingImagesOnly === true && !!manualSearchQuery;
   const skipLegacySearch = searchContext.skipLegacySearch === true || exactBingManualMode;
-  const directSpecialistPromise = pageOnly ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  const duckDuckGoPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  if (!pageOnly && effectiveManualSearchQuery && (exactBingManualMode || !skipLegacySearch)) {
+  const directSpecialistPromise = pageOnly || searchContext.googleImagesOnly === true ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  const duckDuckGoPromise = pageOnly || skipLegacySearch || searchContext.googleImagesOnly === true ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
+  if (!pageOnly && effectiveManualSearchQuery && !searchContext.googleImagesOnly && (exactBingManualMode || !skipLegacySearch)) {
     // Bing Images pages contain roughly 35 cards. first=1 and first=36
     // request the first and second result pages in the original ranking.
     let bingPagesFetched = 0;
@@ -1540,7 +1540,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // phrase and public Instagram/Facebook indexes, then merge into the same
   // twenty-result review window.
   if (!pageOnly && effectiveManualSearchQuery) {
-    const googleImageQueries = [...new Set([
+    const googleImageQueries = searchContext.googleImagesOnly === true ? [effectiveManualSearchQuery] : [...new Set([
       effectiveManualSearchQuery,
       'site:instagram.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
       'site:facebook.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
@@ -1581,13 +1581,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname) ||
                 !source || source.protocol !== 'https:' || isPrivateOrReservedHost(source.hostname)) continue;
             let evidence = [alt, source.href].join(' ');
-            if ((!matchesProgrammeTitle(evidence) || !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\b|دکور|صحنه|استودیو/i.test(evidence)) && inspectedImageSourcePages < 20) {
+            if (searchContext.googleImagesOnly !== true && (!matchesProgrammeTitle(evidence) || !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\b|دکور|صحنه|استودیو/i.test(evidence)) && inspectedImageSourcePages < 20) {
               inspectedImageSourcePages += 1;
               const page = await scrapeGenericPage(source, 6000, 0);
               if (!page.blocked) evidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
             }
-            if (!matchesProgrammeTitle(evidence) ||
-                !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\b|دکور|صحنه|استودیو/i.test(evidence)) continue;
+            if (searchContext.googleImagesOnly !== true && (!matchesProgrammeTitle(evidence) ||
+                !/\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\\b|دکور|صحنه|استودیو/i.test(evidence))) continue;
             if (/\b(?:logo|favicon|avatar|icon|sprite|tracking)\b/i.test(alt + ' ' + image.pathname)) continue;
             addCandidate({
               url: image.href, candidateType: 'decor', sourceUrl: source.href,
@@ -3693,41 +3693,30 @@ export async function POST(request: NextRequest) {
           : requestBody?.decorImageProvider === 'serper' || requestBody?.decorImageProvider === 'tavily'
             ? requestBody.decorImageProvider : 'web';
         const imageProvider: 'web' | 'serper' | 'tavily' | 'pipeline' = requestedImageProvider;
-        const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')).slice(0, 420);
-        // Compose one literal phrase exactly as the manager expects Bing to search it:
-        // programme title + selected image filters + optional custom phrase.
-        const imageBaseQuery = [
-          '"' + String(decorTitle).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '"',
-          '"TV show"', 'decor',
-          ...[decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
-            .flatMap((value: unknown) => String(value || '').split(/[,،;؛|]+/))
-            .map((value: string) => cleanQuery(value)).filter(Boolean),
-        ].join(' ');
-        const imageQuery = [...new Set([imageBaseQuery, ...requestSearchTerms, manualQuery]
-          .map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))]
-          .join(' ').slice(0, 1000);
+        const imageBaseQuery = '"' + String(decorTitle).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
+        const imageQuery = imageBaseQuery;
         if (imageProvider === 'web') {
-          // Free-web image discovery is a single direct Bing Images query.
+          // Free-web image discovery uses Google Images only with the exact base query.
           const webContext = {
             ...decorSearchContext,
             titleAliases,
             searchTerms: requestSearchTerms,
             manualSearchQuery: imageQuery,
+            googleImagesOnly: true,
           };
-          // Keep the image lane independent: search Bing Images once with the
-          // exact combined phrase and do not launch a separate broad text crawl.
+          // Keep the image lane independent: Google Images receives only the exact base query.
           const bingDecor = await fetchDecorImage(decorTitle, '', {
             ...webContext, fastMode: true, maxCandidates: 20,
             searchTerms: [], allowSocialSources: true,
-            exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
+            skipLegacySearch: true, googleImagesOnly: true, searchDiagnosticsTarget: info,
           }).catch(() => null);
           const mergedWebImages = [...(bingDecor?.images || [])];
           const uniqueWebImages = [...new Map(mergedWebImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
           decor = uniqueWebImages.length ? { ...uniqueWebImages[0], images: uniqueWebImages } : null;
           info.decorSearchDiagnostics = {
-            provider: 'web', configured: true, cached: false,
+            provider: 'google-images', configured: true, cached: false,
             candidates: uniqueWebImages.length, fallbackUsed: false,
-            bingImages: info.decorBingImageDiagnostics || null,
+            googleImages: info.decorGoogleImageDiagnostics || null,
             googleImages: info.decorGoogleImageDiagnostics || null,
             bingWebPages: 0,
             publisherPageImages: 0,
