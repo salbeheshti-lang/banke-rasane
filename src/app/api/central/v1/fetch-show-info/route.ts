@@ -2910,6 +2910,8 @@ export async function POST(request: NextRequest) {
           configured: providerSearch?.configuredProviders || [],
           errors: providerSearch?.providerErrors || ['TAVILY_DECOR_NOT_CONFIGURED_OR_UNAVAILABLE'],
           rawCandidates: (providerSearch?.items || []).length,
+          serperCandidates: (providerSearch?.items || []).filter((item: any) => item.provider === 'serper').length,
+          tavilyCandidates: (providerSearch?.items || []).filter((item: any) => item.provider === 'tavily').length,
           candidates: sourceItems.length,
           translated: translatedSources.length,
           translationSkipped,
