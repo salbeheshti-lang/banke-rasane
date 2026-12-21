@@ -543,8 +543,9 @@ export async function searchDecorResearchSources(
               items.push(candidate);
               laneHasResult[laneIndex] = true;
               publicWebUsed = true;
+              break;
             }
-            break;
+            if (attempt === attempts - 1) providerErrors.push('SEARXNG_EMPTY_RESULTS');
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             const code = message.match(/SEARXNG_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SEARXNG_TIMEOUT' : 'SEARXNG_REQUEST_FAILED');
