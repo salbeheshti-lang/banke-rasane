@@ -95,11 +95,13 @@ function normalizeDecorResearchText(value: unknown): string {
 }
 
 function isProgrammeSpecificDecorSource(
-  item: { title?: string; snippet?: string },
+  item: { title?: string; snippet?: string; url?: string },
   programmeNames: string[],
   imdbId = '',
 ): boolean {
-  const rawEvidence = String(item.title || '') + ' ' + String(item.snippet || '').slice(0, 4500);
+  // Include publisher URL slugs: many valid articles omit the show title from
+  // their short search snippet but include it in the canonical page path.
+  const rawEvidence = String(item.title || '') + ' ' + String(item.snippet || '').slice(0, 4500) + ' ' + String(item.url || '');
   const evidence = normalizeDecorResearchText(rawEvidence);
   const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(Boolean))];
   const imdbMatch = Boolean(imdbId && rawEvidence.toLowerCase().includes(imdbId.toLowerCase()));
@@ -108,7 +110,7 @@ function isProgrammeSpecificDecorSource(
     const tokens = identity.split(' ').filter(token => token.length > 1);
     return tokens.length >= 2 && tokens.filter(token => evidence.includes(token)).length >= Math.max(2, Math.ceil(tokens.length * 0.7));
   });
-  const designEvidence = /(?:set|stage|scenic|production design|studio|interior|backdrop|set dressing|props|lighting|floor plan|visual style|materials|fabrication|build process|installation|budget|construction cost|architecture|screen wall|audience seating|camera layout|دکور|طراحی صحنه|استودیو|نورپردازی|چیدمان صحنه|ساخت صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا)/i
+  const designEvidence = /(?:set|stage|scenic|production design|studio|interior|backdrop|set dressing|props|lighting|floor plan|visual style|materials|fabrication|build process|installation|budget|construction cost|architecture|screen wall|audience seating|camera layout|scenography|soundstage|studio tour|set tour|stage layout|studio reveal|دکور|طراحی صحنه|استودیو|نورپردازی|چیدمان صحنه|ساخت صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا|فضای استودیو|صحنه برنامه)/i
     .test(rawEvidence);
   return identityMatch && designEvidence;
 }
@@ -2838,15 +2840,21 @@ export async function POST(request: NextRequest) {
         decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
         decorSearchContext.network, decorSearchContext.country, decorSearchContext.year,
       ].map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
-      const programmeIdentity = [...titleAliases.map((value) => '"' + value + '"'), imdbId ? '"' + imdbId + '"' : ''].filter(Boolean).join(' ');
+      // Keep programme identity as an OR group. Requiring the IMDb ID alongside the
+      // exact title in every query suppresses useful publisher pages that never print tt-numbers.
+      const programmeIdentityTerms = [
+        ...titleAliases.map((value) => '"' + value + '"'),
+        ...(imdbId ? ['"' + imdbId + '"'] : []),
+      ];
+      const programmeIdentity = '(' + programmeIdentityTerms.join(' OR ') + ')';
       const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
         .map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
-      // Keep the four focused research lanes, but do not run image discovery from the text-only action.
+      // Four independent, title-led research lanes. Image discovery is deliberately excluded.
       const decorQueries = [
-        [programmeIdentity, programmeStyle, '"television studio set design"', '"design concept" OR "visual style" OR "stage layout" OR "studio interior"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"studio reveal" OR "behind the scenes" OR "new studio"', '"set construction" OR "studio build" OR "installation" OR "fabrication"', contextualTerms].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"set dressing" OR materials OR textures OR furniture OR "color palette"', '"lighting design" OR "LED wall" OR screens OR acoustics OR "camera layout"'].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"studio design budget" OR "set construction cost" OR "studio build cost" OR "production set budget"', decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"television studio set design" OR "production design" OR "stage design"', '"design concept" OR "visual style" OR "stage layout" OR "studio interior"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"studio reveal" OR "studio tour" OR "behind the scenes" OR "new studio"', '"set construction" OR "studio build" OR "installation" OR "fabrication"', contextualTerms].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"set dressing" OR "scenic design" OR materials OR textures OR furniture OR "color palette"', '"lighting design" OR "LED wall" OR screens OR acoustics OR "camera layout"'].filter(Boolean).join(' '),
+        [programmeIdentity, '"studio design budget" OR "set construction cost" OR "studio build cost" OR "production set budget"', decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
       ];
       const providerSearch = db ? await searchDecorResearchSources(db, decorQueries).catch((error) => {
         console.warn('[fetch-show-info] decor Tavily text search unavailable', String(error).slice(0, 160));
@@ -2898,6 +2906,7 @@ export async function POST(request: NextRequest) {
           provider: providerSearch?.provider || 'none',
           configured: providerSearch?.configuredProviders || [],
           errors: providerSearch?.providerErrors || ['TAVILY_DECOR_NOT_CONFIGURED_OR_UNAVAILABLE'],
+          rawCandidates: (providerSearch?.items || []).length,
           candidates: sourceItems.length,
           translated: translatedSources.length,
           translationSkipped,
