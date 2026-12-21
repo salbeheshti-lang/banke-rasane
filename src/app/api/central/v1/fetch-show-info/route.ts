@@ -1305,6 +1305,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       return matched >= required;
     });
     if (aliasMatched) return true;
+    // Manual image searches must match the exact programme identity; franchise
+    // location references are reserved for the separate automatic research flow.
+    if (String(searchContext.manualSearchQuery || '').trim()) return false;
     const celebrityTraitorsQuery = queryVariants.some(value => /\bcelebrity\b/i.test(value) && /\btraitors?\b/i.test(value));
     const franchiseAndLocation = /\bthe\s+traitors?\b/i.test(normalized) &&
       /\bardross\b|\bcastle\b/i.test(normalized);
@@ -3409,7 +3412,7 @@ export async function POST(request: NextRequest) {
             provider: item.provider || (imageProvider === 'serper' ? 'serper-images' : 'tavily-images'),
           }));
           const validated = preloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
-            ...decorSearchContext, fastMode: true, maxCandidates: 20, titleAliases,
+            ...decorSearchContext, manualSearchQuery: imageQuery, fastMode: true, maxCandidates: 20, titleAliases,
             allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: preloaded,
           }).catch(() => null) : null;
           decor = validated?.images?.length ? { ...validated.images[0], images: validated.images } : null;
