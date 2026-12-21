@@ -411,17 +411,18 @@ export async function searchDecorImagesWithTavily(
 }
 
 function isAllowedDecorTextSource(url: string): boolean {
+  // Social networks are valid discovery sources for décor research too.
+  // Keep the HTTPS/URL safety check, but do not suppress Instagram or Facebook.
   try {
-    const host = new URL(url).hostname.toLowerCase();
-    const normalizedHost = host.startsWith('www.') ? host.slice(4) : host;
-    return normalizedHost !== 'instagram.com' && !normalizedHost.endsWith('.instagram.com')
-      && normalizedHost !== 'facebook.com' && !normalizedHost.endsWith('.facebook.com');
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
   } catch { return false; }
 }
 
 async function callTavilyDecorText(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
-  const results = await callTavily(apiKey, query, [], ['instagram.com', 'facebook.com'], { searchDepth: 'advanced', maxResults: 20, includeRawContent: true });
-  return results.filter((item) => isAllowedDecorTextSource(item.url));
+  // Do not exclude social networks: public Instagram/Facebook pages can contain
+  // production stills, studio tours and behind-the-scenes décor references.
+  return callTavily(apiKey, query, [], [], { searchDepth: 'advanced', maxResults: 20, includeRawContent: true });
 }
 
 const PUBLIC_SEARXNG_DIRECTORY_URL = 'https://searx.space/data/instances.json';
