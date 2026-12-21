@@ -3550,11 +3550,11 @@ export async function POST(request: NextRequest) {
             ? requestBody.decorImageProvider : 'web';
         const imageProvider: 'web' | 'serper' | 'tavily' | 'pipeline' = requestedImageProvider;
         const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')).slice(0, 420);
-        const imageKeywordGroup = requestSearchTerms.length
-          ? '(' + requestSearchTerms.map((term: string) => '"' + term.replace(/"/g, '') + '"').join(' OR ') + ')'
-          : '';
-        const exactManualImagePhrase = manualQuery ? '"' + manualQuery.replace(/"/g, '') + '"' : '';
-        const imageQuery = ['"' + decorTitle.replace(/"/g, '') + '"', imageKeywordGroup, exactManualImagePhrase].filter(Boolean).join(' ').slice(0, 1000);
+        // Compose one literal phrase exactly as the manager expects Bing to search it:
+        // programme title + selected image filters + optional custom phrase.
+        const imageQuery = [...new Set([decorTitle, ...requestSearchTerms, manualQuery]
+          .map(value => cleanQuery(String(value || ''))).filter(Boolean))]
+          .join(' ').slice(0, 1000);
         if (imageProvider === 'web') {
           // The free-web image key combines Bing Images with free Bing/public-web
           // publisher discovery. The latter covers publicly indexed Facebook,
