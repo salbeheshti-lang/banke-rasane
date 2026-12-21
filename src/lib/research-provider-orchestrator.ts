@@ -500,6 +500,42 @@ async function callDuckDuckGoDecorText(query: string, lane: number): Promise<Res
   });
 }
 
+async function callGoogleDecorWeb(query: string, lane: number): Promise<ResearchSearchItem[]> {
+  const endpoint = 'https://www.google.com/search?hl=en&num=10&filter=0&q=' + encodeURIComponent(query);
+  const response = await fetch(endpoint, {
+    headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36' },
+    signal: AbortSignal.timeout(7500), cache: 'no-store', redirect: 'follow',
+  });
+  if (!response.ok) throw new Error('GOOGLE_WEB_HTTP_' + response.status);
+  const html = (await response.text()).slice(0, 900000);
+  const output: ResearchSearchItem[] = [];
+  const seen = new Set<string>();
+  // Google result anchors wrap an h3 and a short result block. Parse the
+  // destination from the anchor, then let the caller read the publisher page.
+  for (const match of html.matchAll(/<a\\b([^>]*href=["']([^"']+)["'][^>]*)>([\\s\\S]{0,12000}?)<\\/a>/gi)) {
+    const block = match[3] || '';
+    const heading = block.match(/<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>/i)?.[1] || '';
+    if (!heading) continue;
+    const title = decodeSearchText(heading).slice(0, 300);
+    const rawHref = decodeSearchText(match[2] || '');
+    try {
+      const parsed = new URL(rawHref, 'https://www.google.com');
+      let destination = parsed.href;
+      if (parsed.hostname === 'www.google.com' && parsed.pathname === '/url') {
+        destination = parsed.searchParams.get('q') || parsed.searchParams.get('url') || '';
+      }
+      const url = new URL(destination);
+      if (url.protocol !== 'https:' || /(^|\\.)google\\.com$/i.test(url.hostname) || !isAllowedDecorTextSource(url.href) || seen.has(url.href)) continue;
+      seen.add(url.href);
+      const snippet = decodeSearchText(block.replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ').replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ')).slice(0, 4500);
+      output.push({ title, url: url.href, snippet, provider: 'google-web', lane });
+      if (output.length >= 10) break;
+    } catch { /* skip Google controls, malformed URLs and non-result links */ }
+  }
+  if (!output.length && /unusual traffic|before you continue|consent\\.google|recaptcha/i.test(html)) throw new Error('GOOGLE_WEB_BLOCKED');
+  return output;
+}
+
 async function callGoogleNewsDecorRss(query: string, lane: number): Promise<ResearchSearchItem[]> {
   const endpoint = 'https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=en-US&gl=US&ceid=US:en';
   const response = await fetch(endpoint, { headers: { Accept: 'application/rss+xml, application/xml, text/xml', 'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/2.0)' }, signal: AbortSignal.timeout(6500), cache: 'no-store' });
@@ -529,6 +565,7 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
   }
   const output = await Promise.all(cleanQueries.map(async (query, lane) => {
     const jobs = await Promise.allSettled([
+      callGoogleDecorWeb(query, lane),
       callBingRssDecor(query, lane),
       callDuckDuckGoDecorText(query, lane),
       ...(lane === 0 ? [callGoogleNewsDecorRss(query, lane)] : []),
@@ -537,7 +574,7 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
     for (const job of jobs) if (job.status === 'fulfilled') laneItems.push(...job.value);
     return [...new Map(laneItems.map(item => [item.url, item])).values()].slice(0, 8);
   }));
-  const items = [...new Map(output.flat().map(item => [item.url, item])).values()].slice(0, 48);
+  const items = [...new Map(output.flat().map(item => [item.url, item])).values()].slice(0, 60);
   if (items.length) {
     await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
       .bind(cacheKey, JSON.stringify({ items }), now + CACHE_TTL_SECONDS, now).run();
