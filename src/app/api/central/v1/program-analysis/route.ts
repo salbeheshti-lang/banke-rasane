@@ -44,6 +44,19 @@ function isWorkersAiRateLimitedError(error: unknown): boolean {
 }
 
 
+/** Convert non-throwing Workers AI error envelopes into the same typed failures as thrown SDK errors. */
+function assertWorkersAiResultSuccess(result: any): void {
+  if (result?.success !== false) return;
+  const detail = JSON.stringify(result?.errors || result || {});
+  if (isWorkersAiQuotaError({ status: result?.status, message: detail })) {
+    throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+  }
+  if (isWorkersAiRateLimitedError({ status: result?.status, message: detail })) {
+    throw new Error('AI_WORKERS_AI_RATE_LIMITED');
+  }
+  throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+}
+
 type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
 
 /** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
@@ -272,6 +285,7 @@ async function analyzeDecorImages(
           reasoning_effort: 'low',
           temperature: 0.1,
         });
+        assertWorkersAiResultSuccess(result);
         modelCalls += 1;
         await Promise.allSettled([
           recordCentralWorkersAiAttempt(db, actor, selectedVisionModel, 'decor-image-review', 'success'),
@@ -1012,6 +1026,7 @@ export async function POST(request: NextRequest) {
           temperature: 0.1,
           response_format: { type: 'json_object' },
         });
+        assertWorkersAiResultSuccess(result);
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
         console.error('[program-analysis] Cloudflare Workers AI primary text model failed', detail.slice(0, 240));
