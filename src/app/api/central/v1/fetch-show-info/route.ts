@@ -1846,15 +1846,21 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const openverseResults = await openverseSearchPromise;
   for (const candidate of openverseResults) addCandidate(candidate);
 
-  const sectionOrder = ['overview', 'layout', 'furniture', 'lighting', 'stage', 'audience'];
-  const diverseCandidates: DecorImageCandidate[] = [];
-  const selectedUrls = new Set<string>();
-  for (const section of sectionOrder) {
-    const match = candidates.find((item) => item.searchSection === section && !selectedUrls.has(item.url));
-    if (match) { diverseCandidates.push(match); selectedUrls.add(match.url); }
+  if (!exactBingManualMode) {
+    const sectionOrder = ['overview', 'layout', 'furniture', 'lighting', 'stage', 'audience'];
+    const diverseCandidates: DecorImageCandidate[] = [];
+    const selectedUrls = new Set<string>();
+    for (const section of sectionOrder) {
+      const match = candidates.find((item) => item.searchSection === section && !selectedUrls.has(item.url));
+      if (match) { diverseCandidates.push(match); selectedUrls.add(match.url); }
+    }
+    for (const item of candidates) if (!selectedUrls.has(item.url)) { diverseCandidates.push(item); selectedUrls.add(item.url); }
+    candidates.splice(0, candidates.length, ...diverseCandidates.slice(0, maxCandidates));
+  } else {
+    // Exact Bing mode preserves the search engine's original ranking across
+    // both pages; no section-based reordering is applied.
+    candidates.splice(0, candidates.length, ...candidates.slice(0, maxCandidates));
   }
-  for (const item of candidates) if (!selectedUrls.has(item.url)) { diverseCandidates.push(item); selectedUrls.add(item.url); }
-  candidates.splice(0, candidates.length, ...diverseCandidates.slice(0, maxCandidates));
   console.info('[fetch-show-info] decor_image_candidates', { total: candidates.length, maxCandidates, fastMode, sections: [...new Set(candidates.map(item => item.searchSection))] });
   if (!candidates.length) return null;
   return { ...candidates[0], images: candidates };
