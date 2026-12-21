@@ -3035,11 +3035,13 @@ export async function POST(request: NextRequest) {
         const translationCandidate = translated || originalText;
         const restoredRaw = translationRestorers[key] ? translationRestorers[key](translationCandidate) : translationCandidate;
         // Remove only unsupported CJK characters; preserve all remaining English or mixed-language text.
-        const restored = stripCjkText(restoredRaw).trim();
-        const persianCount = (restored.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
-        const latinCount = (restored.match(/[A-Za-z]/g) || []).length;
+        const translatedRestored = stripCjkText(restoredRaw).trim();
+        const persianCount = (translatedRestored.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+        const latinCount = (translatedRestored.match(/[A-Za-z]/g) || []).length;
         // Programme names and technical terms may remain Latin in an otherwise valid Persian translation.
         const isPersianTranslation = persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25);
+        // If the translation is incomplete or failed, show the untouched original source instead.
+        const restored = isPersianTranslation ? translatedRestored : stripCjkText(originalText).trim();
         if (!restored) { translationSkipped += 1; return; }
         if (!isPersianTranslation) translationSkipped += 1;
         const parts = restored.split(/\n+/).map(part => part.trim()).filter(Boolean);
