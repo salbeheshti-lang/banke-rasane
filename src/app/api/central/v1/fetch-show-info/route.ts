@@ -2917,6 +2917,7 @@ export async function POST(request: NextRequest) {
         : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
       manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 1000),
+      manualTextQuery: cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420),
       imdbId: String(requestBody?.imdbId || requestBody?.imdbUrl || rawDecorSearchContext.imdbUrl || requestBody?.url || '').match(/\btt\d+\b/i)?.[0]?.toLowerCase() || '',
       searchTerms: Array.isArray(rawDecorSearchContext.searchTerms)
         ? rawDecorSearchContext.searchTerms.slice(0, 8).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)
@@ -2959,20 +2960,19 @@ export async function POST(request: NextRequest) {
       const titleAliases = [...new Set([
         decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
       ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
-      const searchTitleAliases = [...new Set([...titleAliases, ...(titleAliases.some(value => /\bcelebrity\s+traitors?\b/i.test(value)) ? ['The Traitors'] : [])])];
-      const programmeIdentity = '(' + searchTitleAliases.map(value => '"' + value + '"').join(' OR ') + ')';
+      const searchTitleAliases = titleAliases;
+      const programmeIdentity = '"' + decorTitle.replace(/"/g, '') + '"';
       const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
         .map(value => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
       const selectedTextKeywords = decorSearchContext.textKeywords.slice(0, 10);
-      // Search the full programme identity (including its franchise alias)
-      // with focused design/location terms. A generic "Decor" keyword alone
-      // must not return dictionary pages for the word "The".
-      const freeWebKeywords = [...new Set([
-        ...selectedTextKeywords,
-        'Set Design', 'Production Design', 'Set Decoration',
-        'Studio Interior', 'Filming Location', 'Behind the Scenes',
-      ])].slice(0, 12);
-      const freeWebQuery = programmeIdentity + ' (' + freeWebKeywords.map((keyword: unknown) => '"' + String(keyword) + '"').join(' OR ') + ')';
+      // Every provider receives one exact programme query assembled from the
+      // full title, only the selected keywords for that provider, and its own
+      // optional query suffix. No generic keyword or cross-provider query plan.
+      const manualTextQuery = cleanQuery(String(decorSearchContext.manualTextQuery || '')).slice(0, 420);
+      const exactKeywordGroup = selectedTextKeywords.length
+        ? '(' + selectedTextKeywords.map((keyword: string) => '"' + keyword.replace(/"/g, '') + '"').join(' OR ') + ')'
+        : '';
+      const freeWebQuery = [programmeIdentity, exactKeywordGroup, manualTextQuery].filter(Boolean).join(' ').slice(0, 1000);
       if (decorTextProvider === 'web') {
         // Exactly the first two free Bing Web result pages; no paid providers,
         // AI-generated replacement text, or cross-provider fallback.
@@ -3101,15 +3101,7 @@ export async function POST(request: NextRequest) {
         info.decorTextSuggestions = sources;
         return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
       }
-      const paidDecorQueries = [
-        [programmeIdentity, programmeStyle, '"set design" OR "production designer" OR "set decoration" OR "set construction" OR "studio build"', 'site:newscaststudio.com OR "SetStudio" OR site:jackmorton.com OR site:scottfleary.com OR site:setdesign.tv OR "53 Degrees" OR "Eye Catching" OR Scena OR Giordano OR "Creative Set Construction"', decorSearchContext.network, decorSearchContext.country].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"studio reveal" OR "set redesign" OR "behind the scenes" OR "production design" OR "set decorator"', 'site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org', decorSearchContext.year].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"official studio" OR "studio tour" OR "new studio" OR "set design" OR "studio interior"', 'BBC OR ITV OR "Channel 4" OR "Sky News" OR NBC OR ABC OR CBS OR FOX OR CNN OR "France Télévisions" OR ZDF OR ARD OR RAI OR RTVE OR NHK OR SBS OR MBC OR "Al Jazeera"', decorSearchContext.country].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"television set design" OR "studio interior" OR "scenic design" OR "set build" OR "production designer"', 'Fenhagen Design OR Devlin Design Group OR TVS WorkHouse OR Michael Gill Designs OR Andy Broomell OR Margot Ready OR Mary Sader OR Gillian Speers OR Art Departmental', decorSearchContext.year].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"studio layout" OR "lighting design" OR "set materials" OR "audience seating" OR "camera layout" OR "stage design"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"set design" OR "studio tour" OR "production design" OR "stage design" OR "set decoration"', 'site:behance.net OR site:pinterest.com OR site:gettyimages.com OR site:flickr.com OR site:shutterstock.com OR site:alamy.com OR site:commons.wikimedia.org OR site:unsplash.com', decorSearchContext.network].filter(Boolean).join(' '),
-      ];
-      const decorQueries = decorTextProvider === 'web' ? [freeWebQuery] : paidDecorQueries;
+      const decorQueries = [freeWebQuery];
       const providerSearchFailure: string[] = [];
       const providerSearch = db ? await searchDecorResearchSources(db, decorQueries, decorTextProvider).catch(error => {
         const message = error instanceof Error ? error.message : String(error || '');
@@ -3146,12 +3138,12 @@ export async function POST(request: NextRequest) {
           const providers = byLane.get(lane) || new Map<string, any[]>();
           const provider = String(item.provider || 'unknown');
           const group = providers.get(provider) || [];
-          if (group.length < 4) group.push(item);
+          if (group.length < 24) group.push(item);
           providers.set(provider, group);
           byLane.set(lane, providers);
         }
         const selected: any[] = [];
-        for (let lane = 0; lane < 6; lane += 1) {
+        for (let lane = 0; lane < decorQueries.length; lane += 1) {
           const providers = byLane.get(lane);
           if (!providers) continue;
           const queues = [...providers.values()];
@@ -3159,7 +3151,7 @@ export async function POST(request: NextRequest) {
           while (added && queues.some(queue => queue.length)) {
             added = false;
             for (const queue of queues) {
-              if (queue.length && selected.length < 24 && selected.filter(item => Number(item.lane) === lane).length < 4) {
+              if (queue.length && selected.length < 24 && selected.filter(item => Number(item.lane) === lane).length < 24) {
                 selected.push(queue.shift());
                 added = true;
               }
@@ -3385,13 +3377,15 @@ export async function POST(request: NextRequest) {
         // Image provider is explicit: web, Serper Images, or Tavily Images. No cross-provider fallback.
         const imageProvider = requestBody?.decorImageProvider === 'serper' || requestBody?.decorImageProvider === 'tavily'
           ? requestBody.decorImageProvider : 'web';
-        const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
-          [decorTitle, decorSearchContext.format, decorSearchContext.category, 'television studio set design stage interior'].filter(Boolean).join(' ');
-        const imageQuery = [manualQuery, ...requestSearchTerms].filter(Boolean).join(' ').slice(0, 420);
+        const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')).slice(0, 420);
+        const imageKeywordGroup = requestSearchTerms.length
+          ? '(' + requestSearchTerms.map((term: string) => '"' + term.replace(/"/g, '') + '"').join(' OR ') + ')'
+          : '';
+        const imageQuery = [programmeIdentity, imageKeywordGroup, manualQuery].filter(Boolean).join(' ').slice(0, 1000);
         if (imageProvider === 'web') {
           const webDecor = await fetchDecorImage(decorTitle, imdbId, {
-            ...decorSearchContext, fastMode: true, maxCandidates: 70,
-            searchTerms: requestSearchTerms, titleAliases, allowSocialSources: true,
+            ...decorSearchContext, manualSearchQuery: imageQuery, fastMode: true, maxCandidates: 70,
+            searchTerms: [], titleAliases, allowSocialSources: true,
             exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
           }).catch(() => null);
           decor = webDecor?.images?.length ? { ...webDecor.images[0], images: webDecor.images } : null;
@@ -3418,8 +3412,12 @@ export async function POST(request: NextRequest) {
           decor = validated?.images?.length ? { ...validated.images[0], images: validated.images } : null;
           info.decorSearchDiagnostics = {
             provider: imageProvider, configured: selectedResults.configured, cached: selectedResults.cached,
-            error: selectedResults.error || null, candidates: selectedResults.items?.length || 0,
-            validatedCandidates: validated?.images?.length || 0, fallbackUsed: false,
+            error: selectedResults.error || null, query: imageQuery,
+            candidates: selectedResults.items?.length || 0,
+            validatedCandidates: validated?.images?.length || 0,
+            pagesRequested: selectedResults.pagesRequested || 2,
+            pagesFetched: selectedResults.pagesFetched ?? (selectedResults.items?.length ? 2 : 0),
+            fallbackUsed: false,
           };
         }
         decorResearch = {
