@@ -5327,7 +5327,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const setDecorTextCustomKeyword = (value: string) => setDecorTextCustomKeywordByProvider(current => ({ ...current, [decorTextActiveProvider]: value }));
   const buildDecorTextQueryPreview = (_provider: DecorSearchProvider) => {
     const name = String(form.name || '').trim();
-    return name ? '"' + name.replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor' : '';
+    return name ? '"' + name.replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor' : '';
   };
   const decorTextQueryPreview = buildDecorTextQueryPreview(decorTextActiveProvider);
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
@@ -7664,7 +7664,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const setDecorSearchQuery = (value: string) => setDecorSearchQueryByProvider(current => ({ ...current, [decorImageActiveProvider]: value }));
   const buildDecorImageQueryPreview = (_provider: DecorImageProvider) => {
     const title = String(showName || '').trim();
-    return title ? '"' + title.replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor' : '';
+    return title ? '"' + title.replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor' : '';
   };
   const [searchingDecor, setSearchingDecor] = useState(false);
   const [decorImageStatus, setDecorImageStatus] = useState('');
