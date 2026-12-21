@@ -3564,7 +3564,7 @@ export async function POST(request: NextRequest) {
           // Keep the image lane independent: search Bing Images once with the
           // exact combined phrase and do not launch a separate broad text crawl.
           const bingDecor = await fetchDecorImage(decorTitle, imdbId, {
-            ...webContext, fastMode: true, maxCandidates: 50,
+            ...webContext, fastMode: true, maxCandidates: 70,
             searchTerms: [], allowSocialSources: true,
             exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
           }).catch(() => null);
