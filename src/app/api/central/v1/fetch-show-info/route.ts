@@ -1399,68 +1399,61 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
   ].filter(Boolean).join(' ')).slice(0, 320);
-  const skipLegacySearch = searchContext.skipLegacySearch === true;
+  const exactBingManualMode = searchContext.exactBingImagesOnly === true && !!manualSearchQuery;
+  const skipLegacySearch = searchContext.skipLegacySearch === true || exactBingManualMode;
   const directSpecialistPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : fetchDirectSpecialistDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
   const duckDuckGoPromise = pageOnly || skipLegacySearch ? Promise.resolve([] as DecorImageCandidate[]) : fetchDuckDuckGoDecorSources(queryVariants, automaticSearchQuery, matchesProgrammeTitle);
-  if (!pageOnly && !skipLegacySearch && effectiveManualSearchQuery) {
-    try {
-      const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(effectiveManualSearchQuery) + '&form=HDRSC3&first=1';
-      const response = await fetchRetry(endpoint, {
-        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml' },
-        signal: AbortSignal.timeout(8000),
-      }, 0);
-      if (response) {
-        const html = (await response.text()).slice(0, 2_500_000);
-        const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 20);
+  if (!pageOnly && effectiveManualSearchQuery && (exactBingManualMode || !skipLegacySearch)) {
+    // Bing Images pages contain roughly 35 cards. first=1 and first=36
+    // request the first and second result pages in the original ranking.
+    let bingPagesFetched = 0;
+    let bingCardsRead = 0;
+    const bingErrors: string[] = [];
+    for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
+      try {
+        const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(effectiveManualSearchQuery) + '&form=HDRSC3&first=' + first;
+        const response = await fetchRetry(endpoint, {
+          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+          signal: AbortSignal.timeout(10000),
+        }, 1);
+        if (!response) { bingErrors.push('BING_IMAGES_PAGE_' + pageNumber + '_UNAVAILABLE'); continue; }
+        bingPagesFetched += 1;
+        const html = (await response.text()).slice(0, 3000000);
+        const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)];
         for (const match of cards) {
           const raw = match[0].match(/\bm=["']([^"']+)["']/i)?.[1];
           if (!raw) continue;
           try {
             const metadata = JSON.parse(decodeHtml(raw));
-            const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' '));
             const imageUrl = new URL(String(metadata.murl || ''));
-            const sourceUrl = new URL(String(metadata.purl || ''));
-            if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
-                isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
-            let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
-            let combinedEvidence = metadataText;
-            let titleMatched = matchesProgrammeTitle(combinedEvidence);
-            const posterPattern = /\b(?:poster|key[ -]?art|title[ -]?card|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر/i;
-            let decorContext = posterMode
-              ? posterPattern.test(combinedEvidence)
-              : /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|set construction|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
-            if (!titleMatched || !decorContext) {
-              if (inspectedImageSourcePages >= 16) continue;
-              inspectedImageSourcePages += 1;
-              page = await scrapeGenericPage(sourceUrl);
-              combinedEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
-              titleMatched = matchesProgrammeTitle(combinedEvidence);
-              decorContext = posterMode
-                ? posterPattern.test(combinedEvidence)
-                : /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|set construction|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
-            }
+            const rawSource = String(metadata.purl || '').trim();
+            const sourceUrl = rawSource ? new URL(rawSource) : null;
+            if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname) ||
+                (sourceUrl && (sourceUrl.protocol !== 'https:' || isPrivateOrReservedHost(sourceUrl.hostname)))) continue;
+            const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' ')).trim();
             const imagePath = decodeURIComponent(imageUrl.pathname);
-            const posterLike = posterPattern.test(combinedEvidence + ' ' + String(page.imageAlt || '') + ' ' + imagePath);
-            const logoLike = /logo|لوگو/i.test([page.title, page.description, page.imageAlt, imagePath].join(' '));
-            if (!titleMatched || (posterMode ? !posterLike : (!decorContext && !posterLike)) || logoLike) continue;
+            if (/\b(?:logo|favicon|avatar|icon|sprite|tracking)\b/i.test(metadataText + ' ' + imagePath)) continue;
+            if (!sourceUrl) continue;
             addCandidate({
-              url: imageUrl.href,
-              candidateType: posterLike ? 'poster' : 'decor',
-              sourceUrl: sourceUrl.href,
-              description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
-              licenseStatus: 'unknown',
-              license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
-              searchSection: inferDecorImageSection(effectiveManualSearchQuery),
-            });
-          } catch { /* malformed manual-search result */ }
+              url: imageUrl.href, candidateType: 'decor', sourceUrl: sourceUrl.href,
+              description: [metadata.t, metadata.desc, metadata.alt, 'Bing Images page ' + pageNumber].filter(Boolean).join(' — ').slice(0, 1200),
+              licenseStatus: 'unknown', license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
+              searchSection: inferDecorImageSection(effectiveManualSearchQuery), provider: 'bing-images',
+            } as DecorImageCandidate);
+            bingCardsRead += 1;
+          } catch { /* malformed Bing image metadata */ }
           if (candidates.length >= maxCandidates) break;
         }
+      } catch (error) {
+        bingErrors.push('BING_IMAGES_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
       }
-    } catch { /* continue with the secondary discovery sources */ }
+      if (candidates.length >= maxCandidates) break;
+    }
+    console.info('[fetch-show-info] exact_bing_images', {
+      query: effectiveManualSearchQuery, pagesRequested: 2, pagesFetched: bingPagesFetched,
+      imageCardsRead: bingCardsRead, candidates: candidates.length, errors: bingErrors,
+    });
   }
-
-
-
   // Independent direct portfolio adapters and DuckDuckGo do not depend on Bing.
   const directSpecialistResults = await directSpecialistPromise;
   for (const candidate of directSpecialistResults) addCandidate(candidate);
@@ -2736,17 +2729,62 @@ async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): 
     if (pageImages.size >= 12) break;
   }
   out.images = [...pageImages.values()];
-  // Read visible page copy as well as Open Graph metadata. Broadcaster pages
-  // often describe the programme/studio in their body while share tags contain
-  // only a generic title and image URL.
-  const visibleText = decode(html
+  // Extract the publisher's article body, not the site's navigation and chrome.
+  const cleanArticleMarkup = (markup: string): string => decode(markup
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|iframe)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(script|style|noscript|svg|iframe|form|nav|header|footer|aside)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(?:div|section)[^>]*(?:id|class)=["'][^"']*(?:cookie|consent|advert|promo|social|share|related|recommend|sidebar|breadcrumb|navigation|menu|footer|header)[^"']*["'][^>]*>[\s\S]*?<\/(?:div|section)>/gi, ' ')
+    .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/section|\/article|\/blockquote|\/tr)[^>]*>/gi, '\n')
+    .replace(/<li\b[^>]*>/gi, '• ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
-    .replace(/[\t\r\n]+/g, ' ')
-  ).replace(/\s+/g, ' ').trim();
-  if (visibleText) out.text = visibleText.slice(0, 7000);
+    .replace(/[\t\r]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ ]{2,}/g, ' ')
+  ).split('\n').map(line => line.trim()).filter(Boolean).join('\n').trim();
+  const articleCandidates: Array<{ text: string; source: string }> = [];
+  const jsonLdBody = (value: any): string[] => {
+    if (!value || typeof value !== 'object') return [];
+    const found: string[] = [];
+    if (typeof value.articleBody === 'string' && value.articleBody.trim()) found.push(value.articleBody.trim());
+    if (Array.isArray(value)) for (const item of value) found.push(...jsonLdBody(item));
+    if (Array.isArray(value['@graph'])) for (const item of value['@graph']) found.push(...jsonLdBody(item));
+    if (value.mainEntity && typeof value.mainEntity === 'object') found.push(...jsonLdBody(value.mainEntity));
+    return found;
+  };
+  for (const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const parsed = JSON.parse(match[1].replace(/^\uFEFF/, '').trim());
+      for (const body of jsonLdBody(parsed)) articleCandidates.push({ text: body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), source: 'jsonld_articleBody' });
+    } catch { /* malformed publisher JSON-LD is ignored */ }
+  }
+  const articlePatterns: Array<[RegExp, string]> = [
+    [/<article\b[^>]*>([\s\S]*?)<\/article>/gi, 'article'],
+    [/<[^>]*itemprop=["']articleBody["'][^>]*>([\s\S]*?)<\/[^>]+>/gi, 'itemprop_articleBody'],
+    [/<main\b[^>]*>([\s\S]*?)<\/main>/gi, 'main'],
+  ];
+  for (const [pattern, source] of articlePatterns) {
+    for (const match of html.matchAll(pattern)) {
+      const text = cleanArticleMarkup(match[1]);
+      if (text.length > 240) articleCandidates.push({ text, source });
+    }
+  }
+  const bodyMarkup = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1] || html;
+  const fallbackText = cleanArticleMarkup(bodyMarkup);
+  if (fallbackText.length > 240) articleCandidates.push({ text: fallbackText, source: 'clean_body_fallback' });
+  articleCandidates.sort((a, b) => {
+    const priority = (source: string) => source === 'article' ? 5 : source === 'itemprop_articleBody' ? 4 : source === 'jsonld_articleBody' ? 3 : source === 'main' ? 2 : 1;
+    return (priority(b.source) * 100000 + b.text.length) - (priority(a.source) * 100000 + a.text.length);
+  });
+  const selectedArticle = articleCandidates[0];
+  if (selectedArticle) {
+    out.text = selectedArticle.text.slice(0, 40000);
+    out.extractionStatus = selectedArticle.source;
+  } else {
+    out.text = fallbackText.slice(0, 40000);
+    out.extractionStatus = fallbackText.length >= 240 ? 'clean_body_fallback' : 'insufficient';
+  }
   if (rawTitle) {
     const title = decode(rawTitle);
     if (title) out.title = title.slice(0, 300);
@@ -2903,6 +2941,110 @@ export async function POST(request: NextRequest) {
       // The manual keyword picker is intentionally scoped to the free-web text
       // route. Serper and Tavily retain their established six-lane query plan.
       const freeWebQuery = ['"' + String(showName || '').trim() + '"', ...selectedTextKeywords.map((keyword: unknown) => '"' + String(keyword) + '"')].join(' ');
+      if (decorTextProvider === 'web') {
+        // Exactly the first two free Bing Web result pages; no paid providers,
+        // AI-generated replacement text, or cross-provider fallback.
+        const query = freeWebQuery.slice(0, 420);
+        const diagnostics: any = {
+          provider: 'bing-web-free', query, pagesRequested: 2, pagesFetched: 0,
+          searchResults: 0, publisherPagesRead: 0, fullTextPages: 0,
+          blockedPages: 0, insufficientPages: 0, errors: [],
+        };
+        const results: Array<{ title: string; url: string; snippet: string; pageNumber: number }> = [];
+        for (const pageNumber of [1, 2]) {
+          const first = pageNumber === 1 ? 1 : 11;
+          try {
+            const endpoint = 'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&count=10&first=' + first;
+            const response = await fetchRetry(endpoint, {
+              headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+              signal: AbortSignal.timeout(10000),
+            }, 1);
+            if (!response) { diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_UNAVAILABLE'); continue; }
+            diagnostics.pagesFetched += 1;
+            const html = (await response.text()).slice(0, 2500000);
+            const blocks = [...html.matchAll(/<li\b(?=[^>]*class=["'][^"']*\bb_algo\b[^"']*["'])[^>]*>[\s\S]*?<\/li>/gi)];
+            for (const block of blocks) {
+              const markup = block[0];
+              const anchor = markup.match(/<h2\b[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+              if (!anchor) continue;
+              const url = safeCandidateUrl(decodeHtml(anchor[1]));
+              if (!url || !/^https:\/\//i.test(url)) continue;
+              const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+              const snippetMarkup = markup.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '';
+              const snippet = decodeHtml(snippetMarkup.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+              if (!title || results.some(item => item.url === url)) continue;
+              results.push({ title: title.slice(0, 300), url, snippet: snippet.slice(0, 1600), pageNumber });
+            }
+          } catch (error) {
+            diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
+          }
+        }
+        diagnostics.searchResults = results.length;
+        const sources: any[] = [];
+        const reviewCandidates: any[] = [];
+        for (let offset = 0; offset < results.length; offset += 5) {
+          const batch = await Promise.all(results.slice(offset, offset + 5).map(async item => {
+            try {
+              const pageUrl = new URL(item.url);
+              if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { item, blocked: true };
+              const page = await scrapeGenericPage(pageUrl, 14000, 1);
+              if (page.blocked) return { item, blocked: true };
+              const text = String(page.text || '').trim();
+              if (text.length < 240) return { item, insufficient: true, page };
+              return { item, page };
+            } catch { return { item, blocked: true }; }
+          }));
+          for (const result of batch) {
+            diagnostics.publisherPagesRead += 1;
+            if (result.blocked) {
+              diagnostics.blockedPages += 1;
+              reviewCandidates.push({
+                title: result.item.title, url: result.item.url, snippet: result.item.snippet,
+                reason: 'صفحهٔ ناشر از محیط سرور قابل واکشی نبود؛ متن کامل در دسترس نیست و فقط خلاصهٔ موتور جست‌وجو نگهداری شده است.',
+                status: 'page_unavailable', pageNumber: result.item.pageNumber,
+              });
+              continue;
+            }
+            if (result.insufficient) {
+              diagnostics.insufficientPages += 1;
+              reviewCandidates.push({
+                title: String(result.page?.title || result.item.title), url: result.item.url,
+                snippet: String(result.page?.text || result.item.snippet || ''),
+                reason: 'متن اصلی قابل استخراج کوتاه یا ناقص بود؛ به‌عنوان متن کامل معرفی نمی‌شود.',
+                status: 'insufficient_article_text', pageNumber: result.item.pageNumber,
+              });
+              continue;
+            }
+            const page = result.page!;
+            const fullText = String(page.text || '');
+            diagnostics.fullTextPages += 1;
+            sources.push({
+              title: String(page.title || result.item.title).slice(0, 300),
+              url: result.item.url, excerpt: fullText, originalExcerpt: fullText,
+              translationStatus: 'untranslated', extractionStatus: String(page.extractionStatus || 'article_text'),
+              extractedCharacters: fullText.length, pageNumber: result.item.pageNumber,
+              sourceType: 'free-web-bing',
+              decorImages: (Array.isArray(page.images) ? page.images : []).slice(0, 12).map((image: any) => ({
+                url: image.url, sourceUrl: result.item.url,
+                description: [page.title, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
+                licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
+              })),
+              seasonLabel: '',
+            });
+          }
+        }
+        info.decorResearch = {
+          sources, reviewCandidates,
+          diagnostics: {
+            ...diagnostics, selectedKeywords: selectedTextKeywords,
+            sourceGroups: ['دو صفحهٔ اول Bing Web با نام برنامه و کلیدواژه‌های انتخاب‌شده'],
+            translationEngine: 'not-run-original-text-preserved',
+            translationSkipped: 0, rejectedIrrelevantCandidates: 0, notInspectedCandidates: 0,
+          },
+        };
+        info.decorTextSuggestions = sources;
+        return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
+      }
       const paidDecorQueries = [
         [programmeIdentity, programmeStyle, '"set design" OR "production designer" OR "set decoration" OR "set construction" OR "studio build"', 'site:newscaststudio.com OR "SetStudio" OR site:jackmorton.com OR site:scottfleary.com OR site:setdesign.tv OR "53 Degrees" OR "Eye Catching" OR Scena OR Giordano OR "Creative Set Construction"', decorSearchContext.network, decorSearchContext.country].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"studio reveal" OR "set redesign" OR "behind the scenes" OR "production design" OR "set decorator"', 'site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org', decorSearchContext.year].filter(Boolean).join(' '),
@@ -3194,6 +3336,7 @@ export async function POST(request: NextRequest) {
           const webDecor = await fetchDecorImage(decorTitle, imdbId, {
             ...decorSearchContext, fastMode: true, maxCandidates: 20,
             searchTerms: requestSearchTerms, titleAliases, allowSocialSources: true,
+            exactBingImagesOnly: true, skipLegacySearch: true,
           }).catch(() => null);
           decor = webDecor?.images?.length ? { ...webDecor.images[0], images: webDecor.images } : null;
           info.decorSearchDiagnostics = {
