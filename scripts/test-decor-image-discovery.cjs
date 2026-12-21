@@ -14,6 +14,7 @@ const decorProviderBlock = decorProvider.slice(decorProvider.indexOf('export asy
 const decorImageProviderBlock = decorProvider.slice(decorProvider.indexOf('export async function searchDecorImagesWithTavily('), decorProvider.indexOf('function isAllowedDecorTextSource('));
 assert.match(decorProviderBlock, /const apiKey = readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor text search must use only TAVILY_DECOR_API_KEY');
 assert.doesNotMatch(decorProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY|TAVILY_DECOR_TEXT_API_KEY|TAVILY_DECOR_IMAGE_API_KEY/, 'decor text search must never fall back to the image or general keys');
+assert.doesNotMatch(decorProviderBlock, /SERPER_API_KEY|callSerper/, 'Serper must not replace the dedicated Tavily decor-text provider');
 assert.match(decorImageProviderBlock, /const apiKey = readKey\(imageEnv, \['TAVILY_DECOR_IMAGE_API_KEY'\]\)/, 'decor image search must use only TAVILY_DECOR_IMAGE_API_KEY');
 assert.doesNotMatch(decorImageProviderBlock, /TAVILY_API_KEY|TAVILY_SEARCH_API_KEY|TAVILY_DECOR_API_KEY|TAVILY_DECOR_TEXT_API_KEY/, 'decor image search must never fall back to general or text keys');
 assert.doesNotMatch(decorProviderBlock, /include_domains: includeDomains|instagram\.com|facebook\.com/, 'decor text research must not query social networks');
