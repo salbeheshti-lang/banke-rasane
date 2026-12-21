@@ -97,15 +97,14 @@ function normalizeDecorResearchText(value: unknown): string {
 function isProgrammeSpecificDecorSource(
   item: { title?: string; snippet?: string; url?: string },
   programmeNames: string[],
-  imdbId = '',
 ): boolean {
   // Include publisher URL slugs: many valid articles omit the show title from
   // their short search snippet but include it in the canonical page path.
   const rawEvidence = String(item.title || '') + ' ' + String(item.snippet || '').slice(0, 4500) + ' ' + String(item.url || '');
   const evidence = normalizeDecorResearchText(rawEvidence);
   const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(Boolean))];
-  const imdbMatch = Boolean(imdbId && rawEvidence.toLowerCase().includes(imdbId.toLowerCase()));
-  const identityMatch = imdbMatch || normalizedNames.some((identity) => {
+  // Web publishers identify programmes by their names and editions, not IMDb IDs.
+  const identityMatch = normalizedNames.some((identity) => {
     if (evidence.includes(identity)) return true;
     const tokens = identity.split(' ').filter(token => token.length > 1);
     return tokens.length >= 2 && tokens.filter(token => evidence.includes(token)).length >= Math.max(2, Math.ceil(tokens.length * 0.7));
@@ -2844,21 +2843,22 @@ export async function POST(request: NextRequest) {
         decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
         decorSearchContext.network, decorSearchContext.country, decorSearchContext.year,
       ].map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
-      // Keep programme identity as an OR group. Requiring the IMDb ID alongside the
-      // exact title in every query suppresses useful publisher pages that never print tt-numbers.
-      const programmeIdentityTerms = [
-        ...titleAliases.map((value) => '"' + value + '"'),
-        ...(imdbId ? ['"' + imdbId + '"'] : []),
-      ];
+      // Public design and broadcast publishers identify a programme by its title,
+      // edition and broadcaster—not by an IMDb catalogue identifier.
+      const programmeIdentityTerms = titleAliases.map((value) => '"' + value + '"');
       const programmeIdentity = '(' + programmeIdentityTerms.join(' OR ') + ')';
       const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
         .map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
-      // Four independent, title-led research lanes. Image discovery is deliberately excluded.
+      // Six source lanes mirror the research catalogue supplied for this project.
+      // The sixth lane searches project captions/metadata only; image files stay in
+      // the separate image-discovery flow to avoid mixing text and visual candidates.
       const decorQueries = [
-        [programmeIdentity, programmeStyle, '"television studio set design" OR "production design" OR "stage design"', '"design concept" OR "visual style" OR "stage layout" OR "studio interior"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"studio reveal" OR "studio tour" OR "behind the scenes" OR "new studio"', '"set construction" OR "studio build" OR "installation" OR "fabrication"', contextualTerms].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"set dressing" OR "scenic design" OR materials OR textures OR furniture OR "color palette"', '"lighting design" OR "LED wall" OR screens OR acoustics OR "camera layout"'].filter(Boolean).join(' '),
-        [programmeIdentity, '"studio design budget" OR "set construction cost" OR "studio build cost" OR "production set budget"', decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"set design" OR "studio design" OR "set construction" OR "studio build"', 'site:newscaststudio.com OR site:jackmorton.com OR site:scottfleary.com OR site:scena.tv OR site:53degrees.com OR site:eyecatching.com OR site:setdesign.tv OR site:creative-set.com', decorSearchContext.network, decorSearchContext.country].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"studio reveal" OR "set redesign" OR "behind the scenes" OR "production design"', 'site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org', decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"official studio" OR "studio tour" OR "new studio" OR "set design"', 'site:bbc.co.uk OR site:itv.com OR site:channel4.com OR site:sky.com OR site:nbc.com OR site:abc.com OR site:cbs.com OR site:cnn.com OR site:aljazeera.com', decorSearchContext.country].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"television set design" OR "studio interior" OR "scenic design" OR "set build"', 'site:fenhagendesign.com OR site:ddgtv.com OR site:tvs.com.tr OR site:michaelgilldesigns.com OR site:andybroomell.com OR site:margotready.com OR site:marysader.com OR site:artdepartmental.com', decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"studio layout" OR "lighting design" OR "set materials" OR "audience seating" OR "camera layout"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"set design" OR "studio tour" OR "production design" OR "stage design"', 'site:behance.net OR site:pinterest.com OR site:gettyimages.com OR site:flickr.com OR site:shutterstock.com OR site:alamy.com OR site:commons.wikimedia.org', decorSearchContext.network].filter(Boolean).join(' '),
       ];
       const providerSearch = db ? await searchDecorResearchSources(db, decorQueries).catch((error) => {
         console.warn('[fetch-show-info] decor Tavily text search unavailable', String(error).slice(0, 160));
@@ -2901,7 +2901,7 @@ export async function POST(request: NextRequest) {
         const excerpt = (parts.length > 1 ? parts.slice(1).join('\n') : restored).slice(0, 4500);
         translatedSources.push({
           title, url: item.url, excerpt, originalExcerpt: String(item.snippet || '').slice(0, 1800),
-          translationStatus: 'translated', sourceType: 'tavily-decor-text', seasonLabel: '',
+          translationStatus: 'translated', sourceType: item.provider === 'serper' ? 'serper-decor-web' : 'tavily-decor-text', seasonLabel: '',
         });
       });
       info.decorResearch = {
@@ -2916,6 +2916,7 @@ export async function POST(request: NextRequest) {
           translationSkipped,
           rejectedIrrelevantCandidates: Math.max(0, (providerSearch?.items || []).length - sourceItems.length),
           queries: decorQueries,
+          sourceGroups: ['شرکت‌های طراحی و ساخت دکور', 'رسانه‌های تخصصی صنعت تلویزیون', 'وب‌سایت رسمی شبکه‌ها', 'طراحان و استودیوهای طراحی', 'جست‌وجوی عمومی وب', 'بانک‌های تصویر و نمونه‌کار (متادیتا/کپشن)'],
           translationEngine: translationResult.engine,
           translationWarnings: translationResult.warnings,
           cached: !!providerSearch?.cached,
