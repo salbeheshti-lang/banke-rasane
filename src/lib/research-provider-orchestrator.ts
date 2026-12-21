@@ -10,6 +10,9 @@ export type ResearchSearchResult = {
   quotaBlocked: string[];
   configuredProviders: string[];
   providerErrors: string[];
+  pagesRequested?: number;
+  pagesFetched?: number;
+  resultWindow?: number;
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
@@ -341,7 +344,7 @@ export async function searchDecorImagesWithTavily(
   const now = Math.floor(Date.now() / 1000);
   const isTavily = selectedProvider === 'tavily';
   const apiKey = isTavily
-    ? readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY'])
+    ? readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])
     : readKey(env, ['SERPER_API_KEY']);
   const usageKey = isTavily ? 'tavily_decor_images' : 'serper_images';
   const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v2::' + clean);
@@ -370,7 +373,7 @@ export async function searchDecorImagesWithTavily(
       // Tavily exposes a ranked result set rather than page-number pagination;
       // max_results=20 returns the first two conventional 10-result pages in one call.
       items = await callTavilyDecorImages(apiKey, clean);
-      pagesFetched = items.length ? 2 : 0;
+      pagesFetched = items.length ? 1 : 0;
     } else {
       const pages = await Promise.allSettled([1, 2].map(page => callSerperImages(apiKey, clean, page)));
       for (const result of pages) {
@@ -390,6 +393,7 @@ export async function searchDecorImagesWithTavily(
       fallbackUsed: false,
       pagesRequested: 2,
       pagesFetched,
+      resultWindow: 20,
     };
     if (db) {
       await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
@@ -647,6 +651,7 @@ export async function searchDecorResearchSources(
   const quotaBlocked: string[] = [];
   const providerErrors: string[] = [];
   const items: ResearchSearchItem[] = [];
+  let pagesFetched = 0;
 
   if (isSerper) {
     if (!serperKey) providerErrors.push('SERPER_NOT_CONFIGURED');
@@ -663,6 +668,7 @@ export async function searchDecorResearchSources(
           providerErrors.push(message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
           continue;
         }
+        pagesFetched += 1;
         for (const item of outcome.value.items.slice(0, 12)) {
           if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push({ ...item, lane: outcome.value.queryIndex });
         }
@@ -687,6 +693,7 @@ export async function searchDecorResearchSources(
           providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
           continue;
         }
+        if (outcome.value.length) pagesFetched = Math.max(pagesFetched, 1);
         for (const item of outcome.value.slice(0, 20)) {
           if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push({ ...item, lane: laneIndex });
         }
@@ -702,6 +709,9 @@ export async function searchDecorResearchSources(
     quotaBlocked,
     configuredProviders,
     providerErrors,
+    pagesRequested: 2,
+    pagesFetched,
+    resultWindow: 20,
   };
   await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
     .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
