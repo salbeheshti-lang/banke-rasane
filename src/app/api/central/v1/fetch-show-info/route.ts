@@ -2997,9 +2997,6 @@ export async function POST(request: NextRequest) {
       const requestedDecorTextProvider = requestBody?.decorTextProvider === 'pipeline' ? 'pipeline'
         : requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily' ? requestBody.decorTextProvider : 'web';
       let decorTextProvider: 'web' | 'serper' | 'tavily' = requestedDecorTextProvider === 'pipeline' ? 'tavily' : requestedDecorTextProvider;
-      const titleAliases = [...new Set([
-        decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
-      ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
       const selectedTextKeywords: string[] = decorSearchContext.textKeywords
         .map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10);
       const manualTextQuery = cleanQuery(String(decorSearchContext.manualTextQuery || '')).slice(0, 420);
@@ -3124,7 +3121,6 @@ export async function POST(request: NextRequest) {
         diagnostics.searchResults = results.length;
         const sources: any[] = [];
         const reviewCandidates: any[] = [];
-        const decorEvidencePattern = /\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design|furniture|upholstery|sofa|table|chair|props|art department|soundstage|floor plan|studio layout|stage layout|color palette|materials)\b|دکور|طراحی صحنه|طراحی تولید|استودیو|نورپردازی|چیدمان|مبلمان/i;
         for (let offset = 0; offset < results.length; offset += 5) {
           const batch = await Promise.all(results.slice(offset, offset + 5).map(async item => {
             try {
