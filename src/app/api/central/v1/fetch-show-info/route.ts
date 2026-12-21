@@ -3262,7 +3262,7 @@ export async function POST(request: NextRequest) {
           : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
         let translationSkipped = 0;
         const translatedSources = sources.map((source, index) => {
-          const key = 'bing_source_' + index;
+          const key = 'google_source_' + index;
           const original = String(source.excerpt || '');
           const translated = String(translationResult.translations[key] || '').trim();
           const candidate = translated || original;
