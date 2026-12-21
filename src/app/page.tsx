@@ -12425,7 +12425,22 @@ function SettingsTavilyUsage() {
     </div>
     {loading && !usage ? <div className="text-sm" style={{ color: '#d1fae5' }}>در حال دریافت سهمیه ماهانه…</div> : null}
     {error ? <div className="rounded-xl p-3 text-xs" style={{ background: 'rgba(248,113,113,0.12)', color: '#fecaca' }}>{error}</div> : null}
-    {usage ? <div className="grid grid-cols-1 md:grid-cols-3 gap-3">{renderScope('کلید تحقیق عمومی · TAVILY_API_KEY', usage.general)}{renderScope('کلید متن دکور · TAVILY_DECOR_API_KEY', usage.decor)}{renderScope('کلید تصویر دکور · TAVILY_API_KEY', usage.decorImages)}</div> : null}
+    {usage ? <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+      {renderScope('کلید تحقیق عمومی · TAVILY_API_KEY', usage.general)}
+      {renderScope('کلید متن دکور · TAVILY_DECOR_API_KEY', usage.decor)}
+      {renderScope('کلید تصویر دکور · TAVILY_DECOR_IMAGE_API_KEY', usage.decorImages)}
+      <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)' }}>
+        <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>Serper · جست‌وجوی جایگزین وب و تصویر</div>
+        <div className="text-xs" style={{ color: usage.serper?.configured ? '#6ee7b7' : '#fde68a' }}>{usage.serper?.configured ? 'کلید در Worker تنظیم شده است' : 'کلید SERPER_API_KEY در Worker تنظیم نشده است'}</div>
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>درخواست وب امروز</div><div className="font-bold" style={{ color: '#fcd34d' }}>{fmt(usage.serper?.today?.general ?? 0)}</div></div>
+          <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>درخواست تصویر امروز</div><div className="font-bold" style={{ color: '#fcd34d' }}>{fmt(usage.serper?.today?.images ?? 0)}</div></div>
+          <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>وب از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.general ?? 0)}</div></div>
+          <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>تصویر از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.images ?? 0)}</div></div>
+        </div>
+        <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.62)' }}>سقف محافظ داخلی امروز: وب {fmt(usage.serper?.dailyLimits?.general ?? 30)} و تصویر {fmt(usage.serper?.dailyLimits?.images ?? 30)} درخواست. این اعداد شمارندهٔ بانک رسانه‌اند، نه ماندهٔ اعتبار حساب Serper.</div>
+      </div>
+    </div> : null}
     {usage?.localDaily ? <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
       <div className="rounded-xl p-3 text-xs space-y-1" style={{ background: 'rgba(56,169,177,0.08)', color: 'rgba(240,253,244,0.82)' }}>
         <div className="font-bold" style={{ color: '#a7f3d0' }}>سقف محافظ داخلی امروز · تحقیق عمومی</div>
@@ -12443,7 +12458,7 @@ function SettingsTavilyUsage() {
         <div>مانده مجاز امروز: <strong>{fmt(usage.localDaily.decorImages.remaining)}</strong></div>
       </div>
     </div> : null}
-    <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.56)' }}>سهمیه ماهانه واقعی از حساب Tavily خوانده می‌شود؛ سقف محافظ داخلی روزانهٔ بانک رسانه جداست و می‌تواند حتی با وجود اعتبار ماهانه، تعداد جست‌وجوهای امروز را محدود کند. ممکن است دو کلید به یک حساب Tavily تعلق داشته باشند. آخرین بررسی: {usage?.checkedAt ? new Date(usage.checkedAt).toLocaleString('fa-IR') : '—'}.</div>
+    <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.56)' }}>سهمیه ماهانهٔ Tavily از Usage API خوانده می‌شود؛ شمارنده‌های Serper فقط درخواست‌های ثبت‌شدهٔ بانک رسانه را نشان می‌دهند و API رسمیِ قابل اتکایی برای خواندن ماندهٔ اعتبار حساب در این پنل نداریم. اعتبار Serper بین جست‌وجوی وب و تصویر مشترک است؛ سقف‌های روزانهٔ داخلی فقط محافظ مصرف بانک رسانه‌اند. ممکن است چند کلید Tavily به یک حساب تعلق داشته باشند. آخرین بررسی: {usage?.checkedAt ? new Date(usage.checkedAt).toLocaleString('fa-IR') : '—'}.</div>
   </div>;
 }
 
