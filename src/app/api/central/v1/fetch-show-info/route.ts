@@ -2920,13 +2920,15 @@ export async function POST(request: NextRequest) {
       let review = inspectedPaid.filter(item => item.unsafeUrl || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
         title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
         snippet: String(item.pageText || item.snippet || '').slice(0, 900),
-        reason: item.pageBlocked ? 'صفحهٔ ناشر قابل دریافت نبود؛ نتیجه برای بررسی دستی نگه داشته شد.'
+        reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ برای جلوگیری از بازکردن نشانی داخلی، پیوند آن نمایش داده نمی‌شود.'
+          : item.pageBlocked ? 'صفحهٔ ناشر قابل دریافت نبود؛ نتیجه برای بررسی دستی نگه داشته شد.'
           : 'عنوان برنامه یا شواهد مشخص طراحی دکور در صفحهٔ کامل به‌اندازهٔ کافی تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
         status: 'needs_review',
       }));
       const acceptedLanes = new Set(accepted.map(item => Number(item.lane)));
       const missingLaneIndexes = decorQueries.map((_, index) => index).filter(index => !acceptedLanes.has(index));
       let publicFallbackItems: any[] = [];
+      let inspectedPublicFallbackCount = 0;
       let searxngFallbackTriggeredForLanes = 0;
       if (db && missingLaneIndexes.length) {
         const freeResults = await searchPublicDecorFallbackSources(db, missingLaneIndexes.map(index => decorQueries[index])).catch(error => {
@@ -2935,13 +2937,23 @@ export async function POST(request: NextRequest) {
         });
         publicFallbackItems = freeResults.map(item => ({ ...item, lane: missingLaneIndexes[Number(item.lane)] ?? Number(item.lane) }));
         const inspectedFree = await inspectPages(chooseLaneCandidates(publicFallbackItems));
+        inspectedPublicFallbackCount += inspectedFree.length;
+        const inspectedFreeUrls = new Set(inspectedFree.map(item => String(item.url || '')));
+        const notInspectedFree = publicFallbackItems.filter(item => !inspectedFreeUrls.has(String(item.url || '')));
         const freeAccepted = inspectedFree.filter(item => !item.unsafeUrl && isProgrammeSpecificDecorSource(item, titleAliases));
         accepted = [...accepted, ...freeAccepted];
         review = [...review, ...inspectedFree.filter(item => item.unsafeUrl || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
           title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
           snippet: String(item.pageText || item.snippet || '').slice(0, 900),
-          reason: item.pageBlocked ? 'صفحهٔ ناشر از مسیر رایگان قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
+          reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ پیوند آن نمایش داده نمی‌شود.'
+            : item.pageBlocked ? 'صفحهٔ ناشر از مسیر رایگان قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
             : 'نتیجهٔ جست‌وجوی رایگان با هویت برنامه و شواهد طراحی دکور تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
+          status: 'needs_review',
+        }))];
+        review = [...review, ...notInspectedFree.map(item => ({
+          title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
+          snippet: String(item.snippet || '').slice(0, 700),
+          reason: 'این نتیجه از جست‌وجوی رایگان دریافت شد، اما به‌دلیل سقف تعداد واکاوی صفحه در این درخواست هنوز صفحهٔ کاملش بررسی نشده است؛ برای بررسی دستی نگه داشته شد.',
           status: 'needs_review',
         }))];
         const acceptedFreeLanes = new Set(freeAccepted.map(item => Number(item.lane)));
@@ -2959,12 +2971,14 @@ export async function POST(request: NextRequest) {
             lane: missingAfterFree[Number(item.lane)] ?? Number(item.lane),
           }));
           const inspectedSearx = await inspectPages(chooseLaneCandidates(mappedSearx));
+          inspectedPublicFallbackCount += inspectedSearx.length;
           const searxAccepted = inspectedSearx.filter(item => !item.unsafeUrl && isProgrammeSpecificDecorSource(item, titleAliases));
           accepted = [...accepted, ...searxAccepted];
           review = [...review, ...inspectedSearx.filter(item => item.unsafeUrl || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
             title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
             snippet: String(item.pageText || item.snippet || '').slice(0, 900),
-            reason: item.pageBlocked ? 'صفحهٔ ناشر از نمونهٔ عمومی SearXNG قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
+            reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ پیوند آن نمایش داده نمی‌شود.'
+              : item.pageBlocked ? 'صفحهٔ ناشر از نمونهٔ عمومی SearXNG قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
               : 'نتیجهٔ SearXNG پس از بررسی صفحه، شواهد کافی برای تأیید دکور نداشت؛ برای بررسی دستی نگه داشته شد.',
             status: 'needs_review',
           }))];
@@ -3017,7 +3031,9 @@ export async function POST(request: NextRequest) {
           freeWebCandidates: publicFallbackItems.length,
           candidates: sourceItems.length, accepted: sourceItems.length, needsReview: reviewCandidates.length,
           translationSkipped,
-          rejectedIrrelevantCandidates: Math.max(0, inspectedPaid.length + publicFallbackItems.length - sourceItems.length - reviewCandidates.length),
+          inspectedCandidates: inspectedPaid.length + inspectedPublicFallbackCount,
+          notInspectedCandidates: Math.max(0, allRaw.length - inspectedPaid.length - inspectedPublicFallbackCount),
+          rejectedIrrelevantCandidates: Math.max(0, inspectedPaid.length + inspectedPublicFallbackCount - sourceItems.length - reviewCandidates.length),
           fallbackTriggeredForLanes: missingLaneIndexes.length,
           searxngFallbackTriggeredForLanes,
           queries: decorQueries,
