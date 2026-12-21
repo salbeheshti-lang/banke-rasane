@@ -2879,14 +2879,14 @@ export async function POST(request: NextRequest) {
           return url.protocol === 'https:' && !isPrivateOrReservedHost(url.hostname) ? url.href : '';
         } catch { return ''; }
       };
-      const inspectPages = async (items: any[]) => {
+      const inspectPages = async (items: any[], pageTimeoutMs = 6000) => {
         const output: any[] = [];
         for (let offset = 0; offset < items.length; offset += 6) {
           const batch = await Promise.all(items.slice(offset, offset + 6).map(async (item: any) => {
             try {
               const pageUrl = new URL(String(item.url || ''));
               if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { ...item, pageBlocked: true, unsafeUrl: true };
-              const page = await scrapeGenericPage(pageUrl, 6000, 0);
+              const page = await scrapeGenericPage(pageUrl, pageTimeoutMs, 0);
               return { ...item, pageTitle: String(page.title || ''), pageText: [page.description, page.text].filter(Boolean).join(' ').slice(0, 6500), pageBlocked: !!page.blocked || ![page.title, page.description, page.text].some(value => String(value || '').trim()) };
             } catch { return { ...item, pageBlocked: true }; }
           }));
@@ -2983,7 +2983,7 @@ export async function POST(request: NextRequest) {
           }));
           searxFallbackItems = mappedSearx;
           if (!searxFallbackItems.length) freeSearchDiagnostics.push('SEARXNG_NO_RESULTS_OR_UNAVAILABLE');
-          const inspectedSearx = await inspectPages(chooseLaneCandidates(mappedSearx));
+          const inspectedSearx = await inspectPages(chooseLaneCandidates(mappedSearx), 4000);
           inspectedPublicFallbackCount += inspectedSearx.length;
           const searxAccepted = inspectedSearx.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
           accepted = [...accepted, ...searxAccepted];
