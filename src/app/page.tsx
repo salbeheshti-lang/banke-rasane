@@ -12427,10 +12427,12 @@ function SettingsTavilyUsage() {
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>درخواست وب امروز</div><div className="font-bold" style={{ color: '#fcd34d' }}>{fmt(usage.serper?.today?.general ?? 0)}</div></div>
           <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>درخواست تصویر امروز</div><div className="font-bold" style={{ color: '#fcd34d' }}>{fmt(usage.serper?.today?.images ?? 0)}</div></div>
+          <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>جست‌وجوی متن دکور امروز</div><div className="font-bold" style={{ color: '#fcd34d' }}>{fmt(usage.serper?.today?.decor ?? 0)}</div></div>
           <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>وب از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.general ?? 0)}</div></div>
           <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>تصویر از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.images ?? 0)}</div></div>
+          <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>جست‌وجوی متن دکور از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.decor ?? 0)}</div></div>
         </div>
-        <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.62)' }}>تعداد درخواست‌های ثبت‌شدهٔ امروز و از شروع ثبت نمایش داده می‌شود. ماندهٔ اعتبار حساب Serper از این API قابل خواندن نیست و باید در داشبورد خود Serper بررسی شود.</div>
+        <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.62)' }}>تعداد درخواست‌های وب عمومی، تصویر و متن دکور به‌صورت جداگانه ثبت می‌شود. ماندهٔ اعتبار حساب Serper از این API قابل خواندن نیست و باید در داشبورد خود Serper بررسی شود.</div>
       </div>
     </div> : null}
     {usage?.localDaily ? <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
