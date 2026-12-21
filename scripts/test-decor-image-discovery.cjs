@@ -11,7 +11,7 @@ const textEnd = route.indexOf('const decorQueries = [freeWebQuery]', textStart);
 assert.ok(textStart >= 0 && textEnd > textStart, 'the dedicated text-only decor search branch exists');
 const text = route.slice(textStart, textEnd);
 
-assert.ok(text.includes("const baseDecorQuery = [quoteSearchPhrase(decorTitle), '\\"TV show\\"', 'decor'].join(' ')"),
+assert.ok(text.includes(`const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ')`),
   'the only text query is the exact full title + TV show + decor phrase');
 assert.ok(text.includes('const freeWebQuery = baseDecorQuery') && text.includes('const freeWebQueries = [baseDecorQuery]'),
   'no selected filters, genres, categories, network names, or custom keywords are appended');
