@@ -2960,7 +2960,6 @@ export async function POST(request: NextRequest) {
       const titleAliases = [...new Set([
         decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
       ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
-      const searchTitleAliases = titleAliases;
       const programmeIdentity = '"' + decorTitle.replace(/"/g, '') + '"';
       const selectedTextKeywords = decorSearchContext.textKeywords.slice(0, 10);
       // Every provider receives one exact programme query assembled from the
@@ -2970,7 +2969,8 @@ export async function POST(request: NextRequest) {
       const exactKeywordGroup = selectedTextKeywords.length
         ? '(' + selectedTextKeywords.map((keyword: string) => '"' + keyword.replace(/"/g, '') + '"').join(' OR ') + ')'
         : '';
-      const freeWebQuery = [programmeIdentity, exactKeywordGroup, manualTextQuery].filter(Boolean).join(' ').slice(0, 1000);
+      const exactManualTextPhrase = manualTextQuery ? '"' + manualTextQuery.replace(/"/g, '') + '"' : '';
+      const freeWebQuery = [programmeIdentity, exactKeywordGroup, exactManualTextPhrase].filter(Boolean).join(' ').slice(0, 1000);
       if (decorTextProvider === 'web') {
         // Exactly the first two free Bing Web result pages; no paid providers,
         // AI-generated replacement text, or cross-provider fallback.
@@ -3016,13 +3016,9 @@ export async function POST(request: NextRequest) {
               const programmeTokens = normalizeDecorResearchText(decorTitle).split(' ').filter((token: string) =>
                 token.length > 2 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
               const matchedProgrammeTokens = programmeTokens.filter((token: string) => evidence.includes(token)).length;
-              const celebrityTraitorsEdition = /\\bcelebrity\\s+traitors?\\b/i.test(normalizeDecorResearchText(decorTitle));
-              const franchiseMatch = celebrityTraitorsEdition && /\\btraitors?\\b/i.test(evidence) &&
-                /\\b(?:ardross|castle|round table|filming|studio|set design|production design|lighting|interior)\\b/i.test(title + ' ' + snippet + ' ' + url);
               const identityMatch = evidence.includes(normalizeDecorResearchText(decorTitle)) ||
-                (programmeTokens.length > 0 && matchedProgrammeTokens >= Math.max(2, Math.ceil(programmeTokens.length * 0.6))) ||
-                franchiseMatch;
-              const decorEvidence = /\\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design)\\b/i.test(title + ' ' + snippet + ' ' + url);
+                (programmeTokens.length > 0 && matchedProgrammeTokens >= Math.max(2, Math.ceil(programmeTokens.length * 0.6)));
+              const decorEvidence = /\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design)\b/i.test(title + ' ' + snippet + ' ' + url);
               if (!identityMatch || !decorEvidence) {
                 diagnostics.rejectedIrrelevantCandidates += 1;
                 continue;
@@ -3299,6 +3295,10 @@ export async function POST(request: NextRequest) {
         sources: translatedSources.slice(0, 12), reviewCandidates,
         diagnostics: {
           provider: providerNames.join('+') || 'none',
+          query: freeWebQuery,
+          pagesRequested: providerSearch?.pagesRequested || 2,
+          pagesFetched: providerSearch?.pagesFetched || 0,
+          resultWindow: providerSearch?.resultWindow || 20,
           configured: providerSearch?.configuredProviders || [], errors: [...(providerSearch?.providerErrors || []), ...providerSearchFailure, ...freeSearchDiagnostics],
           rawCandidates: allRaw.length,
           serperCandidates: allRaw.filter(item => item.provider === 'serper').length,
@@ -3379,7 +3379,8 @@ export async function POST(request: NextRequest) {
         const imageKeywordGroup = requestSearchTerms.length
           ? '(' + requestSearchTerms.map((term: string) => '"' + term.replace(/"/g, '') + '"').join(' OR ') + ')'
           : '';
-        const imageQuery = ['"' + decorTitle.replace(/"/g, '') + '"', imageKeywordGroup, manualQuery].filter(Boolean).join(' ').slice(0, 1000);
+        const exactManualImagePhrase = manualQuery ? '"' + manualQuery.replace(/"/g, '') + '"' : '';
+        const imageQuery = ['"' + decorTitle.replace(/"/g, '') + '"', imageKeywordGroup, exactManualImagePhrase].filter(Boolean).join(' ').slice(0, 1000);
         if (imageProvider === 'web') {
           const webDecor = await fetchDecorImage(decorTitle, imdbId, {
             ...decorSearchContext, manualSearchQuery: imageQuery, fastMode: true, maxCandidates: 70,
@@ -3414,7 +3415,7 @@ export async function POST(request: NextRequest) {
             candidates: selectedResults.items?.length || 0,
             validatedCandidates: validated?.images?.length || 0,
             pagesRequested: selectedResults.pagesRequested || 2,
-            pagesFetched: selectedResults.pagesFetched ?? (selectedResults.items?.length ? 2 : 0),
+            pagesFetched: selectedResults.pagesFetched ?? (selectedResults.items?.length ? 1 : 0),
             fallbackUsed: false,
           };
         }
