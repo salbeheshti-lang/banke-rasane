@@ -368,7 +368,7 @@ assert.ok(route.includes("provider: 'bing-web-free'") && route.includes("pagesRe
 const freeWebBranchStart = route.indexOf("if (decorTextProvider === 'web')");
 const freeWebBranchEnd = route.indexOf('const paidDecorQueries = [', freeWebBranchStart);
 const freeWebBranch = route.slice(freeWebBranchStart, freeWebBranchEnd);
-assert.ok(freeWebBranchStart >= 0 && freeWebBranchEnd > freeWebBranchStart && freeWebBranch.includes('String(showName ||').includes ? false : true, 'free text query is isolated before all paid-provider logic');
+assert.ok(freeWebBranchStart >= 0 && freeWebBranchEnd > freeWebBranchStart && freeWebBranch.includes('fetchRetry(endpoint') && !freeWebBranch.includes('searchDecorResearchSources') && !freeWebBranch.includes('searchPublicDecorFallbackSources') && !freeWebBranch.includes('searchSearxngDecorFallbackSources') && !freeWebBranch.includes('searchDecorImagesWithTavily'), 'free text query is isolated before all paid-provider logic');
 assert.ok(route.includes("const freeWebQuery = ['\"' + String(showName || '').trim() + '\"'") && route.includes('selectedTextKeywords.map'), 'free text query always contains the complete programme title and only selected keywords');
 assert.ok(discovery.includes("searchContext.exactBingImagesOnly === true && !String(candidate.sourceUrl || '').trim()") && discovery.includes('searchContext.exactBingImagesOnly !== true && isLowTrustDecorSourceHost'), 'exact Bing mode retains valid HTTPS image results even when publisher metadata is sparse or the source host is usually low-trust');
 
