@@ -2775,14 +2775,14 @@ async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): 
   if (fallbackText.length > 240) articleCandidates.push({ text: fallbackText, source: 'clean_body_fallback' });
   articleCandidates.sort((a, b) => {
     const priority = (source: string) => source === 'article' ? 5 : source === 'itemprop_articleBody' ? 4 : source === 'jsonld_articleBody' ? 3 : source === 'main' ? 2 : 1;
-    return (priority(b.source) * 100000 + b.text.length) - (priority(a.source) * 100000 + a.text.length);
+    return (b.text.length + priority(b.source) * 500) - (a.text.length + priority(a.source) * 500);
   });
   const selectedArticle = articleCandidates[0];
   if (selectedArticle) {
-    out.text = selectedArticle.text.slice(0, 40000);
+    out.text = selectedArticle.text.slice(0, 80000);
     out.extractionStatus = selectedArticle.source;
   } else {
-    out.text = fallbackText.slice(0, 40000);
+    out.text = fallbackText.slice(0, 80000);
     out.extractionStatus = fallbackText.length >= 240 ? 'clean_body_fallback' : 'insufficient';
   }
   if (rawTitle) {
@@ -2950,6 +2950,12 @@ export async function POST(request: NextRequest) {
           searchResults: 0, publisherPagesRead: 0, fullTextPages: 0,
           blockedPages: 0, insufficientPages: 0, errors: [],
         };
+        const safeBingResultUrl = (value: unknown): string => {
+          try {
+            const url = new URL(String(value || ''));
+            return url.protocol === 'https:' && !isPrivateOrReservedHost(url.hostname) ? url.href : '';
+          } catch { return ''; }
+        };
         const results: Array<{ title: string; url: string; snippet: string; pageNumber: number }> = [];
         for (const pageNumber of [1, 2]) {
           const first = pageNumber === 1 ? 1 : 11;
@@ -2967,7 +2973,7 @@ export async function POST(request: NextRequest) {
               const markup = block[0];
               const anchor = markup.match(/<h2\b[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
               if (!anchor) continue;
-              const url = safeCandidateUrl(decodeHtml(anchor[1]));
+              const url = safeBingResultUrl(decodeHtml(anchor[1]));
               if (!url || !/^https:\/\//i.test(url)) continue;
               const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
               const snippetMarkup = markup.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '';
@@ -3039,7 +3045,7 @@ export async function POST(request: NextRequest) {
             ...diagnostics, selectedKeywords: selectedTextKeywords,
             sourceGroups: ['دو صفحهٔ اول Bing Web با نام برنامه و کلیدواژه‌های انتخاب‌شده'],
             translationEngine: 'not-run-original-text-preserved',
-            translationSkipped: 0, rejectedIrrelevantCandidates: 0, notInspectedCandidates: 0,
+            translationSkipped: sources.length, rejectedIrrelevantCandidates: 0, notInspectedCandidates: 0,
           },
         };
         info.decorTextSuggestions = sources;
