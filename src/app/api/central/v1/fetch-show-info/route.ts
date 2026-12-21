@@ -1360,15 +1360,18 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           (sourceUrl && (sourceUrl.protocol !== 'https:' || isPrivateOrReservedHost(sourceUrl.hostname)))) continue;
       // Do not mistake an image binary URL for its publisher page.
       const evidence = description + (sourceUrl ? ' ' + sourceUrl.hostname + ' ' + sourceUrl.pathname : '');
+      const decorContextPattern = /\b(?:studio|stage|set|decor|interior|audience|filming|location|production design(?:er)?|set decoration|set decorator|lighting|furniture|set construction|materials|floor plan|stage layout)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان|ساخت دکور|متریال|پلان/i;
       let pageEvidence = '';
-      if (sourceUrl && !matchesProgrammeTitle(evidence) && inspectedImageSourcePages < 12) {
+      // Fetch the publisher page if either identity or decor context is missing
+      // from image metadata; do not reject a candidate on sparse metadata alone.
+      if (sourceUrl && (!matchesProgrammeTitle(evidence) || !decorContextPattern.test(evidence)) && inspectedImageSourcePages < 12) {
         inspectedImageSourcePages += 1;
-        const sourcePage = await scrapeGenericPage(sourceUrl);
+        const sourcePage = await scrapeGenericPage(sourceUrl, 6000, 0);
         if (!sourcePage.blocked) pageEvidence = [sourcePage.title, sourcePage.description, sourcePage.text].filter(Boolean).join(' ');
       }
       const verifiedEvidence = evidence + ' ' + pageEvidence;
       const titleMatched = matchesProgrammeTitle(verifiedEvidence);
-      const decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|location|production design(?:er)?|set decoration|set decorator|lighting|furniture|set construction|materials|floor plan|stage layout)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان|ساخت دکور|متریال|پلان/i.test(verifiedEvidence);
+      const decorContext = decorContextPattern.test(verifiedEvidence);
       if (!titleMatched || !decorContext) continue;
       addCandidate({
         url: imageUrl.href, sourceUrl: sourceUrl?.href || '',
