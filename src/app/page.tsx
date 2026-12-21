@@ -7142,7 +7142,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} onBlur={() => void autoTranslateDecorField('decorDescription')} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
           <div className="mt-3 rounded-xl p-3 space-y-3" style={{ background: 'rgba(0,0,0,0.14)', border: '1px solid rgba(56,169,177,0.22)' }}>
             <div className="text-xs font-bold" style={{ color: '#d1fae5' }}>کلیدواژه‌های جست‌وجوی متن وب</div>
-            <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.68)' }}>نام برنامه به‌تنهایی وارد عبارت می‌شود. هیچ کلیدواژه‌ای خودکار اضافه نمی‌شود؛ یک یا چند مورد را انتخاب کن یا کلیدواژهٔ دلخواه بنویس.</p>
+            <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.68)' }}>نام کامل برنامه همیشه به‌صورت عبارت دقیق جست‌وجو می‌شود. چند کلیدواژهٔ تخصصی اولیه برای هر موتور انتخاب شده؛ می‌توانی آن‌ها را تغییر بدهی یا کلیدواژهٔ دلخواه اضافه کنی. تنظیم هر موتور مستقل می‌ماند.</p>
             <div className="flex flex-wrap gap-2">
               {(['web', 'tavily', 'serper'] as DecorSearchProvider[]).map((provider) => (
                 <button key={provider} type="button" onClick={() => setDecorTextActiveProvider(provider)} aria-pressed={decorTextActiveProvider === provider}
