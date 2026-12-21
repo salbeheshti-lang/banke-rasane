@@ -3100,8 +3100,9 @@ export async function POST(request: NextRequest) {
         // recovery paths only; no Tavily/Serper key is touched by this route.
         const query = freeWebQuery.slice(0, 1000);
         const diagnostics: any = {
-          provider: 'bing-web-free+google-all-free', query, queries: freeWebQueries, pagesPerQuery: 2,
-          pagesRequested: 3, pagesFetched: 0, googleAllPagesRequested: 1, googleAllPagesFetched: 0,
+          provider: 'bing-web-free+google-all-free+specialist', query, queries: freeWebQueries, pagesPerQuery: 2,
+          pagesRequested: 5, pagesFetched: 0, bingSpecialistPagesRequested: 1, bingSpecialistPagesFetched: 0,
+          googleAllPagesRequested: 2, googleAllPagesFetched: 0,
           rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0, displayedSearchResults: 0,
           publicFallbackResults: 0, searxngFallbackResults: 0,
           rejectedIrrelevantCandidates: 0, publisherPagesRead: 0, fullTextPages: 0,
@@ -3175,8 +3176,40 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        // Google All is a second independent public web index. Its results
-        // enter the same candidate pool; the final display window is ten total.
+        // Add one independent site-scoped search lane for the specialist
+        // broadcast/set-design publishers; the exact phrase lane above stays unchanged.
+        const specialistTextDomains = [
+          'newscaststudio.com', 'eiw.ca', 'ddgtv.com', 'tvs.com.tr',
+          'setheasterdesign.com', 'michaelgilldesigns.com', 'jackmorton.com',
+          'fenhagendesign.com', 'studiozier.com', 'mediastyles.de',
+          'scottfleary.com', 'behance.net',
+        ];
+        const specialistTextQuery = freeWebQuery + ' (' + specialistTextDomains.map(domain => 'site:' + domain).join(' OR ') + ')';
+        try {
+          const endpoint = 'https://www.bing.com/search?q=' + encodeURIComponent(specialistTextQuery) + '&count=10';
+          const response = await fetchRetry(endpoint, {
+            headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+            signal: AbortSignal.timeout(9000),
+          }, 0);
+          if (!response) diagnostics.errors.push('BING_SPECIALIST_WEB_UNAVAILABLE');
+          else {
+            diagnostics.bingSpecialistPagesFetched = 1;
+            const html = (await response.text()).slice(0, 1800000);
+            const anchors = [...html.matchAll(/<h2\\b[^>]*>\\s*<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)];
+            for (const anchor of anchors) {
+              const href = anchor[1].match(/\\bhref=["']([^"']+)["']/i)?.[1] || '';
+              const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+              const after = html.slice((anchor.index || 0) + anchor[0].length, (anchor.index || 0) + anchor[0].length + 2200);
+              const snippet = decodeHtml((after.match(/<p\\b[^>]*>([\\s\\S]*?)<\\/p>/i)?.[1] || '').replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+              addSearchResult({ title, url: decodeHtml(href), snippet, pageNumber: 3, engine: 'bing' });
+            }
+          }
+        } catch (error) {
+          diagnostics.errors.push('BING_SPECIALIST_WEB_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
+        }
+
+        // Google All is a second independent public web index. It receives
+        // both the unchanged exact phrase and a separate specialist-domain query.
         try {
           const endpoint = 'https://www.google.com/search?q=' + encodeURIComponent(freeWebQuery) + '&num=10&filter=0';
           const response = await fetchRetry(endpoint, {
@@ -3205,6 +3238,29 @@ export async function POST(request: NextRequest) {
           }
         } catch (error) {
           diagnostics.errors.push('GOOGLE_ALL_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
+        }
+        try {
+          const endpoint = 'https://www.google.com/search?q=' + encodeURIComponent(specialistTextQuery) + '&num=10&filter=0';
+          const response = await fetchRetry(endpoint, {
+            headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+            signal: AbortSignal.timeout(9000),
+          }, 0);
+          if (!response) diagnostics.errors.push('GOOGLE_SPECIALIST_ALL_UNAVAILABLE');
+          else {
+            diagnostics.googleAllPagesFetched += 1;
+            const html = (await response.text()).slice(0, 2200000);
+            const anchors = [...html.matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>[\\s\\S]{0,2200}?<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>[\\s\\S]{0,1200}?<\\/a>/gi)];
+            for (const match of anchors) {
+              const href = decodeHtml(match[1]);
+              const title = decodeHtml(match[2].replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+              const snippet = decodeHtml(match[0].replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
+                .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
+                .replace(/\\s+/g, ' ').trim()).slice(0, 1600);
+              if (title && href) addSearchResult({ title, url: href, snippet, pageNumber: 2, engine: 'google' });
+            }
+          }
+        } catch (error) {
+          diagnostics.errors.push('GOOGLE_SPECIALIST_ALL_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
         }
 
         // If Bing's HTML parser or its exact-title snippets yield too few
@@ -3364,7 +3420,7 @@ export async function POST(request: NextRequest) {
           sources: translatedSources, reviewCandidates,
           diagnostics: {
             ...diagnostics, selectedKeywords: selectedTextKeywords,
-            sourceGroups: ['Bing Web و Google All؛ حداکثر ۱۰ نتیجهٔ ترکیبی پس از ادغام و حذف تکراری‌ها'],
+            sourceGroups: ['Bing Web و Google All با عبارت اصلی، جست‌وجوی مستقل دامنه‌های تخصصی طراحی دکور؛ حداکثر ۱۰ نتیجهٔ ترکیبی'],
             translationEngine: translationResult.engine,
             translationWarnings: translationResult.warnings,
             translationSkipped, notInspectedCandidates: 0,
