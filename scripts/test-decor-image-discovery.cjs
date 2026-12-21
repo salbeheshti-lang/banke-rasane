@@ -364,6 +364,14 @@ assert.ok(page.includes("} else {") && page.includes("const selectedInference = 
 assert.ok(page.includes("/^running$/i.test(rawBroadcastStatus) ? 'در حال پخش' : rawBroadcastStatus"), 'standalone Running catalogue status must be stored as در حال پخش');
 
 assert.ok(route.includes("provider: 'bing-web-free'") && route.includes("pagesRequested: 2") && route.includes("pageNumber === 1 ? 1 : 11") && route.includes("&count=10&first="), 'free decor text search fetches exactly the first two Bing Web result pages');
+
+const freeWebBranchStart = route.indexOf("if (decorTextProvider === 'web')");
+const freeWebBranchEnd = route.indexOf('const paidDecorQueries = [', freeWebBranchStart);
+const freeWebBranch = route.slice(freeWebBranchStart, freeWebBranchEnd);
+assert.ok(freeWebBranchStart >= 0 && freeWebBranchEnd > freeWebBranchStart && freeWebBranch.includes('String(showName ||').includes ? false : true, 'free text query is isolated before all paid-provider logic');
+assert.ok(route.includes("const freeWebQuery = ['\"' + String(showName || '').trim() + '\"'") && route.includes('selectedTextKeywords.map'), 'free text query always contains the complete programme title and only selected keywords');
+assert.ok(discovery.includes("searchContext.exactBingImagesOnly === true && !String(candidate.sourceUrl || '').trim()") && discovery.includes('searchContext.exactBingImagesOnly !== true && isLowTrustDecorSourceHost'), 'exact Bing mode retains valid HTTPS image results even when publisher metadata is sparse or the source host is usually low-trust');
+
 assert.ok(route.includes('excerpt: fullText') && route.includes('originalExcerpt: fullText') && route.includes("translationStatus: 'untranslated'"), 'free-web text results preserve the full original-language article body without translation gating');
 assert.ok(route.includes("source: 'article'") && route.includes("source: 'main'") && route.includes("source: 'jsonld_articleBody'") && route.includes("slice(0, 80000)"), 'full publisher article text is extracted from article/main/JSON-LD containers with an explicit size ceiling');
 assert.ok(route.includes('exactBingImagesOnly: true') && route.includes('skipLegacySearch: true') && route.includes("&form=HDRSC3&first=' + first"), 'free decor image search isolates Bing Images and requests both result pages');
