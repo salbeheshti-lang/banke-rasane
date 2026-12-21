@@ -175,18 +175,16 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
   }
   if (shouldFallback && serperKey) {
     await recordProviderCall(db, 'serper', now);
-    {
-      try {
-        items = await callSerper(serperKey, cleanQuery);
-        provider = items.length ? 'serper' : 'none';
-        fallbackUsed = items.length > 0;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const code = message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
-        providerErrors.push(code);
-        console.warn('[research-search] Serper fallback unavailable', code);
-      }
-    } else quotaBlocked.push('serper');
+    try {
+      items = await callSerper(serperKey, cleanQuery);
+      provider = items.length ? 'serper' : 'none';
+      fallbackUsed = items.length > 0;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const code = message.match(/SERPER_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
+      providerErrors.push(code);
+      console.warn('[research-search] Serper fallback unavailable', code);
+    }
   }
   const result: ResearchSearchResult = { items: items.slice(0, 12), provider, cached: false, fallbackUsed, quotaBlocked, configuredProviders: [...(tavilyKey ? ['tavily'] : []), ...(serperKey ? ['serper'] : [])], providerErrors };
   if (provider !== 'none' || items.length) {
