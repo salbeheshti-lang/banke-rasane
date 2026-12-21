@@ -111,7 +111,7 @@ const discovery = route.slice(start, end);
 const legacyStart = legacyRoute.indexOf('async function fetchDecorImage(');
 const legacyEnd = legacyRoute.indexOf('\n/**\n * Collect independent', legacyStart);
 assert.ok(legacyStart >= 0 && legacyEnd > legacyStart, 'legacy decor image discovery function must exist');
-assert.ok(page.includes("fetchWithSessionRecovery('/api/central/v1/fetch-show-info'") && page.includes('برای جست‌وجوی دوصفحه‌ای Bing Images، اتصال سرور مرکزی را فعال کنید.'), 'the manual two-page decor search is routed only through the central API and cannot silently fall back to the legacy route');
+assert.ok(page.includes("fetchWithSessionRecovery('/api/central/v1/fetch-show-info'") && page.includes('اتصال سرور مرکزی فعال نیست.'), 'all manual decor image providers use the central API and cannot silently fall back to the legacy route');
 assert.doesNotMatch(discovery, /lookup\/shows\?imdb=|search\/shows\?q=|static\.tvmaze\.com/, 'episode stills must never be placed in the decor gallery');
 assert.match(discovery, /Episode stills are not automatically accepted as decor, but may be/, 'episode stills may enter a clearly-labelled review queue when their source proves programme and set context');
 assert.match(discovery, /celebrityTraitorsQuery && franchiseAndLocation/, 'franchise-level Ardross Castle coverage must match the Celebrity Traitors UK edition');
