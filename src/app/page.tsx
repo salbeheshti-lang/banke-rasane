@@ -5310,7 +5310,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [decorTextLoading, setDecorTextLoading] = useState(false);
-  const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string }>>([]);
+  const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Location Design', 'Interior Design', 'Decor', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Set Location', 'Architecture'];
+  const [decorTextKeywords, setDecorTextKeywords] = useState<string[]>([]);
+  const [decorTextCustomKeyword, setDecorTextCustomKeyword] = useState('');
+  const decorTextQueryPreview = [String(form.name || '').trim() ? '"' + String(form.name || '').trim() + '"' : '', ...decorTextKeywords.map(keyword => '"' + keyword + '"')].filter(Boolean).join(' ');
+  const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; snippet: string; reason: string }>>([]);
   const [decorTextStatus, setDecorTextStatus] = useState('');
   const [decorSuggestionTarget, setDecorSuggestionTarget] = useState('decorDescription');
@@ -6060,7 +6064,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
-  const appendDecorSuggestionToField = (item: { title: string; url: string; excerpt: string; translationStatus?: string }, field: string) => {
+  const appendDecorSuggestionToField = (item: { title: string; url: string; excerpt: string; translationStatus?: string; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }, field: string) => {
     if (!String(item.url || '').startsWith('https://') || !String(item.excerpt || '').trim()) {
       showToast('متن یا نشانی منبع برای افزودن کامل نیست.');
       return;
@@ -6099,11 +6103,30 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (existing.includes(item.url)) return current;
       return { ...current, [field]: [existing, block].filter(Boolean).join('\\n\\n') };
     });
+    const pageImages = (Array.isArray(item.decorImages) ? item.decorImages : [])
+      .filter((image) => typeof image?.url === 'string' && /^https:\/\//i.test(image.url))
+      .map((image) => ({
+        url: image.url,
+        sourceUrl: typeof image.sourceUrl === 'string' && /^https:\/\//i.test(image.sourceUrl) ? image.sourceUrl : item.url,
+        description: String(image.description || item.title || 'تصویر استخراج‌شده از صفحهٔ منبع').slice(0, 1200),
+        licenseStatus: 'unknown' as const,
+        license: String(image.license || 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است').slice(0, 160),
+        candidateType: 'decor' as const,
+      }));
+    if (pageImages.length) {
+      const scope = String(editingShow?.num ?? 'new') + ':' + String(form.name || '');
+      setDiscoveredDecorCandidates((current) => {
+        const existing = current?.scope === scope ? current.items : [];
+        const known = new Set(existing.map((candidate) => candidate.url));
+        return { scope, items: [...existing, ...pageImages.filter((image) => !known.has(image.url))].slice(0, 20) };
+      });
+    }
     showToast(field === 'descriptionFa'
       ? 'متن کامل منبع به ادامهٔ توضیحات برنامه اضافه شد؛ متن قبلی حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.'
       : field === 'decorDescription'
         ? 'متن کامل منبع به توضیحات تفصیلی دکور اضافه شد؛ برای ثبت دائمی، برنامه را ذخیره کنید.'
         : 'فقط جمله‌های مرتبط با فیلد انتخاب‌شده به آن اضافه شدند؛ منبع هم حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.');
+    if (pageImages.length) showToast(pageImages.length.toLocaleString('fa-IR') + ' تصویر همان صفحه نیز به صف پیشنهادهای گالری دکور اضافه شد؛ هر تصویر جداگانه نیازمند تأیید است.');
   };
 
   const handleDecorTextSearch = async (provider: 'web' | 'serper' | 'tavily' = 'web') => {
@@ -6112,7 +6135,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setDecorTextLoading(true);
     setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
-    setDecorTextStatus('در حال جست‌وجوی متن دکور فقط از مسیر ' + (provider === 'web' ? 'وب رایگان' : provider === 'serper' ? 'Serper' : 'Tavily') + ' و بررسی صفحه‌های ناشر…');
+    const exactQuery = decorTextQueryPreview;
+    setDecorTextStatus('در حال جست‌وجوی متن دکور فقط از مسیر ' + (provider === 'web' ? 'وب رایگان' : provider === 'serper' ? 'Serper' : 'Tavily') + '؛ عبارت دقیق: ' + exactQuery + ' …');
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
         method: 'POST', cache: 'no-store',
@@ -6120,6 +6144,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         body: JSON.stringify({
           mode: 'decorTextOnly', showName, isDecor: true, decorTextProvider: provider,
           decorSearchContext: {
+            textKeywords: decorTextKeywords,
             category: String(form.category || ''),
             format: String(form.format || ''),
             genres: [...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])].join(', '),
@@ -6141,7 +6166,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const textSuggestions = sources.filter((item: any) =>
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
         typeof item?.excerpt === 'string' && item.excerpt.trim()
-      ).slice(0, 12);
+      ).slice(0, 12).map((item: any) => ({ ...item, decorImages: Array.isArray(item.decorImages) ? item.decorImages.slice(0, 12) : [] }));
       const persianSuggestionCount = textSuggestions.filter((item: any) =>
         ['translated', 'already_persian'].includes(String(item.translationStatus || '')) &&
         /[\u0600-\u06FF]/.test(item.excerpt)
@@ -6169,7 +6194,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
       const reviewStatus = reviewCandidates.length ? '؛ ' + reviewCandidates.length.toLocaleString('fa-IR') + ' نتیجه با متن اصلی در بخش نیازمند بررسی قابل مشاهده است' : '';
       const selectedProviderLabel = provider === 'web' ? 'وب رایگان' : provider === 'serper' ? 'Serper' : 'Tavily';
-      setDecorTextStatus('مسیر انتخاب‌شده: ' + selectedProviderLabel + '؛ ' + textStatus + reviewStatus + '؛ جست‌وجوی متن و تصویر از هم جدا هستند.');
+      setDecorTextStatus('مسیر انتخاب‌شده: ' + selectedProviderLabel + '؛ عبارت دقیق: ' + exactQuery + '؛ ' + textStatus + reviewStatus + '؛ تصاویر همان صفحه فقط هنگام افزودن متن به صف بررسی گالری می‌روند.');
       showToast('مسیر ' + selectedProviderLabel + '؛ ' + textStatus + reviewStatus);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'دریافت توضیحات دکور ناموفق بود.';
@@ -7086,6 +7111,23 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} onBlur={() => void autoTranslateDecorField('decorSummary')} placeholder="خلاصهٔ مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
           <label className="text-sm font-bold block pt-2" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
           <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} onBlur={() => void autoTranslateDecorField('decorDescription')} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
+          <div className="mt-3 rounded-xl p-3 space-y-3" style={{ background: 'rgba(0,0,0,0.14)', border: '1px solid rgba(56,169,177,0.22)' }}>
+            <div className="text-xs font-bold" style={{ color: '#d1fae5' }}>کلیدواژه‌های جست‌وجوی متن وب</div>
+            <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.68)' }}>نام برنامه به‌تنهایی وارد عبارت می‌شود. هیچ کلیدواژه‌ای خودکار اضافه نمی‌شود؛ یک یا چند مورد را انتخاب کن یا کلیدواژهٔ دلخواه بنویس.</p>
+            <div className="flex flex-wrap gap-2">
+              {decorTextKeywordOptions.map((keyword) => {
+                const selected = decorTextKeywords.includes(keyword);
+                return <button key={keyword} type="button" aria-pressed={selected} onClick={() => setDecorTextKeywords((current) => selected ? current.filter((item) => item !== keyword) : [...current, keyword].slice(0, 10)} className="rounded-full px-3 py-1.5 text-xs font-semibold" style={{ background: selected ? 'rgba(16,185,129,0.28)' : 'rgba(255,255,255,0.07)', border: '1px solid ' + (selected ? 'rgba(16,185,129,0.7)' : 'rgba(255,255,255,0.18)'), color: selected ? '#a7f3d0' : '#e5e7eb' }}>{keyword}</button>;
+              })}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input value={decorTextCustomKeyword} onChange={(event) => setDecorTextCustomKeyword(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); const keyword = decorTextCustomKeyword.trim(); if (keyword && !decorTextKeywords.some((item) => item.toLocaleLowerCase() === keyword.toLocaleLowerCase())) setDecorTextKeywords((current) => [...current, keyword].slice(0, 10)); setDecorTextCustomKeyword(''); } }} placeholder="کلیدواژهٔ دلخواه؛ مثلاً Castle Interior" className="min-w-[220px] flex-1 rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)' }} />
+              <button type="button" onClick={() => { const keyword = decorTextCustomKeyword.trim(); if (keyword && !decorTextKeywords.some((item) => item.toLocaleLowerCase() === keyword.toLocaleLowerCase())) setDecorTextKeywords((current) => [...current, keyword].slice(0, 10)); setDecorTextCustomKeyword(''); }} disabled={!decorTextCustomKeyword.trim()} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن کلیدواژه</button>
+            </div>
+            <div className="text-[11px] font-semibold" style={{ color: '#d1fae5' }}>عبارت دقیق قبل از جست‌وجو</div>
+            <input readOnly value={decorTextQueryPreview} className="w-full rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)', direction: 'ltr', textAlign: 'left' }} />
+            {decorTextKeywords.length ? <button type="button" onClick={() => setDecorTextKeywords([])} className="text-[11px] underline" style={{ color: '#fcd34d' }}>پاک‌کردن کلیدواژه‌های انتخاب‌شده</button> : null}
+          </div>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => handleDecorTextSearch('web')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'وب رایگان'}</button>
             <button type="button" onClick={() => handleDecorTextSearch('serper')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.38)', color: '#a7f3d0' }}>Serper</button>
@@ -7121,7 +7163,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.72)' }}>{item.reason}</p>
                 {item.snippet ? <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.65)' }}>{item.snippet}</p> : null}
                 {item.url ? <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>بازکردن صفحهٔ ناشر</a> : <span className="text-[11px]" style={{ color: 'rgba(240,253,244,0.5)' }}>پیوند قابل نمایش نیست</span>}
-                {item.url && item.snippet ? <button type="button" onClick={() => appendDecorSuggestionToField({ title: item.title || 'منبع دکور', url: item.url, excerpt: item.snippet, translationStatus: 'untranslated' }, decorSuggestionTarget)} className="mr-2 rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن متن اصلی به فیلد</button> : null}
+                {item.url && item.snippet ? <button type="button" onClick={() => appendDecorSuggestionToField({ title: item.title || 'منبع دکور', url: item.url, excerpt: item.snippet, translationStatus: 'untranslated', decorImages: Array.isArray((item as any).decorImages) ? (item as any).decorImages : [] }, decorSuggestionTarget)} className="mr-2 rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>افزودن متن اصلی به فیلد</button> : null}
               </div>)}
             </div> : null}
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
