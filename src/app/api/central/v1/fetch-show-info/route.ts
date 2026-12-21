@@ -3069,7 +3069,7 @@ export async function POST(request: NextRequest) {
             return normalized.length >= 3 && evidence.includes(normalized);
           });
           const host = (() => { try { return new URL(String(item.url || '')).hostname.toLowerCase(); } catch { return ''; } })();
-          const specialistHost = /(^|\\.)(newscaststudio|tvtechnology|tvbeurope|broadcastnow|tvnewscheck|ibc|svgeurope|studiobinder)\\./i.test(host);
+          const specialistHost = /(^|\.)(newscaststudio|tvtechnology|tvbeurope|broadcastnow|tvnewscheck|ibc|svgeurope|studiobinder)\./i.test(host);
           const designEvidence = /production design|set design|set decoration|set decorator|scenic design|studio design|studio set|set build|studio tour|lighting design|art direction|broadcast design|طراحی صحنه|طراحی دکور|ساخت دکور|نورپردازی/i.test(pageText);
           if (identityMentioned || isProgrammeSpecificDecorSource(item, titleAliases) || (specialistHost && designEvidence)) readablePublicSuggestions.push(item);
         }
