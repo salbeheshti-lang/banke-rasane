@@ -5314,7 +5314,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextKeywords, setDecorTextKeywords] = useState<string[]>([]);
   const [decorTextCustomKeyword, setDecorTextCustomKeyword] = useState('');
   const decorTextQueryPreview = [String(form.name || '').trim() ? '"' + String(form.name || '').trim() + '"' : '', ...decorTextKeywords.map(keyword => '"' + keyword + '"')].filter(Boolean).join(' ');
-  const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
+  const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string; sourceType?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; snippet: string; reason: string; status?: string; pageNumber?: number }>>([]);
   const [decorTextStatus, setDecorTextStatus] = useState('');
   const [decorSuggestionTarget, setDecorSuggestionTarget] = useState('decorDescription');
