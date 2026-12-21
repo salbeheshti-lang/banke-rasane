@@ -48,6 +48,8 @@ export function applyTelevisionGlossary(source: string, translated: string): str
   // Apply a correction only when the corresponding English term is present
   // in the source. Keep replacements narrow so names and unrelated prose survive.
   const rules: Array<{ source: RegExp; translated: RegExp; replacement: string }> = [
+    // In TV catalogue metadata, the standalone status "Running" means currently airing.
+    { source: /^\\s*running\\s*$/i, translated: /در حال (?:دویدن|اجرا)/g, replacement: 'در حال پخش' },
     { source: /\bgabfest\b/i, translated: /جشن(?:‌|\s)+روز(?:‌|\s)+هفته/g, replacement: 'برنامهٔ گفت‌وگومحور روزانه' },
     { source: /\bgabfest\b/i, translated: /گابفست\w*[^،؛.!؟]*/g, replacement: 'برنامهٔ گفت‌وگومحور روزانه' },
     { source: /\bgabfest\b/i, translated: /جشن(?:‌|\s)+گفت(?:‌|\s)*وگو(?:ی)?/g, replacement: 'برنامهٔ گفت‌وگومحور' },
