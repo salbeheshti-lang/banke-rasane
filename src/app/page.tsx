@@ -6104,6 +6104,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (!showName) { showToast('ابتدا نام برنامه را وارد کنید.'); return; }
     setDecorTextLoading(true);
     setDecorTextReviewCandidates([]);
+    setDecorTextSuggestions([]);
     setDecorTextStatus('در حال جست‌وجوی متن دکور در شش گروه منبع و بررسی صفحه‌های ناشر…');
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
@@ -6129,7 +6130,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (!response.ok || payload.error) throw new Error(payload.error || 'دریافت توضیحات دکور ناموفق بود.');
       const sources = Array.isArray(payload.info?.decorTextSuggestions) ? payload.info.decorTextSuggestions : [];
       const reviewCandidates = Array.isArray(payload.info?.decorResearch?.reviewCandidates) ? payload.info.decorResearch.reviewCandidates : [];
-      setDecorTextReviewCandidates(reviewCandidates.slice(0, 24));
+      setDecorTextReviewCandidates(reviewCandidates.slice(0, 72));
       const textSuggestions = sources.filter((item: any) =>
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
         typeof item?.excerpt === 'string' && item.excerpt.trim()
@@ -7094,7 +7095,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               </select>
             </div>
             {decorTextStatus ? <div role="status" aria-live="polite" className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.28)', color: '#d1fae5' }}>{decorTextStatus}</div> : null}
-            {decorTextReviewCandidates.length > 0 ? <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.25)' }}>
+            {decorTextReviewCandidates.length > 0 ? <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.25)', maxHeight: 460, overflowY: 'auto' }}>
               <div className="text-xs font-bold" style={{ color: '#fcd34d' }}>نتایج نیازمند بررسی ({decorTextReviewCandidates.length.toLocaleString('fa-IR')})</div>
               <p className="text-[11px] leading-6" style={{ color: 'rgba(240,253,244,0.75)' }}>این نتایج حذف نشده‌اند؛ اما چون صفحهٔ ناشر هویت برنامه یا شواهد دکور را به‌طور کافی تأیید نکرده، تا بررسی انسانی قابل افزودن به توضیحات نیستند.</p>
               {decorTextReviewCandidates.map((item, index) => <div key={item.url || item.title + index} className="rounded-lg p-2 space-y-1" style={{ background: 'rgba(0,0,0,0.16)' }}>
