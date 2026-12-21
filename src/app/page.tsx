@@ -6206,7 +6206,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
       const textStatus = provider === 'web' || provider === 'serper'
-        ? (Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحهٔ ' + (provider === 'web' ? 'وب رایگان' : 'Serper') + ' واکشی شد؛ '
+        ? (Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحهٔ ' + (provider === 'web' ? 'وب رایگان' : 'Serper') + ' واکشی شد؛ ' +
           Number(diagnostics.searchResults || 0).toLocaleString('fa-IR') + ' نتیجه پیدا شد؛ ' +
           Number(diagnostics.fullTextPages || 0).toLocaleString('fa-IR') + ' متن کامل صفحهٔ ناشر استخراج شد' +
           (Number(diagnostics.blockedPages || 0) ? '؛ ' + Number(diagnostics.blockedPages).toLocaleString('fa-IR') + ' صفحه از سمت ناشر قابل واکشی نبود' : '') +
@@ -7761,7 +7761,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const diagnostics = info.decorSearchDiagnostics || {};
       const bingDiagnostics = diagnostics.bingImages || {};
       const providerLabel = provider === 'web' ? 'Bing Images · دو صفحهٔ اول' : provider === 'serper' ? 'Serper Images' : 'Tavily Images';
-      const pagesFetched = Number(bingDiagnostics.pagesFetched || 0);
+      const pagesFetched = Number(provider === 'web' ? bingDiagnostics.pagesFetched || 0 : diagnostics.pagesFetched || 0);
       const pageStatus = provider === 'web'
         ? pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Bing Images واکشی شد'
         : provider === 'serper'
