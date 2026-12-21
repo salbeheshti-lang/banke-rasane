@@ -41,7 +41,7 @@ assert.ok(page.includes('Serper · جست‌وجوی جایگزین وب و تص
 
 assert.ok(route.includes('rssItems.slice(0, 16)') && route.includes('priority?: number'), 'Tavily candidates without title words in snippets are retained for publisher-page verification');
 assert.ok(route.includes('result.sources.length >= 8'), 'decor research can return up to eight verified publisher sources');
-assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('searchDecorResearchSources(db, decorQueries)'), 'Tavily decor text research has its own explicit endpoint, which also returns related images');
+assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('searchDecorResearchSources(db, decorQueries)'), 'Tavily decor text research has its own explicit endpoint, isolated from image discovery');
 assert.ok(route.includes('fetchDecorImage(decorTitle, imdbId') && route.includes('searchDecorImagesWithTavily(db, imageQuery)') && route.includes("provider: 'web-bing-specialist-sources'"), 'manual decor image discovery combines the web/Bing route with Tavily Images');
 assert.ok(page.includes('mode: \'decorOnly\'') && page.includes('searchDecorImages'), 'the decor image search UI uses the dedicated image-only endpoint');
 assert.ok(page.includes('mode: \'decorTextOnly\'') && page.includes('handleDecorTextSearch') && page.includes('decorTextSuggestions.map'), 'the decor description field has a separate Tavily button with translated text suggestions');
@@ -51,10 +51,10 @@ assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !(searc
 assert.match(page, /defaultDecorTerms = \['television studio'/, 'decor image queries must use English set-design terms without the forced Persian word');
 assert.ok(route.includes("'television studio set design'") && !route.includes("manualSearchQuery + ' دکور'"), 'decor image queries must not append a Persian keyword');
 assert.ok(route.includes('api.openverse.org/v1/images'), 'image discovery has an independent no-key image-index fallback');
-assert.ok(route.includes('translationStatus') && route.includes("'original_language'") && route.includes('originalExcerpt'), 'decor text suggestions preserve and expose the original excerpt when translation fails');
+assert.ok(route.includes('translationSkipped') && route.includes('Never present untranslated English') && route.includes('translationStatus: \'translated\''), 'decor text suggestions only expose valid Persian translations and skip untranslated source text');
 assert.ok(page.includes('textSuggestions.filter') && page.includes('original_language') && page.includes('متن اصلی منبع نمایش داده شده است'), 'the editor displays original source text and permits adding it when translation fails');
 assert.ok(route.includes('translateDecorFields(translationFields)') && !route.includes('translateFieldsWithM2M100') && route.includes('translationEngine: translationResult.engine'), 'Tavily source excerpts share the free Google translation pipeline');
-assert.ok(route.includes('isProgrammeSpecificDecorSource(item, decorTitle)') && route.includes('rejectedIrrelevantCandidates') && route.includes('sources: translatedSources.slice(0, 6)'), 'decor text accepts only programme-specific pages with explicit set/studio evidence');
+assert.ok(route.includes('isProgrammeSpecificDecorSource(item, titleAliases, imdbId)') && route.includes('rejectedIrrelevantCandidates') && route.includes('sources: translatedSources.slice(0, 12)'), 'decor text accepts programme title aliases/IMDb identity and returns up to twelve relevant Persian sources');
 assert.ok(page.includes("autoTranslateDecorField('decorSummary')") && page.includes("autoTranslateDecorField('decorDescription')"), 'the two free-text decor fields auto-translate on blur');
 assert.ok(page.includes('decorSuggestionTarget') && page.includes(').slice(0, 12)'), 'the decor research UI exposes a small vetted shortlist');
 assert.ok(page.includes('posterResearchPromise') && page.includes('discoveredProgramCandidates'), 'poster candidates are fetched automatically alongside metadata import');
