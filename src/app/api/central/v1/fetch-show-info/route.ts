@@ -3014,6 +3014,7 @@ export async function POST(request: NextRequest) {
         review = [...review, ...inspectedFree.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
           title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
           snippet: String(item.pageText || item.snippet || '').slice(0, 4500),
+          decorImages: (Array.isArray(item.pageImages) ? item.pageImages : []).slice(0, 8).map((image: any) => ({ url: image.url, sourceUrl: item.url, description: [item.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200), licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است' })),
           reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ پیوند آن نمایش داده نمی‌شود.'
             : item.pageBlocked ? 'صفحهٔ ناشر از مسیر رایگان قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
             : 'نتیجهٔ جست‌وجوی رایگان با هویت برنامه و شواهد طراحی دکور تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
@@ -3051,6 +3052,7 @@ export async function POST(request: NextRequest) {
           review = [...review, ...inspectedSearx.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
             title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
             snippet: String(item.pageText || item.snippet || '').slice(0, 4500),
+            decorImages: (Array.isArray(item.pageImages) ? item.pageImages : []).slice(0, 8).map((image: any) => ({ url: image.url, sourceUrl: item.url, description: [item.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200), licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است' })),
             reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ پیوند آن نمایش داده نمی‌شود.'
               : item.pageBlocked ? 'صفحهٔ ناشر از نمونهٔ عمومی SearXNG قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
               : 'نتیجهٔ SearXNG پس از بررسی صفحه، شواهد کافی برای تأیید دکور نداشت؛ برای بررسی دستی نگه داشته شد.',
@@ -3125,7 +3127,8 @@ export async function POST(request: NextRequest) {
           selectedKeywords: selectedTextKeywords,
           sourceGroups: ['جست‌وجوی وب بر اساس نام برنامه و کلیدواژه‌های انتخاب‌شده'],
           translationEngine: translationResult.engine, translationWarnings: translationResult.warnings,
-          cached: !!providerSearch?.cached, imageCandidates: 0,
+          cached: !!providerSearch?.cached,
+          imageCandidates: sourceItems.reduce((count, item) => count + (Array.isArray(item.pageImages) ? item.pageImages.length : 0), 0),
         },
       };
       info.decorTextSuggestions = info.decorResearch.sources;
