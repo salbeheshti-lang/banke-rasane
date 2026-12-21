@@ -5313,7 +5313,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Location Design', 'Interior Design', 'Decor', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Set Location', 'Architecture'];
   const [decorTextKeywords, setDecorTextKeywords] = useState<string[]>([]);
   const [decorTextCustomKeyword, setDecorTextCustomKeyword] = useState('');
-  const decorTextQueryPreview = [String(form.name || '').trim() ? '"' + String(form.name || '').trim() + '"' : '', ...decorTextKeywords.map(keyword => '"' + keyword + '"')].filter(Boolean).join(' ');
+  const decorTextQueryPreview = (() => {
+    const name = String(form.name || '').trim();
+    if (!name) return '';
+    const aliases = [name, ...( /\\bcelebrity\\s+traitors?\\b/i.test(name) ? ['The Traitors'] : [])];
+    const keywords = [...new Set([...decorTextKeywords, 'Set Design', 'Production Design', 'Set Decoration', 'Studio Interior', 'Filming Location', 'Behind the Scenes'])].slice(0, 12);
+    return '(' + aliases.map(value => '"' + value + '"').join(' OR ') + ') (' + keywords.map(value => '"' + value + '"').join(' OR ') + ')';
+  })();
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string; sourceType?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; snippet: string; reason: string; status?: string; pageNumber?: number }>>([]);
   const [decorTextStatus, setDecorTextStatus] = useState('');
@@ -7138,6 +7144,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => handleDecorTextSearch('web')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'وب رایگان · دو صفحه اول'}</button>
+            <button type="button" onClick={() => handleDecorTextSearch('serper')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.15)', border: '1px solid rgba(211,142,175,0.38)', color: '#fbcfe8' }}>Serper · متن دکور</button>
+            <button type="button" onClick={() => handleDecorTextSearch('tavily')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.12)', border: '1px solid rgba(56,169,177,0.3)', color: '#ccfbf1' }}>Tavily · متن دکور</button>
           </div>
           <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>جست‌وجوی متن فقط دو صفحهٔ اول وب رایگان را بررسی می‌کند و متن اصلی قابل دریافت هر صفحه را بدون جایگزینی با خلاصه نمایش می‌دهد.</p>
           {(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus) ? <div className="mt-3 space-y-3">
@@ -7645,14 +7653,14 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       return;
     }
     setSearchingDecor(true);
-    setDecorImageStatus('در حال دریافت دو صفحهٔ اول Bing Images با عبارت برنامه و کلیدواژه‌ها…');
+    setDecorImageStatus(provider === 'web' ? 'در حال دریافت دو صفحهٔ اول Bing Images با عبارت برنامه و کلیدواژه‌ها…' : 'در حال جست‌وجوی تصاویر دکور از مسیر ' + (provider === 'serper' ? 'Serper Images' : 'Tavily Images') + '…');
     setPendingCandidates([]);
     setDecorTextSources([]);
     setSelectedDecorSourceUrls([]);
     try {
       if (!usesCentralApi()) {
-        setDecorImageStatus('جست‌وجوی دوصفحه‌ای Bing Images انجام نشد؛ اتصال سرور مرکزی فعال نیست.');
-        showToast('برای جست‌وجوی دوصفحه‌ای Bing Images، اتصال سرور مرکزی را فعال کنید.');
+        setDecorImageStatus('جست‌وجوی تصاویر انجام نشد؛ اتصال سرور مرکزی فعال نیست.');
+        showToast('برای جست‌وجوی تصاویر دکور، اتصال سرور مرکزی را فعال کنید.');
         return;
       }
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
@@ -7709,13 +7717,14 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }));
       const diagnostics = info.decorSearchDiagnostics || {};
       const bingDiagnostics = diagnostics.bingImages || {};
+      const providerLabel = provider === 'web' ? 'Bing Images · دو صفحهٔ اول' : provider === 'serper' ? 'Serper Images' : 'Tavily Images';
       const pagesFetched = Number(bingDiagnostics.pagesFetched || 0);
-      const pageStatus = pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Bing Images واکشی شد';
+      const pageStatus = provider === 'web' ? pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Bing Images واکشی شد' : providerLabel + '؛ ' + Number(diagnostics.candidates || 0).toLocaleString('fa-IR') + ' نامزد دریافت شد';
       const reasons = [diagnostics.error || (Array.isArray(bingDiagnostics.errors) ? bingDiagnostics.errors.join(' · ') : '')].filter(Boolean).join(' · ');
       if (!valid.length) {
         const status = pageStatus + '؛ هیچ تصویر قابل‌نمایشی دریافت نشد' + (reasons ? '؛ وضعیت: ' + reasons : '');
         setDecorImageStatus(status);
-        showToast('از دو صفحهٔ اول Bing Images تصویر معتبری دریافت نشد.' + (reasons ? ' وضعیت: ' + reasons : ''));
+        showToast('از مسیر ' + providerLabel + ' تصویر قابل‌نمایشی دریافت نشد.' + (reasons ? ' وضعیت: ' + reasons : ''));
         return;
       }
       setPendingCandidates((previous) => {
@@ -8303,7 +8312,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               </label>
             ))}
           </div>
-          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>تصاویر دقیقاً از دو صفحهٔ اول Bing Images با همین عبارت جست‌وجو دریافت می‌شوند؛ فقط تصاویر را جداگانه بررسی و به گالری اضافه کن.</p>
+          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>Bing Images دو صفحهٔ اول را می‌خواند؛ Serper و Tavily از مسیر و کلید اختصاصی خودشان استفاده می‌کنند. تصاویر فقط پس از بررسی جداگانه به گالری اضافه می‌شوند.</p>
           <div className="flex gap-2">
             <input
               type="text"
@@ -8316,7 +8325,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             />
             {decorImageStatus ? <p role="status" aria-live="polite" className="text-[11px] leading-5" style={{ color: '#a7f3d0' }}>{decorImageStatus}</p> : null}
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{searchingDecor ? 'در حال جست‌وجو…' : 'Bing Images · دو صفحه اول'}</button>
+              <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>Bing Images · دو صفحه اول</button>
+              <button type="button" onClick={() => searchDecorImages('serper')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.15)', border: '1px solid rgba(211,142,175,0.38)', color: '#fbcfe8' }}>Serper Images</button>
+              <button type="button" onClick={() => searchDecorImages('tavily')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.12)', border: '1px solid rgba(56,169,177,0.3)', color: '#ccfbf1' }}>Tavily Images</button>
             </div>
           </div>
         </div>
