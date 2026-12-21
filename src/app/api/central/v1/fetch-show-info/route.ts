@@ -5,7 +5,7 @@ import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
-import { searchResearchSources, searchDecorResearchSources, searchPublicDecorFallbackSources, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
+import { searchResearchSources, searchDecorResearchSources, searchPublicDecorFallbackSources, searchSearxngDecorFallbackSources, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -2917,6 +2917,30 @@ export async function POST(request: NextRequest) {
             : 'نتیجهٔ جست‌وجوی رایگان با هویت برنامه و شواهد طراحی دکور تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
           status: 'needs_review',
         }))];
+        const acceptedFreeLanes = new Set(freeAccepted.map(item => Number(item.lane)));
+        const missingAfterFree = missingLaneIndexes.filter((originalLane, localIndex) =>
+          !acceptedFreeLanes.has(originalLane) && !acceptedLanes.has(originalLane)
+        );
+        if (missingAfterFree.length) {
+          const searxResults = await searchSearxngDecorFallbackSources(db, missingAfterFree.map(index => decorQueries[index])).catch(error => {
+            console.warn('[fetch-show-info] public SearXNG fallback unavailable', error instanceof Error ? error.name : 'unknown');
+            return [];
+          });
+          const mappedSearx = searxResults.map(item => ({
+            ...item,
+            lane: missingAfterFree[Number(item.lane)] ?? Number(item.lane),
+          }));
+          const inspectedSearx = await inspectPages(chooseLaneCandidates(mappedSearx));
+          const searxAccepted = inspectedSearx.filter(item => isProgrammeSpecificDecorSource(item, titleAliases));
+          accepted = [...accepted, ...searxAccepted];
+          review = [...review, ...inspectedSearx.filter(item => !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+            title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: String(item.url || ''),
+            snippet: String(item.pageText || item.snippet || '').slice(0, 900),
+            reason: item.pageBlocked ? 'صفحهٔ ناشر از نمونهٔ عمومی SearXNG قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
+              : 'نتیجهٔ SearXNG پس از بررسی صفحه، شواهد کافی برای تأیید دکور نداشت؛ برای بررسی دستی نگه داشته شد.',
+            status: 'needs_review',
+          }))];
+        }
       }
       const sourceItems = [...new Map(accepted.map(item => [item.url, item])).values()].slice(0, 12);
       const reviewCandidates = [...new Map(review.map(item => [item.url || item.title, item])).values()].slice(0, 24);
@@ -2967,6 +2991,7 @@ export async function POST(request: NextRequest) {
           translationSkipped,
           rejectedIrrelevantCandidates: Math.max(0, inspectedPaid.length + publicFallbackItems.length - sourceItems.length - reviewCandidates.length),
           fallbackTriggeredForLanes: missingLaneIndexes.length,
+          searxngFallbackTriggeredForLanes: missingLaneIndexes.filter(index => !acceptedLanes.has(index)).length,
           queries: decorQueries,
           sourceGroups: ['شرکت‌های طراحی و ساخت دکور', 'رسانه‌های تخصصی صنعت تلویزیون', 'وب‌سایت رسمی شبکه‌ها', 'طراحان و استودیوهای طراحی', 'جست‌وجوی عمومی وب', 'بانک‌های تصویر و نمونه‌کار (متادیتا/کپشن)'],
           translationEngine: translationResult.engine, translationWarnings: translationResult.warnings,
