@@ -497,9 +497,7 @@ async function callGoogleNewsDecorRss(query: string, lane: number): Promise<Rese
 export async function searchPublicDecorFallbackSources(db: ResearchDatabase, queries: string[]): Promise<ResearchSearchItem[]> {
   const cleanQueries = queries.map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
   if (!cleanQueries.length) return [];
-  await ensureResearchTables(db);
   const output: ResearchSearchItem[] = [];
-  const missing: number[] = [];
   for (let lane = 0; lane < cleanQueries.length; lane += 1) {
     const jobs = await Promise.allSettled([
       callBingRssDecor(cleanQueries[lane], lane),
@@ -508,26 +506,29 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
     ]);
     const laneItems: ResearchSearchItem[] = [];
     for (const job of jobs) if (job.status === 'fulfilled') laneItems.push(...job.value);
-    const unique = [...new Map(laneItems.map(item => [item.url, item])).values()].slice(0, 8);
-    output.push(...unique);
-    if (!unique.length) missing.push(lane);
-  }
-  if (missing.length) {
-    try {
-      const instances = await discoverPublicSearxngInstances();
-      for (const lane of missing) {
-        for (let attempt = 0; attempt < Math.min(2, instances.length); attempt += 1) {
-          await recordProviderCall(db, 'searxng_public_decor', Math.floor(Date.now() / 1000));
-          try {
-            const found = await callPublicSearxng(instances[(lane + attempt) % instances.length], cleanQueries[lane]);
-            const candidate = found.slice(0, 4).map(item => ({ ...item, lane }));
-            if (candidate.length) { output.push(...candidate); break; }
-          } catch { /* try one more independent public instance */ }
-        }
-      }
-    } catch { /* SearXNG directory is optional; Bing/DDG/Google News remain usable */ }
+    output.push(...[...new Map(laneItems.map(item => [item.url, item])).values()].slice(0, 8));
   }
   return [...new Map(output.map(item => [item.url, item])).values()].slice(0, 48);
+}
+
+/** Last no-key fallback. Called only after page-level validation found no usable candidate in a lane. */
+export async function searchSearxngDecorFallbackSources(db: ResearchDatabase, queries: string[]): Promise<ResearchSearchItem[]> {
+  const cleanQueries = queries.map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
+  if (!cleanQueries.length) return [];
+  await ensureResearchTables(db);
+  const output: ResearchSearchItem[] = [];
+  const instances = await discoverPublicSearxngInstances();
+  for (let lane = 0; lane < cleanQueries.length; lane += 1) {
+    for (let attempt = 0; attempt < Math.min(2, instances.length); attempt += 1) {
+      await recordProviderCall(db, 'searxng_public_decor', Math.floor(Date.now() / 1000));
+      try {
+        const found = await callPublicSearxng(instances[(lane + attempt) % instances.length], cleanQueries[lane]);
+        const candidates = found.slice(0, 4).map(item => ({ ...item, lane }));
+        if (candidates.length) { output.push(...candidates); break; }
+      } catch { /* try one more independent public instance */ }
+    }
+  }
+  return [...new Map(output.map(item => [item.url, item])).values()].slice(0, 24);
 }
 
 export async function searchDecorResearchSources(
