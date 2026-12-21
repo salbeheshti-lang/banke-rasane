@@ -130,7 +130,7 @@ assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must
 assert.match(discovery, /if \(!titleMatched \|\| !decorContext\) continue/, 'image candidates must prove both programme identity and studio/set context; query targeting alone is not proof');
 assert.match(discovery, /const sourcePage = await scrapeGenericPage\(sourceUrl, 6000, 0\)/, 'image results missing title metadata must verify the publisher page with a bounded timeout before entering the review gallery');
 assert.ok(discovery.indexOf('const manualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the exact manager query must run before broad Commons discovery');
-assert.ok(discovery.includes('&first=1'), 'the exact manual query must target the first Bing Images result page');
+assert.ok(discovery.includes("'&first=' + first") && discovery.includes('[[1, 1], [2, 36]]'), 'the exact manual query must target the first Bing Images result page');
 assert.ok(discovery.includes('Math.ceil(aliasTokens.length * 0.6)') && discovery.includes('aliasTokens.length <= 3'), 'programme matching must require all short title aliases or a strong majority of longer titles');
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
 assert.ok(discovery.includes('api.openverse.org/v1/images/'), 'Openverse provides a supplementary openly licensed image index');
@@ -190,7 +190,7 @@ assert.match(discovery, /page\.title \|\| ''\).*page\.description/, 'poster dete
 assert.ok(route.includes("topic: programmeFormatSection || programmeFormat ? 'format' : 'general'"), 'Wikipedia format-section evidence must survive source prioritization');
 assert.ok(route.includes('maxCandidates: 20') && route.includes('maxCandidates = Math.min(20') && route.includes('const remainingImageSlots = Math.max(0, 20 -'), 'web research must return up to twenty review candidates in both automatic and manual searches');
 assert.ok(discovery.includes(String.raw`/<a\b[^>]*class=["'][^"']*\biusc\b`), 'Bing image cards must be matched with real word-boundary regexes');
-assert.ok(discovery.includes(String.raw`tag.match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
+assert.ok(discovery.includes(String.raw`match[0].match(/\bm=["']`), 'Bing image metadata attributes must be parsed with a real word-boundary regex');
 assert.ok(discovery.includes(String.raw`let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|library|hall|round table|production design|set construction|interior design|set supplier|lighting)\b`), 'studio, location and venue context must be checked using working word boundaries');
 assert.ok(discovery.includes('const posterLike ='), 'poster candidate detection remains enabled');
 assert.ok(!discovery.includes(String.raw`/<a\\b`) && !discovery.includes(String.raw`tag.match(/\\bm=`), 'image-search regular expressions must not contain accidentally double-escaped boundaries');
@@ -302,7 +302,7 @@ assert.ok(route.includes('official broadcaster channel network streaming platfor
 assert.ok(route.includes('episode format recurring segments programme structure'), 'programme research must target format and episode-structure evidence');
 assert.ok(route.includes('studio interior set materials colors audience seating capacity'), 'programme research must target studio and capacity evidence');
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
-assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');
+assert.ok(route.includes('cleanArticleMarkup') && route.includes('jsonLdBody') && route.includes('articleBody') && route.includes('extractionStatus'), 'publisher text extraction must prefer article/main/JSON-LD content instead of raw visible page chrome');
 assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page evidence must upgrade an earlier search-result snippet for the same URL');
 assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
@@ -364,7 +364,7 @@ assert.ok(page.includes("} else {") && page.includes("const selectedInference = 
 assert.ok(page.includes("/^running$/i.test(rawBroadcastStatus) ? 'در حال پخش' : rawBroadcastStatus"), 'standalone Running catalogue status must be stored as در حال پخش');
 
 assert.ok(route.includes("provider: 'bing-web-free'") && route.includes("pagesRequested: 2") && route.includes("first=11") && route.includes("&count=10&first="), 'free decor text search fetches exactly the first two Bing Web result pages');
-assert.ok(route.includes('excerpt: fullText') && route.includes('originalExcerpt: fullText') && route.includes('translationStatus: \\'untranslated\\''), 'free-web text results preserve the full original-language article body without translation gating');
+assert.ok(route.includes('excerpt: fullText') && route.includes('originalExcerpt: fullText') && route.includes("translationStatus: 'untranslated'"), 'free-web text results preserve the full original-language article body without translation gating');
 assert.ok(route.includes("source: 'article'") && route.includes("source: 'main'") && route.includes("source: 'jsonld_articleBody'") && route.includes("slice(0, 80000)"), 'full publisher article text is extracted from article/main/JSON-LD containers with an explicit size ceiling');
 assert.ok(route.includes('exactBingImagesOnly: true') && route.includes('skipLegacySearch: true') && route.includes('first=' + ' + first'), 'free decor image search isolates Bing Images and requests both result pages');
 assert.ok(route.includes('[[1, 1], [2, 36]]') && route.includes('pagesRequested: 2') && route.includes('bingImages:'), 'Bing Images page one and page two are both requested and diagnostics are returned');
