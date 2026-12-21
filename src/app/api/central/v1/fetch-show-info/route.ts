@@ -101,11 +101,9 @@ function isProgrammeSpecificDecorSource(item: { title?: string; snippet?: string
   const tokens = identity.split(' ').filter(token => token.length > 1);
   const identityMatch = evidence.includes(identity) ||
     (tokens.length >= 2 && tokens.filter(token => evidence.includes(token)).length >= Math.ceil(tokens.length * 0.8));
-  const designEvidence = /(?:set design|set designer|stage design|scenic design|scenic designer|production design|production designer|studio set|television studio|studio design|studio designer|stage build|set construction|props|lighting design|lighting designer|art direction|art director|دکور|طراحی صحنه|طراح صحنه|طراح دکور|استودیو|نورپردازی|چیدمان صحنه|ساخت صحنه)/i
+  const designEvidence = /(?:set design|stage design|scenic design|production design|studio set|television studio|studio design|stage build|set construction|set dressing|props|lighting design|stage layout|studio layout|floor plan|design concept|visual style|materials|fabrication|build process|installation|studio budget|construction cost|دکور|طراحی صحنه|استودیو|نورپردازی|چیدمان صحنه|ساخت صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا)/i
     .test(String(item.title || '') + ' ' + String(item.snippet || ''));
-  const biographyOnly = /(?:biography|filmography|personal life|career profile|زندگی نامه|زندگی‌نامه|بیوگرافی|سوابق مجری)/i
-    .test(String(item.title || '')) && !designEvidence;
-  return identityMatch && designEvidence && !biographyOnly;
+  return identityMatch && designEvidence;
 }
 
 async function translateDecorFields(fields: Record<string, string>) {
@@ -988,15 +986,15 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   // Search in the requested priority order: specialist design/build firms,
   // broadcast trade media, official broadcasters, then international portfolios.
   const specialistQueries = [
-    '"' + primaryTitle + '" ("set designer" OR "production designer" OR "set construction" OR "studio reveal") (site:newscaststudio.com OR site:jackmorton.com OR site:scottfleary.com OR site:ddgtv.com OR site:tvs.com.tr OR site:michaelgilldesigns.com OR site:fenhagendesign.com OR site:studiozier.com OR site:mediastyles.de) ' + programmeContext,
-    '"' + primaryTitle + '" ("studio reveal" OR "new studio" OR "behind the scenes" OR "broadcast design") (site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org)',
-    '"' + primaryTitle + '" official broadcaster press media centre newsroom studio production',
-    '"' + primaryTitle + '" "designed by" OR "production design" OR "art department" television set portfolio',
+    '"' + primaryTitle + '" ("studio reveal" OR "behind the scenes" OR "new studio") ("studio set design" OR "stage layout" OR "visual style") ' + programmeContext,
+    '"' + primaryTitle + '" ("set construction" OR "studio build" OR "scenic construction" OR installation) (materials OR fabrication OR architecture) ' + programmeContext,
+    '"' + primaryTitle + '" ("lighting design" OR "LED wall" OR "set dressing" OR furniture OR "color palette") ' + programmeContext,
+    '"' + primaryTitle + '" ("studio design budget" OR "set construction cost" OR "studio build cost" OR "production set budget") ' + programmeContext,
   ];
   const contextualQueries = titleVariants.slice(0, 2).flatMap((variant) => [
-    '"' + variant + '" ' + (contextualHints[0] || 'production designer set design television') + (year ? ' ' + year : ''),
+    '"' + variant + '" ' + (contextualHints[0] || 'television studio set design stage layout') + (year ? ' ' + year : ''),
     '"' + variant + '" ' + (network ? '"' + network + '" ' : '') + 'official press studio reveal behind the scenes',
-    '"' + variant + '" ' + (country ? country + ' ' : '') + 'television set construction scenic design studio',
+    '"' + variant + '" ' + (country ? country + ' ' : '') + 'television set construction materials lighting studio',
   ]);
   result.searchTerms = [...specialistQueries, ...contextualQueries, ...seasonSearchTerms].slice(0, 8);
   const titleTokenSets = titleVariants.map((variant) =>
@@ -1009,7 +1007,8 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       return matched >= (tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6)));
     });
   };
-  const decorContext = /\b(?:studio|stage|set design|set designer|production design|production designer|production design credits|set design credits|designed by|design by|art department|art director|scenic design|scenic designer|scenic artist|set construction|set builder|set build|fabrication|broadcast design|television design|studio reveal|studio makeover|new studio|interior|interior design|filming location|filming studio|scenography|art direction|television set|broadcast set|lighting design|decor|location|villa|castle|house|room|kitchen|ballroom|hall|library|architecture|set supplier|television production)\b|دکور|طراحی صحنه|طراح صحنه|طراحی تولید|طراح تولید|اعتبار طراح|نام طراح|طراحی و ساخت|ساخت دکور|اجرای دکور|دپارتمان هنری|مدیر هنری|طراح هنری|ساخت صحنه|استودیو|لوکیشن|نورپردازی|ویلا|قلعه|خانه|اتاق|آشپزخانه|تالار|کتابخانه|معماری/i;
+  const decorContext = /\\b(?:studio|stage|set design|production design|set construction|set build|set dressing|fabrication|broadcast design|television design|studio reveal|studio makeover|new studio|interior|interior design|filming location|filming studio|scenography|television set|broadcast set|lighting design|decor|location|architecture|materials|floor plan|stage layout|studio layout|design concept|visual style|construction cost|studio budget|television production)\\b|دکور|طراحی صحنه|طراحی تولید|طراحی و ساخت|ساخت دکور|اجرای دکور|ساخت صحنه|استودیو|لوکیشن|نورپردازی|متریال|مصالح|هزینه ساخت|چیدمان صحنه|پلان/i;
+
   const queries = result.searchTerms.slice(0, 8);
   const tavilyQueries = specialistQueries.slice(0, 4);
 
@@ -1344,11 +1343,18 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
           isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
       const evidence = description + ' ' + sourceUrl.hostname + ' ' + sourceUrl.pathname;
-      const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|production design|lighting|furniture)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان/i.test(evidence);
-      // Provider query already contains the exact programme title; keep results with
-      // explicit studio/set evidence visible for human/vision review even if image
-      // metadata omits the title itself.
-      if (!decorContext && !matchesProgrammeTitle(evidence)) continue;
+      let pageEvidence = '';
+      if (!matchesProgrammeTitle(evidence) && inspectedImageSourcePages < 12) {
+        inspectedImageSourcePages += 1;
+        const sourcePage = await scrapeGenericPage(sourceUrl);
+        if (!sourcePage.blocked) pageEvidence = [sourcePage.title, sourcePage.description, sourcePage.text].filter(Boolean).join(' ');
+      }
+      const verifiedEvidence = evidence + ' ' + pageEvidence;
+      const titleMatched = matchesProgrammeTitle(verifiedEvidence);
+      const decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|location|production design|lighting|furniture|set construction|materials|floor plan|stage layout)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان|ساخت دکور|متریال|پلان/i.test(verifiedEvidence);
+      // A targeted provider query is not proof: both the programme identity and
+      // real studio/set context must be visible in image metadata or its source page.
+      if (!titleMatched || !decorContext) continue;
       addCandidate({
         url: imageUrl.href, sourceUrl: sourceUrl.href,
         description: description || 'نامزد تصویر از جست‌وجوی تصویری مستقل',
@@ -1632,12 +1638,12 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         '"' + variant + '" television set stage',
         '"' + variant + '" filming location interior architecture',
         '"' + variant + '" villa castle house kitchen ballroom',
-        '"' + variant + '" production designer set design set supplier',
+        '"' + variant + '" studio construction materials set implementation',
         '"' + variant + '" behind the scenes production design set designer',
         '"' + variant + '" round table room set interior',
         '"' + variant + '" library hall interior filming location',
         '"' + variant + '" site:architecturaldigest.com OR site:rts.org.uk studio set design',
-        '"' + variant + '" site:aputure.com lighting designer television set',
+        '"' + variant + '" site:aputure.com studio set lighting design case study',
         '"' + variant + '" site:housebeautiful.com OR site:goodhomesmagazine.com OR site:graziadaily.co.uk decor set',
         variant + ' television studio set design wide shot' + (year ? ' ' + year : '') + (country ? ' ' + country : ''),
       ]),
@@ -2336,7 +2342,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = '', db?: any
     `"${query}" studio interior set materials colors audience seating capacity`,
     `"${query}" filming locations office workplace homes houses properties interiors`,
     `"${query}" production design interior architecture office real estate filming locations`,
-    `"${query}" behind the scenes production design set designer studio interior`,
+    `"${query}" behind the scenes studio set design construction materials and stage layout`,
     `"${query}" site:rts.org.uk OR site:architecturaldigest.com production design set design`,
     `"${query}" site:aputure.com lighting designer studio set`,
     `"${query}" site:bbc.co.uk OR site:bbc.com filming location castle interior set design`,
@@ -2778,6 +2784,7 @@ export async function POST(request: NextRequest) {
         : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
       manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 320),
+      imdbId: String(requestBody?.imdbId || requestBody?.imdbUrl || rawDecorSearchContext.imdbUrl || requestBody?.url || '').match(/\\btt\\d+\\b/i)?.[0]?.toLowerCase() || '',
       searchTerms: Array.isArray(rawDecorSearchContext.searchTerms)
         ? rawDecorSearchContext.searchTerms.slice(0, 8).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)
         : [],
@@ -2818,24 +2825,28 @@ export async function POST(request: NextRequest) {
       const contextualTerms = [
         decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
         decorSearchContext.network, decorSearchContext.country, decorSearchContext.year,
-        decorSearchContext.description, decorSearchContext.decorDetails,
       ].map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
       const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
-        [decorTitle, contextualTerms, 'television studio set design production design'].filter(Boolean).join(' ');
-      // Two focused queries reduce D1's daily Tavily text quota while retaining
-      // direct production-design and set/studio evidence; broad "making of" searches are excluded.
+        [decorTitle, contextualTerms, 'actual television studio set interior stage layout materials lighting design construction'].filter(Boolean).join(' ');
+      // Search the physical design and implementation of this programme's set, not designer biographies or portfolios.
+      const titleAliases = [...new Set([decorTitle, ...decorSearchContext.titleAliases].map((value) => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 3);
+      const imdbIdentity = decorSearchContext.imdbId ? '"' + decorSearchContext.imdbId + '"' : '';
+      const programmeIdentity = [...titleAliases.map((value) => '"' + value + '"'), imdbIdentity].filter(Boolean).join(' ');
+      const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres].map((value) => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
       const decorQueries = [
-        [`"${decorTitle}"`, '"production designer" OR "set designer" OR "production design" OR "scenic design"', 'studio layout stage architecture floor plan set construction', contextualTerms].filter(Boolean).join(' '),
-        [`"${decorTitle}"`, '"set dressing" OR props OR "lighting design" OR "color palette" OR materials OR furniture OR screens OR "studio set"', 'camera angles stage zones textures', contextualTerms].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"television studio set design"', '"design concept" OR "visual style" OR "stage layout" OR "studio interior"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"studio reveal" OR "behind the scenes" OR "new studio"', '"set construction" OR "studio build" OR "installation" OR "fabrication"', contextualTerms].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"set dressing" OR materials OR textures OR furniture OR "color palette"', '"lighting design" OR "LED wall" OR screens OR acoustics OR "camera layout"'].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"studio design budget" OR "set construction cost" OR "studio build cost" OR "production set budget"', decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
       ];
       const [providerSearch, webDecor, tavilyImageSearch] = await Promise.all([
         db ? searchDecorResearchSources(db, decorQueries).catch((error) => {
           console.warn('[fetch-show-info] decor Tavily text search unavailable', String(error).slice(0, 160));
           return null;
         }) : Promise.resolve(null),
-        fetchDecorImage(decorTitle, '', {
-          ...decorSearchContext, fastMode: true, maxCandidates: 20,
-          searchTerms: [manualQuery], allowSocialSources: true,
+        fetchDecorImage(decorTitle, decorSearchContext.imdbId, {
+          ...decorSearchContext, titleAliases, fastMode: true, maxCandidates: 20,
+          manualSearchQuery: manualQuery, searchTerms: [manualQuery], allowSocialSources: true,
         }).catch(() => null),
         db ? searchDecorImagesWithTavily(db, manualQuery).catch((error) => ({
           items: [], configured: false, cached: false, error: String(error).slice(0, 120),
@@ -2895,8 +2906,8 @@ export async function POST(request: NextRequest) {
       const tavilyPreloaded = (tavilyImageSearch.items || []).map((item: any) => ({
         url: item.url, sourceUrl: item.sourceUrl || item.url, description: item.description || '', provider: item.provider || 'tavily-images',
       }));
-      const filteredTavily = tavilyPreloaded.length ? await fetchDecorImage(decorTitle, '', {
-        ...decorSearchContext, fastMode: true, maxCandidates: 20, skipLegacySearch: true,
+      const filteredTavily = tavilyPreloaded.length ? await fetchDecorImage(decorTitle, decorSearchContext.imdbId, {
+        ...decorSearchContext, titleAliases, fastMode: true, maxCandidates: 20, skipLegacySearch: true,
         allowSocialSources: true, preloadedImageCandidates: tavilyPreloaded,
       }).catch(() => null) : null;
       const mergedImages = [...(webDecor?.images || []), ...(filteredTavily?.images || [])];
