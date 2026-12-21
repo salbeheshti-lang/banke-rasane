@@ -3489,16 +3489,47 @@ export async function POST(request: NextRequest) {
         const exactManualImagePhrase = manualQuery ? '"' + manualQuery.replace(/"/g, '') + '"' : '';
         const imageQuery = ['"' + decorTitle.replace(/"/g, '') + '"', imageKeywordGroup, exactManualImagePhrase].filter(Boolean).join(' ').slice(0, 1000);
         if (imageProvider === 'web') {
-          const webDecor = await fetchDecorImage(decorTitle, imdbId, {
-            ...decorSearchContext, manualSearchQuery: imageQuery, fastMode: true, maxCandidates: 70,
-            searchTerms: [], titleAliases, allowSocialSources: true,
-            exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
-          }).catch(() => null);
-          decor = webDecor?.images?.length ? { ...webDecor.images[0], images: webDecor.images } : null;
+          // The free-web image key combines Bing Images with free Bing/public-web
+          // publisher discovery. The latter covers publicly indexed Facebook,
+          // Instagram and specialist production-design/studio pages.
+          const webContext = {
+            ...decorSearchContext,
+            titleAliases,
+            searchTerms: requestSearchTerms,
+            manualSearchQuery: imageQuery,
+          };
+          const [bingDecor, webResearch] = await Promise.all([
+            fetchDecorImage(decorTitle, imdbId, {
+              ...webContext, fastMode: true, maxCandidates: 50,
+              searchTerms: [], allowSocialSources: true,
+              exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
+            }).catch(() => null),
+            fetchDecorWebResearch(decorTitle, webContext, db).catch(() => null),
+          ]);
+          const exactTitleWebSources = (webResearch?.sources || [])
+            .filter((source: any) => hasExactProgrammeTitle(source, decorTitle))
+            .slice(0, 8);
+          const publisherImages = exactTitleWebSources.length
+            ? await fetchDecorImage(decorTitle, imdbId, {
+                ...webContext, fastMode: true, pageOnly: true, maxCandidates: 20,
+                searchTerms: requestSearchTerms, titleAliases,
+                webResearchSources: exactTitleWebSources, allowSocialSources: true,
+                skipLegacySearch: true,
+              }).catch(() => null)
+            : null;
+          const mergedWebImages = [
+            ...(bingDecor?.images || []),
+            ...(publisherImages?.images || []),
+          ];
+          const uniqueWebImages = [...new Map(mergedWebImages.map((item: any) => [item.url, item])).values()].slice(0, 70);
+          decor = uniqueWebImages.length ? { ...uniqueWebImages[0], images: uniqueWebImages } : null;
           info.decorSearchDiagnostics = {
             provider: 'web', configured: true, cached: false,
-            candidates: webDecor?.images?.length || 0, fallbackUsed: false,
+            candidates: uniqueWebImages.length, fallbackUsed: false,
             bingImages: info.decorBingImageDiagnostics || null,
+            bingWebPages: exactTitleWebSources.length,
+            publisherPageImages: publisherImages?.images?.length || 0,
+            freeWebResearch: webResearch?.diagnostics || null,
             error: info.decorBingImageDiagnostics?.errors?.join(',') || null,
           };
         } else {
