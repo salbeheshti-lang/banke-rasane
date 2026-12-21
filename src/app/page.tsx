@@ -5311,6 +5311,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetching, setFetching] = useState(false);
   const [decorTextLoading, setDecorTextLoading] = useState(false);
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string }>>([]);
+  const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; snippet: string; reason: string }>>([]);
+  const [decorTextStatus, setDecorTextStatus] = useState('');
   const [decorSuggestionTarget, setDecorSuggestionTarget] = useState('decorDescription');
   const decorSuggestionStorageKey = 'bankresaneh:decor-text:' + String(editingShow?.num ?? 'new') + ':' + String(form.name || '').trim().toLocaleLowerCase();
   const decorSuggestionHydratedKey = useRef('');
@@ -6101,6 +6103,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const showName = String(form.name || '').trim();
     if (!showName) { showToast('ابتدا نام برنامه را وارد کنید.'); return; }
     setDecorTextLoading(true);
+    setDecorTextStatus('در حال جست‌وجوی متن دکور در شش گروه منبع و بررسی صفحه‌های ناشر…');
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
         method: 'POST', cache: 'no-store',
@@ -6124,6 +6127,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.error) throw new Error(payload.error || 'دریافت توضیحات دکور ناموفق بود.');
       const sources = Array.isArray(payload.info?.decorTextSuggestions) ? payload.info.decorTextSuggestions : [];
+      const reviewCandidates = Array.isArray(payload.info?.decorResearch?.reviewCandidates) ? payload.info.decorResearch.reviewCandidates : [];
+      setDecorTextReviewCandidates(reviewCandidates.filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 24));
       const textSuggestions = sources.filter((item: any) =>
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
         typeof item?.excerpt === 'string' && item.excerpt.trim()
@@ -6146,9 +6151,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           '، ردشده به‌دلیل ارتباط ناکافی: ' + Number(diagnostics.rejectedIrrelevantCandidates || 0).toLocaleString('fa-IR') +
           '، ترجمه‌نشده: ' + failedTranslationCount.toLocaleString('fa-IR') +
           (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
-      showToast(textStatus + '؛ جست‌وجوی متن و تصویر از هم جدا هستند.');
+      const reviewStatus = reviewCandidates.length ? '؛ ' + reviewCandidates.length.toLocaleString('fa-IR') + ' نتیجه در بخش نیازمند بررسی نگه داشته شد' : '';
+      setDecorTextStatus(textStatus + reviewStatus + '؛ جست‌وجوی متن و تصویر از هم جدا هستند.');
+      showToast(textStatus + reviewStatus);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'دریافت توضیحات دکور ناموفق بود.');
+      const message = error instanceof Error ? error.message : 'دریافت توضیحات دکور ناموفق بود.';
+      setDecorTextStatus(message);
+      showToast(message);
     } finally {
       setDecorTextLoading(false);
     }
@@ -7084,6 +7093,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 <option value="effects" style={{ background: '#123b36', color: '#f0fdf4' }}>جلوه‌های صحنه</option>
               </select>
             </div>
+            {decorTextStatus ? <div role="status" aria-live="polite" className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.28)', color: '#d1fae5' }}>{decorTextStatus}</div> : null}
+            {decorTextReviewCandidates.length > 0 ? <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.25)' }}>
+              <div className="text-xs font-bold" style={{ color: '#fcd34d' }}>نتایج نیازمند بررسی ({decorTextReviewCandidates.length.toLocaleString('fa-IR')})</div>
+              <p className="text-[11px] leading-6" style={{ color: 'rgba(240,253,244,0.75)' }}>این نتایج حذف نشده‌اند؛ اما چون صفحهٔ ناشر هویت برنامه یا شواهد دکور را به‌طور کافی تأیید نکرده، تا بررسی انسانی قابل افزودن به توضیحات نیستند.</p>
+              {decorTextReviewCandidates.map((item, index) => <div key={item.url || item.title + index} className="rounded-lg p-2 space-y-1" style={{ background: 'rgba(0,0,0,0.16)' }}>
+                <div className="text-xs font-bold" style={{ color: '#f0fdf4' }}>{item.title || 'منبع بدون عنوان'}</div>
+                <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.72)' }}>{item.reason}</p>
+                {item.snippet ? <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.65)' }}>{item.snippet}</p> : null}
+                <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>بازکردن صفحهٔ ناشر</a>
+              </div>)}
+            </div> : null}
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
               {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده است و تا زمان ترجمه قابل افزودن نیست.</div> : null}
