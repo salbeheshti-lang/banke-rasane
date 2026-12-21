@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
-import { b2Head, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
+import { b2Head, deleteB2Object, presignB2 } from '@/lib/central-b2';
 import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 
 export const runtime = 'nodejs';
@@ -167,8 +167,11 @@ export async function POST(request: Request) {
     stage = 'verify-b2-head';
     const head = await b2Head(key);
     stage = 'verify-b2-sha256';
-    if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
-        !(await verifyB2ObjectSha256(key, bytes.byteLength, checksum))) {
+    // The PUT request body was already hashed locally and the SHA-256 metadata
+    // was signed into the upload. Verify the persisted object size, MIME and
+    // metadata with the ranged B2 read above; do not download the full object
+    // a second time just to hash it again (this was a major Worker CPU/network cost).
+    if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum) {
       throw new Error('B2_CHECKSUM_MISMATCH');
     }
 
