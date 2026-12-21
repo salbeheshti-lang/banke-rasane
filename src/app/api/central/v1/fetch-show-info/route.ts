@@ -3038,8 +3038,8 @@ export async function POST(request: NextRequest) {
               const programmeTokens = normalizeDecorResearchText(decorTitle).split(' ').filter((token: string) =>
                 token.length > 2 && !['the', 'and', 'for', 'with', 'from', 'show', 'series'].includes(token));
               const matchedProgrammeTokens = programmeTokens.filter((token: string) => evidence.includes(token)).length;
-              const identityMatch = evidence.includes(normalizeDecorResearchText(decorTitle)) ||
-                (programmeTokens.length > 0 && matchedProgrammeTokens >= Math.max(2, Math.ceil(programmeTokens.length * 0.6)));
+              // Only retain free-web text results whose search evidence contains the complete exact programme title.
+              const identityMatch = evidence.includes(normalizeDecorResearchText(decorTitle));
               const decorEvidence = /\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design|furniture|upholstery|sofa|table|chair|props|art department|soundstage|floor plan|studio layout|stage layout|color palette|materials)\b/i.test(title + ' ' + snippet + ' ' + url);
               if (!identityMatch || !decorEvidence) {
                 diagnostics.rejectedIrrelevantCandidates += 1;
@@ -3061,7 +3061,7 @@ export async function POST(request: NextRequest) {
             return [];
           });
           for (const item of fallback) {
-            if (!item.url || results.some(existing => existing.url === item.url)) continue;
+            if (!item.url || !hasExactProgrammeTitle(item, decorTitle) || results.some(existing => existing.url === item.url)) continue;
             results.push({
               title: String(item.title || '').slice(0, 300),
               url: String(item.url),
