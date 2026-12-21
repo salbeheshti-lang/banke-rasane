@@ -7137,7 +7137,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             {decorTextKeywords.length ? <button type="button" onClick={() => setDecorTextKeywords([])} className="text-[11px] underline" style={{ color: '#fcd34d' }}>پاک‌کردن کلیدواژه‌های انتخاب‌شده</button> : null}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => handleDecorTextSearch('web')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'وب رایگان'}</button>
+            <button type="button" onClick={() => handleDecorTextSearch('web')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'وب رایگان · دو صفحه اول'}</button>
           </div>
           <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>جست‌وجوی متن فقط دو صفحهٔ اول وب رایگان را بررسی می‌کند و متن اصلی قابل دریافت هر صفحه را بدون جایگزینی با خلاصه نمایش می‌دهد.</p>
           {(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus) ? <div className="mt-3 space-y-3">
@@ -7645,7 +7645,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     }
     setSearchingDecor(true);
     try {
-      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+      if (!usesCentralApi()) {
+        showToast('برای جست‌وجوی دوصفحه‌ای Bing Images، اتصال سرور مرکزی را فعال کنید.');
+        return;
+      }
+      const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -8296,7 +8300,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: '10px', background: '#fff', color: '#0d2818', border: '1px solid rgba(13,124,74,0.25)', direction: 'ltr', textAlign: 'left', fontSize: '13px', fontFamily: 'inherit' }}
             />
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{searchingDecor ? 'در حال جست‌وجو…' : 'وب'}</button>
+              <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{searchingDecor ? 'در حال جست‌وجو…' : 'Bing Images · دو صفحه اول'}</button>
             </div>
           </div>
         </div>
