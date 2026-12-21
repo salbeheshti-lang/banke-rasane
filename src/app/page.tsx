@@ -6183,7 +6183,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setDecorTextLoading(true);
     setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
-    const providerKeywords = decorTextKeywordsByProvider[provider];
     const exactQuery = buildDecorTextQueryPreview(provider);
     setDecorTextStatus('در حال جست‌وجوی متن دکور فقط از مسیر ' + (provider === 'web' ? 'وب رایگان' : 'پایپ‌لاین Tavily → Serper') + '؛ عبارت دقیق: ' + exactQuery + ' …');
     try {
@@ -6192,18 +6191,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           mode: 'decorTextOnly', showName, isDecor: true, decorTextProvider: provider,
-          decorSearchContext: {
-            textKeywords: providerKeywords,
-            manualTextQuery: decorTextQueryByProvider[provider],
-            category: String(form.category || ''),
-            format: String(form.format || ''),
-            genres: [...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])].join(', '),
-            network: String(form.source || ''),
-            country: String(form.country || ''),
-            year: String(form.releaseYear || ''),
-            description: String(form.descriptionFa || form.summary || '').slice(0, 700),
-            decorDetails: [form.decorSummary, form.decorDescription, form.style, form.layout, form.elements, form.materials, form.effects, form.lighting, form.colors].filter(Boolean).join(' ').slice(0, 800),
-          },
+          decorSearchContext: {},
         }),
         signal: AbortSignal.timeout(90000),
       });
