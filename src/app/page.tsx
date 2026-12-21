@@ -5787,7 +5787,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         });
         if (matchingArchiveCategories.length === 1) {
           updated.category = String(matchingArchiveCategories[0].nameFa || matchingArchiveCategories[0].name || '').trim();
-        } else if (matchingArchiveCategories.length === 0) {
+        } else {
           const categoryEvidence = normalizeCategoryEvidence([
             ...incomingTopics,
             info.format,
@@ -5826,12 +5826,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           const inferred = primaryInferred.length === 1
             ? primaryInferred
             : categoryRules.filter((rule) => rule.pattern.test(categoryEvidence));
-          if (inferred.length === 1) {
+          // When metadata contains several broad labels, prefer the first, most-specific
+          // archive rule instead of leaving the category blank.
+          const selectedInference = inferred[0];
+          if (selectedInference) {
             const matchedGenre = genres.find((genre: any) => {
               if (genre?.legacyOnly || genre?.id === 'decor') return false;
-              if (genre?.id === inferred[0].id) return true;
+              if (genre?.id === selectedInference.id) return true;
               const aliases = [genre?.nameFa, genre?.name, ...(Array.isArray(genre?.aliases) ? genre.aliases : [])];
-              return aliases.some((alias: unknown) => inferred[0].pattern.test(normalizeCategoryEvidence(alias)));
+              return aliases.some((alias: unknown) => selectedInference.pattern.test(normalizeCategoryEvidence(alias)));
             });
             if (matchedGenre) updated.category = String(matchedGenre.nameFa || matchedGenre.name || '').trim();
           }
@@ -5853,8 +5856,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
       }
       if (info.runtime && !updated.runtime) updated.runtime = String(info.runtime).trim();
-      if (info.broadcastStatus && !updated.broadcastStatus) updated.broadcastStatus = String(info.broadcastStatus).trim();
-      if (info.status && !updated.broadcastStatus) updated.broadcastStatus = String(info.status).trim();
+      const rawBroadcastStatus = String(info.broadcastStatus || info.status || '').trim();
+      if (rawBroadcastStatus && !updated.broadcastStatus) {
+        // IMDb/TV catalogue status "Running" means the programme is currently
+        // airing; it is not the literal action "دویدن".
+        updated.broadcastStatus = /^running$/i.test(rawBroadcastStatus) ? 'در حال پخش' : rawBroadcastStatus;
+      }
       // The reference URL identifies the programme; independently researched international sources
       // enrich the remaining fields. Never overwrite user-entered values.
       const researchFacts = (info.research as any)?.facts || {};
