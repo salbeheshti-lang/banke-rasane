@@ -7600,7 +7600,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; searchSection?: string; candidateType?: 'poster' | 'decor' };
-  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, imageKind === 'decor' ? 40 : 20));
+  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, imageKind === 'decor' ? 70 : 20));
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const autoReviewedCandidates = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -7628,7 +7628,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           status: 'pending',
           label: 'نیازمند بررسی',
         }));
-      return [...previous, ...incoming].slice(0, imageKind === 'decor' ? 40 : 20);
+      return [...previous, ...incoming].slice(0, imageKind === 'decor' ? 70 : 20);
     });
   }, [discoveredCandidates, imageKind]);
 
@@ -7644,6 +7644,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       return;
     }
     setSearchingDecor(true);
+    setPendingCandidates([]);
+    setDecorTextSources([]);
+    setSelectedDecorSourceUrls([]);
     try {
       if (!usesCentralApi()) {
         showToast('برای جست‌وجوی دوصفحه‌ای Bing Images، اتصال سرور مرکزی را فعال کنید.');
@@ -7685,7 +7688,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const candidates = Array.isArray(info.decorImages) ? info.decorImages : [];
       const valid = candidates
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
-        .slice(0, 40)
+        .slice(0, 70)
         .map((item: any) => ({
           url: item.url,
           candidateType: item.candidateType === 'poster' ? 'poster' as const : 'decor' as const,
@@ -7709,7 +7712,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       }
       setPendingCandidates((previous) => {
         const known = new Set(previous.map((item) => item.url));
-        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 40);
+        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 70);
       });
       showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر از مسیر ' + (provider === 'web' ? 'وب' : provider === 'serper' ? 'Serper' : 'Tavily') + ' پیدا شد.');
     } catch (error) {
@@ -8266,7 +8269,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         <h4 className="font-bold" style={{ color: '#f0fdf4' }}>
           🖼 {title}
           <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-            ({imageKind === 'program' ? (images.length.toLocaleString('fa-IR') + ' از ۹ تصویر؛ کاور فعلی + حداکثر ۸ تصویر افزوده‌شده') : (images.length.toLocaleString('fa-IR') + ' از ۸ تصویر تأییدشده')} · {pendingCandidates.length.toLocaleString('fa-IR')} از ۴۰ نامزد در صف بررسی)
+            ({imageKind === 'program' ? (images.length.toLocaleString('fa-IR') + ' از ۹ تصویر؛ کاور فعلی + حداکثر ۸ تصویر افزوده‌شده') : (images.length.toLocaleString('fa-IR') + ' از ۸ تصویر تأییدشده')} · {pendingCandidates.length.toLocaleString('fa-IR')} از ۷۰ نامزد در صف بررسی)
           </span>
         </h4>
         {showLogoPicker && images.length > 0 && (
