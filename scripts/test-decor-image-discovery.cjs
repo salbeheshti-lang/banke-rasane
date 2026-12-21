@@ -45,7 +45,7 @@ assert.ok(page.includes('Serper · جست‌وجوی جایگزین وب و تص
 
 assert.ok(route.includes('rssItems.slice(0, 16)') && route.includes('priority?: number'), 'Tavily candidates without title words in snippets are retained for publisher-page verification');
 assert.ok(route.includes('result.sources.length >= 8'), 'decor research can return up to eight verified publisher sources');
-assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('searchDecorResearchSources(db, decorQueries, decorTextProvider)') && route.includes("decorTextProvider === 'web'") && route.includes('serper-decor-web'), 'six-lane text research receives the explicit web, Serper or Tavily selection and does not cross-fallback');
+assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('searchDecorResearchSources(db, decorQueries, decorTextProvider)') && route.includes("decorTextProvider === 'web' ? [freeWebQuery] : paidDecorQueries") && route.includes('selectedTextKeywords') && route.includes('serper-decor-web'), 'free-web text search uses only selected keywords while Serper and Tavily retain their existing query plan');
 assert.ok(route.includes('fetchDecorImage(decorTitle, imdbId') && route.includes('searchDecorImagesWithTavily(db, imageQuery, imageProvider)') && route.includes("provider: 'web'") && route.includes('No cross-provider fallback'), 'manual decor image discovery executes only the selected web, Serper or Tavily route');
 assert.ok(page.includes('mode: \'decorOnly\'') && page.includes('searchDecorImages'), 'the decor image search UI uses the dedicated image-only endpoint');
 assert.ok(page.includes('mode: \'decorTextOnly\'') && page.includes('handleDecorTextSearch') && page.includes("handleDecorTextSearch('web')") && page.includes("handleDecorTextSearch('serper')") && page.includes("handleDecorTextSearch('tavily')") && page.includes('decorTextSuggestions.map'), 'the decor description field exposes independent web, Serper and Tavily text buttons');
@@ -81,8 +81,10 @@ assert.ok(page.includes("field !== 'decorDescription' && field !== 'descriptionF
 const decorTextHandlerStart = page.indexOf('const handleDecorTextSearch = async (provider:');
 const decorTextHandlerEnd = page.indexOf('const handleProgramAnalysis = async () => {', decorTextHandlerStart);
 const decorTextHandler = page.slice(decorTextHandlerStart, decorTextHandlerEnd);
-assert.ok(decorTextHandler.includes('text and image') || decorTextHandler.includes('متن و تصویر از هم جدا هستند'), 'the text-only decor action clearly reports that image discovery is separate');
-assert.doesNotMatch(decorTextHandler, /setDiscoveredDecorCandidates|decorImages/, 'the text-only decor action must not process image results');
+assert.ok(decorTextHandler.includes('textKeywords: decorTextKeywords') && decorTextHandler.includes('decorTextQueryPreview'), 'free-web text search sends the selected keywords and displays the exact query before running');
+assert.ok(page.includes('decorTextKeywordOptions') && page.includes('Set Design') && page.includes('Production Design') && page.includes('Location Design') && page.includes('Interior Design') && page.includes('Art Direction') && page.includes('Behind the Scenes') && page.includes('Set Location') && page.includes('Architecture') && page.includes('کلیدواژهٔ دلخواه'), 'the text search exposes the requested selectable and custom keywords');
+assert.ok(route.includes('out.images = [...pageImages.values()]') && route.includes('pageImages: Array.isArray(page.images)') && route.includes('decorImages: (Array.isArray(item.pageImages)'), 'publisher-page images are extracted and attached to the matching text source');
+assert.ok(page.includes('const pageImages = (Array.isArray(item.decorImages)') && page.includes('setDiscoveredDecorCandidates((current)') && page.includes('هر تصویر جداگانه نیازمند تأیید است'), 'images enter the decor review queue only when the operator adds that text source');
 
 assert.ok(page.includes("autoTranslateDecorField('decorSummary')") && page.includes("autoTranslateDecorField('decorDescription')"), 'the two free-text decor fields auto-translate on blur');
 assert.ok(page.includes('decorSuggestionTarget') && page.includes(').slice(0, 12)'), 'the decor research UI exposes a small vetted shortlist');
