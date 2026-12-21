@@ -2670,7 +2670,8 @@ async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): 
       'Accept': 'text/html,application/xhtml+xml',
       'Accept-Language': 'fa,en;q=0.8',
     },
-  }, 1);
+    signal: AbortSignal.timeout(timeoutMs),
+  }, retries);
   // Non-OK / unreachable / bot-challenge: the source refused server-side access.
   if (!response) return { blocked: true };
   let html = '';
