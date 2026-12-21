@@ -5314,7 +5314,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextKeywords, setDecorTextKeywords] = useState<string[]>([]);
   const [decorTextCustomKeyword, setDecorTextCustomKeyword] = useState('');
   const decorTextQueryPreview = [String(form.name || '').trim() ? '"' + String(form.name || '').trim() + '"' : '', ...decorTextKeywords.map(keyword => '"' + keyword + '"')].filter(Boolean).join(' ');
-  const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
+  const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; translationStatus?: string; relevanceStatus?: 'verified' | 'needs_review'; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; snippet: string; reason: string }>>([]);
   const [decorTextStatus, setDecorTextStatus] = useState('');
   const [decorSuggestionTarget, setDecorSuggestionTarget] = useState('decorDescription');
@@ -7169,6 +7169,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             </div> : null}
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
+              {item.relevanceStatus === 'needs_review' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>پیشنهاد از صفحهٔ خوانده‌شده؛ ارتباط دقیق آن با دکور برنامه را بررسی کن.</div> : null}
               {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' || item.translationStatus === 'untranslated' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده و قابل افزودن است.</div> : null}
               <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
