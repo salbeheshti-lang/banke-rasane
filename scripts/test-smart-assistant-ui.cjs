@@ -34,6 +34,9 @@ assert.ok(decorTextBlock && !decorTextBlock.includes('fetchDecorImage(') && !dec
 assert.ok(decorTextBlock.includes('titleAliases') && decorTextBlock.includes('translationSkipped') &&
   decorTextBlock.includes('sources: translatedSources.slice(0, 12)'),
   'decor text matching accepts programme aliases and returns up to twelve verified Persian translations only');
+const decorQueryStart = fetchShowInfo.indexOf('const decorQueries = [');
+const decorQueryEnd = fetchShowInfo.indexOf('const providerSearch', decorQueryStart);
+const decorQueryCount = fetchShowInfo.slice(decorQueryStart, decorQueryEnd).split('\\n        [').length - 1;
 assert.ok(fetchShowInfo.includes('const decorQueries = [') &&
   fetchShowInfo.includes('site:newscaststudio.com') &&
   fetchShowInfo.includes('site:tvtechnology.com') &&
