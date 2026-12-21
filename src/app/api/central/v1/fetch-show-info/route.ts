@@ -3032,6 +3032,26 @@ export async function POST(request: NextRequest) {
             diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
           }
         }
+        // Bing's HTML result markup changes periodically and may return a valid
+        // response with no parseable b_algo blocks. Recover through the existing
+        // no-key public search adapters instead of returning an empty result set.
+        if (!results.length && db) {
+          const fallback = await searchPublicDecorFallbackSources(db, [query]).catch(error => {
+            diagnostics.errors.push('BING_PUBLIC_FALLBACK_FAILED');
+            console.warn('[fetch-show-info] Bing public fallback unavailable', error instanceof Error ? error.name : 'unknown');
+            return [];
+          });
+          for (const item of fallback) {
+            if (!item.url || results.some(existing => existing.url === item.url)) continue;
+            results.push({
+              title: String(item.title || '').slice(0, 300),
+              url: String(item.url),
+              snippet: String(item.snippet || '').slice(0, 1600),
+              pageNumber: Number(item.lane || 0) + 1,
+            });
+          }
+          if (fallback.length) diagnostics.errors.push('BING_HTML_EMPTY_PUBLIC_WEB_FALLBACK_USED');
+        }
         diagnostics.searchResults = results.length;
         const sources: any[] = [];
         const reviewCandidates: any[] = [];
