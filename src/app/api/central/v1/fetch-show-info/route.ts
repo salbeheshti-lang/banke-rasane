@@ -2668,8 +2668,8 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
  * program link works in the add/edit flow — network sites, news pages, show
  * pages, streaming portals — not just IMDb/Wikipedia.
  */
-async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; text?: string; blocked?: boolean }> {
-  const out: { title?: string; description?: string; image?: string; imageAlt?: string; text?: string; blocked?: boolean } = {};
+async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; images?: Array<{ url: string; alt: string }>; text?: string; blocked?: boolean }> {
+  const out: { title?: string; description?: string; image?: string; imageAlt?: string; images?: Array<{ url: string; alt: string }>; text?: string; blocked?: boolean } = {};
   if (isPrivateOrReservedHost(pageUrl.hostname)) return { blocked: true };
   const response = await fetchRetry(pageUrl.href, {
     headers: {
@@ -2701,6 +2701,39 @@ async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): 
   const rawImage = meta('og:image:secure_url') || meta('og:image') || meta('twitter:image');
   const rawImageAlt = meta('og:image:alt') || meta('twitter:image:alt');
   if (rawImageAlt) out.imageAlt = decode(rawImageAlt).slice(0, 500);
+  // Extract editorial images embedded in the same publisher page. These are
+  // suggestions only; attribution is retained and no image is auto-imported.
+  const pageImages = new Map<string, { url: string; alt: string }>();
+  const addPageImage = (rawValue: unknown, altValue: unknown = '', sizeHint = '') => {
+    const raw = decode(rawValue).replace(/\u0026/g, '&').trim().split(/\s+/)[0];
+    if (!raw || /^data:/i.test(raw)) return;
+    try {
+      const imageUrl = new URL(raw, pageUrl);
+      if (imageUrl.protocol !== 'https:' || imageUrl.username || imageUrl.password || isPrivateOrReservedHost(imageUrl.hostname) || /\.(?:svg|ico)(?:$|[?#])/i.test(imageUrl.href)) return;
+      const alt = decode(altValue).slice(0, 500);
+      const evidence = (alt + ' ' + imageUrl.pathname + ' ' + sizeHint).toLowerCase();
+      if (/\b(?:logo|icon|avatar|sprite|pixel|tracking|favicon|badge|spinner|placeholder)\b/.test(evidence)) return;
+      if (/\b(?:width|height)\s*[:=]\s*(?:[1-9]?[0-9]|1[0-4][0-9])\b/i.test(sizeHint)) return;
+      const key = imageUrl.href.split('#')[0];
+      if (!pageImages.has(key) && pageImages.size < 12) pageImages.set(key, { url: key, alt });
+    } catch { /* ignore malformed page image URLs */ }
+  };
+  if (rawImage) addPageImage(rawImage, rawImageAlt, 'Open Graph image');
+  const getAttribute = (tag: string, name: string) => {
+    const match = tag.match(new RegExp('\\s' + name + '\\s*=\\s*(?:"([^"]*)"|\\'([^\\']*)\\')', 'i'));
+    return match?.[1] || match?.[2] || '';
+  };
+  for (const match of html.matchAll(/<(?:img|source)\b[^>]*>/gi)) {
+    const tag = match[0];
+    const alt = getAttribute(tag, 'alt');
+    const sizeHint = [getAttribute(tag, 'width'), getAttribute(tag, 'height')].join(' ');
+    const rawSrc = getAttribute(tag, 'src') || getAttribute(tag, 'data-src') || getAttribute(tag, 'data-original') || getAttribute(tag, 'data-lazy-src');
+    const rawSrcSet = getAttribute(tag, 'srcset') || getAttribute(tag, 'data-srcset');
+    const srcSetUrl = rawSrcSet.split(',').map(value => value.trim().split(/\s+/)[0]).filter(Boolean)[0] || '';
+    addPageImage(rawSrc || srcSetUrl, alt, sizeHint);
+    if (pageImages.size >= 12) break;
+  }
+  out.images = [...pageImages.values()];
   // Read visible page copy as well as Open Graph metadata. Broadcaster pages
   // often describe the programme/studio in their body while share tags contain
   // only a generic title and image URL.
@@ -2800,6 +2833,9 @@ export async function POST(request: NextRequest) {
     const rawDecorSearchContext = requestBody?.decorSearchContext && typeof requestBody.decorSearchContext === 'object'
       ? requestBody.decorSearchContext : {};
     const decorSearchContext = {
+      textKeywords: Array.isArray(rawDecorSearchContext.textKeywords)
+        ? [...new Set(rawDecorSearchContext.textKeywords.slice(0, 10).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean))]
+        : [],
       format: String(rawDecorSearchContext.format || '').slice(0, 120),
       category: String(rawDecorSearchContext.category || category || '').slice(0, 160),
       genres: String(rawDecorSearchContext.genres || '').slice(0, 240),
@@ -2853,21 +2889,13 @@ export async function POST(request: NextRequest) {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
-      const titleAliases = [...new Set([
-        decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
-      ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
-      const searchTitleAliases = [...new Set([...titleAliases, ...(titleAliases.some(value => /\bcelebrity\s+traitors?\b/i.test(value)) ? ['The Traitors'] : [])])];
-      const programmeIdentity = '(' + searchTitleAliases.map(value => '"' + value + '"').join(' OR ') + ')';
-      const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
-        .map(value => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
-      const decorQueries = [
-        [programmeIdentity, programmeStyle, '"set design" OR "production designer" OR "set decoration" OR "set construction" OR "studio build"', 'site:newscaststudio.com OR "SetStudio" OR site:jackmorton.com OR site:scottfleary.com OR site:setdesign.tv OR "53 Degrees" OR "Eye Catching" OR Scena OR Giordano OR "Creative Set Construction"', decorSearchContext.network, decorSearchContext.country].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"studio reveal" OR "set redesign" OR "behind the scenes" OR "production design" OR "set decorator"', 'site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org', decorSearchContext.year].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"official studio" OR "studio tour" OR "new studio" OR "set design" OR "studio interior"', 'BBC OR ITV OR "Channel 4" OR "Sky News" OR NBC OR ABC OR CBS OR FOX OR CNN OR "France Télévisions" OR ZDF OR ARD OR RAI OR RTVE OR NHK OR SBS OR MBC OR "Al Jazeera"', decorSearchContext.country].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"television set design" OR "studio interior" OR "scenic design" OR "set build" OR "production designer"', 'Fenhagen Design OR Devlin Design Group OR TVS WorkHouse OR Michael Gill Designs OR Andy Broomell OR Margot Ready OR Mary Sader OR Gillian Speers OR Art Departmental', decorSearchContext.year].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"studio layout" OR "lighting design" OR "set materials" OR "audience seating" OR "camera layout" OR "stage design"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"set design" OR "studio tour" OR "production design" OR "stage design" OR "set decoration"', 'site:behance.net OR site:pinterest.com OR site:gettyimages.com OR site:flickr.com OR site:shutterstock.com OR site:alamy.com OR site:commons.wikimedia.org OR site:unsplash.com', decorSearchContext.network].filter(Boolean).join(' '),
-      ];
+      const titleAliases = [decorTitle];
+      const searchTitleAliases = [decorTitle];
+      const programmeIdentity = '"' + decorTitle + '"';
+      const selectedTextKeywords = decorSearchContext.textKeywords.slice(0, 10);
+      // Exact operator intent only: programme name plus selected keywords.
+      // Do not add hidden design terms, genres, networks, years or domain lanes.
+      const decorQueries = [[programmeIdentity, ...selectedTextKeywords.map((keyword: string) => '"' + keyword + '"')].join(' ')];
       const decorTextProvider = requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily' ? requestBody.decorTextProvider : 'web';
       const providerSearchFailure: string[] = [];
       const providerSearch = db ? await searchDecorResearchSources(db, decorQueries, decorTextProvider).catch(error => {
@@ -2891,7 +2919,7 @@ export async function POST(request: NextRequest) {
               const pageUrl = new URL(String(item.url || ''));
               if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { ...item, pageBlocked: true, unsafeUrl: true };
               const page = await scrapeGenericPage(pageUrl, pageTimeoutMs, 0);
-              return { ...item, pageTitle: String(page.title || ''), pageText: [page.description, page.text].filter(Boolean).join(' ').slice(0, 6500), pageBlocked: !!page.blocked || ![page.title, page.description, page.text].some(value => String(value || '').trim()) };
+              return { ...item, pageTitle: String(page.title || ''), pageText: [page.description, page.text].filter(Boolean).join(' ').slice(0, 6500), pageImages: Array.isArray(page.images) ? page.images.slice(0, 12) : [], pageBlocked: !!page.blocked || ![page.title, page.description, page.text].some(value => String(value || '').trim()) };
             } catch { return { ...item, pageBlocked: true }; }
           }));
           output.push(...batch);
@@ -2936,6 +2964,7 @@ export async function POST(request: NextRequest) {
         ...inspectedPaid.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
         title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
         snippet: String(item.pageText || item.snippet || '').slice(0, 4500),
+        decorImages: (Array.isArray(item.pageImages) ? item.pageImages : []).slice(0, 8).map((image: any) => ({ url: image.url, sourceUrl: item.url, description: [item.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200), licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است' })),
         reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ برای جلوگیری از بازکردن نشانی داخلی، پیوند آن نمایش داده نمی‌شود.'
           : item.pageBlocked ? 'صفحهٔ ناشر قابل دریافت نبود؛ نتیجه برای بررسی دستی نگه داشته شد.'
           : 'عنوان برنامه یا شواهد مشخص طراحی دکور در صفحهٔ کامل به‌اندازهٔ کافی تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
@@ -3054,6 +3083,7 @@ export async function POST(request: NextRequest) {
         translatedSources.push({
           title, url: item.url, excerpt, originalExcerpt: String(item.pageText || item.snippet || '').slice(0, 1800),
           translationStatus: isPersianTranslation ? 'translated' : 'untranslated',
+          decorImages: (Array.isArray(item.pageImages) ? item.pageImages : []).slice(0, 8).map((image: any) => ({ url: image.url, sourceUrl: item.url, description: [item.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200), licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است' })),
           sourceType: provider === 'serper' ? 'serper-decor-web' : provider === 'tavily' ? 'tavily-decor-text' : 'free-web-' + provider,
           seasonLabel: '',
         });
@@ -3078,7 +3108,8 @@ export async function POST(request: NextRequest) {
           fallbackTriggeredForLanes: missingLaneIndexes.length,
           searxngFallbackTriggeredForLanes,
           queries: decorQueries,
-          sourceGroups: ['شرکت‌های طراحی و ساخت دکور', 'رسانه‌های تخصصی صنعت تلویزیون', 'وب‌سایت رسمی شبکه‌ها', 'طراحان و استودیوهای طراحی', 'جست‌وجوی عمومی وب', 'بانک‌های تصویر و نمونه‌کار (متادیتا/کپشن)'],
+          selectedKeywords: selectedTextKeywords,
+          sourceGroups: ['جست‌وجوی وب بر اساس نام برنامه و کلیدواژه‌های انتخاب‌شده'],
           translationEngine: translationResult.engine, translationWarnings: translationResult.warnings,
           cached: !!providerSearch?.cached, imageCandidates: 0,
         },
