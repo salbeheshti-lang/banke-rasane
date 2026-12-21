@@ -7163,7 +7163,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             {decorTextStatus ? <div role="status" aria-live="polite" className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.28)', color: '#d1fae5' }}>{decorTextStatus}</div> : null}
             {decorTextReviewCandidates.length > 0 ? <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.25)', maxHeight: 460, overflowY: 'auto' }}>
               <div className="text-xs font-bold" style={{ color: '#fcd34d' }}>نتایج نیازمند بررسی ({decorTextReviewCandidates.length.toLocaleString('fa-IR')})</div>
-              <p className="text-[11px] leading-6" style={{ color: 'rgba(240,253,244,0.75)' }}>این نتایج با حذف‌نشدن در فهرست بررسی باقی مانده‌اند. متن اصلی آن‌ها را بخوان و در صورت ارتباط، حتی اگر انگلیسی است، به فیلد انتخاب‌شده اضافه کن.</p>
+              <p className="text-[11px] leading-6" style={{ color: 'rgba(240,253,244,0.75)' }}>این صفحه‌ها از جست‌وجو پیدا شده‌اند، اما متن کاملشان از سرور قابل دریافت یا استخراج نبود. خلاصهٔ کوتاه موتور جست‌وجو متن کامل مقاله نیست؛ برای خواندن متن کامل، پیوند ناشر را باز کن.</p>
               {decorTextReviewCandidates.map((item, index) => <div key={item.url || item.title + index} className="rounded-lg p-2 space-y-1" style={{ background: 'rgba(0,0,0,0.16)' }}>
                 <div className="text-xs font-bold" style={{ color: '#f0fdf4' }}>{item.title || 'منبع بدون عنوان'}</div>
                 <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.72)' }}>{item.reason}</p>
