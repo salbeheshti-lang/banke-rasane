@@ -100,14 +100,6 @@ function isTavilyFallbackWorthy(code: string): boolean {
   return status === 402 || status >= 500;
 }
 
-function isTavilyImageFallbackWorthy(code: string): boolean {
-  if (code === 'TAVILY_DAILY_LIMIT' || code === 'TAVILY_NOT_CONFIGURED' || code === 'TAVILY_TIMEOUT' || code === 'TAVILY_REQUEST_FAILED') return true;
-  const match = code.match(/TAVILY_IMAGE_HTTP_(\d{3})/);
-  if (!match) return false;
-  const status = Number(match[1]);
-  return status === 402 || status === 429 || status >= 500;
-}
-
 async function callSerper(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
   const response = await fetch('https://google.serper.dev/search', {
     method: 'POST',
@@ -335,14 +327,14 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
   });
 }
 
-/** Dedicated image-search key and cache/quota namespace; never consumes the text-research key. */
+/** Dedicated image-search keys and quota namespaces; never consumes the text-research key. */
 /** Independent decor image provider. A selected provider never falls through to another provider. */
 export async function searchDecorImagesWithTavily(
   db: ResearchDatabase | undefined,
   query: string,
   selectedProvider: 'serper' | 'tavily' = 'tavily',
 ): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string; provider?: string; fallbackUsed?: boolean }> {
-  const clean = String(query || '').replace(/\\s+/g, ' ').trim().slice(0, 420);
+  const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
   if (!clean) return { items: [], configured: false, cached: false };
   if (db) await ensureResearchTables(db);
   const env = getResearchEnv();
@@ -390,8 +382,8 @@ export async function searchDecorImagesWithTavily(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const code = isTavily
-      ? message.match(/TAVILY_IMAGE_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_IMAGE_TIMEOUT' : 'TAVILY_IMAGE_REQUEST_FAILED')
-      : message.match(/SERPER_IMAGE_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGE_TIMEOUT' : 'SERPER_IMAGE_REQUEST_FAILED');
+      ? message.match(/TAVILY_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_IMAGE_TIMEOUT' : 'TAVILY_IMAGE_REQUEST_FAILED')
+      : message.match(/SERPER_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGE_TIMEOUT' : 'SERPER_IMAGE_REQUEST_FAILED');
     console.warn('[decor-images] selected provider unavailable', selectedProvider, code);
     return { items: [], configured: true, cached: false, error: code, provider: selectedProvider + '-images', fallbackUsed: false };
   }
@@ -592,7 +584,7 @@ export async function searchDecorResearchSources(
   selectedProvider: 'web' | 'serper' | 'tavily' = 'web',
 ): Promise<ResearchSearchResult> {
   // The six lanes are preserved, but the selected provider is the only one called.
-  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\\s+/g, ' ').trim().slice(0, 420)).filter(Boolean))].slice(0, 6);
+  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean))].slice(0, 6);
   const cleanGeneral = queries.join(' || ');
   if (!cleanGeneral) {
     return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
@@ -638,7 +630,7 @@ export async function searchDecorResearchSources(
         if (outcome.status === 'rejected') {
           const error = outcome.reason;
           const message = error instanceof Error ? error.message : String(error);
-          providerErrors.push(message.match(/SERPER_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
+          providerErrors.push(message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
           continue;
         }
         for (const item of outcome.value.slice(0, 4)) {
@@ -662,7 +654,7 @@ export async function searchDecorResearchSources(
         if (outcome.status === 'rejected') {
           const error = outcome.reason;
           const message = error instanceof Error ? error.message : String(error);
-          providerErrors.push(message.match(/TAVILY_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
+          providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
           continue;
         }
         for (const item of outcome.value.slice(0, 4)) {
