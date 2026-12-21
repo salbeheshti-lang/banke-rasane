@@ -2999,17 +2999,17 @@ export async function POST(request: NextRequest) {
           const batch = await Promise.all(results.slice(offset, offset + 5).map(async item => {
             try {
               const pageUrl = new URL(item.url);
-              if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { item, blocked: true };
+              if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { item, status: 'blocked' as const };
               const page = await scrapeGenericPage(pageUrl, 14000, 1);
-              if (page.blocked) return { item, blocked: true };
+              if (page.blocked) return { item, status: 'blocked' as const };
               const text = String(page.text || '').trim();
-              if (text.length < 240) return { item, insufficient: true, page };
-              return { item, page };
-            } catch { return { item, blocked: true }; }
+              if (text.length < 240) return { item, status: 'insufficient' as const, page };
+              return { item, status: 'ok' as const, page };
+            } catch { return { item, status: 'blocked' as const }; }
           }));
           for (const result of batch) {
             diagnostics.publisherPagesRead += 1;
-            if (result.blocked) {
+            if (result.status === 'blocked') {
               diagnostics.blockedPages += 1;
               reviewCandidates.push({
                 title: result.item.title, url: result.item.url, snippet: result.item.snippet,
@@ -3018,7 +3018,7 @@ export async function POST(request: NextRequest) {
               });
               continue;
             }
-            if (result.insufficient) {
+            if (result.status === 'insufficient') {
               diagnostics.insufficientPages += 1;
               reviewCandidates.push({
                 title: String(result.page?.title || result.item.title), url: result.item.url,
@@ -3028,7 +3028,7 @@ export async function POST(request: NextRequest) {
               });
               continue;
             }
-            const page = result.page!;
+            const page = result.page;
             const fullText = String(page.text || '');
             diagnostics.fullTextPages += 1;
             sources.push({
