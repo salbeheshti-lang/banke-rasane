@@ -501,7 +501,7 @@ async function callGoogleNewsDecorRss(query: string, lane: number): Promise<Rese
   });
 }
 
-/** Free/no-key web discovery used only after paid candidates fail page-level relevance checks. */
+/** Free/no-key web discovery used when paid decor search is disabled or validated paid results are missing. */
 export async function searchPublicDecorFallbackSources(db: ResearchDatabase, queries: string[]): Promise<ResearchSearchItem[]> {
   const cleanQueries = queries.map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
   if (!cleanQueries.length) return [];
