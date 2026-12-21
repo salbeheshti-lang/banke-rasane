@@ -7117,7 +7117,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <div className="flex flex-wrap gap-2">
               {decorTextKeywordOptions.map((keyword) => {
                 const selected = decorTextKeywords.includes(keyword);
-                return <button key={keyword} type="button" aria-pressed={selected} onClick={() => setDecorTextKeywords((current) => selected ? current.filter((item) => item !== keyword) : [...current, keyword].slice(0, 10)} className="rounded-full px-3 py-1.5 text-xs font-semibold" style={{ background: selected ? 'rgba(16,185,129,0.28)' : 'rgba(255,255,255,0.07)', border: '1px solid ' + (selected ? 'rgba(16,185,129,0.7)' : 'rgba(255,255,255,0.18)'), color: selected ? '#a7f3d0' : '#e5e7eb' }}>{keyword}</button>;
+                return <button key={keyword} type="button" aria-pressed={selected} onClick={() => setDecorTextKeywords((current) => selected ? current.filter((item) => item !== keyword) : [...current, keyword].slice(0, 10))} className="rounded-full px-3 py-1.5 text-xs font-semibold" style={{ background: selected ? 'rgba(16,185,129,0.28)' : 'rgba(255,255,255,0.07)', border: '1px solid ' + (selected ? 'rgba(16,185,129,0.7)' : 'rgba(255,255,255,0.18)'), color: selected ? '#a7f3d0' : '#e5e7eb' }}>{keyword}</button>;
               })}
             </div>
             <div className="flex flex-wrap gap-2">
