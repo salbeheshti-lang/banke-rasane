@@ -329,7 +329,7 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
     let sourceUrl = '';
     try {
       const publisherUrl = new URL(rawSourceUrl);
-      if (publisherUrl.protocol === 'https:' && publisherUrl.href !== url && !/\\.(?:jpe?g|png|webp|gif|avif)(?:$|\\?)/i.test(publisherUrl.pathname)) sourceUrl = publisherUrl.href;
+      if (publisherUrl.protocol === 'https:' && publisherUrl.href !== url && !/\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(publisherUrl.pathname)) sourceUrl = publisherUrl.href;
     } catch { /* missing/invalid publisher URL: retain image metadata only */ }
     return [{ url, sourceUrl, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'tavily-images' }];
   });
