@@ -24,7 +24,7 @@ assert.ok(decorProvider.includes('items: items.slice(0, 12)') && decorProvider.i
 assert.ok(decorProvider.includes('export async function searchPublicDecorFallbackSources') && decorProvider.includes('https://www.bing.com/search?format=rss') && decorProvider.includes('https://html.duckduckgo.com/html/') && decorProvider.includes('https://news.google.com/rss/search'), 'the no-key fallback uses free Bing RSS, DuckDuckGo HTML and Google News RSS before public SearXNG instances');
 assert.ok(decorProvider.includes('provider: \'tavily-images\'') && decorProvider.includes('sourceUrl: sourceUrl.toLowerCase().startsWith(\'https://\') ? sourceUrl : \'\''), 'Tavily image candidates keep their correct provider label and never substitute the image URL for a publisher page');
 assert.ok(decorProvider.includes('status === 429') && decorProvider.includes('TAVILY_IMAGE_HTTP_'), 'Tavily image rate limits are classified for Serper fallback');
-assert.ok(decorProvider.includes('outcome.value.slice(0, 1)') && (decorProvider.match(/outcome.value.slice\(0, 1\)/g) || []).length === 2, 'Serper and Tavily each contribute one candidate per lane so all six source groups remain represented');
+assert.ok(decorProvider.includes('outcome.value.slice(0, 4)') && (decorProvider.match(/outcome.value.slice\(0, 4\)/g) || []).length === 2, 'Serper and Tavily retain up to four candidates per lane instead of discarding all but the first');
 
 const generalSearchBlock = decorProvider.slice(
   decorProvider.indexOf('export async function searchResearchSources('),
@@ -34,7 +34,7 @@ assert.ok(decorProvider.includes("https://google.serper.dev/search") && decorPro
 assert.ok(generalSearchBlock.includes("readKey(env, ['SERPER_API_KEY'])"), 'Serper fallback must read the SERPER_API_KEY secret');
 assert.ok(generalSearchBlock.includes('await callTavily(tavilyKey, cleanQuery)') && generalSearchBlock.includes('await callSerper(serperKey, cleanQuery)'), 'Tavily and Serper fallback requests must be sequential, not parallel');
 assert.ok(generalSearchBlock.includes('isTavilyFallbackWorthy(code)'), 'Serper fallback must be gated by retryable Tavily failure classification');
-assert.ok(decorProvider.includes('status === 402 || status >= 500'), 'quota exhaustion and provider 5xx errors may use fallback');
+assert.ok(decorProvider.includes('status === 402 || status === 429 || status >= 500'), 'quota exhaustion, rate limits and provider 5xx errors may use fallback');
 assert.ok(decorProvider.includes('status === 402 || status === 429 || status >= 500') && !decorProvider.includes('status === 401'), '429 rate limits, quota exhaustion and provider 5xx errors may use fallback while auth failures remain distinct');
 assert.ok(decorProvider.includes("https://google.serper.dev/images") && decorImageProviderBlock.includes('await callSerperImages(serperKey, clean)'), 'decor image fallback must use Serper Images after Tavily Images');
 assert.ok(decorProvider.includes("provider IN ('tavily', 'tavily_decor', 'tavily_decor_images', 'serper', 'serper_images', 'serper_decor')"), 'usage snapshot must query Serper web and image counters separately');
@@ -48,6 +48,7 @@ assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('sea
 assert.ok(route.includes('fetchDecorImage(decorTitle, imdbId') && route.includes('searchDecorImagesWithTavily(db, imageQuery)') && route.includes("provider: 'web-bing-specialist-sources'"), 'manual decor image discovery combines the web/Bing route with Tavily Images');
 assert.ok(page.includes('mode: \'decorOnly\'') && page.includes('searchDecorImages'), 'the decor image search UI uses the dedicated image-only endpoint');
 assert.ok(page.includes('mode: \'decorTextOnly\'') && page.includes('handleDecorTextSearch') && page.includes('decorTextSuggestions.map'), 'the decor description field has a separate Tavily button with translated text suggestions');
+assert.ok(page.includes('decorTextReviewCandidates') && page.includes('نتایج نیازمند بررسی') && page.includes('decorTextStatus'), 'uncertain decor results and persistent status remain visible until the user moves on');
 assert.ok(!page.slice(page.indexOf('const handleDecorTextSearch = async () => {'), page.indexOf('const handleProgramAnalysis = async () => {')).includes('imdbUrl: String(form.imdb || \'\')') && page.includes('جست‌وجوی شش‌گانه وب + Tavily'), 'manual decor text search does not send an IMDb ID and exposes the six-lane web plus Tavily flow');
 assert.ok(route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'public Instagram/Facebook pages may be inspected as decor sources');
 assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !(searchContext.allowSocialSources === true && isPublicSocialPage)'), 'only public Instagram/Facebook pages are exempted from the low-trust source filter in image discovery');
