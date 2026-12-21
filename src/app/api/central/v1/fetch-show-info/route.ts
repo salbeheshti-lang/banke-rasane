@@ -921,7 +921,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       title: String(candidate.title || 'منبع بدون عنوان').slice(0, 260),
       url: safeUrl,
       domain,
-      snippet: String(candidate.snippet || '').slice(0, 1000),
+      snippet: String(candidate.snippet || '').slice(0, 320),
       reason: reason.slice(0, 300),
       status: safeUrl ? status : 'unsafe',
     });
@@ -1234,7 +1234,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
       const description = decodeHtml(
         html.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']*)["']/i)?.[1] ||
         html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["'](?:description|og:description)["']/i)?.[1] || '',
-      ).slice(0, 1000);
+      ).slice(0, 320);
       const visible = decodeHtml(html
         .replace(/<!--[\s\S]*?-->/g, ' ')
         .replace(/<(script|style|noscript|svg|iframe)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
