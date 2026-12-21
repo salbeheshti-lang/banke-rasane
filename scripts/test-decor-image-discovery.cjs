@@ -48,9 +48,9 @@ assert.ok(route.includes('result.sources.length >= 8'), 'decor research can retu
 assert.ok(route.includes("if (mode === 'decorTextOnly')") && route.includes('searchDecorResearchSources(db, decorQueries, decorTextProvider)') && route.includes("decorTextProvider === 'web' ? [freeWebQuery] : paidDecorQueries") && route.includes('selectedTextKeywords') && route.includes('serper-decor-web'), 'free-web text search uses only selected keywords while Serper and Tavily retain their existing query plan');
 assert.ok(route.includes('fetchDecorImage(decorTitle, imdbId') && route.includes('searchDecorImagesWithTavily(db, imageQuery, imageProvider)') && route.includes("provider: 'web'") && route.includes('No cross-provider fallback'), 'manual decor image discovery executes only the selected web, Serper or Tavily route');
 assert.ok(page.includes('mode: \'decorOnly\'') && page.includes('searchDecorImages'), 'the decor image search UI uses the dedicated image-only endpoint');
-assert.ok(page.includes('mode: \'decorTextOnly\'') && page.includes('handleDecorTextSearch') && page.includes("handleDecorTextSearch('web')") && page.includes("handleDecorTextSearch('serper')") && page.includes("handleDecorTextSearch('tavily')") && page.includes('decorTextSuggestions.map'), 'the decor description field exposes independent web, Serper and Tavily text buttons');
+assert.ok(page.includes('mode: \'decorTextOnly\'') && page.includes('handleDecorTextSearch') && page.includes("handleDecorTextSearch('web')") && !page.includes("handleDecorTextSearch('serper')") && !page.includes("handleDecorTextSearch('tavily')") && page.includes('decorTextSuggestions.map'), 'the decor text UI exposes only the free-web two-page search');
 assert.ok(page.includes('decorTextReviewCandidates') && page.includes('نتایج نیازمند بررسی') && page.includes('decorTextStatus'), 'uncertain decor results and persistent status remain visible until the user moves on');
-assert.ok(!page.slice(page.indexOf('const handleDecorTextSearch = async (provider:'), page.indexOf('const handleProgramAnalysis = async () => {')).includes('imdbUrl: String(form.imdb || \'\')') && page.includes('وب رایگان') && page.includes('Serper') && page.includes('Tavily'), 'manual decor text search does not send an IMDb ID and exposes independent provider buttons');
+assert.ok(!page.slice(page.indexOf('const handleDecorTextSearch = async (provider:'), page.indexOf('const handleProgramAnalysis = async () => {')).includes('imdbUrl: String(form.imdb || \'\')') && page.includes('وب رایگان') && !page.includes("handleDecorTextSearch('serper')") && !page.includes("handleDecorTextSearch('tavily')"), 'manual decor text search uses the programme title and selected keywords without paid-provider controls');
 assert.ok(route.includes('allowSocialSources: true') && route.includes('isPublicSocialPage'), 'public Instagram/Facebook pages may be inspected as decor sources');
 assert.ok(route.includes('isLowTrustDecorSourceHost(pageUrl.hostname) && !(searchContext.allowSocialSources === true && isPublicSocialPage)'), 'only public Instagram/Facebook pages are exempted from the low-trust source filter in image discovery');
 assert.match(page, /defaultDecorTerms = \['television studio'/, 'decor image queries must use English set-design terms without the forced Persian word');
@@ -95,7 +95,7 @@ assert.ok(page.includes('categoryRules') && route.includes('applyProgramStructur
 
 assert.ok(page.includes("disabled={!String(item.excerpt || '').trim()}") && page.includes('افزودن متن اصلی به فیلد'), 'untranslated English source excerpts must remain addable');
 assert.ok(page.includes('(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus)') && page.includes('افزودن متن اصلی به فیلد'), 'review-only results must render even when no accepted translated result exists');
-assert.ok(page.includes("searchDecorImages('web')") && page.includes("searchDecorImages('serper')") && page.includes("searchDecorImages('tavily')"), 'decor image UI exposes three independent provider buttons');
+assert.ok(page.includes("searchDecorImages('web')") && !page.includes("searchDecorImages('serper')") && !page.includes("searchDecorImages('tavily')"), 'decor image UI exposes only the Bing Images free-web route');
 assert.ok(route.includes("requestBody?.decorImageProvider === 'serper'") && route.includes("requestBody?.decorImageProvider === 'tavily'"), 'the API routes the image request according to the clicked provider only');
 
 assert.ok(route.includes('const translationCandidate = translated || originalText') && route.includes('isPersianTranslation ? translatedRestored : stripCjkText(originalText).trim()'), 'an empty or failed translation must fall back to the exact original publisher text');
@@ -180,7 +180,7 @@ assert.ok(route.includes('site:architecturaldigest.com OR site:rts.org.uk'), 'de
 assert.ok(route.includes('curatedDecorPages') && route.includes('a74089504/the-traitors-home-decor-castle-inspired-details') && route.includes('the-traitors-ardross-castle'), 'Celebrity Traitors research must inspect curated House Beautiful inspiration and Architectural Digest production-design references');
 assert.ok(route.includes('site:aputure.com studio set lighting design case study'), 'decor research must query specialist lighting design case studies, not designer biographies');
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
-assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');
+assert.ok(route.includes('cleanArticleMarkup') && route.includes('jsonLdBody') && route.includes('articleBody') && route.includes('extractionStatus'), 'publisher text extraction prefers article/main/JSON-LD content and strips page chrome');
 assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page evidence must upgrade an earlier search-result snippet for the same URL');
 assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
@@ -265,10 +265,10 @@ assert.doesNotMatch(analysis, /sourceInfo|researchSources|referenceSources|docum
 assert.doesNotMatch(analysis, /source\.topic === 'format'|episodeSample|operationalCapacity|descriptionFa/, 'programme format, episode structure, content description and capacity must not be analyzed');
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
-assert.match(page, /const searchDecorImages = async \(provider: 'web' \| 'serper' \| 'tavily' = 'web'\) =>/, 'decor discovery must start only from an explicit provider control');
+assert.match(page, /const searchDecorImages = async \(provider: 'web' \| 'serper' \| 'tavily' = 'web'\) =>/, 'the decor image search handler retains a stable provider contract while the UI exposes the free route only');
 assert.match(page, /imdbUrl=\{form\.imdb \|\| ''\}/, 'manual decor search must also use the programme IMDb identity when available');
 assert.match(page, /mode: 'decorOnly'/, 'manual decor search must use the dedicated decor-only API mode');
-assert.ok(page.includes("onClick={() => searchDecorImages('web')}") && page.includes("onClick={() => searchDecorImages('serper')}") && page.includes("onClick={() => searchDecorImages('tavily')}"), 'each decor image button must trigger only its own provider route');
+assert.ok(page.includes("onClick={() => searchDecorImages('web')}") && !page.includes("onClick={() => searchDecorImages('serper')}") && !page.includes("onClick={() => searchDecorImages('tavily')}"), 'the decor gallery search button triggers only the free Bing Images route');
 assert.match(page, /useState\(\(\) => imageKind === 'decor' \? \[showName, \.\.\.defaultDecorTerms\]/, 'the search field must be prefilled from the programme name and default English set-design terms');
 assert.match(page, /setDiscoveredDecorCandidates\(\{ scope:/, 'discovered decor candidates are always stored in a programme-scoped review queue');
 assert.match(page, /if \(validDecorCandidates\.length && !imageFailure\)/, 'candidate warnings remain separate from unrelated programme-artwork import failures');
@@ -362,6 +362,14 @@ assert.ok(route.includes("const isPersianTranslation =") && route.includes("tran
 assert.ok(route.includes('stripCjkText(restoredRaw)') && !route.includes("if (!restored || containsCjkText(restored))"), 'CJK cleanup must never discard the complete English publisher excerpt');
 assert.ok(page.includes("} else {") && page.includes("const selectedInference = inferred[0]"), 'automatic category inference must still choose a best-fit archive category when several source genres match');
 assert.ok(page.includes("/^running$/i.test(rawBroadcastStatus) ? 'در حال پخش' : rawBroadcastStatus"), 'standalone Running catalogue status must be stored as در حال پخش');
+
+assert.ok(route.includes("provider: 'bing-web-free'") && route.includes("pagesRequested: 2") && route.includes("first=11") && route.includes("&count=10&first="), 'free decor text search fetches exactly the first two Bing Web result pages');
+assert.ok(route.includes('excerpt: fullText') && route.includes('originalExcerpt: fullText') && route.includes('translationStatus: \\'untranslated\\''), 'free-web text results preserve the full original-language article body without translation gating');
+assert.ok(route.includes("source: 'article'") && route.includes("source: 'main'") && route.includes("source: 'jsonld_articleBody'") && route.includes("slice(0, 80000)"), 'full publisher article text is extracted from article/main/JSON-LD containers with an explicit size ceiling');
+assert.ok(route.includes('exactBingImagesOnly: true') && route.includes('skipLegacySearch: true') && route.includes('first=' + ' + first'), 'free decor image search isolates Bing Images and requests both result pages');
+assert.ok(route.includes('[[1, 1], [2, 36]]') && route.includes('pagesRequested: 2') && route.includes('bingImages:'), 'Bing Images page one and page two are both requested and diagnostics are returned');
+assert.ok(page.includes('slice(0, 40)') && page.includes("imageKind === 'decor' ? 40 : 20"), 'up to 40 Bing image candidates can be reviewed while the saved decor gallery remains separately capped');
+
 console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
 
 assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
