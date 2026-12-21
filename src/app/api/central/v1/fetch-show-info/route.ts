@@ -3156,37 +3156,6 @@ export async function POST(request: NextRequest) {
           });
           diagnostics.rawSearchResults += 1;
         };
-        for (let queryIndex = 0; queryIndex < 0; queryIndex += 1) {
-          const laneQuery = freeWebQueries[queryIndex];
-          for (const pageNumber of [1, 2]) {
-            const first = pageNumber === 1 ? 1 : 11;
-            try {
-              const endpoint = 'https://www.bing.com/search?q=' + encodeURIComponent(laneQuery) + '&count=10&first=' + first;
-              const response = await fetchRetry(endpoint, {
-                headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
-                signal: AbortSignal.timeout(10000),
-              }, 1);
-              if (!response) { diagnostics.errors.push('BING_WEB_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_UNAVAILABLE'); continue; }
-              diagnostics.pagesFetched += 1;
-              const html = (await response.text()).slice(0, 2500000);
-              const anchors = [...html.matchAll(/<h2\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
-              diagnostics.bingHtmlAnchors += anchors.length;
-              for (const anchor of anchors) {
-                const href = anchor[1].match(/\bhref=[\\"']([^\\"']+)[\\"']/i)?.[1] || '';
-                const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-                const after = html.slice((anchor.index || 0) + anchor[0].length, (anchor.index || 0) + anchor[0].length + 2600);
-                const snippetMarkup = after.match(/<(?:p|div)\b[^>]*class=[\\"'][^\\"']*(?:b_caption|b_snippet|b_lineclamp|snippet)[^\\"']*[\\"'][^>]*>([\s\S]*?)<\/(?:p|div)>/i)?.[1]
-                  || after.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '';
-                const snippet = decodeHtml(snippetMarkup.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-                addSearchResult({ title, url: decodeHtml(href), snippet, pageNumber, engine: 'bing' });
-              }
-              if (!anchors.length) diagnostics.errors.push('BING_WEB_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_NO_RESULT_HEADINGS');
-            } catch (error) {
-              diagnostics.errors.push('BING_WEB_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
-            }
-          }
-        }
-
         // Google All is a second independent public web index. It receives
         // both the unchanged exact phrase and a separate specialist-domain query.
         try {
@@ -3222,33 +3191,6 @@ export async function POST(request: NextRequest) {
         // candidates, recover through independent public indexes. Social queries
         // explicitly target public/indexed Instagram and Facebook pages.
         const fallbackQueries = [baseDecorQuery];
-        if (false && results.length < 6 && db) {
-          const fallback = await searchPublicDecorFallbackSources(db, fallbackQueries).catch(error => {
-            diagnostics.errors.push('BING_PUBLIC_FALLBACK_FAILED');
-            console.warn('[fetch-show-info] Bing public fallback unavailable', error instanceof Error ? error.name : 'unknown');
-            return [];
-          });
-          diagnostics.publicFallbackResults = fallback.length;
-          for (const item of fallback) addSearchResult({
-            title: item.title, url: item.url, snippet: item.snippet,
-            pageNumber: 2 + Number(item.lane || 0),
-          });
-          if (fallback.length) diagnostics.errors.push('BING_PUBLIC_WEB_FALLBACK_USED');
-        }
-        if (false && results.length < 3 && db) {
-          const searx = await searchSearxngDecorFallbackSources(db, fallbackQueries).catch(error => {
-            diagnostics.errors.push('SEARXNG_PUBLIC_FALLBACK_FAILED');
-            console.warn('[fetch-show-info] SearXNG free-web fallback unavailable', error instanceof Error ? error.name : 'unknown');
-            return [];
-          });
-          diagnostics.searxngFallbackResults = searx.length;
-          for (const item of searx) addSearchResult({
-            title: item.title, url: item.url, snippet: item.snippet,
-            pageNumber: 5 + Number(item.lane || 0),
-          });
-          if (searx.length) diagnostics.errors.push('SEARXNG_PUBLIC_WEB_FALLBACK_USED');
-        }
-
         diagnostics.searchResults = results.length;
         const sources: any[] = [];
         const reviewCandidates: any[] = [];
