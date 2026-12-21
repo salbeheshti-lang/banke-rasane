@@ -1403,7 +1403,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     ? [queryVariants[0], manualSearchQuery].filter(Boolean).join(' ')
     : manualSearchQuery;
   const effectiveManualSearchQuery = posterMode
-    ? (titleScopedManualQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 320)
+    ? (titleScopedManualQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 1000)
     : (titleScopedManualQuery || [queryVariants[0], searchContext.format, searchContext.category, searchHints[0], 'television studio set design'].filter(Boolean).join(' ')).slice(0, 1000);
   const automaticSearchQuery = effectiveManualSearchQuery || cleanQuery([
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
@@ -2904,7 +2904,7 @@ export async function POST(request: NextRequest) {
         ? [...new Set(rawDecorSearchContext.titleAliases.map((value: unknown) => cleanQuery(String(value || '')).slice(0, 180)).filter((value: string) => value.length >= 2))].slice(0, 5)
         : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
-      manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 320),
+      manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 1000),
       imdbId: String(requestBody?.imdbId || requestBody?.imdbUrl || rawDecorSearchContext.imdbUrl || requestBody?.url || '').match(/\btt\d+\b/i)?.[0]?.toLowerCase() || '',
       searchTerms: Array.isArray(rawDecorSearchContext.searchTerms)
         ? rawDecorSearchContext.searchTerms.slice(0, 8).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)
