@@ -12438,7 +12438,7 @@ function SettingsTavilyUsage() {
           <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>وب از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.general ?? 0)}</div></div>
           <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>تصویر از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.images ?? 0)}</div></div>
         </div>
-        <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.62)' }}>سقف محافظ داخلی امروز: وب {fmt(usage.serper?.dailyLimits?.general ?? 30)} و تصویر {fmt(usage.serper?.dailyLimits?.images ?? 30)} درخواست. این اعداد شمارندهٔ بانک رسانه‌اند، نه ماندهٔ اعتبار حساب Serper.</div>
+        <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.62)' }}>تعداد درخواست‌های ثبت‌شدهٔ امروز و از شروع ثبت نمایش داده می‌شود. ماندهٔ اعتبار حساب Serper از این API قابل خواندن نیست و باید در داشبورد خود Serper بررسی شود.</div>
       </div>
     </div> : null}
     {usage?.localDaily ? <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
