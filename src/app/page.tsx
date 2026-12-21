@@ -6107,7 +6107,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           mode: 'decorTextOnly', showName, isDecor: true,
-          imdbUrl: String(form.imdb || ''),
           decorSearchContext: {
             category: String(form.category || ''),
             format: String(form.format || ''),
@@ -7062,8 +7061,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <label className="text-sm font-bold block pt-2" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
           <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} onBlur={() => void autoTranslateDecorField('decorDescription')} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
           <button type="button" onClick={handleDecorTextSearch} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="mt-2 rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>
-            {decorTextLoading ? '⏳ در حال دریافت و ترجمه پیشنهادها از Tavily…' : '✦ دریافت پیشنهادهای توضیحات دکور از Tavily'}
+            {decorTextLoading ? '⏳ در حال جست‌وجوی وب و Tavily و ترجمه پیشنهادها…' : '✦ جست‌وجوی شش‌گانه وب + Tavily برای توضیحات دکور'}
           </button>
+          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>جست‌وجو بر پایه نام و عنوان‌های جایگزین برنامه انجام می‌شود، نه شناسه IMDb؛ شش مسیر شامل شرکت‌های دکور، رسانه‌های تخصصی، شبکه‌ها، طراحان، وب عمومی و متادیتای بانک‌های تصویر است. ابتدا Serper و سپس Tavily هر مسیر را بررسی می‌کنند.</p>
           {decorTextSuggestions.length ? <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} منبع پژوهشی ذخیره‌شده برای همین برنامه؛ فقط متن فارسی یا ترجمه‌شده قابل افزودن است.</div>
@@ -8200,7 +8200,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               </label>
             ))}
           </div>
-          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>مسیر اول: جست‌وجوی وب در Bing و منابع تخصصی طراحی صحنه. مسیر دوم: جست‌وجوی تصویری Tavily. جست‌وجوی متنی دکور فقط منابع متنی غیرشبکه‌اجتماعی را بررسی می‌کند.</p>
+          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>مسیر تصویر: Bing و منابع تخصصی + Tavily Images. مسیر متن: شش گروه منبع با Serper و سپس Tavily؛ این دو مسیر جدا هستند.</p>
           <div className="flex gap-2">
             <input
               type="text"
