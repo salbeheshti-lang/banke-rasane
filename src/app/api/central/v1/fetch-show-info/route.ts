@@ -1428,13 +1428,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // entered by the manager BEFORE broad Commons/title-hint discovery. This
   // prevents generic Commons hits from crowding out the
   // user's exact query. In exact mode Bing's query ranking is the relevance filter; only obvious non-photo assets are removed.
-  const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 1000);
+  const manualSearchQuery = String(searchContext.manualSearchQuery || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
   const programmeTitleIncluded = queryVariants.some(alias => normalizeTitle(manualSearchQuery).includes(normalizeTitle(alias)));
   const titleIndex = queryVariants[0] ? manualSearchQuery.toLocaleLowerCase().indexOf(queryVariants[0].toLocaleLowerCase()) : -1;
   const manualRemainder = titleIndex >= 0
     ? (manualSearchQuery.slice(0, titleIndex) + ' ' + manualSearchQuery.slice(titleIndex + queryVariants[0].length)).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim()
     : manualSearchQuery;
-  const titleScopedManualQuery = searchContext.exactBingImagesOnly === true
+  const titleScopedManualQuery = searchContext.googleImagesOnly === true || searchContext.exactBingImagesOnly === true
     ? manualSearchQuery
     : manualSearchQuery
       ? ['"' + queryVariants[0] + '"', manualRemainder].filter(Boolean).join(' ')
@@ -3121,7 +3121,7 @@ export async function POST(request: NextRequest) {
         };
         const safeBingResultUrl = (value: unknown): string => {
           try {
-            let parsed = new URL(String(value || ''));
+            let parsed = new URL(String(value || ''), 'https://www.google.com');
             if (/(^|\.)bing\.com$/i.test(parsed.hostname)) {
               const encoded = parsed.searchParams.get('u') || '';
               if (encoded.startsWith('a1')) {
@@ -3190,7 +3190,7 @@ export async function POST(request: NextRequest) {
         // Google All is a second independent public web index. It receives
         // both the unchanged exact phrase and a separate specialist-domain query.
         try {
-          const endpoint = 'https://www.google.com/search?q=' + encodeURIComponent(freeWebQuery) + '&num=10&filter=0';
+          const endpoint = 'https://www.google.com/search?q=' + encodeURIComponent(baseDecorQuery) + '&num=20&filter=0';
           const response = await fetchRetry(endpoint, {
             headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
             signal: AbortSignal.timeout(10000),
@@ -3209,7 +3209,7 @@ export async function POST(request: NextRequest) {
               if (!title || !href || seenGoogle.has(href)) continue;
               seenGoogle.add(href);
               addSearchResult({ title, url: href, snippet, pageNumber: 1, engine: 'google' });
-              if (seenGoogle.size >= 10) break;
+              if (seenGoogle.size >= 20) break;
             }
             diagnostics.googleAllPagesFetched = 1;
             diagnostics.googleAllResults = seenGoogle.size;
