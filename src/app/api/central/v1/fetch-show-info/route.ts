@@ -1401,7 +1401,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const programmeTitleIncluded = queryVariants.some(alias => normalizeTitle(manualSearchQuery).includes(normalizeTitle(alias)));
   const titleIndex = queryVariants[0] ? manualSearchQuery.toLocaleLowerCase().indexOf(queryVariants[0].toLocaleLowerCase()) : -1;
   const manualRemainder = titleIndex >= 0
-    ? (manualSearchQuery.slice(0, titleIndex) + ' ' + manualSearchQuery.slice(titleIndex + queryVariants[0].length)).replace(/["']/g, ' ').replace(/\\s+/g, ' ').trim()
+    ? (manualSearchQuery.slice(0, titleIndex) + ' ' + manualSearchQuery.slice(titleIndex + queryVariants[0].length)).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim()
     : manualSearchQuery;
   const titleScopedManualQuery = manualSearchQuery
     ? ['"' + queryVariants[0] + '"', manualRemainder].filter(Boolean).join(' ')
