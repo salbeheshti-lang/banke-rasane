@@ -1468,8 +1468,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             const metadataText = String([metadata.t, metadata.desc, metadata.alt, sourceUrl?.href].filter(Boolean).join(' ')).trim();
             const imagePath = decodeURIComponent(imageUrl.pathname);
             if (/\b(?:logo|favicon|avatar|icon|sprite|tracking)\b/i.test(metadataText + ' ' + imagePath)) continue;
-            // Keep the original Bing ranking, but discard cards with no programme evidence.
-            if (!matchesProgrammeTitle(metadataText)) continue;
+            // The request query itself contains the full programme title. Bing's
+            // ranking is sufficient for a review candidate; image captions often
+            // omit the programme name. Nothing is auto-saved to either gallery.
+            const queryHasExactProgrammeTitle = queryVariants.some(alias =>
+              normalizeTitle(effectiveManualSearchQuery).includes(normalizeTitle(alias))
+            );
+            if (!queryHasExactProgrammeTitle) continue;
             addCandidate({
               url: imageUrl.href, candidateType: 'decor', sourceUrl: sourceUrl?.href || '',
               description: [metadata.t, metadata.desc, metadata.alt, 'Bing Images page ' + pageNumber].filter(Boolean).join(' — ').slice(0, 1200),
@@ -2994,22 +2999,48 @@ export async function POST(request: NextRequest) {
       const exactManualTextPhrase = manualTextQuery ? '"' + manualTextQuery.replace(/"/g, '') + '"' : '';
       const freeWebQuery = [programmeIdentity, exactKeywordGroup, exactManualTextPhrase].filter(Boolean).join(' ').slice(0, 1000);
       if (decorTextProvider === 'web') {
-        // Exactly the first two free Bing Web result pages; no paid providers,
-        // AI-generated replacement text, or cross-provider fallback.
+        // Primary path: exactly two Bing Web pages. Public no-key indexes are
+        // recovery paths only; no Tavily/Serper key is touched by this route.
         const query = freeWebQuery.slice(0, 1000);
         const diagnostics: any = {
           provider: 'bing-web-free', query, pagesRequested: 2, pagesFetched: 0,
-          rawSearchResults: 0, searchResults: 0, rejectedIrrelevantCandidates: 0,
-          publisherPagesRead: 0, fullTextPages: 0,
+          rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0,
+          publicFallbackResults: 0, searxngFallbackResults: 0,
+          rejectedIrrelevantCandidates: 0, publisherPagesRead: 0, fullTextPages: 0,
           blockedPages: 0, insufficientPages: 0, errors: [],
         };
         const safeBingResultUrl = (value: unknown): string => {
           try {
-            const url = new URL(String(value || ''));
-            return url.protocol === 'https:' && !isPrivateOrReservedHost(url.hostname) ? url.href : '';
+            let parsed = new URL(String(value || ''));
+            if (/(^|\\.)bing\\.com$/i.test(parsed.hostname)) {
+              const encoded = parsed.searchParams.get('u') || '';
+              if (encoded.startsWith('a1')) {
+                const base64Url = encoded.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+                const padded = base64Url.padEnd(Math.ceil(base64Url.length / 4) * 4, '=');
+                const binary = atob(padded);
+                const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+                parsed = new URL(new TextDecoder().decode(bytes));
+              } else {
+                const destination = parsed.searchParams.get('url') || parsed.searchParams.get('target') || '';
+                if (!destination) return '';
+                parsed = new URL(destination);
+              }
+            }
+            return parsed.protocol === 'https:' && !isPrivateOrReservedHost(parsed.hostname) &&
+              !/(^|\\.)bing\\.com$/i.test(parsed.hostname) ? parsed.href : '';
           } catch { return ''; }
         };
         const results: Array<{ title: string; url: string; snippet: string; pageNumber: number }> = [];
+        const addSearchResult = (item: { title?: string; url?: string; snippet?: string; pageNumber?: number }) => {
+          const title = String(item.title || '').replace(/\\s+/g, ' ').trim().slice(0, 300);
+          const url = safeBingResultUrl(item.url);
+          if (!title || !url || results.some(existing => existing.url === url)) return;
+          results.push({
+            title, url, snippet: String(item.snippet || '').slice(0, 1600),
+            pageNumber: Number(item.pageNumber || 1),
+          });
+          diagnostics.rawSearchResults += 1;
+        };
         for (const pageNumber of [1, 2]) {
           const first = pageNumber === 1 ? 1 : 11;
           try {
@@ -3021,56 +3052,64 @@ export async function POST(request: NextRequest) {
             if (!response) { diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_UNAVAILABLE'); continue; }
             diagnostics.pagesFetched += 1;
             const html = (await response.text()).slice(0, 2500000);
-            const blocks = [...html.matchAll(/<li\b(?=[^>]*class=["'][^"']*\bb_algo\b[^"']*["'])[^>]*>[\s\S]*?<\/li>/gi)];
-            if (!blocks.length) diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_NO_RESULT_BLOCKS');
-            for (const block of blocks) {
-              const markup = block[0];
-              const anchor = markup.match(/<h2\b[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
-              if (!anchor) continue;
-              const url = safeBingResultUrl(decodeHtml(anchor[1]));
-              if (!url || !/^https:\/\//i.test(url)) continue;
-              const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-              const snippetMarkup = markup.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '';
-              const snippet = decodeHtml(snippetMarkup.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-              if (!title || results.some(item => item.url === url)) continue;
-              diagnostics.rawSearchResults += 1;
-              const evidence = normalizeDecorResearchText(title + ' ' + snippet + ' ' + url);
-              // Only retain free-web text results whose search evidence contains the complete exact programme title.
-              const identityMatch = evidence.includes(normalizeDecorResearchText(decorTitle));
-              const decorEvidence = /\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design|furniture|upholstery|sofa|table|chair|props|art department|soundstage|floor plan|studio layout|stage layout|color palette|materials)\b/i.test(title + ' ' + snippet + ' ' + url);
-              if (!identityMatch || !decorEvidence) {
-                diagnostics.rejectedIrrelevantCandidates += 1;
-                continue;
-              }
-              results.push({ title: title.slice(0, 300), url, snippet: snippet.slice(0, 1600), pageNumber });
+            // Do not depend on the b_algo <li> wrapper: Bing changes that wrapper
+            // more often than its result heading/link structure.
+            const anchors = [...html.matchAll(/<h2\\b[^>]*>\\s*<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)];
+            diagnostics.bingHtmlAnchors += anchors.length;
+            for (const anchor of anchors) {
+              const href = anchor[1].match(/\\bhref=[\"']([^\"']+)[\"']/i)?.[1] || '';
+              const title = decodeHtml(anchor[2].replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+              const after = html.slice((anchor.index || 0) + anchor[0].length, (anchor.index || 0) + anchor[0].length + 2600);
+              const snippetMarkup = after.match(/<(?:p|div)\\b[^>]*class=[\"'][^\"']*(?:b_caption|b_snippet|b_lineclamp|snippet)[^\\"']*[\"'][^>]*>([\\s\\S]*?)<\\/(?:p|div)>/i)?.[1]
+                || after.match(/<p\\b[^>]*>([\\s\\S]*?)<\\/p>/i)?.[1] || '';
+              const snippet = decodeHtml(snippetMarkup.replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+              addSearchResult({ title, url: decodeHtml(href), snippet, pageNumber });
             }
+            if (!anchors.length) diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_NO_RESULT_HEADINGS');
           } catch (error) {
             diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
           }
         }
-        // Bing's HTML result markup changes periodically and may return a valid
-        // response with no parseable b_algo blocks. Recover through the existing
-        // no-key public search adapters instead of returning an empty result set.
-        if (!results.length && db) {
-          const fallback = await searchPublicDecorFallbackSources(db, [query]).catch(error => {
+
+        // If Bing's HTML parser or its exact-title snippets yield too few
+        // candidates, recover through independent public indexes. Social queries
+        // explicitly target public/indexed Instagram and Facebook pages.
+        const fallbackQueries = [
+          query,
+          query + ' site:instagram.com',
+          query + ' site:facebook.com',
+        ].map(value => value.slice(0, 1000));
+        if (results.length < 6 && db) {
+          const fallback = await searchPublicDecorFallbackSources(db, fallbackQueries).catch(error => {
             diagnostics.errors.push('BING_PUBLIC_FALLBACK_FAILED');
             console.warn('[fetch-show-info] Bing public fallback unavailable', error instanceof Error ? error.name : 'unknown');
             return [];
           });
-          for (const item of fallback) {
-            if (!item.url || !hasExactProgrammeTitle(item, decorTitle) || results.some(existing => existing.url === item.url)) continue;
-            results.push({
-              title: String(item.title || '').slice(0, 300),
-              url: String(item.url),
-              snippet: String(item.snippet || '').slice(0, 1600),
-              pageNumber: Number(item.lane || 0) + 1,
-            });
-          }
-          if (fallback.length) diagnostics.errors.push('BING_HTML_EMPTY_PUBLIC_WEB_FALLBACK_USED');
+          diagnostics.publicFallbackResults = fallback.length;
+          for (const item of fallback) addSearchResult({
+            title: item.title, url: item.url, snippet: item.snippet,
+            pageNumber: 2 + Number(item.lane || 0),
+          });
+          if (fallback.length) diagnostics.errors.push('BING_PUBLIC_WEB_FALLBACK_USED');
         }
+        if (results.length < 3 && db) {
+          const searx = await searchSearxngDecorFallbackSources(db, fallbackQueries).catch(error => {
+            diagnostics.errors.push('SEARXNG_PUBLIC_FALLBACK_FAILED');
+            console.warn('[fetch-show-info] SearXNG free-web fallback unavailable', error instanceof Error ? error.name : 'unknown');
+            return [];
+          });
+          diagnostics.searxngFallbackResults = searx.length;
+          for (const item of searx) addSearchResult({
+            title: item.title, url: item.url, snippet: item.snippet,
+            pageNumber: 5 + Number(item.lane || 0),
+          });
+          if (searx.length) diagnostics.errors.push('SEARXNG_PUBLIC_WEB_FALLBACK_USED');
+        }
+
         diagnostics.searchResults = results.length;
         const sources: any[] = [];
         const reviewCandidates: any[] = [];
+        const decorEvidencePattern = /\\b(?:set design|production design|set decoration|scenic design|art direction|studio|filming location|location|castle|ardross|round table|interior|decor|lighting|behind the scenes|stage design|furniture|upholstery|sofa|table|chair|props|art department|soundstage|floor plan|studio layout|stage layout|color palette|materials)\\b|دکور|طراحی صحنه|طراحی تولید|استودیو|نورپردازی|چیدمان|مبلمان/i;
         for (let offset = 0; offset < results.length; offset += 5) {
           const batch = await Promise.all(results.slice(offset, offset + 5).map(async item => {
             try {
@@ -3089,7 +3128,7 @@ export async function POST(request: NextRequest) {
               diagnostics.blockedPages += 1;
               reviewCandidates.push({
                 title: result.item.title, url: result.item.url, snippet: result.item.snippet,
-                reason: 'صفحهٔ ناشر از محیط سرور قابل واکشی نبود؛ متن کامل در دسترس نیست و فقط خلاصهٔ موتور جست‌وجو نگهداری شده است.',
+                reason: 'صفحهٔ ناشر از محیط سرور قابل واکشی نبود؛ نتیجه برای بررسی دستی نگه داشته شد.',
                 status: 'page_unavailable', pageNumber: result.item.pageNumber,
               });
               continue;
@@ -3107,6 +3146,24 @@ export async function POST(request: NextRequest) {
             const page = result.page;
             const fullText = String(page.text || '');
             diagnostics.fullTextPages += 1;
+            // Exact programme identity and décor relevance are checked against
+            // the publisher evidence, not just a short search-result snippet.
+            const publisherEvidence = [page.title, fullText, result.item.title, result.item.snippet].filter(Boolean).join(' ');
+            const normalizedEvidence = normalizeDecorResearchText(publisherEvidence);
+            const identityMatch = normalizedEvidence.includes(normalizeDecorResearchText(decorTitle));
+            const decorMatch = decorEvidencePattern.test(publisherEvidence);
+            if (!identityMatch || !decorMatch) {
+              diagnostics.rejectedIrrelevantCandidates += 1;
+              reviewCandidates.push({
+                title: String(page.title || result.item.title).slice(0, 300), url: result.item.url,
+                snippet: fullText.slice(0, 4500),
+                reason: !identityMatch
+                  ? 'نام کامل برنامه در متن یا عنوان صفحهٔ ناشر تأیید نشد؛ برای جلوگیری از انتساب اشتباه، متن پذیرفته نشد.'
+                  : 'نام برنامه وجود داشت، اما شواهد مرتبط با طراحی صحنه و دکور در متن صفحه تأیید نشد.',
+                status: 'needs_review', pageNumber: result.item.pageNumber,
+              });
+              continue;
+            }
             sources.push({
               title: String(page.title || result.item.title).slice(0, 300),
               url: result.item.url, excerpt: fullText, originalExcerpt: fullText,
@@ -3142,7 +3199,7 @@ export async function POST(request: NextRequest) {
           const candidate = translated || original;
           const restored = translationRestorers[key] ? translationRestorers[key](candidate) : candidate;
           const cleanTranslated = stripCjkText(restored).trim();
-          const persianCount = (cleanTranslated.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+          const persianCount = (cleanTranslated.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
           const latinCount = (cleanTranslated.match(/[A-Za-z]/g) || []).length;
           const isPersianTranslation = persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25);
           if (!isPersianTranslation) translationSkipped += 1;
@@ -3156,10 +3213,10 @@ export async function POST(request: NextRequest) {
           sources: translatedSources, reviewCandidates,
           diagnostics: {
             ...diagnostics, selectedKeywords: selectedTextKeywords,
-            sourceGroups: ['دو صفحهٔ اول Bing Web با نام برنامه و کلیدواژه‌های انتخاب‌شده'],
+            sourceGroups: ['دو صفحهٔ اول Bing Web، سپس منابع عمومی جایگزین و صفحات عمومی Instagram و Facebook'],
             translationEngine: translationResult.engine,
             translationWarnings: translationResult.warnings,
-            translationSkipped, rejectedIrrelevantCandidates: 0, notInspectedCandidates: 0,
+            translationSkipped, notInspectedCandidates: 0,
           },
         };
         info.decorTextSuggestions = translatedSources;
