@@ -102,14 +102,18 @@ function isProgrammeSpecificDecorSource(
     .map(value => String(value || '')).join(' ').slice(0, 12000);
   const evidence = normalizeDecorResearchText(rawEvidence);
   const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(Boolean))];
+  const celebrityTraitorsEdition = normalizedNames.some(name => /\bcelebrity\s+traitors?\b/i.test(name));
+  const traitorsLocationEvidence = /\b(?:ardross\s+castle|round\s+table|cloister|banquet\s+hall|castle\s+interiors?|library)\b/i.test(rawEvidence);
+  const franchiseIdentityMatch = celebrityTraitorsEdition &&
+    /\bthe\s+traitors?\b/i.test(rawEvidence) && traitorsLocationEvidence;
   const identityMatch = normalizedNames.some(identity => {
     if (identity.length >= 3 && evidence.includes(identity)) return true;
     const tokens = identity.split(' ').filter(token => token.length > 1);
     const matched = tokens.filter(token => evidence.includes(token)).length;
     return tokens.length >= 2 && matched >= Math.max(2, Math.ceil(tokens.length * 0.6));
-  });
-  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|طراحی تولید|طراح تولید|طراحی دکور|دکوراتور صحنه|طراحی صحنه|ساخت دکور|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence);
-  return identityMatch && designEvidence;
+  }) || franchiseIdentityMatch;
+  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|behind the scenes|filming location|location scout|طراحی تولید|طراح تولید|طراحی دکور|دکوراتور صحنه|طراحی صحنه|ساخت دکور|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence);
+  return identityMatch && (designEvidence || franchiseIdentityMatch);
 }
 
 async function translateDecorFields(fields: Record<string, string>) {
