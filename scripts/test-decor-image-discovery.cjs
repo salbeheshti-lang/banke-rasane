@@ -317,6 +317,14 @@ assert.match(route, /Promise\.all\(\[\s*fetchDecorWebResearch/,'web research and
 assert.match(route, /pageOnly: true/,'publisher-page image extraction should run as a lightweight follow-up only when image slots remain');
 assert.match(route, /const pageOnly = searchContext\.pageOnly === true/,'page-only extraction must not invoke other search providers');
 assert.match(route, /pageOnly \|\| skipLegacySearch \? Promise\.resolve\(\[\] as DecorImageCandidate\[\]\)/,'page-only and bounded two-route extraction must bypass direct and supplementary search services');
+
+assert.ok(decorProvider.includes("https://searx.space/data/instances.json") && decorProvider.includes("format', 'json'"), 'third-stage public web discovery must use the live SearXNG instance directory and its JSON search API');
+assert.ok(decorProvider.includes('discoverPublicSearxngInstances()') && decorProvider.includes('callPublicSearxng(') && decorProvider.includes('missingLaneIndexes'), 'the no-key web fallback must run only for source lanes without a Serper or Tavily candidate');
+assert.ok(decorProvider.includes("recordProviderCall(db, 'searxng_public_decor'") && decorProvider.includes("provider: 'searxng-public'"), 'public web attempts must be separately metered and identified in returned source records');
+assert.ok(decorProvider.includes('Math.min(2, instances.length)') && decorProvider.includes('SEARXNG_EMPTY_RESULTS'), 'public instance retries must be bounded and empty results must remain visible');
+assert.ok(decorProvider.includes('SEARXNG_DIRECTORY_UNAVAILABLE') && decorProvider.includes('SEARXNG_HTTP_'), 'unavailable directory/instances must be reported instead of pretending public search succeeded');
+assert.ok(decorProvider.includes('publicWebUsed || Boolean(serperKey && tavilyKey)'), 'the result must report whether the no-key public fallback was actually used');
+
 console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
 
 assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
