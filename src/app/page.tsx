@@ -7621,7 +7621,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           status: 'pending',
           label: 'نیازمند بررسی',
         }));
-      return [...previous, ...incoming].slice(0, 20);
+      return [...previous, ...incoming].slice(0, imageKind === 'decor' ? 40 : 20);
     });
   }, [discoveredCandidates, imageKind]);
 
