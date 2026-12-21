@@ -1558,7 +1558,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         googleDiagnostics.pagesFetched += 1;
         const html = (await response.text()).slice(0, 3000000);
         let googleLaneAccepted = 0;
-        const googleLaneLimit = queryIndex === 0 ? 6 : 2;
+        const googleLaneLimit = maxCandidates;
         const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]{0,12000}?)<\/a>/gi)];
         for (const match of anchors) {
           if (!/<img\b/i.test(match[2])) continue;
@@ -3100,13 +3100,13 @@ export async function POST(request: NextRequest) {
       const manualTextQuery = cleanQuery(String(decorSearchContext.manualTextQuery || '')).slice(0, 420);
       // Every query preserves the full programme name and TV-show/decor identity.
       // IMDb identifiers are never used as a search query or as a substitute for the title.
-      const quoteSearchPhrase = (value: string) => '"' + cleanQuery(value).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '"';
+      const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '"';
       const programmeTypeTerms = [...new Set([
         decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
       ].flatMap(value => String(value || '').split(/[,،;؛|]+/)).map(value => cleanQuery(value)).filter(Boolean))].slice(0, 12);
       const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor', ...programmeTypeTerms].join(' ').slice(0, 1000);
       const freeWebQuery = [...new Set([baseDecorQuery, ...selectedTextKeywords, manualTextQuery]
-        .map(value => cleanQuery(String(value || ''))).filter(Boolean))].join(' ').slice(0, 1000);
+        .map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
       const freeWebQueries = [...new Set([
         freeWebQuery,
         [baseDecorQuery, ...selectedTextKeywords].join(' '),
@@ -3114,7 +3114,7 @@ export async function POST(request: NextRequest) {
         baseDecorQuery + ' "production design"',
         baseDecorQuery + ' "studio interior"',
         manualTextQuery ? baseDecorQuery + ' ' + manualTextQuery : '',
-      ].map(value => cleanQuery(value).slice(0, 1000)).filter(Boolean))].slice(0, 6);
+      ].map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 1000)).filter(Boolean))].slice(0, 6);
       const programmeIdentity = baseDecorQuery;
       if (decorTextProvider === 'web') {
         // Primary path: multiple title-preserving Bing Web query lanes, two pages each. Public no-key indexes are
@@ -3771,14 +3771,14 @@ export async function POST(request: NextRequest) {
         // Compose one literal phrase exactly as the manager expects Bing to search it:
         // programme title + selected image filters + optional custom phrase.
         const imageBaseQuery = [
-          '"' + cleanQuery(decorTitle).replace(/["']/g, ' ').trim() + '"',
+          '"' + String(decorTitle).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '"',
           '"TV show"', 'decor',
           ...[decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
             .flatMap((value: unknown) => String(value || '').split(/[,،;؛|]+/))
             .map((value: string) => cleanQuery(value)).filter(Boolean),
         ].join(' ');
         const imageQuery = [...new Set([imageBaseQuery, ...requestSearchTerms, manualQuery]
-          .map(value => cleanQuery(String(value || ''))).filter(Boolean))]
+          .map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))]
           .join(' ').slice(0, 1000);
         if (imageProvider === 'web') {
           // Free-web image discovery is a single direct Bing Images query.
