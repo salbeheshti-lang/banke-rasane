@@ -586,7 +586,7 @@ export async function searchDecorResearchSources(
         providerErrors.push(message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
         continue;
       }
-      for (const item of outcome.value.slice(0, 4)) {
+      for (const item of outcome.value.slice(0, 2)) {
         if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) {
           items.push({ ...item, lane: index });
         }
