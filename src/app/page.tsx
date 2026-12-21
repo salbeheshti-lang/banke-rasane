@@ -8251,7 +8251,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       });
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
-      const imageReference = typeof payload.mediaUrl === 'string' && /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+      const imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
         ? payload.mediaUrl
         : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
       if (!response.ok || !imageReference) throw new Error(payload.error || 'ذخیره تصویر در گالری پوستر ناموفق بود');
