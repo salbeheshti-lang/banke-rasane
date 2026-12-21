@@ -3629,9 +3629,7 @@ export async function POST(request: NextRequest) {
         }
       } else {
         // Image provider is explicit: web, Serper Images, or Tavily Images. No cross-provider fallback.
-        const requestedImageProvider = requestBody?.decorImageProvider === 'pipeline' ? 'pipeline'
-          : requestBody?.decorImageProvider === 'serper' || requestBody?.decorImageProvider === 'tavily'
-            ? requestBody.decorImageProvider : 'web';
+        const requestedImageProvider = 'web';
         const imageProvider: 'web' | 'serper' | 'tavily' | 'pipeline' = requestedImageProvider;
         const imageBaseQuery = '"' + String(decorTitle).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
         const imageQuery = imageBaseQuery;
