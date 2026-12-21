@@ -518,7 +518,7 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-free-public-search-v1::' + cleanQueries.join(' || '));
+  const cacheKey = await hashQuery('decor-free-public-search-v2-selected-query::' + cleanQueries.join(' || '));
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -531,7 +531,7 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
     const jobs = await Promise.allSettled([
       callBingRssDecor(query, lane),
       callDuckDuckGoDecorText(query, lane),
-      ...(lane === 1 ? [callGoogleNewsDecorRss(query, lane)] : []),
+      ...(lane === 0 ? [callGoogleNewsDecorRss(query, lane)] : []),
     ]);
     const laneItems: ResearchSearchItem[] = [];
     for (const job of jobs) if (job.status === 'fulfilled') laneItems.push(...job.value);
