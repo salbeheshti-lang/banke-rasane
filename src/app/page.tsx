@@ -6237,8 +6237,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
       const textStatus = provider === 'web'
-        ? (Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحهٔ وب رایگان واکشی شد؛ ' +
-          Number(diagnostics.searchResults || 0).toLocaleString('fa-IR') + ' نتیجه پیدا شد؛ ' +
+        ? ('Bing Web: ' + Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحه؛ Google All: ' +
+          Number(diagnostics.googleAllPagesFetched || 0).toLocaleString('fa-IR') + ' از ۱ جست‌وجو؛ ' +
+          Number(diagnostics.displayedSearchResults || 0).toLocaleString('fa-IR') + ' نتیجهٔ نهایی از مجموع ' +
+          Number(diagnostics.searchResults || 0).toLocaleString('fa-IR') + ' نتیجهٔ خام؛ ' +
           Number(diagnostics.fullTextPages || 0).toLocaleString('fa-IR') + ' متن کامل صفحهٔ ناشر استخراج شد' +
           (Number(diagnostics.blockedPages || 0) ? '؛ ' + Number(diagnostics.blockedPages).toLocaleString('fa-IR') + ' صفحه از سمت ناشر قابل واکشی نبود' : '') +
           (Number(diagnostics.insufficientPages || 0) ? '؛ ' + Number(diagnostics.insufficientPages).toLocaleString('fa-IR') + ' صفحه متن کافی نداشت' : '') +
