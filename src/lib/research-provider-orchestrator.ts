@@ -561,8 +561,6 @@ export async function searchDecorResearchSources(
   const quotaBlocked: string[] = [];
   const providerErrors: string[] = [];
   const items: ResearchSearchItem[] = [];
-  const laneHasResult = queries.map(() => false);
-  let publicWebUsed = false;
 
   // First pass: Google web results through Serper, one request per source lane.
   if (serperKey) {
@@ -581,7 +579,6 @@ export async function searchDecorResearchSources(
       for (const item of outcome.value.slice(0, 4)) {
         if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) {
           items.push({ ...item, lane: index });
-          laneHasResult[index] = true;
         }
       }
     }
@@ -608,7 +605,6 @@ export async function searchDecorResearchSources(
       for (const item of outcome.value.slice(0, 4)) {
         if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) {
           items.push({ ...item, lane: laneIndex });
-          laneHasResult[laneIndex] = true;
         }
       }
     }
@@ -617,13 +613,12 @@ export async function searchDecorResearchSources(
   const providerNames = [
     ...(items.some(item => item.provider === 'serper') ? ['serper-decor'] : []),
     ...(items.some(item => item.provider === 'tavily') ? ['tavily-decor'] : []),
-    ...(publicWebUsed ? ['searxng-public'] : []),
   ];
   const result: ResearchSearchResult = {
     items: items.slice(0, 48),
     provider: providerNames.length ? providerNames.join('+') : 'none',
     cached: false,
-    fallbackUsed: publicWebUsed || Boolean(serperKey && tavilyKey),
+    fallbackUsed: Boolean(serperKey && tavilyKey),
     quotaBlocked,
     configuredProviders,
     providerErrors,
