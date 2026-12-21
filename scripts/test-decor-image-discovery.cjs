@@ -367,7 +367,7 @@ assert.ok(route.includes('stripCjkText(restoredRaw)') && !route.includes("if (!r
 assert.ok(page.includes("} else {") && page.includes("const selectedInference = inferred[0]"), 'automatic category inference must still choose a best-fit archive category when several source genres match');
 assert.ok(page.includes("/^running$/i.test(rawBroadcastStatus) ? 'در حال پخش' : rawBroadcastStatus"), 'standalone Running catalogue status must be stored as در حال پخش');
 
-assert.ok(route.includes("provider: 'bing-web-free+google-all-free'") && route.includes("pagesPerQuery: 2") && route.includes("pagesRequested: 3") && route.includes("googleAllPagesRequested: 1") && route.includes("pageNumber === 1 ? 1 : 11") && route.includes("&count=10&first=") && route.includes("www.google.com/search?q=") && route.includes('googleAllResults') && route.includes('selectedResults.length < 10'), 'free decor text search combines two Bing Web pages and Google All into a ten-result deduplicated display window');
+assert.ok(route.includes("provider: 'bing-web-free+google-all-free+specialist'") && route.includes("pagesPerQuery: 2") && route.includes("pagesRequested: 5") && route.includes("bingSpecialistPagesRequested: 1") && route.includes("googleAllPagesRequested: 2") && route.includes("pageNumber === 1 ? 1 : 11") && route.includes("&count=10&first=") && route.includes("www.google.com/search?q=") && route.includes('googleAllResults') && route.includes('selectedResults.length < 10'), 'free decor text search combines Bing Web, Google All and separate specialist-domain searches into a ten-result display window');
 
 const freeWebBranchStart = route.indexOf("if (decorTextProvider === 'web')");
 const freeWebBranchEnd = route.indexOf('const decorQueries = [freeWebQuery]', freeWebBranchStart);
@@ -389,6 +389,7 @@ assert.ok(page.includes('slice(0, 20)') && page.includes("imageKind === 'decor' 
 assert.ok(route.includes("www.google.com/search?q=") && route.includes("www.google.com/search?tbm=isch") && route.includes("googleAllResults") && route.includes("decorGoogleImageDiagnostics"), 'Google All and Google Images are both queried independently and expose result diagnostics');
 assert.ok(route.includes("'site:instagram.com \"' + fastTitleForSocial") && route.includes("'site:facebook.com \"' + fastTitleForSocial"), 'Bing Images also performs dedicated public Instagram and Facebook image-index searches');
 assert.ok(route.includes('isProgrammeSpecificDecorSource({ title: result.item.title, snippet: result.item.snippet, url: result.item.url }, [decorTitle])') && route.includes('diagnostics.rejectedIrrelevantCandidates += 1'), 'free-web text results must prove programme identity and decor evidence before being shown as review candidates');
+assert.ok(route.includes('newscaststudio.com') && route.includes('eiw.ca') && route.includes('ddgtv.com') && route.includes('setheasterdesign.com') && route.includes('specialistTextQuery'), 'free decor text search includes specialist broadcast and set-design publishers in separate Bing and Google lanes');
 console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
 
 assert.match(route, /LicenseShortName\?\.value/, 'Wikimedia Commons license labels must be captured with each decor candidate');
