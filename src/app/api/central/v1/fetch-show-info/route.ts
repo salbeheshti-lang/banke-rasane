@@ -1449,10 +1449,15 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         bingErrors.push('BING_IMAGES_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
       }
     }
-    console.info('[fetch-show-info] exact_bing_images', {
-      query: effectiveManualSearchQuery, pagesRequested: 2, pagesFetched: bingPagesFetched,
-      imageCardsRead: bingCardsRead, candidates: candidates.length, errors: bingErrors,
-    });
+    const bingDiagnostics = {
+      provider: 'bing-images', query: effectiveManualSearchQuery, pagesRequested: 2,
+      pagesFetched: bingPagesFetched, imageCardsRead: bingCardsRead,
+      candidates: candidates.length, errors: bingErrors,
+    };
+    if (searchContext.searchDiagnosticsTarget && typeof searchContext.searchDiagnosticsTarget === 'object') {
+      searchContext.searchDiagnosticsTarget.decorBingImageDiagnostics = bingDiagnostics;
+    }
+    console.info('[fetch-show-info] exact_bing_images', bingDiagnostics);
   }
   // Independent direct portfolio adapters and DuckDuckGo do not depend on Bing.
   const directSpecialistResults = await directSpecialistPromise;
@@ -3342,12 +3347,14 @@ export async function POST(request: NextRequest) {
           const webDecor = await fetchDecorImage(decorTitle, imdbId, {
             ...decorSearchContext, fastMode: true, maxCandidates: 40,
             searchTerms: requestSearchTerms, titleAliases, allowSocialSources: true,
-            exactBingImagesOnly: true, skipLegacySearch: true,
+            exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
           }).catch(() => null);
           decor = webDecor?.images?.length ? { ...webDecor.images[0], images: webDecor.images } : null;
           info.decorSearchDiagnostics = {
             provider: 'web', configured: true, cached: false, error: null,
             candidates: webDecor?.images?.length || 0, fallbackUsed: false,
+            bingImages: info.decorBingImageDiagnostics || null,
+            error: info.decorBingImageDiagnostics?.errors?.join(',') || null,
           };
         } else {
           const selectedResults = db
