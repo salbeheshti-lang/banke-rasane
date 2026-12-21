@@ -435,12 +435,13 @@ async function discoverPublicSearxngInstances(): Promise<string[]> {
     .slice(0, 4);
 }
 
-async function callPublicSearxng(instance: string, query: string): Promise<ResearchSearchItem[]> {
+async function callPublicSearxng(instance: string, query: string, page = 1): Promise<ResearchSearchItem[]> {
   const url = new URL('/search', instance);
   url.searchParams.set('q', query);
   url.searchParams.set('format', 'json');
   url.searchParams.set('language', 'en');
   url.searchParams.set('safesearch', '0');
+  url.searchParams.set('pageno', String(Math.max(1, Math.min(2, page))));
   const response = await fetch(url, {
     headers: { Accept: 'application/json', 'User-Agent': 'BankResaneh/2.0 (public research fallback)' },
     signal: AbortSignal.timeout(9000),
@@ -549,7 +550,7 @@ export async function searchSearxngDecorFallbackSources(db: ResearchDatabase, qu
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-searxng-public-fallback-v1::' + cleanQueries.join(' || '));
+  const cacheKey = await hashQuery('decor-searxng-public-fallback-v2-paged::' + cleanQueries.join(' || '));
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -561,10 +562,22 @@ export async function searchSearxngDecorFallbackSources(db: ResearchDatabase, qu
   const instances = await discoverPublicSearxngInstances();
   const output = await Promise.all(cleanQueries.map(async (query, lane) => {
     for (let attempt = 0; attempt < Math.min(2, instances.length); attempt += 1) {
+      const instance = instances[(lane + attempt) % instances.length];
       await recordProviderCall(db, 'searxng_public_decor', now);
       try {
-        const found = await callPublicSearxng(instances[(lane + attempt) % instances.length], query);
-        const candidates = found.slice(0, 2).map(item => ({ ...item, lane }));
+        const firstPage = await callPublicSearxng(instance, query, 1);
+        let found = [...firstPage];
+        // SearXNG supports pageno pagination. Read at most one additional page
+        // and only when the first page is full; retries remain capped at two instances.
+        if (firstPage.length >= 8) {
+          try {
+            await recordProviderCall(db, 'searxng_public_decor', now);
+            const secondPage = await callPublicSearxng(instance, query, 2);
+            const seen = new Set(found.map(item => item.url));
+            found.push(...secondPage.filter(item => !seen.has(item.url)));
+          } catch { /* keep page-one results if page two is unavailable */ }
+        }
+        const candidates = found.slice(0, 4).map(item => ({ ...item, lane }));
         if (candidates.length) return candidates;
       } catch { /* try one more independent public instance */ }
     }
