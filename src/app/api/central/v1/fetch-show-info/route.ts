@@ -3629,23 +3629,22 @@ export async function POST(request: NextRequest) {
             googleImagesOnly: true,
           };
           // Keep the image lane independent: Google Images receives only the exact base query.
-          const bingDecor = await fetchDecorImage(decorTitle, '', {
+          const googleDecor = await fetchDecorImage(decorTitle, '', {
             ...webContext, fastMode: true, maxCandidates: 20,
             searchTerms: [], allowSocialSources: true,
             skipLegacySearch: true, googleImagesOnly: true, searchDiagnosticsTarget: info,
           }).catch(() => null);
-          const mergedWebImages = [...(bingDecor?.images || [])];
+          const mergedWebImages = [...(googleDecor?.images || [])];
           const uniqueWebImages = [...new Map(mergedWebImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
           decor = uniqueWebImages.length ? { ...uniqueWebImages[0], images: uniqueWebImages } : null;
           info.decorSearchDiagnostics = {
             provider: 'google-images', configured: true, cached: false,
             candidates: uniqueWebImages.length, fallbackUsed: false,
             googleImages: info.decorGoogleImageDiagnostics || null,
-            googleImages: info.decorGoogleImageDiagnostics || null,
             bingWebPages: 0,
             publisherPageImages: 0,
             freeWebResearch: null,
-            error: info.decorBingImageDiagnostics?.errors?.join(',') || null,
+            error: info.decorGoogleImageDiagnostics?.errors?.join(',') || null,
           };
         } else {
           const runImageProvider = async (provider: 'serper' | 'tavily') => {
