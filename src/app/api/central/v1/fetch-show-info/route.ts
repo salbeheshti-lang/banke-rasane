@@ -3611,83 +3611,39 @@ export async function POST(request: NextRequest) {
           if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
         }
       } else {
-        // Image provider is explicit: web, Serper Images, or Tavily Images. No cross-provider fallback.
-        const requestedImageProvider: 'web' | 'serper' | 'tavily' | 'pipeline' = 'web';
-        const imageProvider: 'web' | 'serper' | 'tavily' | 'pipeline' = requestedImageProvider;
+        const imageProvider = 'google-images';
         const imageBaseQuery = '"' + String(decorTitle).replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
-        const imageQuery = imageBaseQuery;
-        if (imageProvider === 'web') {
-          // Free-web image discovery uses Google Images only with the exact base query.
-          const webContext = {
-            ...decorSearchContext,
-            titleAliases,
-            searchTerms: requestSearchTerms,
-            manualSearchQuery: imageQuery,
-            googleImagesOnly: true,
-          };
-          // Keep the image lane independent: Google Images receives only the exact base query.
-          const googleDecor = await fetchDecorImage(decorTitle, '', {
-            ...webContext, fastMode: true, maxCandidates: 20,
-            searchTerms: [], allowSocialSources: true,
-            skipLegacySearch: true, googleImagesOnly: true, searchDiagnosticsTarget: info,
-          }).catch(() => null);
-          const mergedWebImages = [...(googleDecor?.images || [])];
-          const uniqueWebImages = [...new Map(mergedWebImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
-          decor = uniqueWebImages.length ? { ...uniqueWebImages[0], images: uniqueWebImages } : null;
-          info.decorSearchDiagnostics = {
-            provider: 'google-images', configured: true, cached: false,
-            candidates: uniqueWebImages.length, fallbackUsed: false,
-            googleImages: info.decorGoogleImageDiagnostics || null,
-            bingWebPages: 0,
-            publisherPageImages: 0,
-            freeWebResearch: null,
-            error: info.decorGoogleImageDiagnostics?.errors?.join(',') || null,
-          };
-        } else {
-          const runImageProvider = async (provider: 'serper' | 'tavily') => {
-            const selectedResults = db
-              ? await searchDecorImagesWithTavily(db, imageQuery, provider).catch(error => ({
-                  items: [], configured: false, cached: false, error: String(error).slice(0, 120), pagesRequested: 2, pagesFetched: 0,
-                }))
-              : { items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE', pagesRequested: 2, pagesFetched: 0 };
-            const preloaded = (selectedResults.items || []).map((item: any) => ({
-              url: item.url, sourceUrl: item.sourceUrl || '', description: item.description || '',
-              provider: item.provider || (provider === 'serper' ? 'serper-images' : 'tavily-images'),
-            }));
-            const validated = preloaded.length ? await fetchDecorImage(decorTitle, '', {
-              ...decorSearchContext, manualSearchQuery: imageQuery, fastMode: true, maxCandidates: 20, titleAliases,
-              allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: preloaded,
-            }).catch(() => null) : null;
-            return { selectedResults, validated };
-          };
-          let chosenProvider: 'serper' | 'tavily' = requestedImageProvider === 'serper' ? 'serper' : 'tavily';
-          let outcome = await runImageProvider(chosenProvider);
-          let fallbackUsed = false;
-          if (requestedImageProvider === 'pipeline' && !outcome.validated?.images?.length) {
-            chosenProvider = 'serper';
-            outcome = await runImageProvider('serper');
-            fallbackUsed = true;
-          }
-          decor = outcome.validated?.images?.length
-            ? { ...outcome.validated.images[0], images: outcome.validated.images } : null;
-          info.decorSearchDiagnostics = {
-            provider: requestedImageProvider === 'pipeline' ? 'pipeline:' + chosenProvider : chosenProvider,
-            configured: outcome.selectedResults.configured, cached: outcome.selectedResults.cached,
-            error: outcome.selectedResults.error || null, query: imageQuery,
-            candidates: outcome.selectedResults.items?.length || 0,
-            validatedCandidates: outcome.validated?.images?.length || 0,
-            pagesRequested: outcome.selectedResults.pagesRequested || 2,
-            pagesFetched: outcome.selectedResults.pagesFetched ?? (outcome.selectedResults.items?.length ? 1 : 0),
-            fallbackUsed,
-          };
-        }
+        const googleDecor = await fetchDecorImage(decorTitle, '', {
+          ...decorSearchContext,
+          titleAliases,
+          manualSearchQuery: imageBaseQuery,
+          fastMode: true,
+          maxCandidates: 20,
+          searchTerms: [],
+          allowSocialSources: true,
+          skipLegacySearch: true,
+          googleImagesOnly: true,
+          searchDiagnosticsTarget: info,
+        }).catch(() => null);
+        const uniqueGoogleImages = [...new Map((googleDecor?.images || []).map((item: any) => [item.url, item])).values()].slice(0, 20);
+        decor = uniqueGoogleImages.length ? { ...uniqueGoogleImages[0], images: uniqueGoogleImages } : null;
+        info.decorSearchDiagnostics = {
+          provider: imageProvider,
+          configured: true,
+          cached: false,
+          candidates: uniqueGoogleImages.length,
+          fallbackUsed: false,
+          googleImages: info.decorGoogleImageDiagnostics || null,
+          error: info.decorGoogleImageDiagnostics?.errors?.join(',') || null,
+        };
         decorResearch = {
-          sources: [], searchTerms: requestSearchTerms,
+          sources: [],
+          searchTerms: [],
           diagnostics: {
             imageProvider,
-            imageProviderCandidates: info.decorSearchDiagnostics?.candidates || 0,
-            imageValidatedCandidates: info.decorSearchDiagnostics?.validatedCandidates ?? info.decorSearchDiagnostics?.candidates ?? 0,
-            imageSearchStatus: decor?.images.length ? 'candidates_found' : 'no_candidates',
+            imageProviderCandidates: uniqueGoogleImages.length,
+            imageValidatedCandidates: uniqueGoogleImages.length,
+            imageSearchStatus: uniqueGoogleImages.length ? 'candidates_found' : 'no_candidates',
           },
         };
       }
