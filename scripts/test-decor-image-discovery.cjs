@@ -376,6 +376,7 @@ assert.ok(route.includes('excerpt: fullText') && route.includes('originalExcerpt
 assert.ok(route.includes("'article'") && route.includes("'main'") && route.includes("source: 'jsonld_articleBody'") && route.includes("slice(0, 80000)"), 'full publisher article text is extracted from article/main/JSON-LD containers with an explicit size ceiling');
 assert.ok(route.includes('exactBingImagesOnly: true') && route.includes('skipLegacySearch: true') && route.includes("&form=HDRSC3&first=' + first"), 'free decor image search isolates Bing Images and requests both result pages');
 assert.ok(route.includes('[[1, 1], [2, 36]]') && route.includes('pagesRequested: 2') && route.includes('bingImages:'), 'Bing Images page one and page two are both requested and diagnostics are returned');
+assert.ok(discovery.includes('if (!exactBingManualMode)') && discovery.includes('Exact Bing mode preserves the search engine\'s original ranking'), 'the exact Bing Images results retain the original page-one/page-two ranking');
 assert.ok(page.includes('slice(0, 70)') && page.includes("imageKind === 'decor' ? 70 : 20"), 'all 70 Bing image candidates can be reviewed while the saved decor gallery remains separately capped');
 
 console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
