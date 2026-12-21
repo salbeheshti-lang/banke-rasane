@@ -2661,7 +2661,7 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
  * program link works in the add/edit flow — network sites, news pages, show
  * pages, streaming portals — not just IMDb/Wikipedia.
  */
-async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; text?: string; blocked?: boolean }> {
+async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; text?: string; blocked?: boolean }> {
   const out: { title?: string; description?: string; image?: string; imageAlt?: string; text?: string; blocked?: boolean } = {};
   if (isPrivateOrReservedHost(pageUrl.hostname)) return { blocked: true };
   const response = await fetchRetry(pageUrl.href, {
@@ -2876,7 +2876,7 @@ export async function POST(request: NextRequest) {
             try {
               const pageUrl = new URL(String(item.url || ''));
               if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { ...item, pageBlocked: true, unsafeUrl: true };
-              const page = await scrapeGenericPage(pageUrl);
+              const page = await scrapeGenericPage(pageUrl, 6000, 0);
               return { ...item, pageTitle: String(page.title || ''), pageText: [page.description, page.text].filter(Boolean).join(' ').slice(0, 6500), pageBlocked: !!page.blocked };
             } catch { return { ...item, pageBlocked: true }; }
           }));
@@ -2885,14 +2885,33 @@ export async function POST(request: NextRequest) {
         return output;
       };
       const chooseLaneCandidates = (items: any[]) => {
-        const byLane = new Map<number, any[]>();
+        const byLane = new Map<number, Map<string, any[]>>();
         for (const item of items) {
           const lane = Number.isInteger(Number(item.lane)) ? Number(item.lane) : 0;
-          const group = byLane.get(lane) || [];
-          if (group.length < 3) group.push(item);
-          byLane.set(lane, group);
+          const providers = byLane.get(lane) || new Map<string, any[]>();
+          const provider = String(item.provider || 'unknown');
+          const group = providers.get(provider) || [];
+          if (group.length < 4) group.push(item);
+          providers.set(provider, group);
+          byLane.set(lane, providers);
         }
-        return [...byLane.values()].flat().slice(0, 18);
+        const selected: any[] = [];
+        for (let lane = 0; lane < 6; lane += 1) {
+          const providers = byLane.get(lane);
+          if (!providers) continue;
+          const queues = [...providers.values()];
+          let added = true;
+          while (added && queues.some(queue => queue.length)) {
+            added = false;
+            for (const queue of queues) {
+              if (queue.length && selected.length < 24 && selected.filter(item => Number(item.lane) === lane).length < 4) {
+                selected.push(queue.shift());
+                added = true;
+              }
+            }
+          }
+        }
+        return selected.slice(0, 24);
       };
       const rawPaidCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items : [];
       const inspectedPaid = await inspectPages(chooseLaneCandidates(rawPaidCandidates));
