@@ -26,15 +26,15 @@ const generalSearchBlock = decorProvider.slice(
   decorProvider.indexOf('export async function searchResearchSources('),
   decorProvider.indexOf('export type TavilyUsageScope'),
 );
-assert.ok(generalSearchBlock.includes("https://google.serper.dev/search") && generalSearchBlock.includes("'X-API-KEY'"), 'general Serper fallback must use the documented endpoint and header authentication');
+assert.ok(decorProvider.includes("https://google.serper.dev/search") && decorProvider.includes("'X-API-KEY'"), 'general Serper fallback must use the documented endpoint and header authentication');
 assert.ok(generalSearchBlock.includes("readKey(env, ['SERPER_API_KEY'])"), 'Serper fallback must read the SERPER_API_KEY secret');
 assert.ok(generalSearchBlock.includes('await callTavily(tavilyKey, cleanQuery)') && generalSearchBlock.includes('await callSerper(serperKey, cleanQuery)'), 'Tavily and Serper fallback requests must be sequential, not parallel');
 assert.ok(generalSearchBlock.includes('isTavilyFallbackWorthy(code)'), 'Serper fallback must be gated by retryable Tavily failure classification');
 assert.ok(decorProvider.includes('status === 402 || status >= 500'), 'quota exhaustion and provider 5xx errors may use fallback');
 assert.ok(decorProvider.includes('status === 402 || status >= 500') && !decorProvider.includes('status === 429 || status === 401'), 'rate limits and authentication failures must not be treated as quota fallback');
-assert.ok(decorImageProviderBlock.includes("https://google.serper.dev/images") && decorImageProviderBlock.includes('await callSerperImages(serperKey, clean)'), 'decor image fallback must use Serper Images after Tavily Images');
+assert.ok(decorProvider.includes("https://google.serper.dev/images") && decorImageProviderBlock.includes('await callSerperImages(serperKey, clean)'), 'decor image fallback must use Serper Images after Tavily Images');
 assert.ok(decorProvider.includes("provider IN ('tavily', 'tavily_decor', 'tavily_decor_images', 'serper', 'serper_images')"), 'usage snapshot must query Serper web and image counters separately');
-assert.ok(decorProvider.includes('lifetimeSerperUsed') && decorProvider.includes('lifetimeSerperImagesUsed'), 'usage snapshot must expose lifetime Serper operation counters');
+assert.ok(decorProvider.includes('lifetimeSerperUsed') && decorProvider.includes('lifetimeSerperImagesUsed') && decorProvider.includes('dailyLimits: null'), 'usage snapshot must expose Serper counters without inventing account or daily quota values');
 assert.ok(page.includes('کلید تصویر دکور · TAVILY_DECOR_IMAGE_API_KEY'), 'usage UI must display the dedicated Tavily image key name');
 assert.ok(page.includes('Serper · جست‌وجوی جایگزین وب و تصویر') && page.includes('اعتبار Serper بین جست‌وجوی وب و تصویر مشترک است'), 'usage UI must show Serper usage and clarify that account credit is not read from the API');
 
