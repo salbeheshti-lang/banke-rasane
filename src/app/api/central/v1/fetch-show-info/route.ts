@@ -2987,7 +2987,7 @@ export async function POST(request: NextRequest) {
         }
       }
       const sourceItems = [...new Map(accepted.map(item => [item.url, item])).values()].slice(0, 12);
-      const reviewCandidates = [...new Map(review.map(item => [item.url || item.title, item])).values()].slice(0, 24);
+      const reviewCandidates = [...new Map(review.map(item => [item.url || item.title, item])).values()].slice(0, 72);
       const translationFields: Record<string, string> = {};
       const translationRestorers: Record<string, (value: string) => string> = {};
       sourceItems.forEach((item, index) => {
