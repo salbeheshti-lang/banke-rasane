@@ -6103,6 +6103,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           mode: 'decorTextOnly', showName, isDecor: true,
+          imdbUrl: String(form.imdb || ''),
           decorSearchContext: {
             category: String(form.category || ''),
             format: String(form.format || ''),
@@ -6112,7 +6113,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             year: String(form.releaseYear || ''),
             description: String(form.descriptionFa || form.summary || '').slice(0, 700),
             decorDetails: [form.decorSummary, form.decorDescription, form.style, form.layout, form.elements, form.materials, form.effects, form.lighting, form.colors].filter(Boolean).join(' ').slice(0, 800),
-            manualSearchQuery: [showName, form.format, form.category, 'television studio set design production design stage interior'].filter(Boolean).join(' '),
           },
         }),
         signal: AbortSignal.timeout(45000),
