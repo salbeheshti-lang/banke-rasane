@@ -1,7 +1,7 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 type ResearchDatabase = { prepare: (sql: string) => any };
-export type ResearchSearchItem = { title: string; url: string; snippet: string; provider: string };
+export type ResearchSearchItem = { title: string; url: string; snippet: string; provider: string; lane?: number };
 export type ResearchSearchResult = {
   items: ResearchSearchItem[];
   provider: string;
@@ -97,7 +97,7 @@ function isTavilyFallbackWorthy(code: string): boolean {
   const match = code.match(/TAVILY(?:_IMAGE)?_HTTP_(\d{3})/);
   if (!match) return false;
   const status = Number(match[1]);
-  return status === 402 || status >= 500;
+  return status === 402 || status === 429 || status >= 500;
 }
 
 async function callSerper(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
@@ -132,7 +132,7 @@ async function callSerperImages(apiKey: string, query: string): Promise<DecorIma
     const url = String(item?.imageUrl || '').trim();
     if (!url.toLowerCase().startsWith('https://')) return [];
     const sourceUrl = String(item?.link || '').trim();
-    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : url, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
+    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
   });
 }
 
@@ -318,7 +318,7 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
     const url = String(item?.url || '').trim();
     if (!url.toLowerCase().startsWith('https://')) return [];
     const sourceUrl = String(item?.source_url || item?.source || '').trim();
-    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : url, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
+    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
   });
 }
 
@@ -439,6 +439,97 @@ async function callPublicSearxng(instance: string, query: string): Promise<Resea
   }).slice(0, 8);
 }
 
+
+function decodeSearchText(value: string): string {
+  return String(value || '').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+}
+
+async function callBingRssDecor(query: string, lane: number): Promise<ResearchSearchItem[]> {
+  const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query);
+  const response = await fetch(endpoint, { headers: { Accept: 'application/rss+xml, application/xml, text/xml', 'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/2.0)' }, signal: AbortSignal.timeout(6500), cache: 'no-store' });
+  if (!response.ok) throw new Error('BING_RSS_HTTP_' + response.status);
+  const xml = (await response.text()).slice(0, 180000);
+  return [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].slice(0, 8).flatMap((match) => {
+    const field = (name: string) => {
+      const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)</' + name + '>', 'i'))?.[1] || '';
+      return decodeSearchText(raw.replace(/^<!\\[CDATA\\[|\\]\\]>$/g, ''));
+    };
+    const title = field('title'), url = field('link'), snippet = field('description');
+    try { const parsed = new URL(url); if (parsed.protocol !== 'https:' || !isAllowedDecorTextSource(parsed.href)) return []; return [{ title, url: parsed.href, snippet: snippet.slice(0, 4500), provider: 'bing-rss', lane }]; } catch { return []; }
+  });
+}
+
+async function callDuckDuckGoDecorText(query: string, lane: number): Promise<ResearchSearchItem[]> {
+  const endpoint = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
+  const response = await fetch(endpoint, { headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/2.0)' }, signal: AbortSignal.timeout(6500), cache: 'no-store' });
+  if (!response.ok) throw new Error('DUCKDUCKGO_HTTP_' + response.status);
+  const html = (await response.text()).slice(0, 700000);
+  return [...html.matchAll(/<a\\b([^>]*)class=["'][^"']*\\bresult__a\\b[^"']*["']([^>]*)>([\\s\\S]*?)<\\/a>/gi)].slice(0, 8).flatMap((match) => {
+    const tag = '<a ' + match[1] + ' ' + match[2] + '>';
+    const raw = tag.match(/\\bhref=["']([^"']+)["']/i)?.[1] || '';
+    try {
+      const parsed = new URL(decodeSearchText(raw), 'https://html.duckduckgo.com');
+      const target = parsed.searchParams.get('uddg') || parsed.href;
+      const url = new URL(target);
+      if (url.protocol !== 'https:' || !isAllowedDecorTextSource(url.href)) return [];
+      const title = decodeSearchText(match[3]);
+      return title ? [{ title, url: url.href, snippet: '', provider: 'duckduckgo-html', lane }] : [];
+    } catch { return []; }
+  });
+}
+
+async function callGoogleNewsDecorRss(query: string, lane: number): Promise<ResearchSearchItem[]> {
+  const endpoint = 'https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=en-US&gl=US&ceid=US:en';
+  const response = await fetch(endpoint, { headers: { Accept: 'application/rss+xml, application/xml, text/xml', 'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/2.0)' }, signal: AbortSignal.timeout(6500), cache: 'no-store' });
+  if (!response.ok) throw new Error('GOOGLE_NEWS_RSS_HTTP_' + response.status);
+  const xml = (await response.text()).slice(0, 160000);
+  return [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].slice(0, 8).flatMap((match) => {
+    const field = (name: string) => decodeSearchText(match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)</' + name + '>', 'i'))?.[1] || '');
+    const title = field('title'), rawUrl = field('link');
+    try { const url = new URL(rawUrl); if (url.protocol !== 'https:' || !isAllowedDecorTextSource(url.href)) return []; return [{ title, url: url.href, snippet: field('description').slice(0, 4500), provider: 'google-news-rss', lane }]; } catch { return []; }
+  });
+}
+
+/** Free/no-key web discovery used only after paid candidates fail page-level relevance checks. */
+export async function searchPublicDecorFallbackSources(db: ResearchDatabase, queries: string[]): Promise<ResearchSearchItem[]> {
+  const cleanQueries = queries.map(value => String(value || '').replace(/\\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
+  if (!cleanQueries.length) return [];
+  await ensureResearchTables(db);
+  const output: ResearchSearchItem[] = [];
+  const missing: number[] = [];
+  for (let lane = 0; lane < cleanQueries.length; lane += 1) {
+    const jobs = await Promise.allSettled([
+      callBingRssDecor(cleanQueries[lane], lane),
+      callDuckDuckGoDecorText(cleanQueries[lane], lane),
+      ...(lane === 1 ? [callGoogleNewsDecorRss(cleanQueries[lane], lane)] : []),
+    ]);
+    const laneItems: ResearchSearchItem[] = [];
+    for (const job of jobs) if (job.status === 'fulfilled') laneItems.push(...job.value);
+    const unique = [...new Map(laneItems.map(item => [item.url, item])).values()].slice(0, 8);
+    output.push(...unique);
+    if (!unique.length) missing.push(lane);
+  }
+  if (missing.length) {
+    try {
+      const instances = await discoverPublicSearxngInstances();
+      for (const lane of missing) {
+        for (let attempt = 0; attempt < Math.min(2, instances.length); attempt += 1) {
+          await recordProviderCall(db, 'searxng_public_decor', Math.floor(Date.now() / 1000));
+          try {
+            const found = await callPublicSearxng(instances[(lane + attempt) % instances.length], cleanQueries[lane]);
+            const candidate = found.slice(0, 4).map(item => ({ ...item, lane }));
+            if (candidate.length) { output.push(...candidate); break; }
+          } catch { /* try one more independent public instance */ }
+        }
+      }
+    } catch { /* SearXNG directory is optional; Bing/DDG/Google News remain usable */ }
+  }
+  return [...new Map(output.map(item => [item.url, item])).values()].slice(0, 48);
+}
+
 export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string | string[],
@@ -453,7 +544,7 @@ export async function searchDecorResearchSources(
   }
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-text-six-lanes-serper-tavily-v3::' + cleanGeneral);
+  const cacheKey = await hashQuery('decor-text-six-lanes-serper-tavily-v4::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -487,9 +578,9 @@ export async function searchDecorResearchSources(
         providerErrors.push(message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
         continue;
       }
-      for (const item of outcome.value.slice(0, 1)) {
+      for (const item of outcome.value.slice(0, 4)) {
         if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) {
-          items.push(item);
+          items.push({ ...item, lane: index });
           laneHasResult[index] = true;
         }
       }
@@ -514,50 +605,14 @@ export async function searchDecorResearchSources(
         providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
         continue;
       }
-      for (const item of outcome.value.slice(0, 1)) {
+      for (const item of outcome.value.slice(0, 4)) {
         if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) {
-          items.push(item);
+          items.push({ ...item, lane: laneIndex });
           laneHasResult[laneIndex] = true;
         }
       }
     }
   } else providerErrors.push('TAVILY_DECOR_NOT_CONFIGURED');
-
-  // Third pass: no-key public web search only for lanes with no paid-provider
-  // candidate. Each lane gets at most two instance attempts; JSON-disabled,
-  // rate-limited or unavailable instances are skipped without hiding failure.
-  const missingLaneIndexes = laneHasResult.map((found, index) => found ? -1 : index).filter(index => index >= 0);
-  if (missingLaneIndexes.length) {
-    try {
-      const instances = await discoverPublicSearxngInstances();
-      if (!instances.length) throw new Error('SEARXNG_NO_HEALTHY_INSTANCES');
-      if (!configuredProviders.includes('searxng-public')) configuredProviders.push('searxng-public');
-      for (const laneIndex of missingLaneIndexes) {
-        const attempts = Math.min(2, instances.length);
-        for (let attempt = 0; attempt < attempts; attempt += 1) {
-          await recordProviderCall(db, 'searxng_public_decor', now);
-          try {
-            const candidates = await callPublicSearxng(instances[(laneIndex + attempt) % instances.length], queries[laneIndex]);
-            const candidate = candidates.find(item => !items.some(existing => existing.url === item.url));
-            if (candidate) {
-              items.push(candidate);
-              laneHasResult[laneIndex] = true;
-              publicWebUsed = true;
-              break;
-            }
-            if (attempt === attempts - 1) providerErrors.push('SEARXNG_EMPTY_RESULTS');
-          } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            const code = message.match(/SEARXNG_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SEARXNG_TIMEOUT' : 'SEARXNG_REQUEST_FAILED');
-            if (attempt === attempts - 1) providerErrors.push(code);
-          }
-        }
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      providerErrors.push(message.match(/SEARXNG_(?:DIRECTORY_HTTP_\d+|NO_HEALTHY_INSTANCES)/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SEARXNG_DIRECTORY_TIMEOUT' : 'SEARXNG_DIRECTORY_UNAVAILABLE'));
-    }
-  }
 
   const providerNames = [
     ...(items.some(item => item.provider === 'serper') ? ['serper-decor'] : []),
@@ -565,7 +620,7 @@ export async function searchDecorResearchSources(
     ...(publicWebUsed ? ['searxng-public'] : []),
   ];
   const result: ResearchSearchResult = {
-    items: items.slice(0, 24),
+    items: items.slice(0, 48),
     provider: providerNames.length ? providerNames.join('+') : 'none',
     cached: false,
     fallbackUsed: publicWebUsed || Boolean(serperKey && tavilyKey),
