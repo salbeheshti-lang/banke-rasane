@@ -506,38 +506,36 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
   const cleanQueries = queries.map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
-  const output: ResearchSearchItem[] = [];
-  for (let lane = 0; lane < cleanQueries.length; lane += 1) {
+  const output = await Promise.all(cleanQueries.map(async (query, lane) => {
     const jobs = await Promise.allSettled([
-      callBingRssDecor(cleanQueries[lane], lane),
-      callDuckDuckGoDecorText(cleanQueries[lane], lane),
-      ...(lane === 1 ? [callGoogleNewsDecorRss(cleanQueries[lane], lane)] : []),
+      callBingRssDecor(query, lane),
+      callDuckDuckGoDecorText(query, lane),
+      ...(lane === 1 ? [callGoogleNewsDecorRss(query, lane)] : []),
     ]);
     const laneItems: ResearchSearchItem[] = [];
     for (const job of jobs) if (job.status === 'fulfilled') laneItems.push(...job.value);
-    output.push(...[...new Map(laneItems.map(item => [item.url, item])).values()].slice(0, 8));
-  }
-  return [...new Map(output.map(item => [item.url, item])).values()].slice(0, 48);
+    return [...new Map(laneItems.map(item => [item.url, item])).values()].slice(0, 8);
+  }));
+  return [...new Map(output.flat().map(item => [item.url, item])).values()].slice(0, 48);
 }
 
-/** Last no-key fallback. Called only after page-level validation found no usable candidate in a lane. */
 export async function searchSearxngDecorFallbackSources(db: ResearchDatabase, queries: string[]): Promise<ResearchSearchItem[]> {
   const cleanQueries = queries.map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
-  const output: ResearchSearchItem[] = [];
   const instances = await discoverPublicSearxngInstances();
-  for (let lane = 0; lane < cleanQueries.length; lane += 1) {
+  const output = await Promise.all(cleanQueries.map(async (query, lane) => {
     for (let attempt = 0; attempt < Math.min(2, instances.length); attempt += 1) {
       await recordProviderCall(db, 'searxng_public_decor', Math.floor(Date.now() / 1000));
       try {
-        const found = await callPublicSearxng(instances[(lane + attempt) % instances.length], cleanQueries[lane]);
+        const found = await callPublicSearxng(instances[(lane + attempt) % instances.length], query);
         const candidates = found.slice(0, 4).map(item => ({ ...item, lane }));
-        if (candidates.length) { output.push(...candidates); break; }
+        if (candidates.length) return candidates;
       } catch { /* try one more independent public instance */ }
     }
-  }
-  return [...new Map(output.map(item => [item.url, item])).values()].slice(0, 24);
+    return [];
+  }));
+  return [...new Map(output.flat().map(item => [item.url, item])).values()].slice(0, 24);
 }
 
 export async function searchDecorResearchSources(
