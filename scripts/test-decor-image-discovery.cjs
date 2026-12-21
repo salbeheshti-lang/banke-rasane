@@ -367,7 +367,7 @@ assert.ok(route.includes('stripCjkText(restoredRaw)') && !route.includes("if (!r
 assert.ok(page.includes("} else {") && page.includes("const selectedInference = inferred[0]"), 'automatic category inference must still choose a best-fit archive category when several source genres match');
 assert.ok(page.includes("/^running$/i.test(rawBroadcastStatus) ? 'در حال پخش' : rawBroadcastStatus"), 'standalone Running catalogue status must be stored as در حال پخش');
 
-assert.ok(route.includes("provider: 'bing-web-free'") && route.includes("pagesPerQuery: 2") && route.includes("pagesRequested: 2") && route.includes("pageNumber === 1 ? 1 : 11") && route.includes("&count=10&first=") && route.includes("www.google.com/search?q=") && route.includes('googleAllResults') && route.includes('selectedResults.length < 10'), 'free decor text search combines two Bing Web pages and Google All into a ten-result deduplicated display window');
+assert.ok(route.includes("provider: 'bing-web-free+google-all-free'") && route.includes("pagesPerQuery: 2") && route.includes("pagesRequested: 3") && route.includes("googleAllPagesRequested: 1") && route.includes("pageNumber === 1 ? 1 : 11") && route.includes("&count=10&first=") && route.includes("www.google.com/search?q=") && route.includes('googleAllResults') && route.includes('selectedResults.length < 10'), 'free decor text search combines two Bing Web pages and Google All into a ten-result deduplicated display window');
 
 const freeWebBranchStart = route.indexOf("if (decorTextProvider === 'web')");
 const freeWebBranchEnd = route.indexOf('const decorQueries = [freeWebQuery]', freeWebBranchStart);
