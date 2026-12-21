@@ -1421,6 +1421,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         bingPagesFetched += 1;
         const html = (await response.text()).slice(0, 3000000);
         const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)];
+        if (!cards.length) bingErrors.push('BING_IMAGES_PAGE_' + pageNumber + '_NO_RESULT_CARDS');
         for (const match of cards) {
           const raw = match[0].match(/\bm=["']([^"']+)["']/i)?.[1];
           if (!raw) continue;
@@ -2974,6 +2975,7 @@ export async function POST(request: NextRequest) {
             diagnostics.pagesFetched += 1;
             const html = (await response.text()).slice(0, 2500000);
             const blocks = [...html.matchAll(/<li\b(?=[^>]*class=["'][^"']*\bb_algo\b[^"']*["'])[^>]*>[\s\S]*?<\/li>/gi)];
+            if (!blocks.length) diagnostics.errors.push('BING_WEB_PAGE_' + pageNumber + '_NO_RESULT_BLOCKS');
             for (const block of blocks) {
               const markup = block[0];
               const anchor = markup.match(/<h2\b[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
@@ -3351,7 +3353,7 @@ export async function POST(request: NextRequest) {
           }).catch(() => null);
           decor = webDecor?.images?.length ? { ...webDecor.images[0], images: webDecor.images } : null;
           info.decorSearchDiagnostics = {
-            provider: 'web', configured: true, cached: false, error: null,
+            provider: 'web', configured: true, cached: false,
             candidates: webDecor?.images?.length || 0, fallbackUsed: false,
             bingImages: info.decorBingImageDiagnostics || null,
             error: info.decorBingImageDiagnostics?.errors?.join(',') || null,
