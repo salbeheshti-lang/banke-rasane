@@ -259,12 +259,12 @@ async function fetchWikipediaInfoboxProgramType(lang: string, pageTitle: string)
         }
         cursor++;
       }
-      if (!parameters.length || !/^infobox(?:\\s|$)/i.test(parameters.shift()!.trim())) continue;
+      if (!parameters.length || !/^infobox(?:\s|$)/i.test(parameters.shift()!.trim())) continue;
       for (const parameter of parameters) {
         const equals = parameter.indexOf('=');
         if (equals < 0) continue;
-        const key = parameter.slice(0, equals).replace(/<!--([\\s\\S]*?)-->/g, '').trim();
-        if (!/^(?:type|show\\s*type|programme\\s*type|program\\s*type|genre|kind|گونه|نوع(?:\\s*برنامه)?)$/i.test(key)) continue;
+        const key = parameter.slice(0, equals).replace(/<!--([\s\S]*?)-->/g, '').trim();
+        if (!/^(?:type|show\s*type|programme\s*type|program\s*type|genre|kind|گونه|نوع(?:\s*برنامه)?)$/i.test(key)) continue;
         const value = stripWikipediaMarkup(parameter.slice(equals + 1));
         if (value) return value.slice(0, 400);
       }
@@ -1868,7 +1868,7 @@ function applyStructuredResearchMetadata(info: Record<string, any>): void {
   const facts = info?.research?.facts || {};
   if (!info.country && (facts.wikidataCountry || facts.tvmazeCountry)) info.country = String(facts.wikidataCountry || facts.tvmazeCountry);
   if (!info.source) {
-    const imdbId = String(info.imdbUrl || '').match(/\\btt\\d+\\b/i)?.[0]?.toLowerCase() || '';
+    const imdbId = String(info.imdbUrl || '').match(/\btt\d+\b/i)?.[0]?.toLowerCase() || '';
     const tvmazeId = String(facts.tvmazeImdbId || '').trim().toLowerCase();
     const tvmazeExact = !!facts.tvmazeNetwork && (!imdbId || tvmazeId === imdbId);
     const wikidataNetworks = splitImportedMetadataList(String(facts.wikidataNetwork || ''));
@@ -3147,7 +3147,7 @@ export async function POST(request: NextRequest) {
           const evidence = String(item.description || '') + ' ' + String(item.sourceUrl || '');
           const season = (decorResearch?.seasons || []).find((entry: any) => {
             const numberMatch = evidence.match(new RegExp('\\b(?:season|series)\\s*' + entry.number + '\\b', 'i'));
-            const year = [entry.premiereDate, entry.endDate].map((date: string) => date.match(/\\b(?:19|20)\\d{2}\\b/)?.[0]).filter(Boolean);
+            const year = [entry.premiereDate, entry.endDate].map((date: string) => date.match(/\b(?:19|20)\d{2}\b/)?.[0]).filter(Boolean);
             return !!numberMatch || year.some((value) => !!value && evidence.includes(value));
           });
           return { ...item, seasonLabel: season?.label || '' };
