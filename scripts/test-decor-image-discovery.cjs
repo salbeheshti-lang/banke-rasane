@@ -114,7 +114,8 @@ assert.ok(legacyStart >= 0 && legacyEnd > legacyStart, 'legacy decor image disco
 assert.ok(page.includes("fetchWithSessionRecovery('/api/central/v1/fetch-show-info'") && page.includes('اتصال سرور مرکزی فعال نیست.'), 'all manual decor image providers use the central API and cannot silently fall back to the legacy route');
 assert.doesNotMatch(discovery, /lookup\/shows\?imdb=|search\/shows\?q=|static\.tvmaze\.com/, 'episode stills must never be placed in the decor gallery');
 assert.match(discovery, /Episode stills are not automatically accepted as decor, but may be/, 'episode stills may enter a clearly-labelled review queue when their source proves programme and set context');
-assert.match(discovery, /celebrityTraitorsQuery && franchiseAndLocation/, 'franchise-level Ardross Castle coverage must match the Celebrity Traitors UK edition');
+assert.match(discovery, /celebrityTraitorsQuery && franchiseAndLocation/, 'automatic franchise research can retain specific Ardross Castle references');
+assert.match(discovery, /if \(String\(searchContext\.manualSearchQuery \|\| ''\)\.trim\(\)\) return false/, 'manual image searches require an exact programme-title match and cannot broaden to another franchise');
 assert.match(route, /fetchDecorImage\(info\.title \|\| nameQuery, String\(info\.imdbUrl/, 'the exact IMDb ID must be passed into decor discovery for name-based imports');
 assert.ok(route.includes(String.raw`match(/\btt\d+\b/i)`), 'IMDb URLs must be parsed with working word-boundary expressions');
 assert.match(discovery, /if\s*\(\s*!titleMatched\s*\|\|\s*!decorContext/, 'candidate source page must be rejected unless programme title and studio/set context both match');
