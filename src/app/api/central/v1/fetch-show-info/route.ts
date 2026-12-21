@@ -3092,12 +3092,18 @@ export async function POST(request: NextRequest) {
       const decorTitle = String(showName || '').replace(/\s+/g, ' ').trim();
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
-      const decorTextProvider = 'web';
-      // Decor text search uses exactly one query in Google All. No genres,
-      // categories, networks, automatic keywords, or custom phrases are appended.
-      const selectedTextKeywords: string[] = [];
+      const requestedTextProvider = requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily'
+        ? requestBody.decorTextProvider : 'web';
+      const decorTextProvider: 'web' | 'serper' | 'tavily' = requestedTextProvider;
+      // Google stays exact and isolated. API providers receive their own
+      // independently configured keywords and optional query suffix.
+      const selectedTextKeywords: string[] = Array.isArray(rawDecorSearchContext.textKeywords)
+        ? rawDecorSearchContext.textKeywords.map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10)
+        : [];
+      const manualTextQuery = cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420);
       const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '"';
       const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ');
+      const apiDecorQuery = [...new Set([baseDecorQuery, ...selectedTextKeywords, manualTextQuery].map(value => String(value || '').trim()).filter(Boolean))].join(' ').slice(0, 1000);
       const freeWebQueries = [baseDecorQuery];
       if (decorTextProvider === 'web') {
         // Google All is the sole free-web provider for this text-only decor search.
@@ -3280,6 +3286,112 @@ export async function POST(request: NextRequest) {
         info.decorTextSuggestions = acceptedTextSources;
         return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
       }
+
+      // Independent API paths: the selected provider is called directly.
+      // No Tavily-to-Serper fallback and no Google scraping in these paths.
+      const providerDiagnostics: string[] = [];
+      const providerSearch = db
+        ? await searchDecorResearchSources(db, [apiDecorQuery], decorTextProvider).catch(error => {
+            const message = error instanceof Error ? error.message : String(error || '');
+            providerDiagnostics.push(message.match(/(?:SERPER|TAVILY)_[A-Z0-9_]+/)?.[0] || 'DECOR_PROVIDER_REQUEST_FAILED');
+            return null;
+          })
+        : null;
+      const rawCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items.slice(0, 20) : [];
+      const inspected = await Promise.all(rawCandidates.map(async item => {
+        const url = String(item.url || '');
+        try {
+          const parsed = new URL(url);
+          if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) {
+            return { item, url: '', pageText: String(item.snippet || '').slice(0, 5000), pageTitle: String(item.title || ''), images: [], status: 'unsafe' };
+          }
+          const page = await scrapeGenericPage(parsed, 12000, 0);
+          const publisherText = [page.description, page.text].filter(Boolean).join('\n').trim();
+          const providerText = String(item.snippet || '').trim();
+          const pageText = (publisherText.length >= 160 ? publisherText : providerText || publisherText).slice(0, 6500);
+          return {
+            item, url: parsed.href, pageText, pageTitle: String(page.title || item.title || ''),
+            images: Array.isArray(page.images) ? page.images.slice(0, 12) : [],
+            status: publisherText.length >= 240 ? 'full_text' : providerText.length >= 160 ? 'provider_excerpt' : 'needs_review',
+          };
+        } catch {
+          return { item, url: /^https:\/\//i.test(url) ? url : '', pageText: String(item.snippet || '').slice(0, 5000), pageTitle: String(item.title || ''), images: [], status: 'page_unavailable' };
+        }
+      }));
+      const translationFields: Record<string, string> = {};
+      const translationRestorers: Record<string, (value: string) => string> = {};
+      inspected.forEach((entry, index) => {
+        if (!entry.url || !entry.pageText.trim()) return;
+        const key = 'api_source_' + index;
+        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText].filter(Boolean).join('\n'), decorTitle);
+        translationFields[key] = protectedText.text;
+        translationRestorers[key] = protectedText.restore;
+      });
+      const translationResult = Object.keys(translationFields).length
+        ? await translateDecorFields(translationFields)
+        : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
+      const apiSources: any[] = [];
+      const reviewCandidates: any[] = [];
+      inspected.forEach((entry, index) => {
+        if (!entry.url) return;
+        const key = 'api_source_' + index;
+        const original = [entry.pageTitle || entry.item.title || 'منبع دکور', entry.pageText].filter(Boolean).join('\n').trim();
+        const translated = String(translationResult.translations[key] || '').trim();
+        const restored = translationRestorers[key] ? translationRestorers[key](translated || original) : (translated || original);
+        const persianCount = (restored.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+        const latinCount = (restored.match(/[A-Za-z]/g) || []).length;
+        const isPersian = persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25);
+        const displayText = isPersian ? restored : original;
+        const parts = displayText.split(/\n+/).map(value => value.trim()).filter(Boolean);
+        const excerpt = (parts.length > 1 ? parts.slice(1).join('\n') : displayText).slice(0, 5000);
+        const sourceProvider = String(entry.item.provider || (decorTextProvider === 'serper' ? 'serper' : 'tavily'));
+        apiSources.push({
+          title: String(parts.length > 1 ? parts[0] : entry.pageTitle || entry.item.title || 'منبع دکور').slice(0, 300),
+          url: entry.url,
+          excerpt,
+          originalExcerpt: String(entry.pageText || entry.item.snippet || '').slice(0, 2200),
+          translationStatus: isPersian ? 'translated' : 'untranslated',
+          extractionStatus: entry.status,
+          extractedCharacters: entry.pageText.length,
+          sourceType: sourceProvider === 'serper' ? 'serper-decor-web' : 'tavily-decor-text',
+          decorImages: entry.images.map((image: any) => ({
+            url: image.url, sourceUrl: entry.url,
+            description: [entry.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
+            licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
+          })),
+          seasonLabel: '',
+        });
+        if (entry.status !== 'full_text') reviewCandidates.push({
+          title: String(entry.pageTitle || entry.item.title || 'منبع دکور').slice(0, 300),
+          url: entry.url, snippet: String(entry.pageText || '').slice(0, 1800),
+          reason: entry.status === 'provider_excerpt'
+            ? 'متن کامل صفحه از ناشر دریافت نشد؛ متن خام سرویس جست‌وجو برای بررسی نگه داشته شد.'
+            : 'صفحهٔ ناشر متن کافی نداشت؛ نتیجه برای بررسی دستی حفظ شد.',
+          status: entry.status,
+        });
+      });
+      info.decorResearch = {
+        sources: apiSources.slice(0, 20), reviewCandidates,
+        diagnostics: {
+          provider: decorTextProvider === 'serper' ? 'serper-decor-web' : 'tavily-decor',
+          query: apiDecorQuery, queries: [apiDecorQuery],
+          pagesRequested: providerSearch?.pagesRequested || 2,
+          pagesFetched: providerSearch?.pagesFetched || 0,
+          searchResults: rawCandidates.length,
+          rawCandidates: rawCandidates.length,
+          fullTextPages: inspected.filter(item => item.status === 'full_text').length,
+          needsReview: reviewCandidates.length,
+          configured: providerSearch?.configuredProviders || [],
+          errors: [...(providerSearch?.providerErrors || []), ...providerDiagnostics],
+          cached: !!providerSearch?.cached,
+          translationSkipped: apiSources.filter(item => item.translationStatus !== 'translated').length,
+          translationEngine: translationResult.engine,
+          translationWarnings: translationResult.warnings,
+          selectedKeywords: selectedTextKeywords,
+        },
+      };
+      info.decorTextSuggestions = info.decorResearch.sources;
+      return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
     }
 
     if (mode === 'decorOnly' || mode === 'decorResearch') {
@@ -3329,39 +3441,72 @@ export async function POST(request: NextRequest) {
           if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
         }
       } else {
-        const imageProvider = 'google-images';
-        const imageBaseQuery = '"' + String(decorTitle).replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
-        const googleDecor = await fetchDecorImage(decorTitle, '', {
-          ...decorSearchContext,
-          titleAliases,
-          manualSearchQuery: imageBaseQuery,
-          fastMode: true,
-          maxCandidates: 20,
-          searchTerms: [],
-          allowSocialSources: true,
-          skipLegacySearch: true,
-          googleImagesOnly: true,
-          searchDiagnosticsTarget: info,
-        }).catch(() => null);
-        const uniqueGoogleImages = [...new Map((googleDecor?.images || []).map((item: any) => [item.url, item])).values()].slice(0, 20);
-        decor = uniqueGoogleImages.length ? { ...uniqueGoogleImages[0], images: uniqueGoogleImages } : null;
-        info.decorSearchDiagnostics = {
-          provider: imageProvider,
-          configured: true,
-          cached: false,
-          candidates: uniqueGoogleImages.length,
-          fallbackUsed: false,
-          googleImages: info.decorGoogleImageDiagnostics || null,
-          error: info.decorGoogleImageDiagnostics?.errors?.join(',') || null,
-        };
+        const requestedImageProvider = requestBody?.decorImageProvider === 'serper' || requestBody?.decorImageProvider === 'tavily'
+          ? requestBody.decorImageProvider : 'web';
+        const titlePhrase = '"' + String(decorTitle).replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
+        const apiImageQuery = [...new Set([
+          titlePhrase,
+          ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
+          String(decorSearchContext.manualSearchQuery || ''),
+        ].map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
+        if (requestedImageProvider === 'web') {
+          const googleDecor = await fetchDecorImage(decorTitle, '', {
+            ...decorSearchContext,
+            titleAliases,
+            manualSearchQuery: titlePhrase,
+            fastMode: true,
+            maxCandidates: 20,
+            searchTerms: [],
+            allowSocialSources: true,
+            skipLegacySearch: true,
+            googleImagesOnly: true,
+            searchDiagnosticsTarget: info,
+          }).catch(() => null);
+          const uniqueGoogleImages = [...new Map((googleDecor?.images || []).map((item: any) => [item.url, item])).values()].slice(0, 20);
+          decor = uniqueGoogleImages.length ? { ...uniqueGoogleImages[0], images: uniqueGoogleImages } : null;
+          info.decorSearchDiagnostics = {
+            provider: 'google-images', configured: true, cached: false,
+            candidates: uniqueGoogleImages.length, fallbackUsed: false,
+            googleImages: info.decorGoogleImageDiagnostics || null,
+            error: info.decorGoogleImageDiagnostics?.errors?.join(',') || null,
+          };
+        } else {
+          const selectedResults = await searchDecorImagesWithTavily(db, apiImageQuery, requestedImageProvider).catch(error => ({
+            items: [], configured: false, cached: false,
+            error: String(error instanceof Error ? error.message : error).slice(0, 160),
+            provider: requestedImageProvider + '-images', fallbackUsed: false,
+            pagesRequested: 2, pagesFetched: 0,
+          }));
+          const apiImages = (selectedResults.items || []).filter((item: any) => /^https:\/\//i.test(String(item.url || '')))
+            .slice(0, 20).map((item: any) => ({
+              url: item.url, sourceUrl: item.sourceUrl || '',
+              description: String(item.description || '').slice(0, 1200),
+              provider: item.provider || requestedImageProvider + '-images',
+              candidateType: 'decor',
+              licenseStatus: 'unknown',
+              license: 'مجوز بازنشر تصویر از منبع اصلی تأیید نشده است',
+            }));
+          const uniqueApiImages = [...new Map(apiImages.map((item: any) => [item.url, item])).values()];
+          decor = uniqueApiImages.length ? { ...uniqueApiImages[0], images: uniqueApiImages } as any : null;
+          info.decorSearchDiagnostics = {
+            provider: requestedImageProvider + '-images',
+            configured: selectedResults.configured,
+            cached: selectedResults.cached,
+            candidates: uniqueApiImages.length,
+            fallbackUsed: false,
+            pagesRequested: selectedResults.pagesRequested || 2,
+            pagesFetched: selectedResults.pagesFetched || 0,
+            error: selectedResults.error || null,
+          };
+        }
         decorResearch = {
           sources: [],
           searchTerms: [],
           diagnostics: {
-            imageProvider,
-            imageProviderCandidates: uniqueGoogleImages.length,
-            imageValidatedCandidates: uniqueGoogleImages.length,
-            imageSearchStatus: uniqueGoogleImages.length ? 'candidates_found' : 'no_candidates',
+            imageProvider: info.decorSearchDiagnostics.provider,
+            imageProviderCandidates: decor?.images.length || 0,
+            imageValidatedCandidates: decor?.images.length || 0,
+            imageSearchStatus: decor?.images.length ? 'candidates_found' : 'no_candidates',
           },
         };
       }
