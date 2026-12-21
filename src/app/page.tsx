@@ -12616,7 +12616,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {[
           { id: 'deepseekText', name: 'DeepSeek Flash · پشتیبان خودکار متن', detail: 'پس از اتمام سهمیه Qwen در تحلیل و دستیار هوشمند؛ مصرف با اعتبار API DeepSeek' },
-          { id: 'deepseekVision', name: 'DeepSeek Vision (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
+          { id: 'deepseekVision', name: 'DeepSeek Flash Vision · پشتیبان تصویری', detail: 'فقط اگر سهمیهٔ روزانهٔ Qwen تمام شود؛ تصاویر باقی‌مانده با اعتبار API DeepSeek تحلیل می‌شوند' },
           { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Qwen 3.8 مدل اصلی؛ Moondream 3.1 و Mistral Small 3.1 جایگزین‌های متوالی در خطای فنی' },
           { id: 'gemini', name: 'Google Gemini', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },
           { id: 'openai', name: 'OpenAI API', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },

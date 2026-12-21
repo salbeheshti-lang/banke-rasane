@@ -198,7 +198,7 @@ async function analyzeDecorImages(
       : await getAiProviderKey(db, visionProvider);
   if (!['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !apiKey) {
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
-    if (savedVisionSettings.fallbackMode !== 'manual') {
+    if (savedVisionSettings.fallbackMode !== 'manual' && visionProvider !== 'deepseek') {
       const nextProvider = visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai' : 'moondream-workers-ai';
       const fallback = await analyzeDecorImages(db, imageRefs, actor, nextProvider, imageMetadata);
       fallback.warnings = [...fallback.warnings, 'کلید مدل اصلی در تنظیمات موجود نبود؛ از مدل جایگزین استفاده شد.'];
@@ -352,7 +352,7 @@ async function analyzeDecorImages(
       const sharedCloudflareQuotaExhausted =
         ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) &&
         isWorkersAiQuotaError(error);
-      if (!sharedCloudflareQuotaExhausted && savedVisionSettings.fallbackMode !== 'manual') {
+      if (!sharedCloudflareQuotaExhausted && visionProvider !== 'deepseek' && savedVisionSettings.fallbackMode !== 'manual') {
         const nextProvider = !providerOverride && visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai'
           : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
@@ -938,7 +938,12 @@ export async function POST(request: NextRequest) {
     // Reuse the vision provider for synthesis only when it produced accepted decor evidence.
     // A failed/empty image pass must not route a text-only request through Moondream,
     // which requires an image input; keep the configured text-capable provider instead.
-    if (decorImageEvidence && decorImageResult.provider && decorImageResult.provider !== 'none') selectedTextProvider = decorImageResult.provider;
+    if (decorImageEvidence && decorImageResult.provider && decorImageResult.provider !== 'none') {
+      selectedTextProvider = decorImageResult.provider;
+      // Once Qwen's shared quota is exhausted and DeepSeek handled the remaining
+      // images, keep synthesis on the lower-cost Flash model too.
+      if (decorImageResult.provider === 'deepseek') selectedDeepSeekModel = 'deepseek-flash';
+    }
     if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && fallbackMode !== 'workers-ai') throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
