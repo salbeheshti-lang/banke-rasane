@@ -3098,12 +3098,10 @@ export async function POST(request: NextRequest) {
       // Decor text search uses exactly one query in Google All. No genres,
       // categories, networks, automatic keywords, or custom phrases are appended.
       const selectedTextKeywords: string[] = [];
-      const manualTextQuery = '';
       const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/["']/g, ' ').replace(/\s+/g, ' ').trim() + '"';
       const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ');
       const freeWebQuery = baseDecorQuery;
       const freeWebQueries = [baseDecorQuery];
-      const programmeIdentity = baseDecorQuery;
       const requestedDecorTextProvider = 'web';
       let decorTextProvider: 'web' | 'serper' | 'tavily' = 'web';
       if (decorTextProvider === 'web') {
