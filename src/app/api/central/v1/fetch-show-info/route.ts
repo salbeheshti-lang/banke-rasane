@@ -2961,7 +2961,7 @@ export async function POST(request: NextRequest) {
         decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
       ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
       const programmeIdentity = '"' + decorTitle.replace(/"/g, '') + '"';
-      const selectedTextKeywords = decorSearchContext.textKeywords.slice(0, 10);
+      const selectedTextKeywords: string[] = decorSearchContext.textKeywords.map(value => String(value || '')).slice(0, 10);
       // Every provider receives one exact programme query assembled from the
       // full title, only the selected keywords for that provider, and its own
       // optional query suffix. No generic keyword or cross-provider query plan.
