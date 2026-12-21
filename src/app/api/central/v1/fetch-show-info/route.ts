@@ -2972,7 +2972,7 @@ export async function POST(request: NextRequest) {
         'Set Design', 'Production Design', 'Set Decoration',
         'Studio Interior', 'Filming Location', 'Behind the Scenes',
       ])].slice(0, 12);
-      const freeWebQuery = programmeIdentity + ' (' + freeWebKeywords.map((keyword: string) => '"' + keyword + '"').join(' OR ') + ')';
+      const freeWebQuery = programmeIdentity + ' (' + freeWebKeywords.map((keyword: unknown) => '"' + String(keyword) + '"').join(' OR ') + ')';
       if (decorTextProvider === 'web') {
         // Exactly the first two free Bing Web result pages; no paid providers,
         // AI-generated replacement text, or cross-provider fallback.
