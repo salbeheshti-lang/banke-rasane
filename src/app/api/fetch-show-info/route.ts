@@ -860,7 +860,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       }
       const verifiedEvidence = evidence + ' ' + pageEvidence;
       const titleMatched = matchesProgrammeTitle(verifiedEvidence);
-      const decorContext = /\\b(?:studio|stage|set|decor|interior|audience|filming|location|production design|lighting|furniture|set construction|materials|floor plan|stage layout)\\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان|ساخت دکور|متریال|پلان/i.test(verifiedEvidence);
+      const decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|production design|lighting|furniture|set construction|materials|floor plan|stage layout)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان|ساخت دکور|متریال|پلان/i.test(verifiedEvidence);
       // A targeted provider query is not proof: both the programme identity and
       // real studio/set context must be visible in image metadata or its source page.
       if (!titleMatched || !decorContext) continue;
