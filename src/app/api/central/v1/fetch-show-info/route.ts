@@ -1397,14 +1397,14 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // entered by the manager BEFORE broad Commons/title-hint discovery. This
   // prevents generic Commons hits from crowding out the
   // user's exact query. In exact mode Bing's query ranking is the relevance filter; only obvious non-photo assets are removed.
-  const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 300);
+  const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 1000);
   const programmeTitleIncluded = queryVariants.some(alias => normalizeTitle(manualSearchQuery).includes(normalizeTitle(alias)));
   const titleScopedManualQuery = manualSearchQuery && !programmeTitleIncluded
     ? [queryVariants[0], manualSearchQuery].filter(Boolean).join(' ')
     : manualSearchQuery;
   const effectiveManualSearchQuery = posterMode
     ? (titleScopedManualQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 320)
-    : (titleScopedManualQuery || [queryVariants[0], searchContext.format, searchContext.category, searchHints[0], 'television studio set design'].filter(Boolean).join(' ')).slice(0, 320);
+    : (titleScopedManualQuery || [queryVariants[0], searchContext.format, searchContext.category, searchHints[0], 'television studio set design'].filter(Boolean).join(' ')).slice(0, 1000);
   const automaticSearchQuery = effectiveManualSearchQuery || cleanQuery([
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
@@ -2958,7 +2958,7 @@ export async function POST(request: NextRequest) {
       if (decorTextProvider === 'web') {
         // Exactly the first two free Bing Web result pages; no paid providers,
         // AI-generated replacement text, or cross-provider fallback.
-        const query = freeWebQuery.slice(0, 420);
+        const query = freeWebQuery.slice(0, 1000);
         const diagnostics: any = {
           provider: 'bing-web-free', query, pagesRequested: 2, pagesFetched: 0,
           searchResults: 0, publisherPagesRead: 0, fullTextPages: 0,
