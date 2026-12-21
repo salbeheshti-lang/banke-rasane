@@ -1,10 +1,73 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const DAILY_APP_BUDGET_NEURONS = 10_000;
+const DEFAULT_CLOUDFLARE_ACCOUNT_ID = '128caa74c4d03e4cf84cd0d2b3f07bbf';
+
+async function readCloudflareAccountAiUsage(dayUtc: string) {
+  let env: Record<string, unknown> = {};
+  try { env = getCloudflareContext().env as Record<string, unknown>; } catch { /* local runtime */ }
+  const token = [env.CF_ANALYTICS_TOKEN, process.env.CF_ANALYTICS_TOKEN]
+    .find((value) => typeof value === 'string' && value.trim());
+  const accountId = [env.CF_ACCOUNT_ID, env.CLOUDFLARE_ACCOUNT_ID, process.env.CF_ACCOUNT_ID, process.env.CLOUDFLARE_ACCOUNT_ID]
+    .find((value) => typeof value === 'string' && value.trim()) || DEFAULT_CLOUDFLARE_ACCOUNT_ID;
+  if (typeof token !== 'string' || !token.trim()) {
+    return { configured: false, available: false, error: 'CF_ANALYTICS_TOKEN_MISSING' };
+  }
+  const query = `query($account: String!, $day: Date!) {
+    viewer {
+      accounts(filter: { accountTag: $account }) {
+        aiInferenceAdaptiveGroups(limit: 200, filter: { date: $day }) {
+          count
+          sum { totalNeurons totalInputTokens totalOutputTokens }
+          dimensions { modelId }
+        }
+      }
+    }
+  }`;
+  try {
+    const response = await fetch('https://api.cloudflare.com/client/v4/graphql', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token.trim(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables: { account: String(accountId).trim(), day: dayUtc } }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) return { configured: true, available: false, error: response.status === 401 || response.status === 403 ? 'CF_ANALYTICS_AUTH_FAILED' : 'CF_ANALYTICS_UNAVAILABLE' };
+    const payload = await response.json() as any;
+    if (Array.isArray(payload?.errors) && payload.errors.length) {
+      console.error('[ai-usage] Cloudflare Analytics GraphQL rejected the query', JSON.stringify(payload.errors).slice(0, 400));
+      return { configured: true, available: false, error: 'CF_ANALYTICS_QUERY_FAILED' };
+    }
+    const groups = payload?.data?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups;
+    if (!Array.isArray(groups)) return { configured: true, available: false, error: 'CF_ANALYTICS_EMPTY_RESPONSE' };
+    const models = groups.map((group: any) => ({
+      model: String(group?.dimensions?.modelId || 'unknown'),
+      requests: Number(group?.count || 0),
+      neurons: Number(group?.sum?.totalNeurons || 0),
+      inputTokens: Number(group?.sum?.totalInputTokens || 0),
+      outputTokens: Number(group?.sum?.totalOutputTokens || 0),
+    }));
+    const totalNeurons = models.reduce((sum: number, item: any) => sum + (Number.isFinite(item.neurons) ? item.neurons : 0), 0);
+    const totalRequests = models.reduce((sum: number, item: any) => sum + (Number.isFinite(item.requests) ? item.requests : 0), 0);
+    return {
+      configured: true, available: true, dayUtc, totalNeurons: Number(totalNeurons.toFixed(3)),
+      totalRequests, freeAllocationNeurons: DAILY_APP_BUDGET_NEURONS,
+      remainingFreeNeurons: Number(Math.max(0, DAILY_APP_BUDGET_NEURONS - totalNeurons).toFixed(3)),
+      overFreeAllocationNeurons: Number(Math.max(0, totalNeurons - DAILY_APP_BUDGET_NEURONS).toFixed(3)),
+      models: models.sort((a: any, b: any) => b.neurons - a.neurons),
+      checkedAt: new Date().toISOString(),
+      source: 'cloudflare-account-analytics',
+    };
+  } catch (error) {
+    console.error('[ai-usage] Cloudflare account Analytics request failed', error instanceof Error ? error.message.slice(0, 180) : 'unknown');
+    return { configured: true, available: false, error: 'CF_ANALYTICS_UNAVAILABLE' };
+  }
+}
 
 export async function GET(request: Request) {
   const db = await getCentralDatabase();
@@ -19,6 +82,7 @@ export async function GET(request: Request) {
   const dayUtc = now.toISOString().slice(0, 10);
   const resetAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
   const trackingMeta = await db.prepare('SELECT tracking_started_at FROM ai_usage_meta WHERE id = 1').first<{ tracking_started_at: number }>();
+  const accountAnalytics = await readCloudflareAccountAiUsage(dayUtc);
   const totals = await db.prepare(`SELECT
       COUNT(*) AS inference_count,
       COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
@@ -105,6 +169,7 @@ export async function GET(request: Request) {
     resetAt,
     trackingStartedAt: trackingMeta?.tracking_started_at ? new Date(Number(trackingMeta.tracking_started_at) * 1000).toISOString() : null,
     dailyBudgetNeurons: DAILY_APP_BUDGET_NEURONS,
+    accountAnalytics,
     deepSeek: {
       inferenceCount: Number(deepSeekTotals?.inference_count || 0),
       promptTokens: Number(deepSeekTotals?.prompt_tokens || 0),
@@ -150,6 +215,8 @@ export async function GET(request: Request) {
       })),
     },
     scope: 'bankresaneh-provider-usage-only',
-    note: 'مصرف Workers AI فقط از فراخوانی‌های ثبت‌شده بانک رسانه محاسبه می‌شود و فعالیت سایر Workerهای همان حساب در آن نیست؛ مانده واقعی حساب می‌تواند کمتر باشد. مصرف DeepSeek بر اساس توکن‌های واقعی برگشتی API ثبت می‌شود و سهمیه روزانه ثابت ندارد؛ موجودی واقعی اعتبار از endpoint مستقل balance خوانده می‌شود. فراخوانی‌های بدون آمار توکن جداگانه مشخص می‌شوند.',
+    note: accountAnalytics.available
+      ? 'accountAnalytics گزارش واقعی و حساب‌محور Cloudflare است و مصرف همه Workerهای حساب را شامل می‌شود؛ app فقط زیرمجموعه بانک رسانه است. خواندن این گزارش از سهمیه Workers AI نورون مصرف نمی‌کند.'
+      : 'app فقط مصرف ثبت‌شده بانک رسانه است و مصرف سایر Workerهای حساب را شامل نمی‌شود. برای مانده واقعی حساب، Secret با نام CF_ANALYTICS_TOKEN و مجوز Account Analytics Read لازم است. خواندن Analytics از سهمیه Workers AI نورون مصرف نمی‌کند. مصرف DeepSeek جداگانه بر اساس توکن‌های برگشتی API ثبت می‌شود.',
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

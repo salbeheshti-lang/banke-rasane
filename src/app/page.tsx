@@ -12279,6 +12279,34 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
               <span className="whitespace-nowrap">{fmt(item.estimatedNeurons)} نورون · {fmt(item.inferenceCount)} درخواست</span>
             </div>)}
           </div> : null}
+          {quota?.accountAnalytics ? <div className="rounded-xl p-3 mt-4 space-y-3" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.28)' }}>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>مصرف واقعی کل حساب Cloudflare</div>
+                <div className="text-[11px] mt-1" style={{ color: 'rgba(240,253,244,0.68)' }}>گزارش مستقیم Analytics؛ شامل همه Workerهای حساب، نه فقط بانک رسانه. خواندن این گزارش نورون مصرف نمی‌کند.</div>
+              </div>
+              <span className="text-[10px]" style={{ color: '#a7f3d0' }}>{quota.accountAnalytics.available ? 'دادهٔ حساب' : 'نیازمند مجوز'}</span>
+            </div>
+            {quota.accountAnalytics.available ? <>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-lg p-2" style={{ background: 'rgba(0,0,0,0.16)' }}><div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.62)' }}>مصرف واقعی امروز</div><div className="text-lg font-bold" style={{ color: '#fcd34d' }}>{fmt(quota.accountAnalytics.totalNeurons)}</div><div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>نورون</div></div>
+                <div className="rounded-lg p-2" style={{ background: 'rgba(0,0,0,0.16)' }}><div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.62)' }}>مانده رایگان</div><div className="text-lg font-bold" style={{ color: '#6ee7b7' }}>{fmt(quota.accountAnalytics.remainingFreeNeurons)}</div><div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>از ۱۰٬۰۰۰ نورون</div></div>
+                <div className="rounded-lg p-2" style={{ background: 'rgba(0,0,0,0.16)' }}><div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.62)' }}>درخواست‌های حساب</div><div className="text-lg font-bold" style={{ color: '#f0fdf4' }}>{fmt(quota.accountAnalytics.totalRequests)}</div><div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>درخواست موفق</div></div>
+              </div>
+              <div className="h-2 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.12)' }}><div className="h-full" style={{ width: Math.min(100, Number(quota.accountAnalytics.totalNeurons || 0) / 10000 * 100) + '%', background: 'linear-gradient(90deg, #38A9B1, #D38EAF)' }} /></div>
+              {Number(quota.accountAnalytics.overFreeAllocationNeurons || 0) > 0 ? <div className="text-xs" style={{ color: '#fde68a' }}>مصرف بالاتر از سهمیه رایگان: {fmt(quota.accountAnalytics.overFreeAllocationNeurons)} نورون؛ در پلن پولی ممکن است هزینهٔ اضافه داشته باشد.</div> : null}
+              {Array.isArray(quota.accountAnalytics.models) && quota.accountAnalytics.models.length ? <div className="space-y-1">
+                {quota.accountAnalytics.models.map((item: any) => <div key={item.model} className="flex justify-between gap-2 text-[11px]" style={{ color: '#d1fae5' }}><span className="break-all">{item.model}</span><span className="whitespace-nowrap">{fmt(item.neurons)} نورون · {fmt(item.requests)} درخواست</span></div>)}
+              </div> : null}
+              <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.58)' }}>آخرین دریافت: {quota.accountAnalytics.checkedAt ? new Date(quota.accountAnalytics.checkedAt).toLocaleString('fa-IR') : '—'} · بازنشانی روزانه: ۰۰:۰۰ UTC</div>
+            </> : <div className="text-xs leading-6" style={{ color: '#fde68a' }}>
+              {quota.accountAnalytics.error === 'CF_ANALYTICS_TOKEN_MISSING'
+                ? 'برای نمایش عدد واقعی حساب، یک API Token فقط‌خواندنی با مجوز Account Analytics Read بساز و در Secrets مربوط به Worker QA با نام CF_ANALYTICS_TOKEN ثبت کن. خود توکن در کد یا مرورگر قرار نمی‌گیرد.'
+                : quota.accountAnalytics.error === 'CF_ANALYTICS_AUTH_FAILED'
+                  ? 'توکن Analytics پذیرفته نشد؛ مجوز Account Analytics Read و اعتبار آن را بررسی کن.'
+                  : 'Cloudflare Analytics فعلاً پاسخ معتبر نداد؛ اعداد داخلی برنامه به‌عنوان مصرف کل حساب نمایش داده نمی‌شوند.'}
+            </div>}
+          </div> : null}
           <div className="rounded-xl p-3 mt-4 space-y-3" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(56,169,177,0.22)' }}>
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -12325,7 +12353,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
       </div>
       <SettingsTavilyUsage />
       <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.09)', border: '1px solid rgba(56,169,177,0.18)', color: 'rgba(240,253,244,0.78)' }}>
-        این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. Qwen و Llama از یک سهمیهٔ مشترک ۱۰٬۰۰۰ نورونی در روز استفاده می‌کنند و سهمیهٔ جداگانه ندارند؛ فعالیت سایر Workerهای همان حساب نیز می‌تواند ماندهٔ واقعی را کمتر کند. Llama پس از تشخیص اتمام سهمیهٔ مشترک اجرا نمی‌شود تا روی پلن پولی هزینهٔ ناخواسته ایجاد نشود. DeepSeek سهمیهٔ روزانهٔ ثابت ندارد؛ موجودی حساب از API رسمی و توکن‌های مصرفی بانک رسانه جداگانه نمایش داده می‌شوند. Gemini و OpenAI نیز اعتبار مستقل دارند.
+        عدد «مصرف واقعی کل حساب» فقط از Cloudflare Analytics می‌آید و همه Workerهای حساب را شامل می‌شود. بخش «مصرف ثبت‌شده» زیرمجموعهٔ بانک رسانه است. Qwen و Llama سهمیهٔ مشترک ۱۰٬۰۰۰ نورون در روز دارند؛ بعد از اتمام آن، درخواست تصویری باقی‌مانده با DeepSeek Flash Vision و درخواست جمع‌بندی متنی با DeepSeek Flash انجام می‌شود. این جایگزینی از اعتبار API DeepSeek استفاده می‌کند و مصرف آن جداگانه ثبت می‌شود. خواندن Analytics فقط‌خواندنی است و سهمیه مدل مصرف نمی‌کند.
       </div>
     </div>
   );

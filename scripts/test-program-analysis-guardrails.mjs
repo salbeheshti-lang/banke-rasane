@@ -26,6 +26,9 @@ assert.ok(route.includes('seasonCoverageNote') && route.includes('missingSeasons
 assert.ok(route.includes("selectedTextProvider = decorImageResult.provider") && route.includes("selectedTextProvider === 'moondream-workers-ai'") && route.includes("selectedTextProvider === 'mistral-workers-ai'"), 'The final synthesis uses the same actual provider that inspected the images');
 assert.ok(route.includes("visionProvider === 'moondream-workers-ai'") && route.includes("visionProvider === 'mistral-workers-ai'") && route.includes('fallbackMode'), 'Moondream and Mistral are sequential technical-failure fallbacks, not parallel reviewers');
 assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Fallback attempts stop when the shared Cloudflare daily quota is exhausted');
+assert.ok(route.includes("providerOverride?: 'qwen-workers-ai'") && route.includes("analyzeDecorImages(\n              db,\n              remainingImages.map((item) => item.dataUrl)") && route.includes("'deepseek'"), 'Qwen image quota exhaustion falls back only for the remaining web images to DeepSeek Flash Vision');
+assert.ok(route.includes("recordCentralDeepSeekUsage(db, actor, deepSeek.model, deepSeek.usage, 'decor-image-review')"), 'DeepSeek vision token usage is recorded separately from Workers AI neurons');
+assert.ok(route.includes("detail: 'low'"), 'DeepSeek image fallback uses low-detail input to reduce image-token cost');
 assert.ok(route.includes('daily free allocation') && route.includes('3036|4006') && route.includes('if (isWorkersAiQuotaError(error)) return false'), 'Cloudflare daily allocation exhaustion is detected before generic HTTP 429 handling');
 assert.ok(webResearchRoute.includes('reviewCandidates') && webResearchRoute.includes('addReviewCandidate') && webResearchRoute.includes('rejectedNoDecorContext'), 'rejected publisher candidates are preserved with reasons for human review');
 assert.ok(route.includes('rawResearch.reviewCandidates') && route.includes('reviewCandidates,'), 'the analysis API returns safe, bounded rejected source candidates');
@@ -52,6 +55,11 @@ assert.ok(route.includes('emptyDecorFields') && !route.includes('submittedDecorF
 assert.ok(route.includes('!DECOR_FIELDS.includes(proposal.field)'), 'The server rejects any proposed field outside the decor allowlist');
 assert.ok(route.includes("const formatAssessment = '';") && route.includes("const overview = '';") && route.includes("const identityAssessment = '';") && route.includes("const coherenceAssessment = '';"), 'Content, identity, format and coherence reports are suppressed');
 assert.ok(route.includes("selectedTextProvider === 'qwen-workers-ai'") && route.includes('max_tokens: 4500') && route.includes("reasoning_effort: 'medium'"), 'The Qwen text synthesis call uses a bounded output budget and medium reasoning');
+const aiUsageRoute = readFileSync(new URL('../src/app/api/central/v1/ai-usage/route.ts', import.meta.url), 'utf8');
+const usageMeter = readFileSync(new URL('../src/lib/central-ai-usage.ts', import.meta.url), 'utf8');
+assert.ok(aiUsageRoute.includes('aiInferenceAdaptiveGroups') && aiUsageRoute.includes('CF_ANALYTICS_TOKEN') && aiUsageRoute.includes('accountAnalytics'), 'Account-level Cloudflare neurons are fetched from the official read-only Analytics GraphQL API');
+assert.ok(!aiUsageRoute.includes('estimatedUsedNeurons: Number(totalNeurons'), 'Account-level usage is never fabricated from application-local logs');
+assert.ok(usageMeter.includes("'@cf/meta/m2m100-1.2b': { input: 31050, output: 31050 }"), 'M2M100 uses the published Cloudflare neuron rates for both input and output tokens');
 assert.ok(!route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'Quota or provider failure is never disguised as a successful AI report');
 assert.ok(page.includes('decor-web-only-season-aware-v1') && page.includes("mode: 'decorResearch'") && page.includes('webImages') && page.includes('webResearch'), 'The UI cache and request fingerprint use web-discovered images and season research, never gallery references');
 const manualAnalysisStart = page.indexOf('const handleProgramAnalysis = async () => {');

@@ -11,6 +11,7 @@ const WORKERS_AI_NEURON_RATES: Record<string, { input: number; output: number }>
   '@cf/moondream/moondream3.1-9B-A2B': { input: 27273, output: 90909 },
   '@cf/mistralai/mistral-small-3.1-24b-instruct': { input: 31876, output: 50488 },
   '@cf/meta/llama-3.3-70b-instruct-fp8-fast': { input: 26668, output: 204805 },
+  '@cf/meta/m2m100-1.2b': { input: 31050, output: 31050 },
 };
 
 function finiteToken(value: unknown): number | null {

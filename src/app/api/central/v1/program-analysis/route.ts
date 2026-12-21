@@ -165,7 +165,7 @@ async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
   actor: { id: number; username: string; role: 'manager' | 'admin' },
-  providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
+  providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai' | 'deepseek',
   imageMetadata: Array<{ sourceUrl?: string; description?: string; seasonLabel?: string; searchSection?: string }> = [],
 ): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; section: string; description: string; evidenceOrigin: 'web-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
@@ -293,33 +293,23 @@ async function analyzeDecorImages(
         }
         parsed = { images: imageResults };
       } else if (visionProvider === 'deepseek') {
-        const response = await fetch('https://api.deepseek.com/chat/completions', {
-          method: 'POST',
-          headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: 'deepseek-flash',
-            messages: [{ role: 'user', content }],
-            thinking: { type: 'enabled' },
-            reasoning_effort: 'high',
-            response_format: { type: 'json_object' },
-            max_tokens: 4200,
-            stream: false,
-          }),
-          signal: AbortSignal.timeout(105_000),
-          cache: 'no-store',
+        // DeepSeek Flash Vision supports image_url content. Low detail reduces image-token
+        // cost; the same image bytes are never sent to DeepSeek unless Qwen quota is exhausted
+        // or DeepSeek Vision was explicitly selected as the provider.
+        const deepSeekContent = content.map((part) => part?.type === 'image_url'
+          ? { ...part, image_url: { ...part.image_url, detail: 'low' } }
+          : part);
+        const deepSeek = await requestDeepSeekChatCompletion({
+          apiKey,
+          model: 'deepseek-flash',
+          messages: [{ role: 'user', content: deepSeekContent }],
+          maxTokens: 4200,
+          temperature: 0.1,
         });
-        if (!response.ok) {
-          const detail = (await response.text()).slice(0, 300);
-          if (response.status === 402 || response.status === 429) warnings.push('اعتبار یا سهمیه DeepSeek برای تحلیل تصویر کافی نیست (HTTP ' + response.status + ')؛ موتور تصویری جایگزین به‌صورت خودکار فعال نشد.');
-          else if (response.status === 401 || response.status === 403) warnings.push('کلید یا مجوز DeepSeek برای تحلیل تصویر پذیرفته نشد (HTTP ' + response.status + ')؛ موتور تصویری جایگزین به‌صورت خودکار فعال نشد.');
-          else warnings.push('سرویس بینایی DeepSeek پاسخ‌گو نبود (HTTP ' + response.status + ')؛ تحلیل تصویر انجام نشد.');
-          console.error('[program-analysis] DeepSeek vision request failed', ('HTTP ' + response.status + ' ' + detail).slice(0, 240));
-          break;
-        }
-        const payload = await response.json();
         modelCalls += 1;
-        usage = mergeAIUsage(usage, payload?.usage);
-        parsed = parseResponse(payload);
+        usage = mergeAIUsage(usage, deepSeek.usage);
+        await recordCentralDeepSeekUsage(db, actor, deepSeek.model, deepSeek.usage, 'decor-image-review');
+        parsed = parseResponse(deepSeek.result);
       } else if (visionProvider === 'gemini' || visionProvider === 'openai' || visionProvider === 'qwen') {
         const external = await requestExternalAiVisionJson(visionProvider, apiKey, visionModel, prompt, batch.map(item => item.dataUrl), 4200, String(savedVisionSettings.qwenEndpoint || ''));
         modelCalls += 1;
@@ -375,7 +365,38 @@ async function analyzeDecorImages(
         }
       }
       if (sharedCloudflareQuotaExhausted) {
-        warnings.push('سهمیه روزانه مشترک Cloudflare Workers AI واقعاً به سقف رسیده است؛ تحلیل متوقف شد.');
+        if (visionProvider === 'qwen-workers-ai') {
+          const deepSeekVisionKey = getDeepSeekVisionApiKey();
+          if (deepSeekVisionKey) {
+            const remainingImages = resolved.slice(offset);
+            warnings.push('سهمیه مشترک Cloudflare هنگام تحلیل تصویر به سقف رسید؛ فقط تصاویر باقی‌مانده با DeepSeek Flash Vision بررسی می‌شوند. مصرف این بخش از اعتبار API DeepSeek است، نه نورون Cloudflare.');
+            const fallback = await analyzeDecorImages(
+              db,
+              remainingImages.map((item) => item.dataUrl),
+              actor,
+              'deepseek',
+              remainingImages.map((item) => ({
+                sourceUrl: item.sourceUrl,
+                seasonLabel: item.seasonLabel,
+                searchSection: item.searchSection,
+              })),
+            );
+            const remapped = fallback.analyses.map((item) => {
+              const original = remainingImages[Math.max(0, Number(item.imageNumber) - 1)];
+              return original ? { ...item, imageNumber: original.imageNumber, imageReference: original.imageReference } : item;
+            });
+            return {
+              analyses: [...analyses, ...remapped],
+              warnings: [...new Set([...warnings, ...fallback.warnings])],
+              provider: 'deepseek',
+              usage: mergeAIUsage(usage, fallback.usage),
+              modelCalls: modelCalls + Number(fallback.modelCalls || 0),
+            };
+          }
+          warnings.push('سهمیه روزانه Qwen تمام شد، اما کلید DeepSeek برای پشتیبان تصویری تنظیم نشده است؛ تصاویر باقی‌مانده تحلیل نشدند.');
+        } else {
+          warnings.push('سهمیه روزانه مشترک Cloudflare Workers AI واقعاً به سقف رسیده است؛ تحلیل متوقف شد.');
+        }
         break;
       }
       if (isWorkersAiRateLimitedError(error)) {
