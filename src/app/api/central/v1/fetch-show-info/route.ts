@@ -1391,11 +1391,15 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // Manual search is authoritative: query Bing Images with the exact text
   // entered by the manager BEFORE broad Commons/title-hint discovery. This
   // prevents generic Commons hits from crowding out the
-  // user's exact query. Each result must identify both the programme and decor.
+  // user's exact query. In exact mode Bing's query ranking is the relevance filter; only obvious non-photo assets are removed.
   const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 300);
+  const programmeTitleIncluded = queryVariants.some(alias => normalizeTitle(manualSearchQuery).includes(normalizeTitle(alias)));
+  const titleScopedManualQuery = manualSearchQuery && !programmeTitleIncluded
+    ? [queryVariants[0], manualSearchQuery].filter(Boolean).join(' ')
+    : manualSearchQuery;
   const effectiveManualSearchQuery = posterMode
-    ? (manualSearchQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 320)
-    : (manualSearchQuery || [queryVariants[0], searchContext.format, searchContext.category, searchHints[0], 'television studio set design'].filter(Boolean).join(' ')).slice(0, 320);
+    ? (titleScopedManualQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 320)
+    : (titleScopedManualQuery || [queryVariants[0], searchContext.format, searchContext.category, searchHints[0], 'television studio set design'].filter(Boolean).join(' ')).slice(0, 320);
   const automaticSearchQuery = effectiveManualSearchQuery || cleanQuery([
     queryVariants[0], searchContext.format, searchContext.category, searchHints[0],
     searchContext.network, searchContext.country, year,
@@ -2817,7 +2821,7 @@ async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): 
   }
   // Neither share metadata nor a real <title>: this is a bot-challenge or
   // interstitial page, i.e. the source blocked server-side access.
-  if (!out.title && !out.description && !out.image) return { blocked: true };
+  if (!out.title && !out.description && !out.image && !out.text) return { blocked: true };
   return out;
 }
 
