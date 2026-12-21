@@ -5329,9 +5329,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const name = String(form.name || '').trim();
     if (!name) return '';
     const keywords = [...new Set((decorTextKeywordsByProvider[provider] || []).map(value => String(value || '').trim()).filter(Boolean))].slice(0, 10);
-    const keywordGroup = keywords.length ? '(' + keywords.map(value => '"' + value.replace(/"/g, '') + '"').join(' OR ') + ')' : '';
     const customPhrase = String(decorTextQueryByProvider[provider] || '').trim();
-    return ['"' + name.replace(/"/g, '') + '"', keywordGroup, customPhrase ? '"' + customPhrase.replace(/"/g, '') + '"' : ''].filter(Boolean).join(' ');
+    return [...new Set([name, ...keywords, customPhrase].map(value => String(value || '').trim()).filter(Boolean))].join(' ');
   };
   const decorTextQueryPreview = buildDecorTextQueryPreview(decorTextActiveProvider);
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
@@ -7700,9 +7699,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const buildDecorImageQueryPreview = (provider: DecorImageProvider) => {
     const title = String(showName || '').trim();
     const terms = [...new Set((decorSearchTermsByProvider[provider] || []).map(value => String(value || '').trim()).filter(Boolean))];
-    const termGroup = terms.length ? '(' + terms.map(value => '"' + value.replace(/"/g, '') + '"').join(' OR ') + ')' : '';
     const customPhrase = String(decorSearchQueryByProvider[provider] || '').trim();
-    return ['"' + title.replace(/"/g, '') + '"', termGroup, customPhrase ? '"' + customPhrase.replace(/"/g, '') + '"' : ''].filter(Boolean).join(' ');
+    return [...new Set([title, ...terms, customPhrase].map(value => String(value || '').trim()).filter(Boolean))].join(' ');
   };
   const [searchingDecor, setSearchingDecor] = useState(false);
   const [decorImageStatus, setDecorImageStatus] = useState('');
