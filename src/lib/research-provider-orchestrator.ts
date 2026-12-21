@@ -420,7 +420,7 @@ export async function searchDecorResearchSources(
   // First pass: Google web results through Serper, one request per source lane.
   // Serper usage is recorded separately from general web and image requests.
   if (serperKey) {
-    const webJobs = await Promise.allSettled(queries.map(async (query, index) => {
+    const webJobs = await Promise.allSettled(queries.map(async (query) => {
       await recordProviderCall(db, 'serper_decor', now);
       return callSerper(serperKey, query);
     }));
