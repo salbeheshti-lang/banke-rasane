@@ -108,7 +108,7 @@ function isProgrammeSpecificDecorSource(
     /\bthe\s+traitors?\b/i.test(rawEvidence) && traitorsLocationEvidence;
   const identityMatch = normalizedNames.some(identity => {
     if (identity.length >= 3 && evidence.includes(identity)) return true;
-    const tokens = identity.split(' ').filter(token => token.length > 1);
+    const tokens = identity.split(' ').filter(token => token.length > 1 && !['the', 'a', 'an', 'of'].includes(token));
     const matched = tokens.filter(token => evidence.includes(token)).length;
     return tokens.length >= 2 && matched >= Math.max(2, Math.ceil(tokens.length * 0.6));
   }) || franchiseIdentityMatch;
