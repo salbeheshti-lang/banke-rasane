@@ -1330,6 +1330,11 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       return;
     }
     if (candidates.length >= maxCandidates) return;
+    if (searchContext.exactBingImagesOnly === true && !String(candidate.sourceUrl || '').trim()) {
+      seen.set(candidate.url, candidates.length);
+      candidates.push({ ...candidate, candidateType: candidate.candidateType || 'decor', searchSection: candidate.searchSection || inferDecorImageSection(candidate.description) });
+      return;
+    }
     if (fastMode) {
       const providerImageCandidate = /^(?:tavily|serper)-images$/.test(String((candidate as any).provider || ''));
       // Tavily may return an image URL without a publisher-page URL. The
@@ -1345,7 +1350,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(candidateHost);
         const isReferenceImageArchive = /(^|\.)((?:pinterest|behance|gettyimages|shutterstock|alamy|flickr))\.com$/.test(candidateHost);
         // Reference-image archives may supply visual candidates; unknown or restricted licenses never imply republishing permission.
-        if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate && !isReferenceImageArchive) return;
+        if (searchContext.exactBingImagesOnly !== true && isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate && !isReferenceImageArchive) return;
       } catch { return; }
     }
     seen.set(candidate.url, candidates.length);
@@ -1439,7 +1444,6 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' ')).trim();
             const imagePath = decodeURIComponent(imageUrl.pathname);
             if (/\b(?:logo|favicon|avatar|icon|sprite|tracking)\b/i.test(metadataText + ' ' + imagePath)) continue;
-            if (!sourceUrl) continue;
             addCandidate({
               url: imageUrl.href, candidateType: 'decor', sourceUrl: sourceUrl.href,
               description: [metadata.t, metadata.desc, metadata.alt, 'Bing Images page ' + pageNumber].filter(Boolean).join(' — ').slice(0, 1200),
