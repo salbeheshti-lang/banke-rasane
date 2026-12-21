@@ -6121,12 +6121,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         return { scope, items: [...existing, ...pageImages.filter((image) => !known.has(image.url))].slice(0, 20) };
       });
     }
-    showToast(field === 'descriptionFa'
+    const textAddedMessage = field === 'descriptionFa'
       ? 'متن کامل منبع به ادامهٔ توضیحات برنامه اضافه شد؛ متن قبلی حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.'
       : field === 'decorDescription'
         ? 'متن کامل منبع به توضیحات تفصیلی دکور اضافه شد؛ برای ثبت دائمی، برنامه را ذخیره کنید.'
-        : 'فقط جمله‌های مرتبط با فیلد انتخاب‌شده به آن اضافه شدند؛ منبع هم حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.');
-    if (pageImages.length) showToast(pageImages.length.toLocaleString('fa-IR') + ' تصویر همان صفحه نیز به صف پیشنهادهای گالری دکور اضافه شد؛ هر تصویر جداگانه نیازمند تأیید است.');
+        : 'فقط جمله‌های مرتبط با فیلد انتخاب‌شده به آن اضافه شدند؛ منبع هم حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.';
+    showToast(textAddedMessage + (pageImages.length ? ' ' + pageImages.length.toLocaleString('fa-IR') + ' تصویر همان صفحه نیز به صف پیشنهادهای گالری دکور اضافه شد؛ هر تصویر جداگانه نیازمند تأیید است.' : ''));
   };
 
   const handleDecorTextSearch = async (provider: 'web' | 'serper' | 'tavily' = 'web') => {
