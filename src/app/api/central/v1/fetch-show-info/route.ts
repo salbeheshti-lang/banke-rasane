@@ -1411,7 +1411,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       }, 0);
       if (response) {
         const html = (await response.text()).slice(0, 2_500_000);
-        const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 20);
+        const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 10);
         for (const match of cards) {
           const raw = match[0].match(/\bm=["']([^"']+)["']/i)?.[1];
           if (!raw) continue;
