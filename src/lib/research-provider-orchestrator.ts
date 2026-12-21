@@ -97,6 +97,14 @@ function isTavilyFallbackWorthy(code: string): boolean {
   const match = code.match(/TAVILY(?:_IMAGE)?_HTTP_(\d{3})/);
   if (!match) return false;
   const status = Number(match[1]);
+  return status === 402 || status >= 500;
+}
+
+function isTavilyImageFallbackWorthy(code: string): boolean {
+  if (code === 'TAVILY_DAILY_LIMIT' || code === 'TAVILY_NOT_CONFIGURED' || code === 'TAVILY_TIMEOUT' || code === 'TAVILY_REQUEST_FAILED') return true;
+  const match = code.match(/TAVILY_IMAGE_HTTP_(\d{3})/);
+  if (!match) return false;
+  const status = Number(match[1]);
   return status === 402 || status === 429 || status >= 500;
 }
 
@@ -346,7 +354,7 @@ export async function searchDecorImagesWithTavily(db: ResearchDatabase | undefin
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         primaryError = message.match(/TAVILY_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_IMAGE_TIMEOUT' : 'TAVILY_IMAGE_REQUEST_FAILED');
-        shouldFallback = isTavilyFallbackWorthy(primaryError.replace('TAVILY_IMAGE_', 'TAVILY_'));
+        shouldFallback = isTavilyImageFallbackWorthy(primaryError);
         console.warn('[decor-images] Tavily image search unavailable', primaryError);
       }
     } else {
