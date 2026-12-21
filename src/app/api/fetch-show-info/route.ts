@@ -830,7 +830,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     }
     if (candidates.length >= maxCandidates) return;
     if (fastMode) {
-      const providerImageCandidate = /^tavily-images$/.test(String((candidate as any).provider || ''));
+      const providerImageCandidate = /^(?:tavily|serper)-images$/.test(String((candidate as any).provider || ''));
       // Tavily may return an image URL without a publisher-page URL. The
       // preloaded-candidate validator has already checked its own title and
       // decor description; keep it reviewable without scraping the image URL.
@@ -1860,30 +1860,36 @@ export async function POST(request: NextRequest) {
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
       const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
         [decorTitle, decorSearchContext.format, decorSearchContext.category, 'television studio set design stage interior'].filter(Boolean).join(' ');
+      const imageProvider = requestBody?.decorImageProvider === 'serper' || requestBody?.decorImageProvider === 'tavily'
+        ? requestBody.decorImageProvider : 'web';
       const titleAliases = [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5);
-      const [webDecor, tavilySearch] = await Promise.all([
-        fetchDecorImage(decorTitle, imdbId, {
+      let decor: any = null;
+      if (imageProvider === 'web') {
+        const webDecor = await fetchDecorImage(decorTitle, imdbId, {
           ...decorSearchContext, fastMode: true, maxCandidates: 20, manualSearchQuery: manualQuery,
           titleAliases, allowSocialSources: true,
-        }).catch(() => null),
-        searchDecorImagesWithTavily(undefined, manualQuery).catch((error) => ({
+        }).catch(() => null);
+        decor = webDecor?.images?.length ? { ...webDecor.images[0], images: webDecor.images } : null;
+        info.decorSearchDiagnostics = { provider: 'web', configured: true, cached: false, error: null, candidates: webDecor?.images?.length || 0, fallbackUsed: false };
+      } else {
+        const selectedSearch = await searchDecorImagesWithTavily(undefined, manualQuery, imageProvider).catch(error => ({
           items: [], configured: false, cached: false, error: String(error).slice(0, 120),
-        })),
-      ]);
-      const tavilyPreloaded = (tavilySearch.items || []).map((item: any) => ({
-        url: item.url, sourceUrl: item.sourceUrl || item.url, description: item.description || '', provider: item.provider || 'tavily-images',
-      }));
-      const filteredTavily = tavilyPreloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
-        ...decorSearchContext, fastMode: true, maxCandidates: 20, titleAliases,
-        allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: tavilyPreloaded,
-      }).catch(() => null) : null;
-      const mergedImages = [...(webDecor?.images || []), ...(filteredTavily?.images || [])];
-      const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
-      const decor = uniqueImages.length ? { ...uniqueImages[0], images: uniqueImages } : null;
-      info.decorSearchDiagnostics = {
-        routeOne: { provider: 'web-bing-specialist-sources', configured: true, cached: false, error: null, candidates: webDecor?.images?.length || 0 },
-        routeTwo: { provider: 'tavily-images', configured: tavilySearch.configured, cached: tavilySearch.cached, error: tavilySearch.error || null, candidates: tavilySearch.items.length },
-      };
+        }));
+        const preloaded = (selectedSearch.items || []).map((item: any) => ({
+          url: item.url, sourceUrl: item.sourceUrl || '', description: item.description || '',
+          provider: item.provider || (imageProvider === 'serper' ? 'serper-images' : 'tavily-images'),
+        }));
+        const validated = preloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
+          ...decorSearchContext, fastMode: true, maxCandidates: 20, titleAliases,
+          allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: preloaded,
+        }).catch(() => null) : null;
+        decor = validated?.images?.length ? { ...validated.images[0], images: validated.images } : null;
+        info.decorSearchDiagnostics = {
+          provider: imageProvider, configured: selectedSearch.configured, cached: selectedSearch.cached,
+          error: selectedSearch.error || null, candidates: selectedSearch.items?.length || 0,
+          validatedCandidates: validated?.images?.length || 0, fallbackUsed: false,
+        };
+      }
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
