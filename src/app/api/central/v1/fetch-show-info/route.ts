@@ -1453,15 +1453,21 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         if (!response) { bingErrors.push('BING_IMAGES_PAGE_' + pageNumber + '_UNAVAILABLE'); continue; }
         bingPagesFetched += 1;
         const html = (await response.text()).slice(0, 3000000);
-        const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)];
-        if (!cards.length) bingErrors.push('BING_IMAGES_PAGE_' + pageNumber + '_NO_RESULT_CARDS');
+        const preferredCards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)];
+        const preferredWithMetadata = preferredCards.filter(match => /\bm=["']/i.test(match[0]));
+        // Bing sometimes changes the wrapper/class while keeping its image
+        // metadata attribute. Fall back to any result tag carrying that payload.
+        const metadataCards = preferredWithMetadata.length ? preferredWithMetadata :
+          [...html.matchAll(/<[a-z][^>]*\bm=["'][^"']+["'][^>]*>/gi)];
+        const cards = [...new Map(metadataCards.map(match => [match[0], match])).values()];
+        if (!cards.length) bingErrors.push('BING_IMAGES_PAGE_' + pageNumber + '_NO_RESULT_METADATA');
         for (const match of cards) {
           const raw = match[0].match(/\bm=["']([^"']+)["']/i)?.[1];
           if (!raw) continue;
           try {
             const metadata = JSON.parse(decodeHtml(raw));
-            const imageUrl = new URL(String(metadata.murl || ''));
-            const rawSource = String(metadata.purl || '').trim();
+            const imageUrl = new URL(String(metadata.murl || metadata.imgurl || metadata.mediaUrl || ''));
+            const rawSource = String(metadata.purl || metadata.sourceUrl || metadata.pageUrl || '').trim();
             const sourceUrl = rawSource ? new URL(rawSource) : null;
             if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname) ||
                 (sourceUrl && (sourceUrl.protocol !== 'https:' || isPrivateOrReservedHost(sourceUrl.hostname)))) continue;
