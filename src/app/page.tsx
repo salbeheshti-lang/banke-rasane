@@ -6103,6 +6103,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const showName = String(form.name || '').trim();
     if (!showName) { showToast('ابتدا نام برنامه را وارد کنید.'); return; }
     setDecorTextLoading(true);
+    setDecorTextReviewCandidates([]);
     setDecorTextStatus('در حال جست‌وجوی متن دکور در شش گروه منبع و بررسی صفحه‌های ناشر…');
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
@@ -6128,7 +6129,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (!response.ok || payload.error) throw new Error(payload.error || 'دریافت توضیحات دکور ناموفق بود.');
       const sources = Array.isArray(payload.info?.decorTextSuggestions) ? payload.info.decorTextSuggestions : [];
       const reviewCandidates = Array.isArray(payload.info?.decorResearch?.reviewCandidates) ? payload.info.decorResearch.reviewCandidates : [];
-      setDecorTextReviewCandidates(reviewCandidates.filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 24));
+      setDecorTextReviewCandidates(reviewCandidates.slice(0, 24));
       const textSuggestions = sources.filter((item: any) =>
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
         typeof item?.excerpt === 'string' && item.excerpt.trim()
@@ -6137,19 +6138,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ['translated', 'already_persian'].includes(String(item.translationStatus || '')) &&
         /[\u0600-\u06FF]/.test(item.excerpt)
       ).length;
-      setDecorTextSuggestions((current) => {
-        const merged = [...current, ...textSuggestions];
-        return [...new Map(merged.map((item) => [item.url, item])).values()].slice(0, 12);
-      });
+      setDecorTextSuggestions(textSuggestions);
       // This action is text-only. Image discovery has its own separate button and endpoint.
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
       const textStatus = textSuggestions.length
         ? (persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
-          (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع به‌دلیل ترجمهٔ ناموفق کنار گذاشته شد' : ''))
+          (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع به‌دلیل ترجمهٔ ناموفق کنار گذاشته شد' : '') +
+          (Number(diagnostics.notInspectedCandidates || 0) ? '؛ ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') + ' نتیجه هنوز صفحه‌خوانی نشده' : ''))
         : 'پیشنهاد فارسی پیدا نشد؛ منابع خام: ' + Number(diagnostics.rawCandidates || 0).toLocaleString('fa-IR') +
           '، ردشده به‌دلیل ارتباط ناکافی: ' + Number(diagnostics.rejectedIrrelevantCandidates || 0).toLocaleString('fa-IR') +
           '، ترجمه‌نشده: ' + failedTranslationCount.toLocaleString('fa-IR') +
+          (Number(diagnostics.notInspectedCandidates || 0) ? '؛ صفحه‌خوانی‌نشده: ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') : '') +
           (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
       const reviewStatus = reviewCandidates.length ? '؛ ' + reviewCandidates.length.toLocaleString('fa-IR') + ' نتیجه در بخش نیازمند بررسی نگه داشته شد' : '';
       setDecorTextStatus(textStatus + reviewStatus + '؛ جست‌وجوی متن و تصویر از هم جدا هستند.');
@@ -7101,7 +7101,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 <div className="text-xs font-bold" style={{ color: '#f0fdf4' }}>{item.title || 'منبع بدون عنوان'}</div>
                 <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.72)' }}>{item.reason}</p>
                 {item.snippet ? <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.65)' }}>{item.snippet}</p> : null}
-                <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>بازکردن صفحهٔ ناشر</a>
+                {item.url ? <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>بازکردن صفحهٔ ناشر</a> : <span className="text-[11px]" style={{ color: 'rgba(240,253,244,0.5)' }}>پیوند قابل نمایش نیست</span>}
               </div>)}
             </div> : null}
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
