@@ -540,7 +540,7 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-free-public-search-v2-selected-query::' + cleanQueries.join(' || '));
+  const cacheKey = await hashQuery('decor-free-public-search-v3-social-inclusive::' + cleanQueries.join(' || '));
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -627,7 +627,7 @@ export async function searchDecorResearchSources(
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const env = getResearchEnv();
-  const cacheKey = await hashQuery('decor-text-exact-two-pages-v7-' + selectedProvider + '::' + cleanGeneral);
+  const cacheKey = await hashQuery('decor-text-exact-two-pages-v8-' + selectedProvider + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
