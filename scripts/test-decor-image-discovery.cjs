@@ -23,7 +23,7 @@ assert.ok(decorProvider.includes("['instagram.com', 'facebook.com']") && route.i
 assert.ok(decorProvider.includes('items: items.slice(0, 12)') && decorProvider.includes("searchDepth: 'advanced'") && decorProvider.includes('includeRawContent: true'), 'decor text research uses advanced Tavily search, raw excerpts and a larger result pool');
 assert.ok(decorProvider.includes('export async function searchPublicDecorFallbackSources') && decorProvider.includes('https://www.bing.com/search?format=rss') && decorProvider.includes('https://html.duckduckgo.com/html/') && decorProvider.includes('https://news.google.com/rss/search'), 'the no-key fallback uses free Bing RSS, DuckDuckGo HTML and Google News RSS before public SearXNG instances');
 assert.ok(decorProvider.includes('export async function searchSearxngDecorFallbackSources') && route.includes('searchSearxngDecorFallbackSources(db') && route.includes('missingAfterFree'), 'public SearXNG is called only after page-level validation leaves a lane without relevant results');
-assert.ok(decorProvider.includes('provider: \'tavily-images\'') && decorProvider.includes('sourceUrl: sourceUrl.toLowerCase().startsWith(\'https://\') ? sourceUrl : \'\''), 'Tavily image candidates keep their correct provider label and never substitute the image URL for a publisher page');
+assert.ok(decorProvider.includes('provider: \'tavily-images\'') && decorProvider.includes('const rawSourceUrl = String(item?.source_url || item?.source || \'\').trim()') && decorProvider.includes('publisherUrl.href !== url'), 'Tavily image candidates keep their correct provider label and never substitute the image URL for a publisher page');
 assert.ok(decorProvider.includes('status === 429') && decorProvider.includes('TAVILY_IMAGE_HTTP_'), 'Tavily image rate limits are classified for Serper fallback');
 assert.ok(decorProvider.includes('outcome.value.slice(0, 2)') && (decorProvider.match(/outcome.value.slice\(0, 2\)/g) || []).length === 2, 'Serper and Tavily retain up to two candidates per provider and lane, preserving several independent results');
 
@@ -70,6 +70,7 @@ assert.ok(route.includes('reviewCandidates') && route.includes('status: \'needs_
 assert.ok(route.includes('const primaryNetwork = tvmazeExact') && route.includes('wikidataNetworks.length === 1'), 'exact TVmaze network takes priority and ambiguous Wikidata networks are not auto-assigned');
 assert.ok(mediaImportRoute.includes('head.checksum !== checksum') && !mediaImportRoute.includes('verifyB2ObjectSha256'), 'B2 import verifies persisted metadata without downloading and hashing the full object a second time');
 assert.ok(route.includes('const rawSourceUrl = String(raw?.sourceUrl || \'\').trim()') && route.includes('Do not mistake an image binary URL for its publisher page'), 'image URLs and publisher-page URLs are validated separately');
+assert.ok(route.includes('sourceUrlCandidate.href !== imageUrl.href') && decorProvider.includes('publisherUrl.href !== url'), 'image binary URLs are never scraped as publisher pages even if a provider mislabels them');
 assert.ok(page.includes('value="descriptionFa"') && page.includes('بخش توضیحات برنامه'), 'decor research suggestions can target the main programme description field');
 assert.ok(page.includes("field !== 'decorDescription' && field !== 'descriptionFa'"), 'the full Persian source excerpt is appended to the programme description without sentence filtering');
 const decorTextHandlerStart = page.indexOf('const handleDecorTextSearch = async () => {');
@@ -336,6 +337,7 @@ assert.ok(decorProvider.includes("recordProviderCall(db, 'searxng_public_decor'"
 assert.ok(decorProvider.includes('Math.min(2, instances.length)') && decorProvider.includes('SEARXNG_EMPTY_RESULTS'), 'public instance retries must be bounded and empty results must remain visible');
 assert.ok(decorProvider.includes('SEARXNG_DIRECTORY_UNAVAILABLE') && decorProvider.includes('SEARXNG_HTTP_'), 'unavailable directory/instances must be reported instead of pretending public search succeeded');
 assert.ok(decorProvider.includes('export async function searchPublicDecorFallbackSources') && route.includes('searchPublicDecorFallbackSources(db'), 'Bing RSS, DuckDuckGo and Google News are queried before the public SearXNG last resort');
+assert.ok(decorProvider.includes('decor-free-public-search-v1') && decorProvider.includes('decor-searxng-public-fallback-v1'), 'free public search results are cached for six hours to avoid repeated external requests');
 assert.ok(decorProvider.includes('DECOR_TEXT_PAID_SEARCH_ENABLED') && decorProvider.includes("provider: 'free-first'"), 'QA decor text discovery is free-only by default and cannot consume Serper/Tavily text quota without explicit opt-in');
 
 console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
