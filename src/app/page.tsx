@@ -7242,6 +7242,35 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
               {item.sourceType === 'free-web-bing' ? <div className="text-[11px]" style={{ color: '#a7f3d0' }}>متن اصلی صفحه بدون خلاصه‌سازی و بدون جایگزینی با ترجمه نمایش داده شده است.</div> : item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' || item.translationStatus === 'untranslated' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده و قابل افزودن است.</div> : null}
               <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
+              {Array.isArray((item as any).decorImages) && (item as any).decorImages.length > 0 ? (
+                <div className="space-y-2 rounded-lg p-2" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.2)' }}>
+                  <div className="text-[11px] font-bold" style={{ color: '#99f6e4' }}>تصاویر پیدا‌شده در همین صفحه ({(item as any).decorImages.length.toLocaleString('fa-IR')})</div>
+                  <div className="flex flex-wrap gap-2">
+                    {(item as any).decorImages.slice(0, 8).map((image: any) => (
+                      <img key={image.url} src={image.url} alt={image.description || item.title} className="h-16 w-20 rounded-md object-cover" />
+                    ))}
+                  </div>
+                  <button type="button" onClick={() => {
+                    const scope = String(editingShow?.num ?? 'new') + ':' + String(form.name || '');
+                    const images = ((item as any).decorImages as any[]).filter(image => typeof image?.url === 'string' && /^https:\/\//i.test(image.url)).slice(0, 8).map(image => ({
+                      url: image.url,
+                      sourceUrl: typeof image.sourceUrl === 'string' && /^https:\/\//i.test(image.sourceUrl) ? image.sourceUrl : item.url,
+                      description: String(image.description || item.title || 'تصویر استخراج‌شده از صفحهٔ منبع').slice(0, 1200),
+                      licenseStatus: image.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
+                      license: String(image.license || 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است').slice(0, 160),
+                      candidateType: 'decor' as const,
+                    }));
+                    setDiscoveredDecorCandidates(current => {
+                      const existing = current?.scope === scope ? current.items : [];
+                      const known = new Set(existing.map(candidate => candidate.url));
+                      return { scope, items: [...existing, ...images.filter(image => !known.has(image.url))].slice(0, 20) };
+                    });
+                    showToast('تصاویر این منبع به صف بررسی اضافه شدند؛ برای هر تصویر مقصد دکور یا پوستر را جداگانه انتخاب کنید.');
+                  }} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.2)', color: '#a7f3d0' }}>
+                    افزودن تصاویر به صف انتخاب مقصد
+                  </button>
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
                 {!['translated', 'already_persian'].includes(String(item.translationStatus || '')) ? <button type="button" disabled={!String(item.excerpt || '').trim() || !!translatingDecorSourceUrl} onClick={() => translateDecorSuggestion(item)} className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed" style={{ background: 'rgba(56,169,177,0.18)', color: '#99f6e4', border: '1px solid rgba(56,169,177,0.32)' }}>{translatingDecorSourceUrl === item.url ? 'در حال ترجمه…' : 'ترجمه به فارسی'}</button> : null}
