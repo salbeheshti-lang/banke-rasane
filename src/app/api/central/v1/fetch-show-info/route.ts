@@ -1448,8 +1448,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     const fastTitleForSocial = queryVariants[0] || query;
     const exactBingImageQueries = [...new Set([
       effectiveManualSearchQuery,
-      'site:instagram.com "' + fastTitleForSocial + '" (set decoration OR studio OR stage OR behind the scenes)',
-      'site:facebook.com "' + fastTitleForSocial + '" (set decoration OR studio OR stage OR behind the scenes)',
+      'site:instagram.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
+      'site:facebook.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
     ])];
     for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length && candidates.length < maxCandidates; imageQueryIndex += 1) {
       const bingImageQuery = exactBingImageQueries[imageQueryIndex];
@@ -1532,8 +1532,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   if (!pageOnly && effectiveManualSearchQuery) {
     const googleImageQueries = [...new Set([
       effectiveManualSearchQuery,
-      'site:instagram.com "' + (queryVariants[0] || query) + '" (set decoration OR studio OR stage OR behind the scenes)',
-      'site:facebook.com "' + (queryVariants[0] || query) + '" (set decoration OR studio OR stage OR behind the scenes)',
+      'site:instagram.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
+      'site:facebook.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
     ])];
     let googleCandidatesAccepted = 0;
     const googleDiagnostics: any = { provider: 'google-images', query: effectiveManualSearchQuery, queries: googleImageQueries, pagesRequested: googleImageQueries.length, pagesFetched: 0, imageCardsRead: 0, candidates: 0, errors: [] as string[] };
@@ -3707,7 +3707,6 @@ export async function POST(request: NextRequest) {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       failureStage = 'decor_web_research';
-      const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
       const requestSearchTerms = [...new Set(
         Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []
       )].slice(0, 8);
@@ -3736,7 +3735,7 @@ export async function POST(request: NextRequest) {
         decor = initialDecor;
         const remainingImageSlots = Math.max(0, 20 - (decor?.images.length || 0));
         if (remainingImageSlots > 0 && Array.isArray(decorResearch?.sources) && decorResearch.sources.length) {
-          const pageImages = await fetchDecorImage(decorTitle, imdbId, {
+          const pageImages = await fetchDecorImage(decorTitle, '', {
             ...decorSearchContext,
             fastMode: true,
             pageOnly: true,
@@ -3779,7 +3778,7 @@ export async function POST(request: NextRequest) {
           };
           // Keep the image lane independent: search Bing Images once with the
           // exact combined phrase and do not launch a separate broad text crawl.
-          const bingDecor = await fetchDecorImage(decorTitle, imdbId, {
+          const bingDecor = await fetchDecorImage(decorTitle, '', {
             ...webContext, fastMode: true, maxCandidates: 20,
             searchTerms: [], allowSocialSources: true,
             exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
@@ -3808,7 +3807,7 @@ export async function POST(request: NextRequest) {
               url: item.url, sourceUrl: item.sourceUrl || '', description: item.description || '',
               provider: item.provider || (provider === 'serper' ? 'serper-images' : 'tavily-images'),
             }));
-            const validated = preloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
+            const validated = preloaded.length ? await fetchDecorImage(decorTitle, '', {
               ...decorSearchContext, manualSearchQuery: imageQuery, fastMode: true, maxCandidates: 20, titleAliases,
               allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: preloaded,
             }).catch(() => null) : null;
