@@ -3165,7 +3165,7 @@ export async function POST(request: NextRequest) {
             imageSearchStatus: decor?.images.length ? 'candidates_found' : 'no_candidates',
           },
         };
-
+      }
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
