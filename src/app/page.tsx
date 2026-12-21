@@ -6110,6 +6110,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const showName = String(form.name || '').trim();
     if (!showName) { showToast('ابتدا نام برنامه را وارد کنید.'); return; }
     setDecorTextLoading(true);
+    setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
     setDecorTextStatus('در حال جست‌وجوی متن دکور فقط از مسیر ' + (provider === 'web' ? 'وب رایگان' : provider === 'serper' ? 'Serper' : 'Tavily') + ' و بررسی صفحه‌های ناشر…');
     try {
