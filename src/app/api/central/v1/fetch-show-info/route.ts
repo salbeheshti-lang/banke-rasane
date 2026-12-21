@@ -2950,7 +2950,17 @@ export async function POST(request: NextRequest) {
       const selectedTextKeywords = decorSearchContext.textKeywords.slice(0, 10);
       // The manual keyword picker is intentionally scoped to the free-web text
       // route. Serper and Tavily retain their established six-lane query plan.
-      const freeWebQuery = ['"' + String(showName || '').trim() + '"', ...selectedTextKeywords.map((keyword: unknown) => '"' + String(keyword) + '"')].join(' ');
+      const freeTitle = '"' + String(showName || '').trim() + '"';
+      const freeKeywords = selectedTextKeywords.map((keyword: unknown) => '"' + String(keyword) + '"').join(' ');
+      const specialistSites = 'site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org OR site:studiobinder.com OR site:behance.net';
+      const freeWebQueries = [
+        [freeTitle, freeKeywords, '"television studio" OR "set design" OR "production design"'].filter(Boolean).join(' '),
+        [freeTitle, freeKeywords, '"set design" OR "set decoration" OR "scenic design"', specialistSites].filter(Boolean).join(' '),
+        [freeTitle, '"behind the scenes" OR "studio tour" OR "set build" OR "studio reveal"', specialistSites].filter(Boolean).join(' '),
+        [freeTitle, '"production designer" OR "art direction" OR "lighting design" OR "studio interior"', 'site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com'].filter(Boolean).join(' '),
+        [freeTitle, freeKeywords, '"studio layout" OR "stage design" OR "set construction" OR "broadcast design"', decorSearchContext.network, decorSearchContext.country].filter(Boolean).join(' '),
+        [freeTitle, '"television set" OR "studio set" OR "set decorator" OR "production designer"', 'Fenhagen Design OR Devlin Design Group OR TVS WorkHouse OR Michael Gill Designs OR Art Departmental'].filter(Boolean).join(' '),
+      ];
       const paidDecorQueries = [
         [programmeIdentity, programmeStyle, '"set design" OR "production designer" OR "set decoration" OR "set construction" OR "studio build"', 'site:newscaststudio.com OR "SetStudio" OR site:jackmorton.com OR site:scottfleary.com OR site:setdesign.tv OR "53 Degrees" OR "Eye Catching" OR Scena OR Giordano OR "Creative Set Construction"', decorSearchContext.network, decorSearchContext.country].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"studio reveal" OR "set redesign" OR "behind the scenes" OR "production design" OR "set decorator"', 'site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org', decorSearchContext.year].filter(Boolean).join(' '),
@@ -2959,7 +2969,7 @@ export async function POST(request: NextRequest) {
         [programmeIdentity, programmeStyle, '"studio layout" OR "lighting design" OR "set materials" OR "audience seating" OR "camera layout" OR "stage design"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"set design" OR "studio tour" OR "production design" OR "stage design" OR "set decoration"', 'site:behance.net OR site:pinterest.com OR site:gettyimages.com OR site:flickr.com OR site:shutterstock.com OR site:alamy.com OR site:commons.wikimedia.org OR site:unsplash.com', decorSearchContext.network].filter(Boolean).join(' '),
       ];
-      const decorQueries = decorTextProvider === 'web' ? [freeWebQuery] : paidDecorQueries;
+      const decorQueries = decorTextProvider === 'web' ? freeWebQueries : paidDecorQueries;
       const providerSearchFailure: string[] = [];
       const providerSearch = db ? await searchDecorResearchSources(db, decorQueries, decorTextProvider).catch(error => {
         const message = error instanceof Error ? error.message : String(error || '');
@@ -3048,6 +3058,22 @@ export async function POST(request: NextRequest) {
       let searxFallbackItems: any[] = [];
       let searxngFallbackTriggeredForLanes = 0;
       const freeSearchDiagnostics: string[] = [];
+      const readablePublicSuggestions: any[] = [];
+      const collectReadablePublicSuggestions = (items: any[]) => {
+        for (const item of items) {
+          const pageText = String(item.pageText || '').trim();
+          if (item.unsafeUrl || item.pageBlocked || pageText.length < 180) continue;
+          const evidence = normalizeDecorResearchText([item.title, item.pageTitle, item.snippet, pageText, item.url].join(' '));
+          const identityMentioned = titleAliases.some(alias => {
+            const normalized = normalizeDecorResearchText(alias);
+            return normalized.length >= 3 && evidence.includes(normalized);
+          });
+          const host = (() => { try { return new URL(String(item.url || '')).hostname.toLowerCase(); } catch { return ''; } })();
+          const specialistHost = /(^|\\.)(newscaststudio|tvtechnology|tvbeurope|broadcastnow|tvnewscheck|ibc|svgeurope|studiobinder)\\./i.test(host);
+          const designEvidence = /production design|set design|set decoration|set decorator|scenic design|studio design|studio set|set build|studio tour|lighting design|art direction|broadcast design|طراحی صحنه|طراحی دکور|ساخت دکور|نورپردازی/i.test(pageText);
+          if (identityMentioned || isProgrammeSpecificDecorSource(item, titleAliases) || (specialistHost && designEvidence)) readablePublicSuggestions.push(item);
+        }
+      };
       if (db && decorTextProvider === 'web' && missingLaneIndexes.length) {
         const freeResults = await searchPublicDecorFallbackSources(db, missingLaneIndexes.map(index => decorQueries[index])).catch(error => {
           console.warn('[fetch-show-info] free decor fallback unavailable', error instanceof Error ? error.name : 'unknown');
@@ -3055,6 +3081,7 @@ export async function POST(request: NextRequest) {
         });
         publicFallbackItems = freeResults.map(item => ({ ...item, lane: missingLaneIndexes[Number(item.lane)] ?? Number(item.lane) }));
         const inspectedFree = await inspectPages(chooseLaneCandidates(publicFallbackItems));
+        collectReadablePublicSuggestions(inspectedFree);
         inspectedPublicFallbackCount += inspectedFree.length;
         const inspectedFreeUrls = new Set(inspectedFree.map(item => String(item.url || '')));
         const notInspectedFree = publicFallbackItems.filter(item => !inspectedFreeUrls.has(String(item.url || '')));
@@ -3095,6 +3122,7 @@ export async function POST(request: NextRequest) {
           searxFallbackItems = mappedSearx;
           if (!searxFallbackItems.length) freeSearchDiagnostics.push('SEARXNG_NO_RESULTS_OR_UNAVAILABLE');
           const inspectedSearx = await inspectPages(chooseLaneCandidates(mappedSearx), 4000);
+          collectReadablePublicSuggestions(inspectedSearx);
           inspectedPublicFallbackCount += inspectedSearx.length;
           const searxAccepted = inspectedSearx.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
           accepted = [...accepted, ...searxAccepted];
@@ -3109,8 +3137,10 @@ export async function POST(request: NextRequest) {
           }))];
         }
       }
-      const sourceItems = [...new Map(accepted.map(item => [item.url, item])).values()].slice(0, 12);
-      const reviewCandidates = [...new Map(review.map(item => [item.url || item.title, item])).values()].slice(0, 72);
+      const suggestionPool = decorTextProvider === 'web' ? [...accepted, ...readablePublicSuggestions] : accepted;
+      const sourceItems = [...new Map(suggestionPool.map(item => [item.url, item])).values()].slice(0, 12);
+      const suggestedUrls = new Set(sourceItems.map(item => String(item.url || '')));
+      const reviewCandidates = [...new Map(review.filter(item => !suggestedUrls.has(String(item.url || ''))).map(item => [item.url || item.title, item])).values()].slice(0, 72);
       const translationFields: Record<string, string> = {};
       const translationRestorers: Record<string, (value: string) => string> = {};
       sourceItems.forEach((item, index) => {
@@ -3148,6 +3178,7 @@ export async function POST(request: NextRequest) {
         translatedSources.push({
           title, url: item.url, excerpt, originalExcerpt: String(item.pageText || item.snippet || '').slice(0, 1800),
           translationStatus: isPersianTranslation ? 'translated' : 'untranslated',
+          relevanceStatus: isProgrammeSpecificDecorSource(item, titleAliases) ? 'verified' : 'needs_review',
           decorImages: (Array.isArray(item.pageImages) ? item.pageImages : []).slice(0, 8).map((image: any) => ({ url: image.url, sourceUrl: item.url, description: [item.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200), licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است' })),
           sourceType: provider === 'serper' ? 'serper-decor-web' : provider === 'tavily' ? 'tavily-decor-text' : 'free-web-' + provider,
           seasonLabel: '',
