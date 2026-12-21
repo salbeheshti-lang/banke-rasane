@@ -3113,24 +3113,12 @@ export async function POST(request: NextRequest) {
         const safeGoogleResultUrl = (value: unknown): string => {
           try {
             let parsed = new URL(String(value || ''), 'https://www.google.com');
-            if (encoded.startsWith('a1')) {
-                const base64Url = encoded.slice(2).replace(/-/g, '+').replace(/_/g, '/');
-                const padded = base64Url.padEnd(Math.ceil(base64Url.length / 4) * 4, '=');
-                const binary = atob(padded);
-                const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
-                parsed = new URL(new TextDecoder().decode(bytes));
-              } else {
-                const destination = parsed.searchParams.get('url') || parsed.searchParams.get('target') || '';
-                if (!destination) return '';
-                parsed = new URL(destination);
-              }
-            }
             if (/(^|\.)google\.com$/i.test(parsed.hostname)) {
               const destination = parsed.searchParams.get('q') || parsed.searchParams.get('url') || '';
               if (destination) parsed = new URL(destination);
             }
             return parsed.protocol === 'https:' && !isPrivateOrReservedHost(parsed.hostname) &&
-              !/(^|\.)(?:google)\.com$/i.test(parsed.hostname) ? parsed.href : '';
+              !/(^|\.)google\.com$/i.test(parsed.hostname) ? parsed.href : '';
           } catch { return ''; }
         };
         const results: Array<{ title: string; url: string; snippet: string; pageNumber: number; engine: 'google' }> = [];
