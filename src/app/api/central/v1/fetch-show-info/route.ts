@@ -2871,8 +2871,8 @@ export async function POST(request: NextRequest) {
       };
       const inspectPages = async (items: any[]) => {
         const output: any[] = [];
-        for (let offset = 0; offset < items.length; offset += 4) {
-          const batch = await Promise.all(items.slice(offset, offset + 4).map(async (item: any) => {
+        for (let offset = 0; offset < items.length; offset += 6) {
+          const batch = await Promise.all(items.slice(offset, offset + 6).map(async (item: any) => {
             try {
               const pageUrl = new URL(String(item.url || ''));
               if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { ...item, pageBlocked: true, unsafeUrl: true };
