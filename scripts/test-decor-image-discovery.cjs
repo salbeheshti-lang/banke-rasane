@@ -37,7 +37,7 @@ assert.ok(decorProvider.includes("https://google.serper.dev/images") && decorIma
 assert.ok(decorProvider.includes("provider IN ('tavily', 'tavily_decor', 'tavily_decor_images', 'serper', 'serper_images')"), 'usage snapshot must query Serper web and image counters separately');
 assert.ok(decorProvider.includes('lifetimeSerperUsed') && decorProvider.includes('lifetimeSerperImagesUsed') && decorProvider.includes('dailyLimits: null'), 'usage snapshot must expose Serper counters without inventing account or daily quota values');
 assert.ok(page.includes('کلید تصویر دکور · TAVILY_DECOR_IMAGE_API_KEY'), 'usage UI must display the dedicated Tavily image key name');
-assert.ok(page.includes('Serper · جست‌وجوی جایگزین وب و تصویر') && page.includes('اعتبار Serper بین جست‌وجوی وب و تصویر مشترک است'), 'usage UI must show Serper usage and clarify that account credit is not read from the API');
+assert.ok(page.includes('Serper · جست‌وجوی جایگزین وب و تصویر') && page.includes('usage.serper?.today?.decor') && page.includes('usage.serper?.lifetime?.decor') && page.includes('اعتبار Serper بین جست‌وجوی وب و تصویر مشترک است'), 'usage UI must show separate Serper web, image and decor counters and clarify that account credit is not read from the API');
 
 assert.ok(route.includes('rssItems.slice(0, 16)') && route.includes('priority?: number'), 'Tavily candidates without title words in snippets are retained for publisher-page verification');
 assert.ok(route.includes('result.sources.length >= 8'), 'decor research can return up to eight verified publisher sources');
