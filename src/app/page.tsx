@@ -5310,24 +5310,26 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [decorTextLoading, setDecorTextLoading] = useState(false);
-  const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Set Decoration', 'Location Design', 'Interior Design', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Filming Location', 'Architecture'];
-  type DecorSearchProvider = 'web' | 'pipeline';
+  type DecorSearchProvider = 'web' | 'tavily' | 'serper';
+  const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Set Decoration', 'Studio Interior', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Stage Design', 'Studio Layout'];
   const defaultDecorTextKeywords = ['Set Decoration'];
   const [decorTextActiveProvider, setDecorTextActiveProvider] = useState<DecorSearchProvider>('web');
   const [decorTextKeywordsByProvider, setDecorTextKeywordsByProvider] = useState<Record<DecorSearchProvider, string[]>>({
-    web: [...defaultDecorTextKeywords], pipeline: [...defaultDecorTextKeywords],
+    web: [], tavily: [...defaultDecorTextKeywords], serper: [...defaultDecorTextKeywords],
   });
-  const [decorTextCustomKeywordByProvider, setDecorTextCustomKeywordByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', pipeline: '' });
-  const [decorTextQueryByProvider, setDecorTextQueryByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', pipeline: '' });
+  const [decorTextQueryByProvider, setDecorTextQueryByProvider] = useState<Record<DecorSearchProvider, string>>({ web: '', tavily: '', serper: '' });
   const decorTextKeywords = decorTextKeywordsByProvider[decorTextActiveProvider];
-  const decorTextCustomKeyword = decorTextCustomKeywordByProvider[decorTextActiveProvider];
   const setDecorTextKeywords = (update: string[] | ((current: string[]) => string[])) => setDecorTextKeywordsByProvider(current => ({
     ...current, [decorTextActiveProvider]: typeof update === 'function' ? update(current[decorTextActiveProvider]) : update,
   }));
-  const setDecorTextCustomKeyword = (value: string) => setDecorTextCustomKeywordByProvider(current => ({ ...current, [decorTextActiveProvider]: value }));
-  const buildDecorTextQueryPreview = (_provider: DecorSearchProvider) => {
+  const buildDecorTextQueryPreview = (provider: DecorSearchProvider) => {
     const name = String(form.name || '').trim();
-    return name ? '"' + name.replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor' : '';
+    if (!name) return '';
+    const base = '"' + name.replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
+    if (provider === 'web') return base;
+    const keywords = decorTextKeywordsByProvider[provider] || [];
+    const custom = String(decorTextQueryByProvider[provider] || '').trim();
+    return [...new Set([base, ...keywords, custom].map(value => String(value || '').trim()).filter(Boolean))].join(' ');
   };
   const decorTextQueryPreview = buildDecorTextQueryPreview(decorTextActiveProvider);
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
@@ -6177,21 +6179,24 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
-  const handleDecorTextSearch = async (provider: 'web' | 'pipeline' = 'web') => {
+  const handleDecorTextSearch = async (provider: DecorSearchProvider = 'web') => {
     const showName = String(form.name || '').trim();
     if (!showName) { showToast('ابتدا نام برنامه را وارد کنید.'); return; }
     setDecorTextLoading(true);
     setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
     const exactQuery = buildDecorTextQueryPreview(provider);
-    setDecorTextStatus('در حال جست‌وجوی متن دکور فقط از مسیر ' + (provider === 'web' ? 'وب رایگان' : 'پایپ‌لاین Tavily → Serper') + '؛ عبارت دقیق: ' + exactQuery + ' …');
+    setDecorTextStatus('در حال جست‌وجوی متن دکور فقط از مسیر ' + (provider === 'web' ? 'Google All رایگان' : provider === 'tavily' ? 'Tavily مستقل' : 'Serper مستقل') + '؛ عبارت دقیق: ' + exactQuery + ' …');
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
         method: 'POST', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           mode: 'decorTextOnly', showName, isDecor: true, decorTextProvider: provider,
-          decorSearchContext: {},
+          decorSearchContext: {
+            textKeywords: provider === 'web' ? [] : (decorTextKeywordsByProvider[provider] || []),
+            manualTextQuery: provider === 'web' ? '' : (decorTextQueryByProvider[provider] || ''),
+          },
         }),
         signal: AbortSignal.timeout(90000),
       });
@@ -6239,7 +6244,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             (Number(diagnostics.notInspectedCandidates || 0) ? '؛ صفحه‌خوانی‌نشده: ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') : '') +
             (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
       const reviewStatus = reviewCandidates.length ? '؛ ' + reviewCandidates.length.toLocaleString('fa-IR') + ' نتیجه با متن اصلی در بخش نیازمند بررسی قابل مشاهده است' : '';
-      const selectedProviderLabel = provider === 'web' ? 'وب رایگان' : 'پایپ‌لاین Tavily → Serper';
+      const selectedProviderLabel = provider === 'web' ? 'Google All رایگان' : provider === 'tavily' ? 'Tavily مستقل' : 'Serper مستقل';
       setDecorTextStatus('مسیر انتخاب‌شده: ' + selectedProviderLabel + '؛ ' + exactQuery + '؛ ' + textStatus + reviewStatus + '؛ تصاویر همان صفحه مستقل از افزودن متن نیز به صف انتخاب مقصد گالری قابل انتقال‌اند.');
       showToast('مسیر ' + selectedProviderLabel + '؛ ' + textStatus + reviewStatus);
     } catch (error) {
@@ -7158,15 +7163,22 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <label className="text-sm font-bold block pt-2" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
           <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} onBlur={() => void autoTranslateDecorField('decorDescription')} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
           <div className="mt-3 rounded-xl p-3 space-y-3" style={{ background: 'rgba(0,0,0,0.14)', border: '1px solid rgba(56,169,177,0.22)' }}>
-            <div className="text-xs font-bold" style={{ color: '#d1fae5' }}>جست‌وجوی متن فقط با Google All</div>
-            <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.68)' }}>عبارت جست‌وجو ثابت است و هیچ ژانر، دسته‌بندی، کلیدواژه یا فیلتر دیگری به آن اضافه نمی‌شود.</p>
-            <div className="text-[11px] font-semibold" style={{ color: '#d1fae5' }}>عبارت دقیق جست‌وجو</div>
+            <div className="text-xs font-bold" style={{ color: '#d1fae5' }}>سه مسیر مستقل جست‌وجوی متن دکور</div>
+            <p className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.68)' }}>Google All بدون کلید و با عبارت ثابت؛ Tavily و Serper با کلیدهای مستقل، تنظیمات و سهمیهٔ جداگانه. انتخاب یک مسیر، مسیرهای دیگر را اجرا نمی‌کند.</p>
+            <div className="flex flex-wrap gap-2">
+              {(['web', 'tavily', 'serper'] as DecorSearchProvider[]).map(provider => <button key={provider} type="button" onClick={() => setDecorTextActiveProvider(provider)} aria-pressed={decorTextActiveProvider === provider} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: decorTextActiveProvider === provider ? 'rgba(16,185,129,0.28)' : 'rgba(255,255,255,0.06)', border: '1px solid ' + (decorTextActiveProvider === provider ? 'rgba(16,185,129,0.7)' : 'rgba(255,255,255,0.16)'), color: decorTextActiveProvider === provider ? '#a7f3d0' : '#e5e7eb' }}>{provider === 'web' ? 'Google All · رایگان' : provider === 'tavily' ? 'Tavily · API مستقل' : 'Serper · API مستقل'}</button>)}
+            </div>
+            {decorTextActiveProvider !== 'web' ? <>
+              <div className="flex flex-wrap gap-2">{decorTextKeywordOptions.map(keyword => { const selected = decorTextKeywords.includes(keyword); return <button key={keyword} type="button" onClick={() => setDecorTextKeywords(current => selected ? current.filter(value => value !== keyword) : [...current, keyword].slice(0, 10))} className="rounded-full px-2 py-1 text-[11px]" style={{ background: selected ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.07)', border: '1px solid rgba(56,169,177,0.25)', color: '#eafff6' }}>{keyword}</button>; })}</div>
+              <input value={decorTextQueryByProvider[decorTextActiveProvider]} onChange={event => setDecorTextQueryByProvider(current => ({ ...current, [decorTextActiveProvider]: event.target.value }))} placeholder="عبارت تکمیلی فقط برای این موتور؛ مثلاً studio reveal" className="w-full rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)', direction: 'ltr', textAlign: 'left' }} />
+            </> : <p className="text-[11px]" style={{ color: '#d1fae5' }}>برای Google فقط همین عبارت ارسال می‌شود؛ هیچ کلیدواژه یا فیلتر دیگری به آن اضافه نمی‌شود.</p>}
+            <div className="text-[11px] font-semibold" style={{ color: '#d1fae5' }}>عبارت دقیق ارسالی</div>
             <input readOnly value={decorTextQueryPreview} className="w-full rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)', direction: 'ltr', textAlign: 'left' }} />
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => handleDecorTextSearch('web')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'جست‌وجو در Google All'}</button>
+            <button type="button" onClick={() => handleDecorTextSearch(decorTextActiveProvider)} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'اجرای مسیر انتخاب‌شده'}</button>
           </div>
-          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>فقط نتایج Google All دریافت می‌شوند؛ نتیجه‌ای صرفاً به‌دلیل نداشتن نام برنامه در عنوان یا متن صفحه حذف نمی‌شود.</p>
+          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>نتایج هر موتور مستقل نمایش داده می‌شوند؛ نتیجهٔ بدون نام برنامه نیز صرفاً به‌خاطر نبود نام در عنوان یا متن حذف نمی‌شود.</p>
           {(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus) ? <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} منبع پذیرفته‌شده؛ متن اصلی انگلیسی هم قابل مشاهده و افزودن است.</div>
@@ -7653,18 +7665,21 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 }) {
   const [urlInput, setUrlInput] = useState('');
   const defaultDecorTerms = ['set decoration'];
-  type DecorImageProvider = 'web' | 'pipeline';
+  type DecorImageProvider = 'web' | 'tavily' | 'serper';
   const [decorImageActiveProvider, setDecorImageActiveProvider] = useState<DecorImageProvider>('web');
   const [decorSearchTermsByProvider, setDecorSearchTermsByProvider] = useState<Record<DecorImageProvider, string[]>>({
-    web: [...defaultDecorTerms], pipeline: [...defaultDecorTerms],
+    web: [], tavily: [...defaultDecorTerms], serper: [...defaultDecorTerms],
   });
-  const [decorSearchQueryByProvider, setDecorSearchQueryByProvider] = useState<Record<DecorImageProvider, string>>({ web: '', pipeline: '' });
+  const [decorSearchQueryByProvider, setDecorSearchQueryByProvider] = useState<Record<DecorImageProvider, string>>({ web: '', tavily: '', serper: '' });
   const decorSearchTerms = decorSearchTermsByProvider[decorImageActiveProvider];
   const decorSearchQuery = decorSearchQueryByProvider[decorImageActiveProvider];
   const setDecorSearchQuery = (value: string) => setDecorSearchQueryByProvider(current => ({ ...current, [decorImageActiveProvider]: value }));
-  const buildDecorImageQueryPreview = (_provider: DecorImageProvider) => {
+  const buildDecorImageQueryPreview = (provider: DecorImageProvider) => {
     const title = String(showName || '').trim();
-    return title ? '"' + title.replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor' : '';
+    if (!title) return '';
+    const base = '"' + title.replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
+    if (provider === 'web') return base;
+    return [...new Set([base, ...(decorSearchTermsByProvider[provider] || []), String(decorSearchQueryByProvider[provider] || '').trim()].map(value => String(value || '').trim()).filter(Boolean))].join(' ');
   };
   const [searchingDecor, setSearchingDecor] = useState(false);
   const [decorImageStatus, setDecorImageStatus] = useState('');
@@ -7705,17 +7720,17 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     });
   }, [discoveredCandidates, imageKind]);
 
-  const searchDecorImages = async (provider: 'web' | 'pipeline' = 'web') => {
+  const searchDecorImages = async (provider: DecorImageProvider = 'web') => {
     if (imageKind !== 'decor' || searchingDecor) return;
     if (!showName.trim()) {
       showToast('ابتدا نام برنامه را از بخش اطلاعات برنامه وارد کنید.');
       return;
     }
     const providerQuery = buildDecorImageQueryPreview(provider);
-    const providerTerms: string[] = [];
+    const providerTerms: string[] = provider === 'web' ? [] : decorSearchTermsByProvider[provider];
     const query = providerQuery;
     setSearchingDecor(true);
-    setDecorImageStatus('در حال جست‌وجوی تصاویر فقط از Google Images؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider));
+    setDecorImageStatus('در حال جست‌وجوی تصاویر از مسیر ' + (provider === 'web' ? 'Google Images رایگان' : provider === 'tavily' ? 'Tavily Images مستقل' : 'Serper Images مستقل') + '؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider));
     setPendingCandidates([]);
     setDecorTextSources([]);
     setSelectedDecorSourceUrls([]);
@@ -7732,11 +7747,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         body: JSON.stringify({
           mode: 'decorOnly',
           isDecor: true,
-          decorImageProvider: 'web',
+          decorImageProvider: provider,
           showName,
           decorSearchContext: {
             manualSearchQuery: query,
-            searchTerms: [],
+            searchTerms: providerTerms,
           },
         }),
       });
@@ -7777,10 +7792,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         }));
       const diagnostics = info.decorSearchDiagnostics || {};
       const googleDiagnostics = diagnostics.googleImages || {};
-      const providerLabel = 'Google Images';
-      const pageStatus = 'Google Images: ' + Number(googleDiagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' جست‌وجو؛ ' +
-        valid.length.toLocaleString('fa-IR') + ' تصویر نهایی از سقف ۲۰ تصویر';
-      const reasons = [diagnostics.error, ...(Array.isArray(googleDiagnostics.errors) ? googleDiagnostics.errors : [])].filter(Boolean).join(' · ');
+      const providerLabel = provider === 'web' ? 'Google Images' : provider === 'tavily' ? 'Tavily Images' : 'Serper Images';
+      const pageStatus = provider === 'web'
+        ? ('Google Images: ' + Number(googleDiagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' جست‌وجو؛ ' + valid.length.toLocaleString('fa-IR') + ' تصویر نهایی از سقف ۲۰ تصویر')
+        : (providerLabel + ': ' + Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' صفحه از ۲ صفحه؛ ' + valid.length.toLocaleString('fa-IR') + ' تصویر نهایی از سقف ۲۰ تصویر');
+      const reasons = [diagnostics.error, ...(provider === 'web' && Array.isArray(googleDiagnostics.errors) ? googleDiagnostics.errors : [])].filter(Boolean).join(' · ');
       if (!valid.length) {
         const status = pageStatus + '؛ هیچ تصویر قابل‌نمایشی دریافت نشد' + (reasons ? '؛ وضعیت: ' + reasons : '');
         setDecorImageStatus(status);
@@ -7796,7 +7812,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       showToast(valid.length.toLocaleString('fa-IR') + ' تصویر از مسیر ' + providerLabel + ' دریافت شد.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.';
-      setDecorImageStatus('جست‌وجوی دو صفحهٔ Bing Images ناموفق بود: ' + message);
+      setDecorImageStatus('جست‌وجوی تصویر ناموفق بود: ' + message);
       showToast(message);
     } finally {
       setSearchingDecor(false);
@@ -8401,12 +8417,19 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 
       {imageKind === 'decor' && (
         <div className="mb-3 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
-          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>جست‌وجوی تصویر دکور با Google Images</div>
-          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>فقط عبارت دقیق نام برنامه + TV show + decor جست‌وجو می‌شود. هیچ نتیجه‌ای به‌دلیل نداشتن نام برنامه در عنوان یا توضیح حذف نمی‌شود.</p>
-          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>عبارت دقیق جست‌وجو:</p>
-          <input readOnly value={buildDecorImageQueryPreview('web')} className="w-full rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)', direction: 'ltr', textAlign: 'left' }} />
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>سه مسیر مستقل جست‌وجوی تصویر دکور</div>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>Google Images رایگان، Tavily Images و Serper Images هرکدام مستقل اجرا می‌شوند و کلید/سهمیهٔ API با مسیر دیگر مشترک نیست.</p>
+          <div className="flex flex-wrap gap-2">
+            {(['web', 'tavily', 'serper'] as DecorImageProvider[]).map(provider => <button key={provider} type="button" onClick={() => setDecorImageActiveProvider(provider)} aria-pressed={decorImageActiveProvider === provider} className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: decorImageActiveProvider === provider ? 'rgba(16,185,129,0.28)' : 'rgba(255,255,255,0.06)', border: '1px solid ' + (decorImageActiveProvider === provider ? 'rgba(16,185,129,0.7)' : 'rgba(255,255,255,0.16)'), color: decorImageActiveProvider === provider ? '#a7f3d0' : '#e5e7eb' }}>{provider === 'web' ? 'Google Images · رایگان' : provider === 'tavily' ? 'Tavily Images · API مستقل' : 'Serper Images · API مستقل'}</button>)}
+          </div>
+          {decorImageActiveProvider !== 'web' ? <>
+            <div className="flex flex-wrap gap-2">{['set design', 'studio interior', 'production design', 'stage design', 'lighting design', 'behind the scenes'].map(term => <label key={term} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] cursor-pointer" style={{ background: decorSearchTerms.includes(term) ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.08)', color: '#eafff6', border: '1px solid rgba(56,169,177,0.25)' }}><input type="checkbox" checked={decorSearchTerms.includes(term)} onChange={() => setDecorSearchTermsByProvider(current => ({ ...current, [decorImageActiveProvider]: decorSearchTerms.includes(term) ? current[decorImageActiveProvider].filter(value => value !== term) : [...current[decorImageActiveProvider], term].slice(0, 8) }))} />{term}</label>)}</div>
+            <input type="text" value={decorSearchQuery} onChange={event => setDecorSearchQuery(event.target.value)} placeholder="عبارت تکمیلی مستقل؛ مثلاً studio reveal" disabled={searchingDecor} style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', background: '#fff', color: '#0d2818', border: '1px solid rgba(13,124,74,0.25)', direction: 'ltr', textAlign: 'left', fontSize: '13px', fontFamily: 'inherit' }} />
+          </> : <p className="text-[11px]" style={{ color: '#d1fae5' }}>Google Images فقط عبارت دقیق نام برنامه + TV show + decor را دریافت می‌کند.</p>}
+          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>عبارت دقیق ارسالی:</p>
+          <input readOnly value={buildDecorImageQueryPreview(decorImageActiveProvider)} className="w-full rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)', direction: 'ltr', textAlign: 'left' }} />
           {decorImageStatus ? <p role="status" aria-live="polite" className="text-[11px] leading-5" style={{ color: '#a7f3d0' }}>{decorImageStatus}</p> : null}
-          <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>جست‌وجو در Google Images</button>
+          <button type="button" onClick={() => searchDecorImages(decorImageActiveProvider)} disabled={searchingDecor || !showName.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>اجرای مسیر انتخاب‌شده</button>
         </div>
       )}
 

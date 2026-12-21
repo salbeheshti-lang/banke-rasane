@@ -23,28 +23,24 @@ const decorTextBlock = fetchShowInfo.slice(textStart, textEnd);
 assert.ok(textStart >= 0 && textEnd > textStart, 'the text-only decor search remains independent from image discovery');
 assert.ok(!decorTextBlock.includes('fetchDecorImage(') && !decorTextBlock.includes('searchDecorImagesWithTavily('),
   'text-only decor research never launches image discovery');
-assert.ok(decorTextBlock.includes('const baseDecorQuery = [quoteSearchPhrase(decorTitle)') &&
-  decorTextBlock.includes('const freeWebQueries = [baseDecorQuery]'),
-  'the text query is exactly full programme title + TV show + decor');
-assert.ok(decorTextBlock.includes("const decorTextProvider = 'web'") &&
+assert.ok(decorTextBlock.includes("const baseDecorQuery = [quoteSearchPhrase(decorTitle)") &&
   decorTextBlock.includes("provider: 'google-all-free'") &&
   decorTextBlock.includes('encodeURIComponent(baseDecorQuery)'),
-  'text research uses Google All only');
-assert.ok(!decorTextBlock.includes('decorSearchContext.genres') &&
-  !decorTextBlock.includes('manualTextQuery') &&
-  !decorTextBlock.includes('isProgrammeSpecificDecorSource') &&
-  !decorTextBlock.includes('hasExactProgrammeTitle'),
-  'no category, genre, manual filter, or programme-name content filter changes or rejects Google results');
-assert.ok(decorTextBlock.includes('translationSkipped') && decorTextBlock.includes('acceptedTextSources'),
-  'Google publisher excerpts still pass through the existing Persian translation and source-review pipeline');
+  'free web text search uses the exact Google All query');
+assert.ok(decorTextBlock.includes("requestedTextProvider") &&
+  decorTextBlock.includes("searchDecorResearchSources(db, [apiDecorQuery], decorTextProvider)"),
+  'Tavily and Serper text search are independently selectable');
+assert.ok(decorTextBlock.includes('translationSkipped') && decorTextBlock.includes('acceptedTextSources') &&
+  decorTextBlock.includes('translationStatus: isPersian'),
+  'publisher excerpts retain translation and source review behavior');
 
-assert.ok(page.includes('جست‌وجو در Google All') && page.includes('جست‌وجو در Google Images') &&
-  page.includes('عبارت جست‌وجو ثابت است'),
-  'the UI exposes the exact Google-only text and image search modes');
-assert.ok(page.includes(`return name ? '"' + name.replace`) &&
-  page.includes(`return title ? '"' + title.replace`),
-  'text and image previews show the same short query');
-assert.ok(!page.includes('Bing Images · دو صفحه اول') && !page.includes('پایپ‌لاین API · Tavily سپس Serper'),
-  'the decor UI no longer exposes other search engines');
+assert.ok(page.includes("type DecorSearchProvider = 'web' | 'tavily' | 'serper'") &&
+  page.includes("type DecorImageProvider = 'web' | 'tavily' | 'serper'"),
+  'three independent search choices remain available for text and images');
+assert.ok(page.includes('Google All · رایگان') && page.includes('Tavily · API مستقل') && page.includes('Serper · API مستقل'),
+  'the UI labels Google, Tavily and Serper as separate providers');
+assert.ok(page.includes('sessionStorage') && page.includes('decorSuggestionStorageKey') &&
+  page.includes('decorSuggestionTarget') && page.includes('appendDecorSuggestionToField'),
+  'source suggestions remain persisted in the tab and can be routed into decor fields');
 
 process.stdout.write('PASS: decor text search remains text-only, uses the exact Google All query, and keeps translation/source review.\\n');
