@@ -335,6 +335,7 @@ assert.ok(decorProvider.includes("recordProviderCall(db, 'searxng_public_decor'"
 assert.ok(decorProvider.includes('Math.min(2, instances.length)') && decorProvider.includes('SEARXNG_EMPTY_RESULTS'), 'public instance retries must be bounded and empty results must remain visible');
 assert.ok(decorProvider.includes('SEARXNG_DIRECTORY_UNAVAILABLE') && decorProvider.includes('SEARXNG_HTTP_'), 'unavailable directory/instances must be reported instead of pretending public search succeeded');
 assert.ok(decorProvider.includes('export async function searchPublicDecorFallbackSources') && route.includes('searchPublicDecorFallbackSources(db'), 'Bing RSS, DuckDuckGo and Google News are queried before the public SearXNG last resort');
+assert.ok(decorProvider.includes('DECOR_TEXT_PAID_SEARCH_ENABLED') && decorProvider.includes("provider: 'free-first'"), 'QA decor text discovery is free-only by default and cannot consume Serper/Tavily text quota without explicit opt-in');
 
 console.log('PASS: decor discovery is genre-aware, section-aware, parallelized, and keeps publisher-page image extraction as a conditional follow-up.');
 
