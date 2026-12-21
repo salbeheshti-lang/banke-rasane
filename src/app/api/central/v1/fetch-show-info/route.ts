@@ -2962,8 +2962,6 @@ export async function POST(request: NextRequest) {
       ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
       const searchTitleAliases = titleAliases;
       const programmeIdentity = '"' + decorTitle.replace(/"/g, '') + '"';
-      const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
-        .map(value => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
       const selectedTextKeywords = decorSearchContext.textKeywords.slice(0, 10);
       // Every provider receives one exact programme query assembled from the
       // full title, only the selected keywords for that provider, and its own
@@ -3381,7 +3379,7 @@ export async function POST(request: NextRequest) {
         const imageKeywordGroup = requestSearchTerms.length
           ? '(' + requestSearchTerms.map((term: string) => '"' + term.replace(/"/g, '') + '"').join(' OR ') + ')'
           : '';
-        const imageQuery = [programmeIdentity, imageKeywordGroup, manualQuery].filter(Boolean).join(' ').slice(0, 1000);
+        const imageQuery = ['"' + decorTitle.replace(/"/g, '') + '"', imageKeywordGroup, manualQuery].filter(Boolean).join(' ').slice(0, 1000);
         if (imageProvider === 'web') {
           const webDecor = await fetchDecorImage(decorTitle, imdbId, {
             ...decorSearchContext, manualSearchQuery: imageQuery, fastMode: true, maxCandidates: 70,
