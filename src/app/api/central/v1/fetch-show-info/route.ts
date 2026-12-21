@@ -2134,7 +2134,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = '', db?: any
             pushSource({
               type: 'tv_catalogue', language: 'en', title: String(show.name || query) + ' — credits',
               url: String(show.url), domain: 'tvmaze.com',
-              text: ['Exact IMDb ID match: ' + (expectedId || 'unique exact title'), ...creditLines].join('\\n').slice(0, 3500),
+              text: ['Exact IMDb ID match: ' + (expectedId || 'unique exact title'), ...creditLines].join('\n').slice(0, 3500),
               evidenceNote: 'Host/Presenter and cast roles from the exact-matched TVmaze programme record; presenter roles are kept separate and prioritized for talk, reality and competition formats.',
             });
           }
