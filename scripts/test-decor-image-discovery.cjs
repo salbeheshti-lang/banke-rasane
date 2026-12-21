@@ -25,7 +25,7 @@ assert.ok(decorProvider.includes('export async function searchPublicDecorFallbac
 assert.ok(decorProvider.includes('export async function searchSearxngDecorFallbackSources') && route.includes('searchSearxngDecorFallbackSources(db') && route.includes('missingAfterFree'), 'public SearXNG is called only after page-level validation leaves a lane without relevant results');
 assert.ok(decorProvider.includes('provider: \'tavily-images\'') && decorProvider.includes('sourceUrl: sourceUrl.toLowerCase().startsWith(\'https://\') ? sourceUrl : \'\''), 'Tavily image candidates keep their correct provider label and never substitute the image URL for a publisher page');
 assert.ok(decorProvider.includes('status === 429') && decorProvider.includes('TAVILY_IMAGE_HTTP_'), 'Tavily image rate limits are classified for Serper fallback');
-assert.ok(decorProvider.includes('outcome.value.slice(0, 4)') && (decorProvider.match(/outcome.value.slice\(0, 4\)/g) || []).length === 2, 'Serper and Tavily retain up to four candidates per lane instead of discarding all but the first');
+assert.ok(decorProvider.includes('outcome.value.slice(0, 2)') && (decorProvider.match(/outcome.value.slice\(0, 2\)/g) || []).length === 2, 'Serper and Tavily retain up to two candidates per provider and lane, preserving several independent results');
 
 const generalSearchBlock = decorProvider.slice(
   decorProvider.indexOf('export async function searchResearchSources('),
@@ -64,6 +64,7 @@ assert.ok(route.includes('programmeIdentityTerms = titleAliases.map') && !route.
 assert.ok(route.includes('pageText') && route.includes('production design(?:er)?') && route.includes('set decoration') && route.includes('set decorator'), 'decor research validates full publisher-page text and recognizes real production-design terminology');
 assert.ok(route.includes("String(item.url || '')") && route.includes('rawCandidates:'), 'decor source matching must consider publisher URL slugs and report raw candidate counts');
 assert.ok(route.includes('await scrapeGenericPage(pageUrl)') && route.includes('pageText: [page.description, page.text]'), 'decor text candidates are checked against the full publisher page before rejection');
+assert.ok(route.includes('scrapeGenericPage(pageUrl, 6000, 0)') && route.includes('selected.filter(item => Number(item.lane) === lane).length < 4'), 'publisher verification uses bounded requests and keeps up to four balanced candidates per lane');
 assert.ok(route.includes('reviewCandidates') && route.includes('status: \'needs_review\'') && route.includes('fallbackTriggeredForLanes'), 'uncertain results are retained with rejection reasons and public fallback is triggered for lanes without validated evidence');
 assert.ok(route.includes('const primaryNetwork = tvmazeExact') && route.includes('wikidataNetworks.length === 1'), 'exact TVmaze network takes priority and ambiguous Wikidata networks are not auto-assigned');
 assert.ok(mediaImportRoute.includes('head.checksum !== checksum') && !mediaImportRoute.includes('verifyB2ObjectSha256'), 'B2 import verifies persisted metadata without downloading and hashing the full object a second time');
