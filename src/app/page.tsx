@@ -6234,10 +6234,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
       const textStatus = provider === 'web'
-        ? ('Bing Web: ' + Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ صفحه؛ جست‌وجوی سایت‌های تخصصی Bing: ' +
-          Number(diagnostics.bingSpecialistPagesFetched || 0).toLocaleString('fa-IR') + ' از ۱ جست‌وجو؛ Google All: ' +
-          Number(diagnostics.googleAllPagesFetched || 0).toLocaleString('fa-IR') + ' از ۲ جست‌وجو؛ ' +
-          Number(diagnostics.displayedSearchResults || 0).toLocaleString('fa-IR') + ' نتیجهٔ نهایی از مجموع ' +
+        ? ('Google All: ' + Number(diagnostics.googleAllPagesFetched || 0).toLocaleString('fa-IR') + ' صفحه؛ ' +
+          Number(diagnostics.displayedSearchResults || 0).toLocaleString('fa-IR') + ' نتیجه از ' +
           Number(diagnostics.searchResults || 0).toLocaleString('fa-IR') + ' نتیجهٔ خام؛ ' +
           Number(diagnostics.fullTextPages || 0).toLocaleString('fa-IR') + ' متن کامل صفحهٔ ناشر استخراج شد' +
           (Number(diagnostics.blockedPages || 0) ? '؛ ' + Number(diagnostics.blockedPages).toLocaleString('fa-IR') + ' صفحه از سمت ناشر قابل واکشی نبود' : '') +
@@ -8424,42 +8422,11 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       {imageKind === 'decor' && (
         <div className="mb-3 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
           <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>جست‌وجوی تصویر دکور با Google Images</div>
-          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>فقط عبارت پایهٔ نام برنامه + TV show + decor جست‌وجو می‌شود؛ نتیجه‌ها به‌دلیل نداشتن نام برنامه در عنوان یا توضیح حذف نمی‌شوند.</p>
-          <div className="flex flex-wrap gap-2">
-            {(['web', 'pipeline'] as DecorImageProvider[]).map(provider => (
-              <button key={provider} type="button" onClick={() => setDecorImageActiveProvider(provider)} aria-pressed={decorImageActiveProvider === provider}
-                className="rounded-lg px-3 py-1.5 text-xs font-bold"
-                style={{ background: decorImageActiveProvider === provider ? 'rgba(16,185,129,0.28)' : 'rgba(255,255,255,0.06)', border: '1px solid ' + (decorImageActiveProvider === provider ? 'rgba(16,185,129,0.7)' : 'rgba(255,255,255,0.16)'), color: decorImageActiveProvider === provider ? '#a7f3d0' : '#e5e7eb' }}>
-                'Google Images'
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {['television studio', 'set design', 'studio interior', 'production design', 'stage design', 'filming location', 'talk show set', 'behind the scenes studio', 'studio decor', 'television set decor', 'set interior', 'broadcast studio'].map((term) => (
-              <label key={term} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] cursor-pointer" style={{ background: decorSearchTerms.includes(term) ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.08)', color: '#eafff6', border: '1px solid rgba(56,169,177,0.25)' }}>
-                <input type="checkbox" checked={decorSearchTerms.includes(term)} onChange={() => toggleDecorSearchTerm(term)} />
-                {term}
-              </label>
-            ))}
-          </div>
-          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>عبارت جست‌وجوی دقیق این موتور:</p>
-          <input readOnly value={buildDecorImageQueryPreview(decorImageActiveProvider)} className="w-full rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)', direction: 'ltr', textAlign: 'left' }} />
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={decorSearchQuery}
-              onChange={(e) => setDecorSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), searchDecorImages(decorImageActiveProvider))}
-              placeholder="عبارت تکمیلی اختصاصی این موتور؛ مثلاً Ardross Castle interior"
-              disabled={searchingDecor}
-              style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: '10px', background: '#fff', color: '#0d2818', border: '1px solid rgba(13,124,74,0.25)', direction: 'ltr', textAlign: 'left', fontSize: '13px', fontFamily: 'inherit' }}
-            />
-            {decorImageStatus ? <p role="status" aria-live="polite" className="text-[11px] leading-5" style={{ color: '#a7f3d0' }}>{decorImageStatus}</p> : null}
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>جست‌وجو در Google Images</button>
-              <button type="button" onClick={() => searchDecorImages('pipeline')} disabled={searchingDecor || !showName.trim() || (!decorSearchQueryByProvider.pipeline.trim() && !decorSearchTermsByProvider.pipeline.length)} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.15)', border: '1px solid rgba(211,142,175,0.38)', color: '#fbcfe8' }}>پایپ‌لاین تصاویر · ابتدا Tavily، سپس Serper</button>
-            </div>
-          </div>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>فقط عبارت دقیق نام برنامه + TV show + decor جست‌وجو می‌شود. هیچ نتیجه‌ای به‌دلیل نداشتن نام برنامه در عنوان یا توضیح حذف نمی‌شود.</p>
+          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>عبارت دقیق جست‌وجو:</p>
+          <input readOnly value={buildDecorImageQueryPreview('web')} className="w-full rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.94)', color: '#17352c', border: '1px solid rgba(56,169,177,0.35)', direction: 'ltr', textAlign: 'left' }} />
+          {decorImageStatus ? <p role="status" aria-live="polite" className="text-[11px] leading-5" style={{ color: '#a7f3d0' }}>{decorImageStatus}</p> : null}
+          <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>جست‌وجو در Google Images</button>
         </div>
       )}
 
