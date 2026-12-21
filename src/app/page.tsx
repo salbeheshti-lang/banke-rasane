@@ -6159,7 +6159,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
       const textStatus = textSuggestions.length
         ? (persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
-          (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع به‌دلیل ترجمهٔ ناموفق کنار گذاشته شد' : '') +
+          (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع با متن اصلی و برچسب ترجمه‌نشده نگه داشته شد' : '') +
           (Number(diagnostics.notInspectedCandidates || 0) ? '؛ ' + Number(diagnostics.notInspectedCandidates).toLocaleString('fa-IR') + ' نتیجه هنوز صفحه‌خوانی نشده' : ''))
         : 'پیشنهاد فارسی پیدا نشد؛ منابع خام: ' + Number(diagnostics.rawCandidates || 0).toLocaleString('fa-IR') +
           '، ردشده به‌دلیل ارتباط ناکافی: ' + Number(diagnostics.rejectedIrrelevantCandidates || 0).toLocaleString('fa-IR') +
@@ -7121,7 +7121,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             </div> : null}
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
-              {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده است و تا زمان ترجمه قابل افزودن نیست.</div> : null}
+              {item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' || item.translationStatus === 'untranslated' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده است و می‌توانید متن اصلی را ببینید؛ برای افزودن به توضیحات، ابتدا آن را ترجمه کنید.</div> : null}
               <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <a href={item.url} target="_blank" rel="noreferrer" className="text-[11px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
