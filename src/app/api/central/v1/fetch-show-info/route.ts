@@ -2929,7 +2929,7 @@ export async function POST(request: NextRequest) {
       let accepted = inspectedPaid.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
       let review = inspectedPaid.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
         title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
-        snippet: String(item.pageText || item.snippet || '').slice(0, 900),
+        snippet: String(item.pageText || item.snippet || '').slice(0, 4500),
         reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ برای جلوگیری از بازکردن نشانی داخلی، پیوند آن نمایش داده نمی‌شود.'
           : item.pageBlocked ? 'صفحهٔ ناشر قابل دریافت نبود؛ نتیجه برای بررسی دستی نگه داشته شد.'
           : 'عنوان برنامه یا شواهد مشخص طراحی دکور در صفحهٔ کامل به‌اندازهٔ کافی تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
@@ -2956,7 +2956,7 @@ export async function POST(request: NextRequest) {
         accepted = [...accepted, ...freeAccepted];
         review = [...review, ...inspectedFree.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
           title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
-          snippet: String(item.pageText || item.snippet || '').slice(0, 900),
+          snippet: String(item.pageText || item.snippet || '').slice(0, 4500),
           reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ پیوند آن نمایش داده نمی‌شود.'
             : item.pageBlocked ? 'صفحهٔ ناشر از مسیر رایگان قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
             : 'نتیجهٔ جست‌وجوی رایگان با هویت برنامه و شواهد طراحی دکور تأیید نشد؛ برای بررسی دستی نگه داشته شد.',
@@ -2993,7 +2993,7 @@ export async function POST(request: NextRequest) {
           accepted = [...accepted, ...searxAccepted];
           review = [...review, ...inspectedSearx.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
             title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
-            snippet: String(item.pageText || item.snippet || '').slice(0, 900),
+            snippet: String(item.pageText || item.snippet || '').slice(0, 4500),
             reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ پیوند آن نمایش داده نمی‌شود.'
               : item.pageBlocked ? 'صفحهٔ ناشر از نمونهٔ عمومی SearXNG قابل دریافت نبود؛ برای بررسی دستی نگه داشته شد.'
               : 'نتیجهٔ SearXNG پس از بررسی صفحه، شواهد کافی برای تأیید دکور نداشت؛ برای بررسی دستی نگه داشته شد.',
