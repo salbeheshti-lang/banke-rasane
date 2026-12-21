@@ -1453,7 +1453,10 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     ])];
     for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length && candidates.length < 10; imageQueryIndex += 1) {
       const bingImageQuery = exactBingImageQueries[imageQueryIndex];
+      const bingCandidatesBeforeQuery = candidates.length;
+      const bingLaneLimit = imageQueryIndex === 0 ? 6 : 2;
       for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
+      if (candidates.length - bingCandidatesBeforeQuery >= bingLaneLimit) break;
       try {
         const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(bingImageQuery) + '&form=HDRSC3&first=' + first;
         const response = await fetchRetry(endpoint, {
@@ -1505,7 +1508,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             } as DecorImageCandidate);
             bingCardsRead += 1;
           } catch { /* malformed Bing image metadata */ }
-          if (candidates.length >= 10) break;
+          if (candidates.length - bingCandidatesBeforeQuery >= bingLaneLimit) break;
         }
       } catch (error) {
         bingErrors.push('BING_IMAGES_QUERY_' + (imageQueryIndex + 1) + '_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
@@ -1543,6 +1546,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         if (!response?.ok) { googleDiagnostics.errors.push('GOOGLE_IMAGES_QUERY_' + queryIndex + '_UNAVAILABLE'); return; }
         googleDiagnostics.pagesFetched += 1;
         const html = (await response.text()).slice(0, 3000000);
+        let googleLaneAccepted = 0;
+        const googleLaneLimit = queryIndex === 0 ? 6 : 2;
         const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]{0,12000}?)<\/a>/gi)];
         for (const match of anchors) {
           if (!/<img\b/i.test(match[2])) continue;
@@ -1580,8 +1585,9 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               searchSection: inferDecorImageSection(googleQuery), provider: 'google-images',
             } as DecorImageCandidate);
             googleDiagnostics.imageCardsRead += 1;
+            googleLaneAccepted += 1;
           } catch { /* malformed Google image candidate */ }
-          if (candidates.length >= maxCandidates) break;
+          if (googleLaneAccepted >= googleLaneLimit || candidates.length >= maxCandidates) break;
         }
       } catch (error) {
         googleDiagnostics.errors.push('GOOGLE_IMAGES_QUERY_' + queryIndex + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
@@ -3092,9 +3098,9 @@ export async function POST(request: NextRequest) {
         // recovery paths only; no Tavily/Serper key is touched by this route.
         const query = freeWebQuery.slice(0, 1000);
         const diagnostics: any = {
-          provider: 'bing-web-free', query, queries: freeWebQueries, pagesPerQuery: 2,
-          pagesRequested: 2, pagesFetched: 0,
-          rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0,
+          provider: 'bing-web-free+google-all-free', query, queries: freeWebQueries, pagesPerQuery: 2,
+          pagesRequested: 3, pagesFetched: 0, googleAllPagesRequested: 1, googleAllPagesFetched: 0,
+          rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0, displayedSearchResults: 0,
           publicFallbackResults: 0, searxngFallbackResults: 0,
           rejectedIrrelevantCandidates: 0, publisherPagesRead: 0, fullTextPages: 0,
           blockedPages: 0, insufficientPages: 0, errors: [],
@@ -3191,6 +3197,7 @@ export async function POST(request: NextRequest) {
               addSearchResult({ title, url: href, snippet, pageNumber: 1, engine: 'google' });
               if (seenGoogle.size >= 10) break;
             }
+            diagnostics.googleAllPagesFetched = 1;
             diagnostics.googleAllResults = seenGoogle.size;
             if (!seenGoogle.size) diagnostics.errors.push('GOOGLE_ALL_NO_RESULT_CARDS');
           }
