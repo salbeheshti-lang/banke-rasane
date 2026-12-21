@@ -998,7 +998,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   const seasonSearchTerms = result.strategy === 'long_running_timeline'
     ? result.trendSeasons.map(label => '"' + cleanTitle + '" "' + label.replace(/[()]/g, '') + '" set design decor filming location')
     : result.analyzedSeasons.map(label => '"' + cleanTitle + '" "' + label.replace(/[()]/g, '') + '" set design studio interior');
-  const contextualHints = buildDecorSearchHints(context).slice(0, 4);
+  const contextualHints = [...new Set([...(Array.isArray(context.searchTerms) ? context.searchTerms.map((value: unknown) => cleanQuery(String(value || ''))) : []), ...buildDecorSearchHints(context)].filter(Boolean))].slice(0, 4);
   const network = cleanQuery(String(context.network || ''));
   const country = cleanQuery(String(context.country || ''));
   const year = cleanQuery(String(context.year || ''));
