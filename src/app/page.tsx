@@ -5316,7 +5316,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const decorTextQueryPreview = (() => {
     const name = String(form.name || '').trim();
     if (!name) return '';
-    const aliases = [name, ...( /\\bcelebrity\\s+traitors?\\b/i.test(name) ? ['The Traitors'] : [])];
+    const aliases = [name, ...( /\bcelebrity\s+traitors?\b/i.test(name) ? ['The Traitors'] : [])];
     const keywords = [...new Set([...decorTextKeywords, 'Set Design', 'Production Design', 'Set Decoration', 'Studio Interior', 'Filming Location', 'Behind the Scenes'])].slice(0, 12);
     return '(' + aliases.map(value => '"' + value + '"').join(' OR ') + ') (' + keywords.map(value => '"' + value + '"').join(' OR ') + ')';
   })();
