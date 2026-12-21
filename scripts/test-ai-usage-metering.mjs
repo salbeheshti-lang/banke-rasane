@@ -78,6 +78,12 @@ assert.match(route, /recordCentralWorkersAiUsage/);
 assert.match(route, /recordCentralWorkersAiAttempt/);
 assert.ok(route.includes('used up') && route.includes('daily free allocation'), 'the exact Cloudflare daily free allocation error must be recognized');
 assert.ok(route.includes('if (isWorkersAiQuotaError(error)) return false'), 'daily quota exhaustion must not be misclassified as ordinary rate limiting');
+assert.match(route, /function assertWorkersAiResultSuccess/);
+assert.ok((route.match(/assertWorkersAiResultSuccess\\(result\\)/g) || []).length >= 2,
+  'Qwen vision and Qwen text must normalize non-throwing Workers AI quota envelopes before parsing or recording usage');
+assert.ok(route.includes("AI_WORKERS_AI_QUOTA_EXCEEDED"),
+  'a returned quota error must enter the shared-quota fallback path rather than be treated as an empty model response');
+
 assert.match(smartAssistantRoute, /recordCentralWorkersAiUsage/);
 assert.match(smartAssistantRoute, /recordCentralWorkersAiAttempt/);
 assert.ok(quotaRoute.includes('FROM ai_usage_attempts WHERE day_utc = ?'));
