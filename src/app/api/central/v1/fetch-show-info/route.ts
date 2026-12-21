@@ -3552,9 +3552,7 @@ export async function POST(request: NextRequest) {
           .map(value => cleanQuery(String(value || ''))).filter(Boolean))]
           .join(' ').slice(0, 1000);
         if (imageProvider === 'web') {
-          // The free-web image key combines Bing Images with free Bing/public-web
-          // publisher discovery. The latter covers publicly indexed Facebook,
-          // Instagram and specialist production-design/studio pages.
+          // Free-web image discovery is a single direct Bing Images query.
           const webContext = {
             ...decorSearchContext,
             titleAliases,
@@ -3568,8 +3566,6 @@ export async function POST(request: NextRequest) {
             searchTerms: [], allowSocialSources: true,
             exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
           }).catch(() => null);
-          const exactTitleWebSources: any[] = [];
-          const publisherImages = null;
           const mergedWebImages = [...(bingDecor?.images || [])];
           const uniqueWebImages = [...new Map(mergedWebImages.map((item: any) => [item.url, item])).values()].slice(0, 70);
           decor = uniqueWebImages.length ? { ...uniqueWebImages[0], images: uniqueWebImages } : null;
@@ -3577,9 +3573,9 @@ export async function POST(request: NextRequest) {
             provider: 'web', configured: true, cached: false,
             candidates: uniqueWebImages.length, fallbackUsed: false,
             bingImages: info.decorBingImageDiagnostics || null,
-            bingWebPages: exactTitleWebSources.length,
-            publisherPageImages: publisherImages?.images?.length || 0,
-            freeWebResearch: webResearch?.diagnostics || null,
+            bingWebPages: 0,
+            publisherPageImages: 0,
+            freeWebResearch: null,
             error: info.decorBingImageDiagnostics?.errors?.join(',') || null,
           };
         } else {
