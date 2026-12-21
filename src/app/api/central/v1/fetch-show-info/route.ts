@@ -1451,7 +1451,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       'site:instagram.com "' + fastTitleForSocial + '" (set decoration OR studio OR stage OR behind the scenes)',
       'site:facebook.com "' + fastTitleForSocial + '" (set decoration OR studio OR stage OR behind the scenes)',
     ])];
-    for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length; imageQueryIndex += 1) {
+    for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length && candidates.length < 10; imageQueryIndex += 1) {
       const bingImageQuery = exactBingImageQueries[imageQueryIndex];
       for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
       try {
@@ -1505,7 +1505,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             } as DecorImageCandidate);
             bingCardsRead += 1;
           } catch { /* malformed Bing image metadata */ }
-          if (candidates.length >= maxCandidates) break;
+          if (candidates.length >= 10) break;
         }
       } catch (error) {
         bingErrors.push('BING_IMAGES_QUERY_' + (imageQueryIndex + 1) + '_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
@@ -1543,13 +1543,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
         if (!response?.ok) { googleDiagnostics.errors.push('GOOGLE_IMAGES_QUERY_' + queryIndex + '_UNAVAILABLE'); return; }
         googleDiagnostics.pagesFetched += 1;
         const html = (await response.text()).slice(0, 3000000);
-        const anchors = [...html.matchAll(/<a\\b([^>]*)>([\\s\\S]{0,12000}?)<\\/a>/gi)];
+        const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]{0,12000}?)<\/a>/gi)];
         for (const match of anchors) {
-          if (!/<img\\b/i.test(match[2])) continue;
-          const href = decodeHtml(match[1].match(/\\bhref=["']([^"']+)["']/i)?.[1] || '');
-          const imgTag = match[2].match(/<img\\b[^>]*>/i)?.[0] || '';
-          const alt = decodeHtml(imgTag.match(/\\balt=["']([^"']*)["']/i)?.[1] || '');
-          const imageSrc = imgTag.match(/\\b(?:data-src|src)=["']([^"']+)["']/i)?.[1] || '';
+          if (!/<img\b/i.test(match[2])) continue;
+          const href = decodeHtml(match[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '');
+          const imgTag = match[2].match(/<img\b[^>]*>/i)?.[0] || '';
+          const alt = decodeHtml(imgTag.match(/\balt=["']([^"']*)["']/i)?.[1] || '');
+          const imageSrc = imgTag.match(/\b(?:data-src|src)=["']([^"']+)["']/i)?.[1] || '';
           let imageUrl = '';
           let sourceUrl = '';
           try {
@@ -1557,7 +1557,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             imageUrl = parsedHref.searchParams.get('imgurl') || parsedHref.searchParams.get('mediaurl') || '';
             sourceUrl = parsedHref.searchParams.get('imgrefurl') || parsedHref.searchParams.get('url') || '';
           } catch { /* malformed Google image result */ }
-          if (!imageUrl && /^https:\\/\\//i.test(imageSrc)) imageUrl = imageSrc;
+          if (!imageUrl && /^https:\/\//i.test(imageSrc)) imageUrl = imageSrc;
           if (!sourceUrl && href.startsWith('https://')) sourceUrl = href;
           try {
             const image = new URL(imageUrl);
@@ -1565,14 +1565,14 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname) ||
                 !source || source.protocol !== 'https:' || isPrivateOrReservedHost(source.hostname)) continue;
             let evidence = [alt, source.href].join(' ');
-            if ((!matchesProgrammeTitle(evidence) || !/\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\\b|دکور|صحنه|استودیو/i.test(evidence)) && inspectedImageSourcePages < 20) {
+            if ((!matchesProgrammeTitle(evidence) || !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\b|دکور|صحنه|استودیو/i.test(evidence)) && inspectedImageSourcePages < 20) {
               inspectedImageSourcePages += 1;
               const page = await scrapeGenericPage(source, 6000, 0);
               if (!page.blocked) evidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
             }
             if (!matchesProgrammeTitle(evidence) ||
-                !/\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\\b|دکور|صحنه|استودیو/i.test(evidence)) continue;
-            if (/\\b(?:logo|favicon|avatar|icon|sprite|tracking)\\b/i.test(alt + ' ' + image.pathname)) continue;
+                !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\b|دکور|صحنه|استودیو/i.test(evidence)) continue;
+            if (/\b(?:logo|favicon|avatar|icon|sprite|tracking)\b/i.test(alt + ' ' + image.pathname)) continue;
             addCandidate({
               url: image.href, candidateType: 'decor', sourceUrl: source.href,
               description: [alt, 'Google Images', queryIndex ? 'public social image search' : 'exact phrase'].filter(Boolean).join(' — ').slice(0, 1200),
@@ -3178,14 +3178,14 @@ export async function POST(request: NextRequest) {
           if (!response) diagnostics.errors.push('GOOGLE_ALL_UNAVAILABLE');
           else {
             const html = (await response.text()).slice(0, 2500000);
-            const anchors = [...html.matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>[\\s\\S]{0,2200}?<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>[\\s\\S]{0,1200}?<\\/a>/gi)];
+            const anchors = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>[\s\S]{0,2200}?<h3\b[^>]*>([\s\S]*?)<\/h3>[\s\S]{0,1200}?<\/a>/gi)];
             const seenGoogle = new Set<string>();
             for (const match of anchors) {
               const href = decodeHtml(match[1]);
-              const title = decodeHtml(match[2].replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
-              const snippet = decodeHtml(match[0].replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
-                .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
-                .replace(/\\s+/g, ' ').trim()).slice(0, 1600);
+              const title = decodeHtml(match[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+              const snippet = decodeHtml(match[0].replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+                .replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ').trim()).slice(0, 1600);
               if (!title || !href || seenGoogle.has(href)) continue;
               seenGoogle.add(href);
               addSearchResult({ title, url: href, snippet, pageNumber: 1, engine: 'google' });
