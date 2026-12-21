@@ -6068,7 +6068,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     };
     const excerpt = String(item.excerpt || '').trim();
     let selectedExcerpt = excerpt;
-    if (field !== 'decorDescription') {
+    // The full source excerpt may be appended to either detailed decor notes
+    // or the programme's main description; narrower decor fields stay sentence-filtered.
+    if (field !== 'decorDescription' && field !== 'descriptionFa') {
       const pattern = fieldEvidence[field];
       const sentences = excerpt.split(/(?<=[.!?؟])\\s+|\\n+/).map((part) => part.trim()).filter(Boolean);
       selectedExcerpt = pattern ? sentences.filter((sentence) => pattern.test(sentence)).join('\\n') : '';
@@ -6076,7 +6078,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const fieldLabels: Record<string, string> = {
           decorSummary: 'خلاصه دکور', style: 'سبک دکور', layout: 'چیدمان',
           elements: 'عناصر دکور', materials: 'مواد و مصالح', lighting: 'نورپردازی',
-          colors: 'رنگ‌آمیزی', effects: 'جلوه‌های صحنه',
+          colors: 'رنگ‌آمیزی', effects: 'جلوه‌های صحنه', descriptionFa: 'توضیحات برنامه',
         };
         showToast('در متن این منبع، جملهٔ مستندی دربارهٔ «' + (fieldLabels[field] || 'فیلد انتخاب‌شده') + '» پیدا نشد؛ چیزی منتقل نشد. برای متن کامل، «توضیحات تفصیلی دکور» را انتخاب کنید.');
         return;
@@ -6088,9 +6090,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (existing.includes(item.url)) return current;
       return { ...current, [field]: [existing, block].filter(Boolean).join('\\n\\n') };
     });
-    showToast(field === 'decorDescription'
-      ? 'متن کامل منبع به توضیحات تفصیلی دکور اضافه شد؛ برای ثبت دائمی، برنامه را ذخیره کنید.'
-      : 'فقط جمله‌های مرتبط با فیلد انتخاب‌شده به آن اضافه شدند؛ منبع هم حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.');
+    showToast(field === 'descriptionFa'
+      ? 'متن کامل منبع به ادامهٔ توضیحات برنامه اضافه شد؛ متن قبلی حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.'
+      : field === 'decorDescription'
+        ? 'متن کامل منبع به توضیحات تفصیلی دکور اضافه شد؛ برای ثبت دائمی، برنامه را ذخیره کنید.'
+        : 'فقط جمله‌های مرتبط با فیلد انتخاب‌شده به آن اضافه شدند؛ منبع هم حفظ شد. برای ثبت دائمی، برنامه را ذخیره کنید.');
   };
 
   const handleDecorTextSearch = async () => {
@@ -6133,30 +6137,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const merged = [...current, ...textSuggestions];
         return [...new Map(merged.map((item) => [item.url, item])).values()].slice(0, 12);
       });
-      const imageCandidates = Array.isArray(payload.info?.decorImages)
-        ? payload.info.decorImages.filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 20).map((item: any) => ({
-            url: item.url,
-            sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
-            description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
-            licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
-            license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
-            licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
-            creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
-            date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
-            searchSection: typeof item.searchSection === 'string' ? item.searchSection : 'overview',
-            candidateType: 'decor' as const,
-          }))
-        : [];
-      const discoveryScope = String(editingShow?.num ?? 'new') + ':' + String(form.name || showName);
-      setDiscoveredDecorCandidates(imageCandidates.length ? { scope: discoveryScope, items: imageCandidates } : null);
-      const failedTranslationCount = textSuggestions.filter((item: any) =>
-        ['translation_failed', 'original_language', 'unavailable'].includes(String(item.translationStatus || ''))
-      ).length;
+      // This action is text-only. Image discovery has its own separate button and endpoint.
+      const diagnostics = payload.info?.decorResearch?.diagnostics || {};
+      const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
       const textStatus = textSuggestions.length
         ? (persianSuggestionCount.toLocaleString('fa-IR') + ' پیشنهاد فارسی' +
-          (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع بدون ترجمه (قابل افزودن نیست)' : ''))
-        : 'در منابع متنی پیشنهاد دکور پیدا نشد';
-      showToast(textStatus + '؛ ' + imageCandidates.length.toLocaleString('fa-IR') + ' تصویر مرتبط هم از وب و Tavily پیدا شد.');
+          (failedTranslationCount ? '؛ ' + failedTranslationCount.toLocaleString('fa-IR') + ' منبع به‌دلیل ترجمهٔ ناموفق کنار گذاشته شد' : ''))
+        : 'پیشنهاد فارسی پیدا نشد؛ منابع خام: ' + Number(diagnostics.rawCandidates || 0).toLocaleString('fa-IR') +
+          '، ردشده به‌دلیل ارتباط ناکافی: ' + Number(diagnostics.rejectedIrrelevantCandidates || 0).toLocaleString('fa-IR') +
+          '، ترجمه‌نشده: ' + failedTranslationCount.toLocaleString('fa-IR') +
+          (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
+      showToast(textStatus + '؛ جست‌وجوی متن و تصویر از هم جدا هستند.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'دریافت توضیحات دکور ناموفق بود.');
     } finally {
@@ -7082,6 +7073,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <label htmlFor="decor-suggestion-target" style={{ color: '#d1fae5' }}>انتقال به فیلد:</label>
               <select id="decor-suggestion-target" value={decorSuggestionTarget} onChange={event => setDecorSuggestionTarget(event.target.value)} className="rounded-lg px-2 py-1.5" style={{ background: '#123b36', color: '#f0fdf4', border: '1px solid rgba(56,169,177,0.4)' }}>
                 <option value="decorDescription" style={{ background: '#123b36', color: '#f0fdf4' }}>توضیحات تفصیلی دکور</option>
+                <option value="descriptionFa" style={{ background: '#123b36', color: '#f0fdf4' }}>بخش توضیحات برنامه</option>
                 <option value="decorSummary" style={{ background: '#123b36', color: '#f0fdf4' }}>خلاصه دکور</option>
                 <option value="style" style={{ background: '#123b36', color: '#f0fdf4' }}>سبک دکور</option>
                 <option value="layout" style={{ background: '#123b36', color: '#f0fdf4' }}>چیدمان</option>
