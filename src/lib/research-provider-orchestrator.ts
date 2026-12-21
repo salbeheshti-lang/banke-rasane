@@ -82,7 +82,7 @@ async function callTavily(apiKey: string, query: string, includeDomains: string[
   return (Array.isArray(payload?.results) ? payload.results : []).flatMap((item: any) => {
     const url = String(item?.url || '').trim();
     const title = String(item?.title || '').trim();
-    if (!/^https:\/\//i.test(url) || !title) return [];
+    if (!url.toLowerCase().startsWith('https://') || !title) return [];
     return [{ title, url, snippet: String((options.includeRawContent ? item?.raw_content : '') || item?.content || '').slice(0, options.includeRawContent ? 6000 : 1800), provider: 'tavily' }];
   });
 }
@@ -113,7 +113,7 @@ async function callSerper(apiKey: string, query: string): Promise<ResearchSearch
   return (Array.isArray(payload?.organic) ? payload.organic : []).flatMap((item: any) => {
     const url = String(item?.link || '').trim();
     const title = String(item?.title || '').trim();
-    if (!/^https:\/\/i.test(url) || !title) return [];
+    if (!url.toLowerCase().startsWith('https://') || !title) return [];
     return [{ title, url, snippet: String(item?.snippet || '').slice(0, 1800), provider: 'serper' }];
   });
 }
@@ -130,9 +130,9 @@ async function callSerperImages(apiKey: string, query: string): Promise<DecorIma
   if (payload?.error) throw new Error('SERPER_IMAGE_RESPONSE_ERROR');
   return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
     const url = String(item?.imageUrl || '').trim();
-    if (!/^https:\/\/i.test(url)) return [];
+    if (!url.toLowerCase().startsWith('https://')) return [];
     const sourceUrl = String(item?.link || '').trim();
-    return [{ url, sourceUrl: /^https:\/\/i.test(sourceUrl) ? sourceUrl : url, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
+    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : url, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
   });
 }
 
@@ -312,9 +312,9 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
   const payload = await response.json() as any;
   return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
     const url = String(item?.url || '').trim();
-    if (!/^https:\/\//i.test(url)) return [];
+    if (!url.toLowerCase().startsWith('https://')) return [];
     const sourceUrl = String(item?.source_url || item?.source || '').trim();
-    return [{ url, sourceUrl: /^https:\/\//i.test(sourceUrl) ? sourceUrl : url, description: String(item?.description || item?.title || '').slice(0, 1200), provider: 'tavily-images' }];
+    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : url, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
   });
 }
 
