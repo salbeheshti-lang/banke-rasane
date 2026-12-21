@@ -6166,7 +6166,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const textSuggestions = sources.filter((item: any) =>
         typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
         typeof item?.excerpt === 'string' && item.excerpt.trim()
-      ).slice(0, 12).map((item: any) => ({ ...item, decorImages: Array.isArray(item.decorImages) ? item.decorImages.slice(0, 12) : [] }));
+      ).slice(0, 20).map((item: any) => ({ ...item, decorImages: Array.isArray(item.decorImages) ? item.decorImages.slice(0, 12) : [] }));
       const persianSuggestionCount = textSuggestions.filter((item: any) =>
         ['translated', 'already_persian'].includes(String(item.translationStatus || '')) &&
         /[\u0600-\u06FF]/.test(item.excerpt)
@@ -6178,7 +6178,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (!item.url || seen.has(item.url)) return false;
           seen.add(item.url);
           return true;
-        }).slice(0, 12);
+        }).slice(0, 20);
       });
       // This action is text-only. Image discovery has its own separate button and endpoint.
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
@@ -7131,10 +7131,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => handleDecorTextSearch('web')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'وب رایگان'}</button>
-            <button type="button" onClick={() => handleDecorTextSearch('serper')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.38)', color: '#a7f3d0' }}>Serper</button>
-            <button type="button" onClick={() => handleDecorTextSearch('tavily')} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.38)', color: '#a7f3d0' }}>Tavily</button>
           </div>
-          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>هر دکمه فقط همان مسیر را اجرا می‌کند. در وب رایگان، فقط نام برنامه و کلیدواژه‌هایی که انتخاب کرده‌ای جست‌وجو می‌شوند؛ این انتخاب‌ها روی Serper و Tavily اثر ندارد و راهبرد فعلی آن دو سرویس حفظ شده است. اگر ترجمه انجام نشود، متن اصلی منبع همچنان قابل افزودن است.</p>
+          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>جست‌وجوی متن فقط دو صفحهٔ اول وب رایگان را بررسی می‌کند و متن اصلی قابل دریافت هر صفحه را بدون جایگزینی با خلاصه نمایش می‌دهد.</p>
           {(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus) ? <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} منبع پذیرفته‌شده؛ متن اصلی انگلیسی هم قابل مشاهده و افزودن است.</div>
@@ -7595,7 +7593,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; searchSection?: string; candidateType?: 'poster' | 'decor' };
-  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 20));
+  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, imageKind === 'decor' ? 40 : 20));
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const autoReviewedCandidates = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -7676,7 +7674,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const candidates = Array.isArray(info.decorImages) ? info.decorImages : [];
       const valid = candidates
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
-        .slice(0, 20)
+        .slice(0, 40)
         .map((item: any) => ({
           url: item.url,
           candidateType: item.candidateType === 'poster' ? 'poster' as const : 'decor' as const,
@@ -7700,7 +7698,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       }
       setPendingCandidates((previous) => {
         const known = new Set(previous.map((item) => item.url));
-        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
+        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 40);
       });
       showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر از مسیر ' + (provider === 'web' ? 'وب' : provider === 'serper' ? 'Serper' : 'Tavily') + ' پیدا شد.');
     } catch (error) {
@@ -8257,7 +8255,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
         <h4 className="font-bold" style={{ color: '#f0fdf4' }}>
           🖼 {title}
           <span className="text-xs font-normal mr-2" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-            ({imageKind === 'program' ? (images.length.toLocaleString('fa-IR') + ' از ۹ تصویر؛ کاور فعلی + حداکثر ۸ تصویر افزوده‌شده') : (images.length.toLocaleString('fa-IR') + ' از ۸ تصویر تأییدشده')} · {pendingCandidates.length.toLocaleString('fa-IR')} از ۲۰ نامزد در صف بررسی)
+            ({imageKind === 'program' ? (images.length.toLocaleString('fa-IR') + ' از ۹ تصویر؛ کاور فعلی + حداکثر ۸ تصویر افزوده‌شده') : (images.length.toLocaleString('fa-IR') + ' از ۸ تصویر تأییدشده')} · {pendingCandidates.length.toLocaleString('fa-IR')} از ۴۰ نامزد در صف بررسی)
           </span>
         </h4>
         {showLogoPicker && images.length > 0 && (
@@ -8279,7 +8277,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               </label>
             ))}
           </div>
-          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>مسیر تصویر مستقل است؛ دکمهٔ وب، Serper یا Tavily فقط همان منبع را اجرا می‌کند. مسیر متن دکور نیز کلیدهای مستقل خودش را دارد.</p>
+          <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.68)' }}>تصاویر دقیقاً از دو صفحهٔ اول Bing Images با همین عبارت جست‌وجو دریافت می‌شوند؛ فقط تصاویر را جداگانه بررسی و به گالری اضافه کن.</p>
           <div className="flex gap-2">
             <input
               type="text"
@@ -8292,8 +8290,6 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             />
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{searchingDecor ? 'در حال جست‌وجو…' : 'وب'}</button>
-              <button type="button" onClick={() => searchDecorImages('serper')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.2)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.4)' }}>Serper</button>
-              <button type="button" onClick={() => searchDecorImages('tavily')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.2)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.4)' }}>Tavily</button>
             </div>
           </div>
         </div>
