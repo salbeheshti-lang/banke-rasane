@@ -1445,7 +1445,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             const imagePath = decodeURIComponent(imageUrl.pathname);
             if (/\b(?:logo|favicon|avatar|icon|sprite|tracking)\b/i.test(metadataText + ' ' + imagePath)) continue;
             addCandidate({
-              url: imageUrl.href, candidateType: 'decor', sourceUrl: sourceUrl.href,
+              url: imageUrl.href, candidateType: 'decor', sourceUrl: sourceUrl?.href || '',
               description: [metadata.t, metadata.desc, metadata.alt, 'Bing Images page ' + pageNumber].filter(Boolean).join(' — ').slice(0, 1200),
               licenseStatus: 'unknown', license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
               searchSection: inferDecorImageSection(effectiveManualSearchQuery), provider: 'bing-images',
