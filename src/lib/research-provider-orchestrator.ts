@@ -13,7 +13,7 @@ export type ResearchSearchResult = {
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
-const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, tavily_decor_images: 30, serper: 30, serper_images: 30 };
+const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, tavily_decor_images: 30 };
 
 function getResearchEnv(): Record<string, unknown> {
   let cloudflareEnv: Record<string, unknown> = {};
@@ -48,6 +48,14 @@ async function ensureResearchTables(db: ResearchDatabase): Promise<void> {
     request_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(provider, usage_day)
   )`).run();
+}
+
+async function recordProviderCall(db: ResearchDatabase, provider: string, now: number): Promise<void> {
+  const day = new Date(now * 1000).toISOString().slice(0, 10);
+  await db.prepare(`INSERT INTO research_provider_usage (provider, usage_day, request_count)
+    VALUES (?, ?, 1)
+    ON CONFLICT(provider, usage_day) DO UPDATE SET request_count = request_count + 1`)
+    .bind(provider, day).run();
 }
 
 async function reserveDailyCall(db: ResearchDatabase, provider: string, now: number): Promise<boolean> {
@@ -133,7 +141,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
   if (!cleanQuery) return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('tavily-only::' + cleanQuery);
+  const cacheKey = await hashQuery('tavily-serper::' + cleanQuery);
   const cached = db ? await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null : null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
     try { const value = JSON.parse(cached.response_json) as ResearchSearchResult; return { ...value, cached: true, configuredProviders: Array.isArray(value.configuredProviders) ? value.configuredProviders : (value.provider === 'tavily' ? ['tavily'] : []), providerErrors: Array.isArray(value.providerErrors) ? value.providerErrors : [] }; }
@@ -166,7 +174,8 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
     providerErrors.push('TAVILY_DAILY_LIMIT');
   }
   if (shouldFallback && serperKey) {
-    if (await reserveDailyCall(db, 'serper', now)) {
+    await recordProviderCall(db, 'serper', now);
+    {
       try {
         items = await callSerper(serperKey, cleanQuery);
         provider = items.length ? 'serper' : 'none';
@@ -204,7 +213,7 @@ export type TavilyUsageScope = {
  * Read-only Tavily usage endpoint. This endpoint reports the current billing
  * cycle without consuming search credits. Never returns or logs API keys.
  */
-export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; decorImages: TavilyUsageScope; serper: { configured: boolean; today: { general: number; images: number; total: number }; lifetime: { general: number; images: number; total: number }; dailyLimits: { general: number; images: number } }; localDaily: { general: { used: number; limit: number; remaining: number }; decor: { used: number; limit: number; remaining: number }; decorImages: { used: number; limit: number; remaining: number }; serper: { general: number; images: number; total: number } }; checkedAt: string }> {
+export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; decorImages: TavilyUsageScope; serper: { configured: boolean; today: { general: number; images: number; total: number }; lifetime: { general: number; images: number; total: number }; dailyLimits: null }; localDaily: { general: { used: number; limit: number; remaining: number }; decor: { used: number; limit: number; remaining: number }; decorImages: { used: number; limit: number; remaining: number }; serper: { general: number; images: number; total: number } }; checkedAt: string }> {
   const env = getResearchEnv();
   const generalKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
@@ -286,7 +295,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
       configured: serperConfigured,
       today: { general: dailySerperUsed, images: dailySerperImagesUsed, total: dailySerperUsed + dailySerperImagesUsed },
       lifetime: { general: lifetimeSerperUsed, images: lifetimeSerperImagesUsed, total: lifetimeSerperUsed + lifetimeSerperImagesUsed },
-      dailyLimits: { general: PROVIDER_LIMITS.serper, images: PROVIDER_LIMITS.serper_images },
+      dailyLimits: null,
     },
     checkedAt: new Date().toISOString(),
   };
@@ -343,7 +352,8 @@ export async function searchDecorImagesWithTavily(db: ResearchDatabase | undefin
       shouldFallback = true;
     }
   } else primaryError = 'TAVILY_DECOR_IMAGE_NOT_CONFIGURED';
-  if (shouldFallback && serperKey && db && await reserveDailyCall(db, 'serper_images', now)) {
+  if (shouldFallback && serperKey && db) {
+    await recordProviderCall(db, 'serper_images', now);
     try {
       const items = (await callSerperImages(serperKey, clean)).slice(0, 20);
       const result = { items, configured: true, cached: false, provider: items.length ? 'serper-images' : 'none', fallbackUsed: items.length > 0, primaryError: primaryError || undefined };
