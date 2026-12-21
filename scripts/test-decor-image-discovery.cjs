@@ -267,10 +267,10 @@ assert.doesNotMatch(analysis, /sourceInfo|researchSources|referenceSources|docum
 assert.doesNotMatch(analysis, /source\.topic === 'format'|episodeSample|operationalCapacity|descriptionFa/, 'programme format, episode structure, content description and capacity must not be analyzed');
 
 assert.match(page, /info\.decorImages/, 'verified decor candidates must be passed to the decor gallery');
-assert.match(page, /const searchDecorImages = async \(provider: 'web' \| 'serper' \| 'tavily' = 'web'\) =>/, 'the decor image search handler supports all three independent providers');
+assert.match(page, /const searchDecorImages = async \(provider: 'web' \| 'pipeline' = 'web'\) =>/, 'the decor image search handler supports free web and the sequential API pipeline');
 assert.match(page, /imdbUrl=\{form\.imdb \|\| ''\}/, 'manual decor search must also use the programme IMDb identity when available');
 assert.match(page, /mode: 'decorOnly'/, 'manual decor search must use the dedicated decor-only API mode');
-assert.ok(page.includes("onClick={() => searchDecorImages('web')}") && page.includes("onClick={() => searchDecorImages('serper')}") && page.includes("onClick={() => searchDecorImages('tavily')}"), 'the decor gallery exposes all three explicit image providers');
+assert.ok(page.includes("onClick={() => searchDecorImages('web')}") && page.includes("onClick={() => searchDecorImages('pipeline')}") && !page.includes("onClick={() => searchDecorImages('serper')}") && !page.includes("onClick={() => searchDecorImages('tavily')}"), 'the decor gallery exposes only free web and the sequential API pipeline');
 assert.ok(page.includes('decorSearchTermsByProvider') && page.includes('decorSearchQueryByProvider') && page.includes('decorImageActiveProvider'), 'each image provider keeps independent selected keywords and its own editable query');
 assert.match(page, /setDiscoveredDecorCandidates\(\{ scope:/, 'discovered decor candidates are always stored in a programme-scoped review queue');
 assert.match(page, /if \(validDecorCandidates\.length && !imageFailure\)/, 'candidate warnings remain separate from unrelated programme-artwork import failures');
