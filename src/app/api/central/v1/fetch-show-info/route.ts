@@ -2878,7 +2878,7 @@ export async function POST(request: NextRequest) {
               const pageUrl = new URL(String(item.url || ''));
               if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { ...item, pageBlocked: true, unsafeUrl: true };
               const page = await scrapeGenericPage(pageUrl, 6000, 0);
-              return { ...item, pageTitle: String(page.title || ''), pageText: [page.description, page.text].filter(Boolean).join(' ').slice(0, 6500), pageBlocked: !!page.blocked };
+              return { ...item, pageTitle: String(page.title || ''), pageText: [page.description, page.text].filter(Boolean).join(' ').slice(0, 6500), pageBlocked: !!page.blocked || ![page.title, page.description, page.text].some(value => String(value || '').trim()) };
             } catch { return { ...item, pageBlocked: true }; }
           }));
           output.push(...batch);
@@ -2916,8 +2916,8 @@ export async function POST(request: NextRequest) {
       };
       const rawInitialCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items : [];
       const inspectedPaid = await inspectPages(chooseLaneCandidates(rawInitialCandidates));
-      let accepted = inspectedPaid.filter(item => !item.unsafeUrl && isProgrammeSpecificDecorSource(item, titleAliases));
-      let review = inspectedPaid.filter(item => item.unsafeUrl || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+      let accepted = inspectedPaid.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
+      let review = inspectedPaid.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
         title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
         snippet: String(item.pageText || item.snippet || '').slice(0, 900),
         reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ برای جلوگیری از بازکردن نشانی داخلی، پیوند آن نمایش داده نمی‌شود.'
@@ -2941,9 +2941,9 @@ export async function POST(request: NextRequest) {
         inspectedPublicFallbackCount += inspectedFree.length;
         const inspectedFreeUrls = new Set(inspectedFree.map(item => String(item.url || '')));
         const notInspectedFree = publicFallbackItems.filter(item => !inspectedFreeUrls.has(String(item.url || '')));
-        const freeAccepted = inspectedFree.filter(item => !item.unsafeUrl && isProgrammeSpecificDecorSource(item, titleAliases));
+        const freeAccepted = inspectedFree.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
         accepted = [...accepted, ...freeAccepted];
-        review = [...review, ...inspectedFree.filter(item => item.unsafeUrl || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+        review = [...review, ...inspectedFree.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
           title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
           snippet: String(item.pageText || item.snippet || '').slice(0, 900),
           reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ پیوند آن نمایش داده نمی‌شود.'
@@ -2974,9 +2974,9 @@ export async function POST(request: NextRequest) {
           searxFallbackItems = mappedSearx;
           const inspectedSearx = await inspectPages(chooseLaneCandidates(mappedSearx));
           inspectedPublicFallbackCount += inspectedSearx.length;
-          const searxAccepted = inspectedSearx.filter(item => !item.unsafeUrl && isProgrammeSpecificDecorSource(item, titleAliases));
+          const searxAccepted = inspectedSearx.filter(item => !item.unsafeUrl && !item.pageBlocked && isProgrammeSpecificDecorSource(item, titleAliases));
           accepted = [...accepted, ...searxAccepted];
-          review = [...review, ...inspectedSearx.filter(item => item.unsafeUrl || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
+          review = [...review, ...inspectedSearx.filter(item => item.unsafeUrl || item.pageBlocked || !isProgrammeSpecificDecorSource(item, titleAliases)).map(item => ({
             title: String(item.title || 'منبع بدون عنوان').slice(0, 260), url: safeCandidateUrl(item.url),
             snippet: String(item.pageText || item.snippet || '').slice(0, 900),
             reason: item.unsafeUrl ? 'نشانی منبع امن یا معتبر نبود؛ پیوند آن نمایش داده نمی‌شود.'
