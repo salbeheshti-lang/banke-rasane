@@ -1445,7 +1445,6 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     let bingPagesFetched = 0;
     let bingCardsRead = 0;
     const bingErrors: string[] = [];
-    const fastTitleForSocial = queryVariants[0] || query;
     const exactBingImageQueries = [...new Set([
       effectiveManualSearchQuery,
       'site:instagram.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
@@ -3156,7 +3155,7 @@ export async function POST(request: NextRequest) {
           diagnostics.rawSearchResults += 1;
         };
         for (let queryIndex = 0; queryIndex < freeWebQueries.length; queryIndex += 1) {
-          const laneQuery = freeWebQuery;
+          const laneQuery = freeWebQueries[queryIndex];
           for (const pageNumber of [1, 2]) {
             const first = pageNumber === 1 ? 1 : 11;
             try {
