@@ -1331,7 +1331,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     }
     if (candidates.length >= maxCandidates) return;
     if (fastMode) {
-      const providerImageCandidate = /^tavily-images$/.test(String((candidate as any).provider || ''));
+      const providerImageCandidate = /^(?:tavily|serper)-images$/.test(String((candidate as any).provider || ''));
       // Tavily may return an image URL without a publisher-page URL. The
       // preloaded-candidate validator has already checked its own title and
       // decor description; keep it reviewable without scraping the image URL.
