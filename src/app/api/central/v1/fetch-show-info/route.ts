@@ -1423,9 +1423,11 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const manualRemainder = titleIndex >= 0
     ? (manualSearchQuery.slice(0, titleIndex) + ' ' + manualSearchQuery.slice(titleIndex + queryVariants[0].length)).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim()
     : manualSearchQuery;
-  const titleScopedManualQuery = manualSearchQuery
-    ? ['"' + queryVariants[0] + '"', manualRemainder].filter(Boolean).join(' ')
-    : (programmeTitleIncluded ? manualSearchQuery : [queryVariants[0], manualSearchQuery].filter(Boolean).join(' '));
+  const titleScopedManualQuery = searchContext.exactBingImagesOnly === true
+    ? manualSearchQuery
+    : manualSearchQuery
+      ? ['"' + queryVariants[0] + '"', manualRemainder].filter(Boolean).join(' ')
+      : (programmeTitleIncluded ? manualSearchQuery : [queryVariants[0], manualSearchQuery].filter(Boolean).join(' '));
   const effectiveManualSearchQuery = posterMode
     ? (titleScopedManualQuery || (queryVariants[0] + ' official programme poster key art cover')).slice(0, 1000)
     : (titleScopedManualQuery || [queryVariants[0], searchContext.format, searchContext.category, searchHints[0], 'television studio set design'].filter(Boolean).join(' ')).slice(0, 1000);
@@ -1443,13 +1445,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     let bingPagesFetched = 0;
     let bingCardsRead = 0;
     const bingErrors: string[] = [];
-    const exactBingImageQueries = exactBingManualMode
-      ? [...new Set([
-          effectiveManualSearchQuery,
-          '"' + queryVariants[0] + '" television studio set design',
-          '"' + queryVariants[0] + '" behind the scenes studio interior lighting stage',
-        ])].slice(0, 3)
-      : [effectiveManualSearchQuery];
+    const exactBingImageQueries = [effectiveManualSearchQuery];
     for (let imageQueryIndex = 0; imageQueryIndex < exactBingImageQueries.length; imageQueryIndex += 1) {
       const bingImageQuery = exactBingImageQueries[imageQueryIndex];
       for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
@@ -1613,7 +1609,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               evidenceText + ' ' + String(page.imageAlt || '') + ' ' + imagePath
             );
             const logoLike = /logo|لوگو/i.test([page.title, page.description, page.imageAlt, imagePath].join(' '));
-            if (!titleMatched || (!decorContext && !posterLike) || logoLike) continue;
+            if ((searchContext.exactBingImagesOnly !== true && (!titleMatched || (!decorContext && !posterLike))) || logoLike) continue;
             const rawLicense = String(result?.license || '').toLowerCase();
             const license = ({ cc0: 'CC0', pdm: 'Public domain', by: 'CC BY', 'by-sa': 'CC BY-SA' } as Record<string, string>)[rawLicense] || rawLicense.toUpperCase();
             const licenseUrl = String(result?.license_url || '');
@@ -1796,7 +1792,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               metadataText + ' ' + String(page.imageAlt || '') + ' ' + String(page.title || '') + ' ' + String(page.description || '') + ' ' + imagePath
             );
             const logoLike = /logo|لوگو/i.test([page.title, page.description, page.imageAlt, imagePath].join(' '));
-            if (!titleMatched || (!decorContext && !posterLike) || logoLike) continue;
+            if ((searchContext.exactBingImagesOnly !== true && (!titleMatched || (!decorContext && !posterLike))) || logoLike) continue;
             addCandidate({
               url: imageUrl.href,
               candidateType: posterLike ? 'poster' : 'decor',
@@ -3004,34 +3000,23 @@ export async function POST(request: NextRequest) {
       const titleAliases = [...new Set([
         decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
       ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
-      const programmeIdentity = '"' + decorTitle.replace(/"/g, '') + '"';
-      const selectedTextKeywords: string[] = decorSearchContext.textKeywords.map(value => String(value || '')).slice(0, 10);
+      const selectedTextKeywords: string[] = decorSearchContext.textKeywords
+        .map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10);
       const manualTextQuery = cleanQuery(String(decorSearchContext.manualTextQuery || '')).slice(0, 420);
-      const exactKeywordGroup = selectedTextKeywords.length
-        ? '(' + selectedTextKeywords.map((keyword: string) => '"' + keyword.replace(/"/g, '') + '"').join(' OR ') + ')'
-        : '';
-      const exactManualTextPhrase = manualTextQuery ? '"' + manualTextQuery.replace(/"/g, '') + '"' : '';
-      // Keep the full programme title mandatory in every lane, but do not make
-      // every selected phrase mandatory in the same query. Separate broad and
-      // focused lanes prevent Bing's AND semantics from suppressing relevant pages.
-      const programmeMetadataTerms = cleanQuery([
-        decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
-        decorSearchContext.network, decorSearchContext.country, decorSearchContext.year,
-        ...(Array.isArray(decorSearchContext.topics) ? decorSearchContext.topics.slice(0, 5) : []),
-      ].filter(Boolean).join(' ')).slice(0, 220);
-      const freeWebQueries = [...new Set([
-        programmeIdentity,
-        [programmeIdentity, exactKeywordGroup, exactManualTextPhrase].filter(Boolean).join(' '),
-        [programmeIdentity, programmeMetadataTerms, 'studio OR set OR production design OR behind the scenes'].filter(Boolean).join(' '),
-      ].map(value => value.trim()).filter(Boolean))].slice(0, 3).map(value => value.slice(0, 1000));
-      const freeWebQuery = freeWebQueries[1] || programmeIdentity;
+      // One literal phrase: programme title + selected filters + optional custom phrase.
+      // No quoted title, OR groups, metadata expansion, or parallel query lanes.
+      const freeWebQuery = [...new Set([decorTitle, ...selectedTextKeywords, manualTextQuery]
+        .map(value => cleanQuery(String(value || ''))).filter(Boolean))]
+        .join(' ').slice(0, 1000);
+      const freeWebQueries = freeWebQuery ? [freeWebQuery] : [];
+      const programmeIdentity = freeWebQuery;
       if (decorTextProvider === 'web') {
         // Primary path: exactly two Bing Web pages. Public no-key indexes are
         // recovery paths only; no Tavily/Serper key is touched by this route.
         const query = freeWebQuery.slice(0, 1000);
         const diagnostics: any = {
           provider: 'bing-web-free', query, queries: freeWebQueries, pagesPerQuery: 2,
-          pagesRequested: freeWebQueries.length * 2, pagesFetched: 0,
+          pagesRequested: 2, pagesFetched: 0,
           rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0,
           publicFallbackResults: 0, searxngFallbackResults: 0,
           rejectedIrrelevantCandidates: 0, publisherPagesRead: 0, fullTextPages: 0,
@@ -3069,8 +3054,8 @@ export async function POST(request: NextRequest) {
           });
           diagnostics.rawSearchResults += 1;
         };
-        for (let queryIndex = 0; queryIndex < freeWebQueries.length; queryIndex += 1) {
-          const laneQuery = freeWebQueries[queryIndex];
+        for (let queryIndex = 0; queryIndex < 1; queryIndex += 1) {
+          const laneQuery = freeWebQuery;
           for (const pageNumber of [1, 2]) {
             const first = pageNumber === 1 ? 1 : 11;
             try {
@@ -3158,47 +3143,42 @@ export async function POST(request: NextRequest) {
               diagnostics.blockedPages += 1;
               reviewCandidates.push({
                 title: result.item.title, url: result.item.url, snippet: result.item.snippet,
-                reason: 'صفحهٔ ناشر از محیط سرور قابل واکشی نبود؛ نتیجه برای بررسی دستی نگه داشته شد.',
+                reason: 'Bing این صفحه را برای عبارت کامل پیدا کرده، اما سرور بانک‌رسانه نتوانست متن کامل ناشر را واکشی کند؛ نتیجه و خلاصهٔ Bing برای بررسی نمایش داده می‌شود.',
                 status: 'page_unavailable', pageNumber: result.item.pageNumber,
+              });
+              sources.push({
+                title: result.item.title, url: result.item.url,
+                excerpt: String(result.item.snippet || 'صفحهٔ ناشر از سرور قابل دریافت نبود.'),
+                originalExcerpt: String(result.item.snippet || ''),
+                translationStatus: 'untranslated', extractionStatus: 'search_result_snippet',
+                extractedCharacters: String(result.item.snippet || '').length, pageNumber: result.item.pageNumber,
+                sourceType: 'free-web-bing', decorImages: [], seasonLabel: '',
               });
               continue;
             }
+            const page = result.page || {};
+            const fullText = String(page.text || '').trim();
+            const excerpt = fullText || String(result.item.snippet || '');
             if (result.status === 'insufficient') {
               diagnostics.insufficientPages += 1;
               reviewCandidates.push({
-                title: String(result.page?.title || result.item.title), url: result.item.url,
-                snippet: String(result.page?.text || result.item.snippet || ''),
-                reason: 'متن اصلی قابل استخراج کوتاه یا ناقص بود؛ به‌عنوان متن کامل معرفی نمی‌شود.',
+                title: String(page.title || result.item.title), url: result.item.url,
+                snippet: excerpt,
+                reason: 'Bing این صفحه را برای عبارت کامل پیدا کرده، اما متن کامل صفحه قابل استخراج نبود؛ خلاصه یا متن موجود برای بررسی نمایش داده می‌شود.',
                 status: 'insufficient_article_text', pageNumber: result.item.pageNumber,
               });
-              continue;
+            } else {
+              diagnostics.fullTextPages += 1;
             }
-            const page = result.page;
-            const fullText = String(page.text || '');
-            diagnostics.fullTextPages += 1;
-            // Exact programme identity and décor relevance are checked against
-            // the publisher evidence, not just a short search-result snippet.
-            const publisherEvidence = [page.title, fullText, result.item.title, result.item.snippet].filter(Boolean).join(' ');
-            const normalizedEvidence = normalizeDecorResearchText(publisherEvidence);
-            const identityMatch = normalizedEvidence.includes(normalizeDecorResearchText(decorTitle));
-            const decorMatch = decorEvidencePattern.test(publisherEvidence);
-            if (!identityMatch || !decorMatch) {
-              diagnostics.rejectedIrrelevantCandidates += 1;
-              reviewCandidates.push({
-                title: String(page.title || result.item.title).slice(0, 300), url: result.item.url,
-                snippet: fullText.slice(0, 4500),
-                reason: !identityMatch
-                  ? 'نام کامل برنامه در متن یا عنوان صفحهٔ ناشر تأیید نشد؛ برای جلوگیری از انتساب اشتباه، متن پذیرفته نشد.'
-                  : 'نام برنامه وجود داشت، اما شواهد مرتبط با طراحی صحنه و دکور در متن صفحه تأیید نشد.',
-                status: 'needs_review', pageNumber: result.item.pageNumber,
-              });
-              continue;
-            }
+            // Bing's exact phrase ranking is the relevance filter. Keep every
+            // result from its first two pages; publisher text can omit the query
+            // phrase even when the page is a valid result for that search.
             sources.push({
               title: String(page.title || result.item.title).slice(0, 300),
-              url: result.item.url, excerpt: fullText, originalExcerpt: fullText,
-              translationStatus: 'untranslated', extractionStatus: String(page.extractionStatus || 'article_text'),
-              extractedCharacters: fullText.length, pageNumber: result.item.pageNumber,
+              url: result.item.url, excerpt, originalExcerpt: excerpt,
+              translationStatus: 'untranslated',
+              extractionStatus: String(page.extractionStatus || (fullText ? 'article_text' : 'search_result_snippet')),
+              extractedCharacters: excerpt.length, pageNumber: result.item.pageNumber,
               sourceType: 'free-web-bing',
               decorImages: (Array.isArray(page.images) ? page.images : []).slice(0, 12).map((image: any) => ({
                 url: image.url, sourceUrl: result.item.url,
