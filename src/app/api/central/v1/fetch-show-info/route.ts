@@ -2902,7 +2902,7 @@ export async function POST(request: NextRequest) {
       const selectedTextKeywords = decorSearchContext.textKeywords.slice(0, 10);
       // The manual keyword picker is intentionally scoped to the free-web text
       // route. Serper and Tavily retain their established six-lane query plan.
-      const freeWebQuery = ['"' + decorTitle + '"', ...selectedTextKeywords.map((keyword: string) => '"' + keyword + '"')].join(' ');
+      const freeWebQuery = ['"' + String(showName || '').trim() + '"', ...selectedTextKeywords.map((keyword: unknown) => '"' + String(keyword) + '"')].join(' ');
       const paidDecorQueries = [
         [programmeIdentity, programmeStyle, '"set design" OR "production designer" OR "set decoration" OR "set construction" OR "studio build"', 'site:newscaststudio.com OR "SetStudio" OR site:jackmorton.com OR site:scottfleary.com OR site:setdesign.tv OR "53 Degrees" OR "Eye Catching" OR Scena OR Giordano OR "Creative Set Construction"', decorSearchContext.network, decorSearchContext.country].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"studio reveal" OR "set redesign" OR "behind the scenes" OR "production design" OR "set decorator"', 'site:newscaststudio.com OR site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org', decorSearchContext.year].filter(Boolean).join(' '),
