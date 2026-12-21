@@ -12431,6 +12431,8 @@ function SettingsTavilyUsage() {
           <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>وب از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.general ?? 0)}</div></div>
           <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>تصویر از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.images ?? 0)}</div></div>
           <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>جست‌وجوی متن دکور از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.decor ?? 0)}</div></div>
+          <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>جمع درخواست‌ها امروز</div><div className="font-bold" style={{ color: '#fcd34d' }}>{fmt(usage.serper?.today?.total ?? 0)}</div></div>
+          <div><div style={{ color: 'rgba(240,253,244,0.58)' }}>جمع درخواست‌ها از شروع ثبت</div><div className="font-bold" style={{ color: '#f0fdf4' }}>{fmt(usage.serper?.lifetime?.total ?? 0)}</div></div>
         </div>
         <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.62)' }}>تعداد درخواست‌های وب عمومی، تصویر و متن دکور به‌صورت جداگانه ثبت می‌شود. ماندهٔ اعتبار حساب Serper از این API قابل خواندن نیست و باید در داشبورد خود Serper بررسی شود.</div>
       </div>
@@ -12452,7 +12454,7 @@ function SettingsTavilyUsage() {
         <div>مانده مجاز امروز: <strong>{fmt(usage.localDaily.decorImages.remaining)}</strong></div>
       </div>
     </div> : null}
-    <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.56)' }}>سهمیه ماهانهٔ Tavily از Usage API خوانده می‌شود؛ شمارنده‌های Serper فقط درخواست‌های ثبت‌شدهٔ بانک رسانه را نشان می‌دهند و API رسمیِ قابل اتکایی برای خواندن ماندهٔ اعتبار حساب در این پنل نداریم. اعتبار Serper بین جست‌وجوی وب و تصویر مشترک است؛ سقف‌های روزانهٔ داخلی فقط محافظ مصرف بانک رسانه‌اند. ممکن است چند کلید Tavily به یک حساب تعلق داشته باشند. آخرین بررسی: {usage?.checkedAt ? new Date(usage.checkedAt).toLocaleString('fa-IR') : '—'}.</div>
+    <div className="text-[11px] leading-5" style={{ color: 'rgba(240,253,244,0.56)' }}>سهمیه ماهانهٔ Tavily از Usage API خوانده می‌شود؛ شمارنده‌های Serper فقط درخواست‌های ثبت‌شدهٔ بانک رسانه را نشان می‌دهند و API رسمیِ قابل اتکایی برای خواندن ماندهٔ اعتبار حساب در این پنل نداریم. اعتبار Serper بین جست‌وجوی وب عمومی، متن دکور و تصویر مشترک است؛ سقف‌های روزانهٔ داخلی فقط محافظ مصرف بانک رسانه‌اند. ممکن است چند کلید Tavily به یک حساب تعلق داشته باشند. آخرین بررسی: {usage?.checkedAt ? new Date(usage.checkedAt).toLocaleString('fa-IR') : '—'}.</div>
   </div>;
 }
 
