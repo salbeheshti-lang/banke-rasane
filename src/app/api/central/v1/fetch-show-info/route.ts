@@ -1023,9 +1023,8 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   const tavilyQueries = specialistQueries.slice(0, 4);
 
   const rssItems: Array<{ title: string; url: string; snippet: string; priority?: number }> = [];
-  // Paid search is quota-aware and shared through D1: one Tavily request is
-  // Tavily supplies text evidence; public
-  // no-key sources below are only contacted when paid results are insufficient.
+  // Automatic decor analysis uses the free public-web path only.
+  // Serper and Tavily are reserved for the explicit provider buttons in manual text/image search.
   if (db) {
     try {
       const providerSearch = await searchDecorResearchSources(db, tavilyQueries.length ? tavilyQueries : [cleanTitle + ' television studio set design']);
