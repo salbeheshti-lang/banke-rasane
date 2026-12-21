@@ -2869,7 +2869,8 @@ export async function POST(request: NextRequest) {
         [programmeIdentity, programmeStyle, '"studio layout" OR "lighting design" OR "set materials" OR "audience seating" OR "camera layout" OR "stage design"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"set design" OR "studio tour" OR "production design" OR "stage design" OR "set decoration"', 'site:behance.net OR site:pinterest.com OR site:gettyimages.com OR site:flickr.com OR site:shutterstock.com OR site:alamy.com OR site:commons.wikimedia.org OR site:unsplash.com', decorSearchContext.network].filter(Boolean).join(' '),
       ];
-      const providerSearch = db ? await searchDecorResearchSources(db, decorQueries).catch(error => {
+      const decorTextProvider = requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily' ? requestBody.decorTextProvider : 'web';
+      const providerSearch = db ? await searchDecorResearchSources(db, decorQueries, decorTextProvider).catch(error => {
         console.warn('[fetch-show-info] decor text search unavailable', error instanceof Error ? error.name : 'unknown');
         return null;
       }) : null;
@@ -2941,7 +2942,7 @@ export async function POST(request: NextRequest) {
       let searxFallbackItems: any[] = [];
       let searxngFallbackTriggeredForLanes = 0;
       const freeSearchDiagnostics: string[] = [];
-      if (db && missingLaneIndexes.length) {
+      if (db && decorTextProvider === 'web' && missingLaneIndexes.length) {
         const freeResults = await searchPublicDecorFallbackSources(db, missingLaneIndexes.map(index => decorQueries[index])).catch(error => {
           console.warn('[fetch-show-info] free decor fallback unavailable', error instanceof Error ? error.name : 'unknown');
           return [];
@@ -3018,14 +3019,17 @@ export async function POST(request: NextRequest) {
       let translationSkipped = 0;
       sourceItems.forEach((item, index) => {
         const key = 'source_' + index;
+        const originalText = [String(item.title || 'منبع دکور').slice(0, 180), String(item.pageText || item.snippet || '').slice(0, 2600)].filter(Boolean).join('\n');
         const translated = String(translationResult.translations[key] || '').trim();
-        const restored = translationRestorers[key] ? translationRestorers[key](translated) : translated;
+        const translationCandidate = translated || originalText;
+        const restoredRaw = translationRestorers[key] ? translationRestorers[key](translationCandidate) : translationCandidate;
+        // Remove only unsupported CJK characters; preserve all remaining English or mixed-language text.
+        const restored = stripCjkText(restoredRaw).trim();
         const persianCount = (restored.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
         const latinCount = (restored.match(/[A-Za-z]/g) || []).length;
-        const isPersianTranslation = persianCount >= Math.max(3, Math.ceil(latinCount * 0.6));
-        if (!restored || containsCjkText(restored)) { translationSkipped += 1; return; }
-        // Keep relevant evidence even when Persian translation fails. The original
-        // publisher text remains available for review instead of being discarded.
+        // Programme names and technical terms may remain Latin in an otherwise valid Persian translation.
+        const isPersianTranslation = persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25);
+        if (!restored) { translationSkipped += 1; return; }
         if (!isPersianTranslation) translationSkipped += 1;
         const parts = restored.split(/\n+/).map(part => part.trim()).filter(Boolean);
         const title = (parts.length > 1 && isPersianTranslation ? parts[0] : String(item.title || parts[0] || 'منبع دکور')).slice(0, 300);
@@ -3115,42 +3119,53 @@ export async function POST(request: NextRequest) {
           if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
         }
       } else {
-        // Image discovery combines the free web/Bing + specialist-source route with Tavily Images.
+        // Image provider is explicit: web, Serper Images, or Tavily Images. No cross-provider fallback.
+        const imageProvider = requestBody?.decorImageProvider === 'serper' || requestBody?.decorImageProvider === 'tavily'
+          ? requestBody.decorImageProvider : 'web';
         const manualQuery = cleanQuery(String(decorSearchContext.manualSearchQuery || '')) ||
           [decorTitle, decorSearchContext.format, decorSearchContext.category, 'television studio set design stage interior'].filter(Boolean).join(' ');
         const imageQuery = [manualQuery, ...requestSearchTerms].filter(Boolean).join(' ').slice(0, 420);
-        const [webDecor, routeTwo] = await Promise.all([
-          fetchDecorImage(decorTitle, imdbId, {
+        if (imageProvider === 'web') {
+          const webDecor = await fetchDecorImage(decorTitle, imdbId, {
             ...decorSearchContext, fastMode: true, maxCandidates: 20,
             searchTerms: requestSearchTerms, titleAliases, allowSocialSources: true,
-          }).catch(() => null),
-          db ? searchDecorImagesWithTavily(db, imageQuery).catch((error) => ({
-            items: [], configured: false, cached: false, error: String(error).slice(0, 120),
-          })) : Promise.resolve({ items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE' }),
-        ]);
-        const tavilyPreloaded = (routeTwo.items || []).map((item: any) => ({
-          url: item.url, sourceUrl: item.sourceUrl || '', description: item.description || '', provider: item.provider || 'tavily-images',
-        }));
-        const filteredTavily = tavilyPreloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
-          ...decorSearchContext, fastMode: true, maxCandidates: 20, titleAliases,
-          allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: tavilyPreloaded,
-        }).catch(() => null) : null;
-        const mergedImages = [...(webDecor?.images || []), ...(filteredTavily?.images || [])];
-        const uniqueImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
-        decor = uniqueImages.length ? { ...uniqueImages[0], images: uniqueImages } : null;
-        info.decorSearchDiagnostics = {
-          routeOne: { provider: 'web-bing-specialist-sources', configured: true, cached: false, error: null, candidates: webDecor?.images?.length || 0 },
-          routeTwo: { provider: 'tavily-images', configured: routeTwo.configured, cached: routeTwo.cached, error: routeTwo.error || null, candidates: routeTwo.items.length },
-        };
+          }).catch(() => null);
+          decor = webDecor?.images?.length ? { ...webDecor.images[0], images: webDecor.images } : null;
+          info.decorSearchDiagnostics = {
+            provider: 'web', configured: true, cached: false, error: null,
+            candidates: webDecor?.images?.length || 0, fallbackUsed: false,
+          };
+        } else {
+          const selectedResults = db
+            ? await searchDecorImagesWithTavily(db, imageQuery, imageProvider).catch(error => ({
+                items: [], configured: false, cached: false, error: String(error).slice(0, 120),
+              }))
+            : { items: [], configured: false, cached: false, error: 'DATABASE_UNAVAILABLE' };
+          const preloaded = (selectedResults.items || []).map((item: any) => ({
+            url: item.url, sourceUrl: item.sourceUrl || '', description: item.description || '',
+            provider: item.provider || (imageProvider === 'serper' ? 'serper-images' : 'tavily-images'),
+          }));
+          const validated = preloaded.length ? await fetchDecorImage(decorTitle, imdbId, {
+            ...decorSearchContext, fastMode: true, maxCandidates: 20, titleAliases,
+            allowSocialSources: true, skipLegacySearch: true, preloadedImageCandidates: preloaded,
+          }).catch(() => null) : null;
+          decor = validated?.images?.length ? { ...validated.images[0], images: validated.images } : null;
+          info.decorSearchDiagnostics = {
+            provider: imageProvider, configured: selectedResults.configured, cached: selectedResults.cached,
+            error: selectedResults.error || null, candidates: selectedResults.items?.length || 0,
+            validatedCandidates: validated?.images?.length || 0, fallbackUsed: false,
+          };
+        }
         decorResearch = {
           sources: [], searchTerms: requestSearchTerms,
           diagnostics: {
-            imageRouteOneCandidates: webDecor?.images?.length || 0,
-            imageRouteTwoCandidates: routeTwo.items.length,
+            imageProvider,
+            imageProviderCandidates: info.decorSearchDiagnostics?.candidates || 0,
+            imageValidatedCandidates: info.decorSearchDiagnostics?.validatedCandidates ?? info.decorSearchDiagnostics?.candidates ?? 0,
             imageSearchStatus: decor?.images.length ? 'candidates_found' : 'no_candidates',
           },
         };
-      }
+
       if (decor) {
         info.decorImage = decor.url;
         info.decorImageSource = decor.sourceUrl;
