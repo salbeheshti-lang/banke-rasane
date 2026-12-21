@@ -3066,6 +3066,7 @@ export async function POST(request: NextRequest) {
     if (mode === 'posterResearch') {
       const posterTitle = cleanQuery(String(showName || ''));
       if (!posterTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی کاور لازم است' }, { status: 400 });
+      const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
       const posterResult = await fetchDecorImage(posterTitle, imdbId, {
         posterMode: true,
         fastMode: true,
@@ -3116,7 +3117,7 @@ export async function POST(request: NextRequest) {
       ].map(value => cleanQuery(value).slice(0, 1000)).filter(Boolean))].slice(0, 6);
       const programmeIdentity = baseDecorQuery;
       if (decorTextProvider === 'web') {
-        // Primary path: exactly two Bing Web pages. Public no-key indexes are
+        // Primary path: multiple title-preserving Bing Web query lanes, two pages each. Public no-key indexes are
         // recovery paths only; no Tavily/Serper key is touched by this route.
         const query = freeWebQuery.slice(0, 1000);
         const diagnostics: any = {
