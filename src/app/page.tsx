@@ -7711,7 +7711,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     const title = String(showName || '').trim();
     if (!title) return '';
     const terms = [...new Set((decorSearchTermsByProvider[provider] || []).map(value => String(value || '').trim()).filter(Boolean))];
-    const programmeType = [String(format || '').trim(), String(category || '').trim(), ...String(genres || '').split(/[,،;؛|\\n]+/).map(value => value.trim()).filter(Boolean)].slice(0, 10);
+    const programmeType = [String(format || '').trim(), String(category || '').trim(), ...String(genres || '').split(/[,،;؛|\n]+/).map(value => value.trim()).filter(Boolean)].slice(0, 10);
     const customPhrase = String(decorSearchQueryByProvider[provider] || '').trim();
     return [...new Set(['"' + title.replace(/"/g, ' ').trim() + '"', '"TV show"', 'decor', ...programmeType, ...terms, customPhrase]
       .map(value => String(value || '').trim()).filter(Boolean))].join(' ');
