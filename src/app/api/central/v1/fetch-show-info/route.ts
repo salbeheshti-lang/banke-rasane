@@ -1330,7 +1330,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     }
     if (candidates.length >= maxCandidates) return;
     if (fastMode) {
-      const providerImageCandidate = /^(?:tavily|serper)-images$/.test(String((candidate as any).provider || ''));
+      const providerImageCandidate = /^(?:google|tavily|serper)-images$/.test(String((candidate as any).provider || ''));
       // Tavily may return an image URL without a publisher-page URL. The
       // preloaded-candidate validator has already checked its own title and
       // decor description; keep it reviewable without scraping the image URL.
@@ -1460,6 +1460,54 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   }
 
 
+
+  // Google Images is part of the free-web image route (no API key). Results
+  // are suggestions only: the manager reviews them before gallery import.
+  if (!pageOnly && !skipLegacySearch && !posterMode && candidates.length < maxCandidates) {
+    try {
+      const googleImageQuery = cleanQuery([effectiveManualSearchQuery, ...searchHints.slice(0, 3)].filter(Boolean).join(' ')).slice(0, 420);
+      const endpoint = 'https://www.google.com/search?tbm=isch&hl=en&safe=off&num=20&q=' + encodeURIComponent(googleImageQuery);
+      const response = await fetchRetry(endpoint, {
+        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml' },
+        signal: AbortSignal.timeout(8500),
+      }, 0);
+      if (response?.ok) {
+        const html = (await response.text()).slice(0, 2_500_000);
+        let googleCount = 0;
+        for (const match of html.matchAll(/<a\b([^>]*href=["']([^"']+)["'][^>]*)>([\s\S]{0,16000}?)<\/a>/gi)) {
+          const block = match[3] || '';
+          const imageTag = block.match(/<img\b[^>]*>/i)?.[0] || '';
+          if (!imageTag) continue;
+          try {
+            const anchorUrl = new URL(decodeHtml(match[2] || ''), 'https://www.google.com');
+            if (!/(?:^|\/)imgres$/i.test(anchorUrl.pathname)) continue;
+            const rawImageUrl = anchorUrl.searchParams.get('imgurl') || '';
+            const rawSourceUrl = anchorUrl.searchParams.get('imgrefurl') || '';
+            const imageUrl = new URL(rawImageUrl);
+            const sourceUrl = rawSourceUrl ? new URL(rawSourceUrl) : null;
+            if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname) ||
+                (sourceUrl && (sourceUrl.protocol !== 'https:' || isPrivateOrReservedHost(sourceUrl.hostname)))) continue;
+            const alt = decodeHtml(imageTag.match(/\balt=["']([^"']*)["']/i)?.[1] || '').slice(0, 900);
+            const label = decodeHtml(imageTag.match(/\btitle=["']([^"']*)["']/i)?.[1] || '').slice(0, 400);
+            addCandidate({
+              url: imageUrl.href,
+              sourceUrl: sourceUrl?.href || '',
+              description: [alt, label, 'Google Images search: ' + googleImageQuery].filter(Boolean).join(' — ').slice(0, 1200),
+              licenseStatus: 'unknown',
+              license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
+              searchSection: inferDecorImageSection(googleImageQuery),
+              provider: 'google-images',
+            } as DecorImageCandidate);
+            googleCount += 1;
+            if (googleCount >= 10 || candidates.length >= maxCandidates) break;
+          } catch { /* ignore non-image Google controls and malformed image URLs */ }
+        }
+        console.info('[fetch-show-info] google_images_candidates', { count: googleCount });
+      }
+    } catch (error) {
+      console.warn('[fetch-show-info] Google Images unavailable', error instanceof Error ? error.name : 'unknown');
+    }
+  }
 
   // Independent direct portfolio adapters and DuckDuckGo do not depend on Bing.
   const directSpecialistResults = await directSpecialistPromise;
