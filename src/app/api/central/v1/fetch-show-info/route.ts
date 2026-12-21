@@ -1374,16 +1374,22 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       const evidence = description + (sourceUrl ? ' ' + sourceUrl.hostname + ' ' + sourceUrl.pathname : '');
       const decorContextPattern = /\b(?:studio|stage|set|decor|interior|audience|filming|location|production design(?:er)?|set decoration|set decorator|lighting|furniture|set construction|materials|floor plan|stage layout)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|نورپردازی|مبلمان|ساخت دکور|متریال|پلان/i;
       let pageEvidence = '';
-      // Fetch the publisher page if either identity or decor context is missing
-      // from image metadata; do not reject a candidate on sparse metadata alone.
-      if (sourceUrl && (!matchesProgrammeTitle(evidence) || !decorContextPattern.test(evidence)) && inspectedImageSourcePages < 12) {
+      const providerImageCandidate = /^(?:tavily|serper)-images$/.test(String(raw?.provider || ''));
+      const exactProviderQuery = providerImageCandidate &&
+        !!String(searchContext.manualSearchQuery || '').trim() &&
+        queryVariants.some(alias => normalizeTitle(String(searchContext.manualSearchQuery || '')).includes(normalizeTitle(alias)));
+      const queryHasDecorIntent = /\b(?:studio|stage|set|decor|interior|production design|set decoration|lighting|furniture|floor plan|behind the scenes|art department)\b/i.test(String(searchContext.manualSearchQuery || ''));
+      // Provider image endpoints already ranked these candidates against the
+      // exact programme + décor query. Avoid twelve extra publisher fetches and
+      // do not reject a good image merely because its caption omits the title.
+      if (!providerImageCandidate && sourceUrl && (!matchesProgrammeTitle(evidence) || !decorContextPattern.test(evidence)) && inspectedImageSourcePages < 12) {
         inspectedImageSourcePages += 1;
         const sourcePage = await scrapeGenericPage(sourceUrl, 6000, 0);
         if (!sourcePage.blocked) pageEvidence = [sourcePage.title, sourcePage.description, sourcePage.text].filter(Boolean).join(' ');
       }
       const verifiedEvidence = evidence + ' ' + pageEvidence;
-      const titleMatched = matchesProgrammeTitle(verifiedEvidence);
-      const decorContext = decorContextPattern.test(verifiedEvidence);
+      const titleMatched = matchesProgrammeTitle(verifiedEvidence) || exactProviderQuery;
+      const decorContext = decorContextPattern.test(verifiedEvidence) || (exactProviderQuery && queryHasDecorIntent);
       if (!titleMatched || !decorContext) continue;
       addCandidate({
         url: imageUrl.href, sourceUrl: sourceUrl?.href || '',
