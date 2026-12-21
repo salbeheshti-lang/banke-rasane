@@ -841,8 +841,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       }
       try {
         const candidateHost = new URL(candidate.sourceUrl).hostname.toLowerCase();
-        const isPublicSocialPage = /(^|\\.)instagram\\.com$|(^|\\.)facebook\\.com$/.test(candidateHost);
-        const isReferenceImageArchive = /(^|\\.)((?:pinterest|behance|gettyimages|shutterstock|alamy|flickr))\\.com$/.test(candidateHost);
+        const isPublicSocialPage = /(^|\.)instagram\.com$|(^|\.)facebook\.com$/.test(candidateHost);
+        const isReferenceImageArchive = /(^|\.)((?:pinterest|behance|gettyimages|shutterstock|alamy|flickr))\.com$/.test(candidateHost);
         // Reference-image archives may supply visual candidates; unknown or restricted licenses never imply republishing permission.
         if (isLowTrustDecorSourceHost(candidateHost) && !(searchContext.allowSocialSources === true && isPublicSocialPage) && !providerImageCandidate && !isReferenceImageArchive) return;
       } catch { return; }
@@ -857,7 +857,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       const imageUrl = new URL(String(raw?.url || ''));
       const rawSourceUrl = String(raw?.sourceUrl || '').trim();
       const sourceUrlCandidate = rawSourceUrl ? new URL(rawSourceUrl) : null;
-      const sourceUrl = sourceUrlCandidate && sourceUrlCandidate.href !== imageUrl.href && !/\\.(?:jpe?g|png|webp|gif|avif)(?:$|\\?)/i.test(sourceUrlCandidate.pathname) ? sourceUrlCandidate : null;
+      const sourceUrl = sourceUrlCandidate && sourceUrlCandidate.href !== imageUrl.href && !/\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(sourceUrlCandidate.pathname) ? sourceUrlCandidate : null;
       const description = String(raw?.description || '').slice(0, 1200);
       if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname) ||
           (sourceUrl && (sourceUrl.protocol !== 'https:' || isPrivateOrReservedHost(sourceUrl.hostname)))) continue;
