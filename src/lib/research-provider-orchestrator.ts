@@ -559,7 +559,7 @@ export async function searchSearxngDecorFallbackSources(db: ResearchDatabase, qu
       await recordProviderCall(db, 'searxng_public_decor', now);
       try {
         const found = await callPublicSearxng(instances[(lane + attempt) % instances.length], query);
-        const candidates = found.slice(0, 4).map(item => ({ ...item, lane }));
+        const candidates = found.slice(0, 2).map(item => ({ ...item, lane }));
         if (candidates.length) return candidates;
       } catch { /* try one more independent public instance */ }
     }
