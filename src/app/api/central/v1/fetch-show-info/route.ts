@@ -3105,13 +3105,12 @@ export async function POST(request: NextRequest) {
       const requestedDecorTextProvider = 'web';
       let decorTextProvider: 'web' | 'serper' | 'tavily' = 'web';
       if (decorTextProvider === 'web') {
-        // Primary path: multiple title-preserving Bing Web query lanes, two pages each. Public no-key indexes are
-        // recovery paths only; no Tavily/Serper key is touched by this route.
+        // Google All is the sole free-web provider for this text-only decor search.
         const query = baseDecorQuery;
         const diagnostics: any = {
           provider: 'google-all-free', query, queries: freeWebQueries, pagesPerQuery: 1,
-          pagesRequested: 1, pagesFetched: 0, bingSpecialistPagesRequested: 1, bingSpecialistPagesFetched: 0,
-          googleAllPagesRequested: 2, googleAllPagesFetched: 0,
+          pagesRequested: 1, pagesFetched: 0, bingSpecialistPagesRequested: 0, bingSpecialistPagesFetched: 0,
+          googleAllPagesRequested: 1, googleAllPagesFetched: 0,
           rawSearchResults: 0, bingHtmlAnchors: 0, searchResults: 0, displayedSearchResults: 0,
           publicFallbackResults: 0, searxngFallbackResults: 0,
           rejectedIrrelevantCandidates: 0, publisherPagesRead: 0, fullTextPages: 0,
@@ -3154,8 +3153,7 @@ export async function POST(request: NextRequest) {
           });
           diagnostics.rawSearchResults += 1;
         };
-        // Google All is a second independent public web index. It receives
-        // both the unchanged exact phrase and a separate specialist-domain query.
+        // Google All receives the exact programme-title phrase and no added filters.
         try {
           const endpoint = 'https://www.google.com/search?q=' + encodeURIComponent(baseDecorQuery) + '&num=20&filter=0';
           const response = await fetchRetry(endpoint, {
@@ -3185,10 +3183,6 @@ export async function POST(request: NextRequest) {
         } catch (error) {
           diagnostics.errors.push('GOOGLE_ALL_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
         }
-        // If Bing's HTML parser or its exact-title snippets yield too few
-        // candidates, recover through independent public indexes. Social queries
-        // explicitly target public/indexed Instagram and Facebook pages.
-        const fallbackQueries = [baseDecorQuery];
         diagnostics.searchResults = results.length;
         const sources: any[] = [];
         const reviewCandidates: any[] = [];
@@ -3217,13 +3211,9 @@ export async function POST(request: NextRequest) {
             diagnostics.publisherPagesRead += 1;
             if (result.status === 'blocked') {
               diagnostics.blockedPages += 1;
-              if (false) {
-                diagnostics.rejectedIrrelevantCandidates += 1;
-                continue;
-              }
               reviewCandidates.push({
                 title: result.item.title, url: result.item.url, snippet: result.item.snippet,
-                reason: 'Bing این صفحه را برای عبارت کامل پیدا کرده، اما سرور بانک‌رسانه نتوانست متن کامل ناشر را واکشی کند؛ نتیجه و خلاصهٔ Bing برای بررسی نمایش داده می‌شود.',
+                reason: 'Google All این صفحه را برای عبارت کامل پیدا کرده، اما سرور بانک‌رسانه نتوانست متن کامل ناشر را واکشی کند؛ نتیجه و خلاصهٔ Bing برای بررسی نمایش داده می‌شود.',
                 status: 'page_unavailable', pageNumber: result.item.pageNumber,
               });
               sources.push({
@@ -3239,16 +3229,12 @@ export async function POST(request: NextRequest) {
             const page = result.page || {};
             const fullText = String(page.text || '').trim();
             const excerpt = fullText || String(result.item.snippet || '');
-            if (false) {
-              diagnostics.rejectedIrrelevantCandidates += 1;
-              continue;
-            }
             if (result.status === 'insufficient') {
               diagnostics.insufficientPages += 1;
               reviewCandidates.push({
                 title: String(page.title || result.item.title), url: result.item.url,
                 snippet: excerpt,
-                reason: 'Bing این صفحه را برای عبارت کامل پیدا کرده، اما متن کامل صفحه قابل استخراج نبود؛ خلاصه یا متن موجود برای بررسی نمایش داده می‌شود.',
+                reason: 'Google All این صفحه را برای عبارت کامل پیدا کرده، اما متن کامل صفحه قابل استخراج نبود؛ خلاصه یا متن موجود برای بررسی نمایش داده می‌شود.',
                 status: 'insufficient_article_text', pageNumber: result.item.pageNumber,
               });
             } else {
