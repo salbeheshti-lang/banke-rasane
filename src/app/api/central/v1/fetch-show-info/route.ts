@@ -1310,7 +1310,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       /\bardross\b|\bcastle\b/i.test(normalized);
     return celebrityTraitorsQuery && franchiseAndLocation;
   };
-  if (!queryVariants.length || tokens.length === 0) return null;
+  if (!queryVariants.length || (tokens.length === 0 && searchContext.exactBingImagesOnly !== true)) return null;
   const year = String(searchContext.year || '').match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
   const country = cleanQuery(String(searchContext.country || '')).slice(0, 50);
 
