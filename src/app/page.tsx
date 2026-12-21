@@ -6079,7 +6079,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     let selectedExcerpt = excerpt;
     // The full source excerpt may be appended to either detailed decor notes
     // or the programme's main description; narrower decor fields stay sentence-filtered.
-    if (field !== 'decorDescription' && field !== 'descriptionFa') {
+    if (field !== 'decorDescription' && field !== 'descriptionFa' && item.translationStatus !== 'untranslated') {
       const pattern = fieldEvidence[field];
       const sentences = excerpt.split(/(?<=[.!?؟])\\s+|\\n+/).map((part) => part.trim()).filter(Boolean);
       selectedExcerpt = pattern ? sentences.filter((sentence) => pattern.test(sentence)).join('\\n') : '';
