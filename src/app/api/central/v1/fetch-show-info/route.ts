@@ -2857,7 +2857,8 @@ export async function POST(request: NextRequest) {
       const titleAliases = [...new Set([
         decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
       ].map(value => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
-      const programmeIdentity = '(' + titleAliases.map(value => '"' + value + '"').join(' OR ') + ')';
+      const searchTitleAliases = [...new Set([...titleAliases, ...(titleAliases.some(value => /\bcelebrity\s+traitiors?\b/i.test(value)) ? ['The Traitors'] : [])])];
+      const programmeIdentity = '(' + searchTitleAliases.map(value => '"' + value + '"').join(' OR ') + ')';
       const programmeStyle = [decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres]
         .map(value => cleanQuery(String(value || '')).slice(0, 90)).filter(Boolean).join(' ');
       const decorQueries = [
