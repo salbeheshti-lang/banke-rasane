@@ -318,7 +318,7 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
     const url = String(item?.url || '').trim();
     if (!url.toLowerCase().startsWith('https://')) return [];
     const sourceUrl = String(item?.source_url || item?.source || '').trim();
-    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
+    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'tavily-images' }];
   });
 }
 
