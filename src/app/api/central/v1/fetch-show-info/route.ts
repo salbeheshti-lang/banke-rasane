@@ -1278,7 +1278,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
-  const maxCandidates = Math.min(20, Math.max(1, Number(searchContext.maxCandidates) || 20));
+  const candidateLimit = searchContext.exactBingImagesOnly === true ? 40 : 20;
+  const maxCandidates = Math.min(candidateLimit, Math.max(1, Number(searchContext.maxCandidates) || candidateLimit));
   const fastMode = searchContext.fastMode === true;
   const pageOnly = searchContext.pageOnly === true;
   // IMDb/Wikipedia title is authoritative; the form title is retained as a
@@ -1447,7 +1448,6 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       } catch (error) {
         bingErrors.push('BING_IMAGES_PAGE_' + pageNumber + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
       }
-      if (candidates.length >= maxCandidates) break;
     }
     console.info('[fetch-show-info] exact_bing_images', {
       query: effectiveManualSearchQuery, pagesRequested: 2, pagesFetched: bingPagesFetched,
@@ -2661,8 +2661,8 @@ async function fetchWikipediaShowImage(title: string): Promise<string | null> {
  * program link works in the add/edit flow — network sites, news pages, show
  * pages, streaming portals — not just IMDb/Wikipedia.
  */
-async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; images?: Array<{ url: string; alt: string }>; text?: string; blocked?: boolean }> {
-  const out: { title?: string; description?: string; image?: string; imageAlt?: string; images?: Array<{ url: string; alt: string }>; text?: string; blocked?: boolean } = {};
+async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): Promise<{ title?: string; description?: string; image?: string; imageAlt?: string; images?: Array<{ url: string; alt: string }>; text?: string; extractionStatus?: string; blocked?: boolean }> {
+  const out: { title?: string; description?: string; image?: string; imageAlt?: string; images?: Array<{ url: string; alt: string }>; text?: string; extractionStatus?: string; blocked?: boolean } = {};
   if (isPrivateOrReservedHost(pageUrl.hostname)) return { blocked: true };
   const response = await fetchRetry(pageUrl.href, {
     headers: {
@@ -3334,7 +3334,7 @@ export async function POST(request: NextRequest) {
         const imageQuery = [manualQuery, ...requestSearchTerms].filter(Boolean).join(' ').slice(0, 420);
         if (imageProvider === 'web') {
           const webDecor = await fetchDecorImage(decorTitle, imdbId, {
-            ...decorSearchContext, fastMode: true, maxCandidates: 20,
+            ...decorSearchContext, fastMode: true, maxCandidates: 40,
             searchTerms: requestSearchTerms, titleAliases, allowSocialSources: true,
             exactBingImagesOnly: true, skipLegacySearch: true,
           }).catch(() => null);
