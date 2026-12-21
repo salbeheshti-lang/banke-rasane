@@ -218,7 +218,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   const env = getResearchEnv();
   const generalKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
-  const decorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
+  const decorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY']);
   const serperConfigured = Boolean(readKey(env, ['SERPER_API_KEY']));
   const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
     if (!apiKey) return { configured: false, ok: false };
@@ -337,7 +337,7 @@ export async function searchDecorImagesWithTavily(
   query: string,
   selectedProvider: 'serper' | 'tavily' = 'tavily',
 ): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string; provider?: string; fallbackUsed?: boolean; pagesRequested?: number; pagesFetched?: number }> {
-  const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 420);
+  const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
   if (!clean) return { items: [], configured: false, cached: false };
   if (db) await ensureResearchTables(db);
   const env = getResearchEnv();
@@ -347,7 +347,7 @@ export async function searchDecorImagesWithTavily(
     ? readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])
     : readKey(env, ['SERPER_API_KEY']);
   const usageKey = isTavily ? 'tavily_decor_images' : 'serper_images';
-  const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v2::' + clean);
+  const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v3::' + clean);
   const cached = db
     ? await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null
     : null;
