@@ -6104,7 +6104,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (!showName) { showToast('ابتدا نام برنامه را وارد کنید.'); return; }
     setDecorTextLoading(true);
     setDecorTextReviewCandidates([]);
-    setDecorTextSuggestions([]);
     setDecorTextStatus('در حال جست‌وجوی متن دکور در شش گروه منبع و بررسی صفحه‌های ناشر…');
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
@@ -6139,7 +6138,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ['translated', 'already_persian'].includes(String(item.translationStatus || '')) &&
         /[\u0600-\u06FF]/.test(item.excerpt)
       ).length;
-      setDecorTextSuggestions(textSuggestions);
+      setDecorTextSuggestions((current) => {
+        const merged = [...current, ...textSuggestions];
+        const seen = new Set<string>();
+        return merged.filter((item) => {
+          if (!item.url || seen.has(item.url)) return false;
+          seen.add(item.url);
+          return true;
+        }).slice(0, 12);
+      });
       // This action is text-only. Image discovery has its own separate button and endpoint.
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
