@@ -86,7 +86,7 @@ async function callTavily(apiKey: string, query: string, includeDomains: string[
 
 function isTavilyFallbackWorthy(code: string): boolean {
   if (code === 'TAVILY_DAILY_LIMIT' || code === 'TAVILY_NOT_CONFIGURED' || code === 'TAVILY_TIMEOUT' || code === 'TAVILY_REQUEST_FAILED') return true;
-  const match = code.match(/TAVILY(?:_IMAGE)?_HTTP_(\\d{3})/);
+  const match = code.match(/TAVILY(?:_IMAGE)?_HTTP_(\d{3})/);
   if (!match) return false;
   const status = Number(match[1]);
   return status === 402 || status >= 500;
@@ -105,7 +105,7 @@ async function callSerper(apiKey: string, query: string): Promise<ResearchSearch
   return (Array.isArray(payload?.organic) ? payload.organic : []).flatMap((item: any) => {
     const url = String(item?.link || '').trim();
     const title = String(item?.title || '').trim();
-    if (!/^https:\\/\\//i.test(url) || !title) return [];
+    if (!/^https:\/\/i.test(url) || !title) return [];
     return [{ title, url, snippet: String(item?.snippet || '').slice(0, 1800), provider: 'serper' }];
   });
 }
@@ -122,9 +122,9 @@ async function callSerperImages(apiKey: string, query: string): Promise<DecorIma
   if (payload?.error) throw new Error('SERPER_IMAGE_RESPONSE_ERROR');
   return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
     const url = String(item?.imageUrl || '').trim();
-    if (!/^https:\\/\\//i.test(url)) return [];
+    if (!/^https:\/\/i.test(url)) return [];
     const sourceUrl = String(item?.link || '').trim();
-    return [{ url, sourceUrl: /^https:\\/\\//i.test(sourceUrl) ? sourceUrl : url, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
+    return [{ url, sourceUrl: /^https:\/\/i.test(sourceUrl) ? sourceUrl : url, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
   });
 }
 
@@ -155,7 +155,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
       provider = items.length ? 'tavily' : 'none';
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const code = message.match(/TAVILY_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED');
+      const code = message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED');
       providerErrors.push(code);
       shouldFallback = isTavilyFallbackWorthy(code);
       console.warn('[research-search] Tavily unavailable', code);
@@ -173,7 +173,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
         fallbackUsed = items.length > 0;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        const code = message.match(/SERPER_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
+        const code = message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
         providerErrors.push(code);
         console.warn('[research-search] Serper fallback unavailable', code);
       }
@@ -334,7 +334,7 @@ export async function searchDecorImagesWithTavily(db: ResearchDatabase | undefin
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        primaryError = message.match(/TAVILY_IMAGE_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_IMAGE_TIMEOUT' : 'TAVILY_IMAGE_REQUEST_FAILED');
+        primaryError = message.match(/TAVILY_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_IMAGE_TIMEOUT' : 'TAVILY_IMAGE_REQUEST_FAILED');
         shouldFallback = isTavilyFallbackWorthy(primaryError.replace('TAVILY_IMAGE_', 'TAVILY_'));
         console.warn('[decor-images] Tavily image search unavailable', primaryError);
       }
@@ -351,7 +351,7 @@ export async function searchDecorImagesWithTavily(db: ResearchDatabase | undefin
       return result;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const code = message.match(/SERPER_IMAGE_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGE_TIMEOUT' : 'SERPER_IMAGE_REQUEST_FAILED');
+      const code = message.match(/SERPER_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGE_TIMEOUT' : 'SERPER_IMAGE_REQUEST_FAILED');
       console.warn('[decor-images] Serper image fallback unavailable', code);
       return { items: [], configured: Boolean(apiKey || serperKey), cached: false, error: code, primaryError: primaryError || undefined };
     }
