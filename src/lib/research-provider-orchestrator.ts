@@ -181,7 +181,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
       fallbackUsed = items.length > 0;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const code = message.match(/SERPER_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
+      const code = message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
       providerErrors.push(code);
       console.warn('[research-search] Serper fallback unavailable', code);
     }
@@ -392,7 +392,7 @@ export async function searchDecorResearchSources(
   // Six independent source lanes: specialist set builders, broadcast trade press,
   // official broadcasters, designer portfolios, broad web search, and image-bank
   // project/caption pages. Image binaries remain in the separate image pipeline.
-  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\\s+/g, ' ').trim().slice(0, 420)).filter(Boolean))].slice(0, 6);
+  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean))].slice(0, 6);
   const cleanGeneral = queries.join(' || ');
   if (!cleanGeneral) {
     return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
@@ -429,7 +429,7 @@ export async function searchDecorResearchSources(
       if (outcome.status === 'rejected') {
         const error = outcome.reason;
         const message = error instanceof Error ? error.message : String(error);
-        providerErrors.push(message.match(/SERPER_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
+        providerErrors.push(message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
         continue;
       }
       for (const item of outcome.value.slice(0, 2)) {
@@ -454,7 +454,7 @@ export async function searchDecorResearchSources(
       if (outcome.status === 'rejected') {
         const error = outcome.reason;
         const message = error instanceof Error ? error.message : String(error);
-        providerErrors.push(message.match(/TAVILY_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
+        providerErrors.push(message.match(/TAVILY_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_TIMEOUT' : 'TAVILY_REQUEST_FAILED'));
         continue;
       }
       for (const item of outcome.value.slice(0, 2)) {
