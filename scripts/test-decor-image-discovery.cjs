@@ -55,6 +55,16 @@ assert.ok(route.includes('translationSkipped') && route.includes('Never present 
 assert.ok(page.includes('textSuggestions.filter') && page.includes('original_language') && page.includes('متن اصلی منبع نمایش داده شده است'), 'the editor displays original source text and permits adding it when translation fails');
 assert.ok(route.includes('translateDecorFields(translationFields)') && !route.includes('translateFieldsWithM2M100') && route.includes('translationEngine: translationResult.engine'), 'Tavily source excerpts share the free Google translation pipeline');
 assert.ok(route.includes('isProgrammeSpecificDecorSource(item, titleAliases, imdbId)') && route.includes('rejectedIrrelevantCandidates') && route.includes('sources: translatedSources.slice(0, 12)'), 'decor text accepts programme title aliases/IMDb identity and returns up to twelve relevant Persian sources');
+assert.ok(route.includes('programmeIdentityTerms') && route.includes("programmeIdentityTerms.join(' OR ')"), 'IMDb identity must be an alternate match, not a mandatory AND condition in every decor query');
+assert.ok(route.includes("String(item.url || '')") && route.includes('rawCandidates:'), 'decor source matching must consider publisher URL slugs and report raw candidate counts');
+assert.ok(page.includes('value="descriptionFa"') && page.includes('بخش توضیحات برنامه'), 'decor research suggestions can target the main programme description field');
+assert.ok(page.includes("field !== 'decorDescription' && field !== 'descriptionFa'"), 'the full Persian source excerpt is appended to the programme description without sentence filtering');
+const decorTextHandlerStart = page.indexOf('const handleDecorTextSearch = async () => {');
+const decorTextHandlerEnd = page.indexOf('const handleProgramAnalysis = async () => {', decorTextHandlerStart);
+const decorTextHandler = page.slice(decorTextHandlerStart, decorTextHandlerEnd);
+assert.ok(decorTextHandler.includes('text and image') || decorTextHandler.includes('متن و تصویر از هم جدا هستند'), 'the text-only decor action clearly reports that image discovery is separate');
+assert.doesNotMatch(decorTextHandler, /setDiscoveredDecorCandidates|decorImages/, 'the text-only decor action must not process image results');
+
 assert.ok(page.includes("autoTranslateDecorField('decorSummary')") && page.includes("autoTranslateDecorField('decorDescription')"), 'the two free-text decor fields auto-translate on blur');
 assert.ok(page.includes('decorSuggestionTarget') && page.includes(').slice(0, 12)'), 'the decor research UI exposes a small vetted shortlist');
 assert.ok(page.includes('posterResearchPromise') && page.includes('discoveredProgramCandidates'), 'poster candidates are fetched automatically alongside metadata import');
