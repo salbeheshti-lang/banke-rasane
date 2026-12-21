@@ -506,6 +506,16 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
   const cleanQueries = queries.map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
+  const now = Math.floor(Date.now() / 1000);
+  const cacheKey = await hashQuery('decor-free-public-search-v1::' + cleanQueries.join(' || '));
+  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
+    .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
+  if (cached?.response_json && Number(cached.expires_at || 0) > now) {
+    try {
+      const value = JSON.parse(cached.response_json) as { items?: ResearchSearchItem[] };
+      return (Array.isArray(value.items) ? value.items : []).filter(item => isAllowedDecorTextSource(String(item.url || '')));
+    } catch { /* discard malformed free-search cache */ }
+  }
   const output = await Promise.all(cleanQueries.map(async (query, lane) => {
     const jobs = await Promise.allSettled([
       callBingRssDecor(query, lane),
@@ -516,17 +526,32 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
     for (const job of jobs) if (job.status === 'fulfilled') laneItems.push(...job.value);
     return [...new Map(laneItems.map(item => [item.url, item])).values()].slice(0, 8);
   }));
-  return [...new Map(output.flat().map(item => [item.url, item])).values()].slice(0, 48);
+  const items = [...new Map(output.flat().map(item => [item.url, item])).values()].slice(0, 48);
+  if (items.length) {
+    await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+      .bind(cacheKey, JSON.stringify({ items }), now + CACHE_TTL_SECONDS, now).run();
+  }
+  return items;
 }
 
 export async function searchSearxngDecorFallbackSources(db: ResearchDatabase, queries: string[]): Promise<ResearchSearchItem[]> {
   const cleanQueries = queries.map(value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 420)).filter(Boolean).slice(0, 6);
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
+  const now = Math.floor(Date.now() / 1000);
+  const cacheKey = await hashQuery('decor-searxng-public-fallback-v1::' + cleanQueries.join(' || '));
+  const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
+    .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
+  if (cached?.response_json && Number(cached.expires_at || 0) > now) {
+    try {
+      const value = JSON.parse(cached.response_json) as { items?: ResearchSearchItem[] };
+      return (Array.isArray(value.items) ? value.items : []).filter(item => isAllowedDecorTextSource(String(item.url || '')));
+    } catch { /* discard malformed SearXNG cache */ }
+  }
   const instances = await discoverPublicSearxngInstances();
   const output = await Promise.all(cleanQueries.map(async (query, lane) => {
     for (let attempt = 0; attempt < Math.min(2, instances.length); attempt += 1) {
-      await recordProviderCall(db, 'searxng_public_decor', Math.floor(Date.now() / 1000));
+      await recordProviderCall(db, 'searxng_public_decor', now);
       try {
         const found = await callPublicSearxng(instances[(lane + attempt) % instances.length], query);
         const candidates = found.slice(0, 4).map(item => ({ ...item, lane }));
@@ -535,7 +560,12 @@ export async function searchSearxngDecorFallbackSources(db: ResearchDatabase, qu
     }
     return [];
   }));
-  return [...new Map(output.flat().map(item => [item.url, item])).values()].slice(0, 24);
+  const items = [...new Map(output.flat().map(item => [item.url, item])).values()].slice(0, 24);
+  if (items.length) {
+    await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+      .bind(cacheKey, JSON.stringify({ items }), now + CACHE_TTL_SECONDS, now).run();
+  }
+  return items;
 }
 
 export async function searchDecorResearchSources(
