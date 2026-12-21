@@ -7709,7 +7709,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; searchSection?: string; candidateType?: 'poster' | 'decor' };
-  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, imageKind === 'decor' ? 70 : 20));
+  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, imageKind === 'decor' ? 20 : 20));
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const autoReviewedCandidates = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -7801,7 +7801,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const candidates = Array.isArray(info.decorImages) ? info.decorImages : [];
       const valid = candidates
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
-        .slice(0, 70)
+        .slice(0, 20)
         .map((item: any) => ({
           url: item.url,
           candidateType: item.candidateType === 'poster' ? 'poster' as const : 'decor' as const,
@@ -7835,7 +7835,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       }
       setPendingCandidates((previous) => {
         const known = new Set(previous.map((item) => item.url));
-        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 70);
+        return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 20);
       });
       const status = pageStatus + '؛ ' + valid.length.toLocaleString('fa-IR') + ' تصویر با ترتیب اصلی نتایج آمادهٔ بررسی است؛ عبارت دقیق: ' + buildDecorImageQueryPreview(provider) + (reasons ? '؛ هشدار: ' + reasons : '');
       setDecorImageStatus(status);
