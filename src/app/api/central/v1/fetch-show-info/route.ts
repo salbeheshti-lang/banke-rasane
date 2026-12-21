@@ -2869,8 +2869,12 @@ export async function POST(request: NextRequest) {
         [programmeIdentity, programmeStyle, '"set design" OR "studio tour" OR "production design" OR "stage design" OR "set decoration"', 'site:behance.net OR site:pinterest.com OR site:gettyimages.com OR site:flickr.com OR site:shutterstock.com OR site:alamy.com OR site:commons.wikimedia.org OR site:unsplash.com', decorSearchContext.network].filter(Boolean).join(' '),
       ];
       const decorTextProvider = requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily' ? requestBody.decorTextProvider : 'web';
+      const providerSearchFailure: string[] = [];
       const providerSearch = db ? await searchDecorResearchSources(db, decorQueries, decorTextProvider).catch(error => {
-        console.warn('[fetch-show-info] decor text search unavailable', error instanceof Error ? error.name : 'unknown');
+        const message = error instanceof Error ? error.message : String(error || '');
+        const diagnostic = message.match(/(?:SERPER|TAVILY)_[A-Z0-9_]+/)?.[0] || 'DECOR_PROVIDER_REQUEST_FAILED';
+        providerSearchFailure.push(diagnostic);
+        console.warn('[fetch-show-info] decor text search unavailable', diagnostic);
         return null;
       }) : null;
       const safeCandidateUrl = (value: unknown): string => {
@@ -3060,7 +3064,7 @@ export async function POST(request: NextRequest) {
         sources: translatedSources.slice(0, 12), reviewCandidates,
         diagnostics: {
           provider: providerNames.join('+') || 'none',
-          configured: providerSearch?.configuredProviders || [], errors: [...(providerSearch?.providerErrors || []), ...freeSearchDiagnostics],
+          configured: providerSearch?.configuredProviders || [], errors: [...(providerSearch?.providerErrors || []), ...providerSearchFailure, ...freeSearchDiagnostics],
           rawCandidates: allRaw.length,
           serperCandidates: allRaw.filter(item => item.provider === 'serper').length,
           tavilyCandidates: allRaw.filter(item => item.provider === 'tavily').length,
