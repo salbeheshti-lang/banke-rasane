@@ -3022,14 +3022,18 @@ export async function POST(request: NextRequest) {
         const restored = translationRestorers[key] ? translationRestorers[key](translated) : translated;
         const persianCount = (restored.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
         const latinCount = (restored.match(/[A-Za-z]/g) || []).length;
-        if (!restored || containsCjkText(restored) || persianCount < Math.max(3, Math.ceil(latinCount * 0.6))) { translationSkipped += 1; return; }
+        const isPersianTranslation = persianCount >= Math.max(3, Math.ceil(latinCount * 0.6));
+        if (!restored || containsCjkText(restored)) { translationSkipped += 1; return; }
+        // Keep relevant evidence even when Persian translation fails. The original
+        // publisher text remains available for review instead of being discarded.
+        if (!isPersianTranslation) translationSkipped += 1;
         const parts = restored.split(/\n+/).map(part => part.trim()).filter(Boolean);
-        const title = parts.length > 1 ? parts[0].slice(0, 300) : String(item.title || 'منبع دکور').slice(0, 300);
+        const title = (parts.length > 1 && isPersianTranslation ? parts[0] : String(item.title || parts[0] || 'منبع دکور')).slice(0, 300);
         const excerpt = (parts.length > 1 ? parts.slice(1).join('\n') : restored).slice(0, 4500);
         const provider = String(item.provider || '');
         translatedSources.push({
           title, url: item.url, excerpt, originalExcerpt: String(item.pageText || item.snippet || '').slice(0, 1800),
-          translationStatus: 'translated',
+          translationStatus: isPersianTranslation ? 'translated' : 'untranslated',
           sourceType: provider === 'serper' ? 'serper-decor-web' : provider === 'tavily' ? 'tavily-decor-text' : 'free-web-' + provider,
           seasonLabel: '',
         });
