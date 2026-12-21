@@ -7595,6 +7595,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [decorSearchTerms, setDecorSearchTerms] = useState<string[]>(imageKind === 'decor' ? defaultDecorTerms : []);
   const [decorSearchQuery, setDecorSearchQuery] = useState(() => imageKind === 'decor' ? [showName, ...defaultDecorTerms].filter(Boolean).join(' ') : '');
   const [searchingDecor, setSearchingDecor] = useState(false);
+  const [decorImageStatus, setDecorImageStatus] = useState('');
   const [decorTextSources, setDecorTextSources] = useState<Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>>([]);
   const [selectedDecorSourceUrls, setSelectedDecorSourceUrls] = useState<string[]>([]);
   const [importingUrl, setImportingUrl] = useState(false);
@@ -7644,11 +7645,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       return;
     }
     setSearchingDecor(true);
+    setDecorImageStatus('در حال دریافت دو صفحهٔ اول Bing Images با عبارت برنامه و کلیدواژه‌ها…');
     setPendingCandidates([]);
     setDecorTextSources([]);
     setSelectedDecorSourceUrls([]);
     try {
       if (!usesCentralApi()) {
+        setDecorImageStatus('جست‌وجوی دوصفحه‌ای Bing Images انجام نشد؛ اتصال سرور مرکزی فعال نیست.');
         showToast('برای جست‌وجوی دوصفحه‌ای Bing Images، اتصال سرور مرکزی را فعال کنید.');
         return;
       }
@@ -7669,7 +7672,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           },
         }),
       });
-      if (await confirmSessionExpiry(response)) return;
+      if (await confirmSessionExpiry(response)) { setDecorImageStatus('نشست کاربری منقضی شد؛ دوباره وارد شوید و جست‌وجو را تکرار کنید.'); return; }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.error) throw new Error(payload.error || 'جست‌وجوی تصاویر دکور ناموفق بود');
       const info = payload.info || {};
@@ -7704,19 +7707,28 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
           status: 'pending',
           label: 'نیازمند بررسی',
         }));
+      const diagnostics = info.decorSearchDiagnostics || {};
+      const bingDiagnostics = diagnostics.bingImages || {};
+      const pagesFetched = Number(bingDiagnostics.pagesFetched || 0);
+      const pageStatus = pagesFetched.toLocaleString('fa-IR') + ' از ۲ صفحهٔ Bing Images واکشی شد';
+      const reasons = [diagnostics.error || (Array.isArray(bingDiagnostics.errors) ? bingDiagnostics.errors.join(' · ') : '')].filter(Boolean).join(' · ');
       if (!valid.length) {
-        const diagnostics = info.decorSearchDiagnostics || {};
-        const reasons = [diagnostics.error].filter(Boolean).join(' · ');
-        showToast('از مسیر ' + (provider === 'web' ? 'وب' : provider === 'serper' ? 'Serper' : 'Tavily') + ' تصویر معتبری پیدا نشد.' + (reasons ? ' وضعیت: ' + reasons : ' عبارت جست‌وجو را دقیق‌تر کنید.'));
+        const status = pageStatus + '؛ هیچ تصویر قابل‌نمایشی دریافت نشد' + (reasons ? '؛ وضعیت: ' + reasons : '');
+        setDecorImageStatus(status);
+        showToast('از دو صفحهٔ اول Bing Images تصویر معتبری دریافت نشد.' + (reasons ? ' وضعیت: ' + reasons : ''));
         return;
       }
       setPendingCandidates((previous) => {
         const known = new Set(previous.map((item) => item.url));
         return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 70);
       });
-      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر از مسیر ' + (provider === 'web' ? 'وب' : provider === 'serper' ? 'Serper' : 'Tavily') + ' پیدا شد.');
+      const status = pageStatus + '؛ ' + valid.length.toLocaleString('fa-IR') + ' تصویر با ترتیب اصلی نتایج آمادهٔ بررسی است' + (reasons ? '؛ هشدار: ' + reasons : '');
+      setDecorImageStatus(status);
+      showToast(valid.length.toLocaleString('fa-IR') + ' تصویر از دو صفحهٔ اول Bing Images دریافت شد.');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
+      const message = error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.';
+      setDecorImageStatus('جست‌وجوی دو صفحهٔ Bing Images ناموفق بود: ' + message);
+      showToast(message);
     } finally {
       setSearchingDecor(false);
     }
@@ -8302,6 +8314,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               disabled={searchingDecor}
               style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: '10px', background: '#fff', color: '#0d2818', border: '1px solid rgba(13,124,74,0.25)', direction: 'ltr', textAlign: 'left', fontSize: '13px', fontFamily: 'inherit' }}
             />
+            {decorImageStatus ? <p role="status" aria-live="polite" className="text-[11px] leading-5" style={{ color: '#a7f3d0' }}>{decorImageStatus}</p> : null}
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => searchDecorImages('web')} disabled={searchingDecor || !showName.trim() || !decorSearchQuery.trim()} className="px-3 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{searchingDecor ? 'در حال جست‌وجو…' : 'Bing Images · دو صفحه اول'}</button>
             </div>
