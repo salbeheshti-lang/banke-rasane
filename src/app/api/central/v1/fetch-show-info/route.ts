@@ -3561,29 +3561,16 @@ export async function POST(request: NextRequest) {
             searchTerms: requestSearchTerms,
             manualSearchQuery: imageQuery,
           };
-          const [bingDecor, webResearch] = await Promise.all([
-            fetchDecorImage(decorTitle, imdbId, {
-              ...webContext, fastMode: true, maxCandidates: 50,
-              searchTerms: [], allowSocialSources: true,
-              exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
-            }).catch(() => null),
-            fetchDecorWebResearch(decorTitle, webContext, db).catch(() => null),
-          ]);
-          const exactTitleWebSources = (webResearch?.sources || [])
-            .filter((source: any) => hasExactProgrammeTitle(source, decorTitle))
-            .slice(0, 8);
-          const publisherImages = exactTitleWebSources.length
-            ? await fetchDecorImage(decorTitle, imdbId, {
-                ...webContext, fastMode: true, pageOnly: true, maxCandidates: 20,
-                searchTerms: requestSearchTerms, titleAliases,
-                webResearchSources: exactTitleWebSources, allowSocialSources: true,
-                skipLegacySearch: true,
-              }).catch(() => null)
-            : null;
-          const mergedWebImages = [
-            ...(bingDecor?.images || []),
-            ...(publisherImages?.images || []),
-          ];
+          // Keep the image lane independent: search Bing Images once with the
+          // exact combined phrase and do not launch a separate broad text crawl.
+          const bingDecor = await fetchDecorImage(decorTitle, imdbId, {
+            ...webContext, fastMode: true, maxCandidates: 50,
+            searchTerms: [], allowSocialSources: true,
+            exactBingImagesOnly: true, skipLegacySearch: true, searchDiagnosticsTarget: info,
+          }).catch(() => null);
+          const exactTitleWebSources: any[] = [];
+          const publisherImages = null;
+          const mergedWebImages = [...(bingDecor?.images || [])];
           const uniqueWebImages = [...new Map(mergedWebImages.map((item: any) => [item.url, item])).values()].slice(0, 70);
           decor = uniqueWebImages.length ? { ...uniqueWebImages[0], images: uniqueWebImages } : null;
           info.decorSearchDiagnostics = {
