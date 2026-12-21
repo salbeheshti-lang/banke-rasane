@@ -2838,7 +2838,6 @@ export async function POST(request: NextRequest) {
         decorTitle,
         ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : []),
       ].map((value) => cleanQuery(String(value || '')).slice(0, 120)).filter(Boolean))].slice(0, 5);
-      const imdbId = String(decorSearchContext.imdbId || requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
       const contextualTerms = [
         decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
         decorSearchContext.network, decorSearchContext.country, decorSearchContext.year,
@@ -2853,10 +2852,10 @@ export async function POST(request: NextRequest) {
       // The sixth lane searches project captions/metadata only; image files stay in
       // the separate image-discovery flow to avoid mixing text and visual candidates.
       const decorQueries = [
-        [programmeIdentity, programmeStyle, '"set design" OR "studio design" OR "set construction" OR "studio build"', 'site:newscaststudio.com OR site:jackmorton.com OR site:scottfleary.com OR site:scena.tv OR site:53degrees.com OR site:eyecatching.com OR site:setdesign.tv OR site:creative-set.com', decorSearchContext.network, decorSearchContext.country].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"set design" OR "studio design" OR "set construction" OR "studio build"', 'site:newscaststudio.com OR site:jackmorton.com OR site:scottfleary.com OR site:setdesign.tv OR "53 Degrees" OR "Eye Catching" OR Scena OR Giordano OR "Creative Set Construction"', decorSearchContext.network, decorSearchContext.country].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"studio reveal" OR "set redesign" OR "behind the scenes" OR "production design"', 'site:tvtechnology.com OR site:tvbeurope.com OR site:broadcastnow.co.uk OR site:tvnewscheck.com OR site:ibc.org OR site:svgeurope.org', decorSearchContext.year].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"official studio" OR "studio tour" OR "new studio" OR "set design"', 'site:bbc.co.uk OR site:itv.com OR site:channel4.com OR site:sky.com OR site:nbc.com OR site:abc.com OR site:cbs.com OR site:cnn.com OR site:aljazeera.com', decorSearchContext.country].filter(Boolean).join(' '),
-        [programmeIdentity, programmeStyle, '"television set design" OR "studio interior" OR "scenic design" OR "set build"', 'site:fenhagendesign.com OR site:ddgtv.com OR site:tvs.com.tr OR site:michaelgilldesigns.com OR site:andybroomell.com OR site:margotready.com OR site:marysader.com OR site:artdepartmental.com', decorSearchContext.year].filter(Boolean).join(' '),
+        [programmeIdentity, programmeStyle, '"television set design" OR "studio interior" OR "scenic design" OR "set build"', 'Fenhagen Design OR Devlin Design Group OR TVS WorkHouse OR Michael Gill Designs OR Andy Broomell OR Margot Ready OR Mary Sader OR Gillian Speers OR Art Departmental', decorSearchContext.year].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"studio layout" OR "lighting design" OR "set materials" OR "audience seating" OR "camera layout"', decorSearchContext.network, decorSearchContext.country, decorSearchContext.year].filter(Boolean).join(' '),
         [programmeIdentity, programmeStyle, '"set design" OR "studio tour" OR "production design" OR "stage design"', 'site:behance.net OR site:pinterest.com OR site:gettyimages.com OR site:flickr.com OR site:shutterstock.com OR site:alamy.com OR site:commons.wikimedia.org', decorSearchContext.network].filter(Boolean).join(' '),
       ];
@@ -2865,11 +2864,11 @@ export async function POST(request: NextRequest) {
         return null;
       }) : null;
 
-      // The four search lanes can return up to twelve distinct sources. Match known title aliases
-      // (and IMDb ID when present), rather than requiring only the form's display title.
+      // The six source lanes can return up to two dozen candidates. Match known title aliases
+      // and the programme's broadcaster/context; never require an IMDb identifier.
       const sourceItems = (providerSearch?.items || [])
         .filter((item: any) => /^https:\/\//i.test(String(item.url || '')) &&
-          isProgrammeSpecificDecorSource(item, titleAliases, imdbId))
+          isProgrammeSpecificDecorSource(item, titleAliases))
         .slice(0, 12);
       const translationFields: Record<string, string> = {};
       const translationRestorers: Record<string, (value: string) => string> = {};
