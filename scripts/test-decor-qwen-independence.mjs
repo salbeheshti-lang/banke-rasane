@@ -10,7 +10,7 @@ const migrations = readFileSync('migrations/0023_decor_qwen_rate_limits.sql', 'u
 assert.ok(route.includes("const MODEL = '@cf/qwen/qwen3.8-27b'"), 'independent endpoint must call Qwen');
 assert.ok(route.includes('decor_qwen_rate_limits'), 'Qwen must use its own rate-limit table');
 assert.ok(route.includes("'decor-qwen-independent'"), 'Qwen usage must have its own usage purpose');
-assert.ok(!/fetch\\s*\\(/.test(route), 'independent Qwen endpoint must not perform web requests');
+assert.ok(!/fetch\s*\(/.test(route), 'independent Qwen endpoint must not perform web requests');
 assert.ok(!/getAiProviderKey|requestExternalAiJson|firecrawl_search|TAVILY_API_KEY|SERPER_API_KEY/.test(route), 'independent Qwen endpoint must not use search-provider integrations');
 assert.ok(route.includes('contextEvidence: true'), 'Qwen proposals must be marked as form-context evidence');
 assert.ok(route.includes('evidenceIsGrounded'), 'Qwen proposals must pass evidence validation');
