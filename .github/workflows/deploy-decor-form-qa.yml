@@ -1,0 +1,82 @@
+name: Deploy decor form feature to Cloudflare QA
+
+on:
+  push:
+    branches:
+      - feat/decor-auto-fill-form-structure-2026-12-22
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bankresaneh-decor-form-qa
+  cancel-in-progress: false
+
+jobs:
+  build-test-deploy-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
+    steps:
+      - name: Verify isolated QA target only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/feat/decor-auto-fill-form-structure-2026-12-22"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));if(c.name!=='bankresaneh-visual-preview-qa'||c.d1_databases?.[0]?.database_name!=='bankresaneh-central-qa'||c.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733')throw Error('Refusing deploy: this workflow is not configured for the approved QA Worker and D1');console.log('QA Worker and QA D1 target verified.');"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --no-save
+
+      - name: Test D1 serialization and independent Qwen separation
+        run: bun run test:central-shows && bun run test:decor-qwen-independence
+
+      - name: Type check
+        run: bun run typecheck
+
+      - name: Build Cloudflare Worker
+        run: bun run cloudflare:build
+        env:
+          DATABASE_URL: file:./db/custom.db
+
+      - name: Apply additive migrations to QA D1 only
+        run: bunx wrangler d1 migrations apply bankresaneh-central-qa --config wrangler.jsonc --remote
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Deploy QA Worker only
+        run: bunx wrangler deploy --config wrangler.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Verify deployed QA Worker, D1 health and independent endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 5 --retry-all-errors "$WORKER_URL/" -o /tmp/decor-qa-root.html
+          test -s /tmp/decor-qa-root.html
+          curl --fail --silent --show-error --retry 5 --retry-all-errors "$WORKER_URL/api/central/v1/health" -o /tmp/decor-qa-health.json
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/decor-qa-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1')throw Error('QA D1 health failed: '+JSON.stringify(h));console.log('QA D1 health verified.');"
+          code="$(curl --silent --show-error -o /tmp/decor-qwen-unauthorized.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' "$WORKER_URL/api/central/v1/decor-ai-analysis")"
+          test "$code" = "401"
+          echo "Independent Qwen endpoint is deployed and authentication is enforced."
+
+      - name: Record QA deployment summary
+        if: always()
+        run: |
+          {
+            echo "## Decor form QA deployment"
+            echo "- Worker: bankresaneh-visual-preview-qa"
+            echo "- D1: bankresaneh-central-qa"
+            echo "- Branch: $GITHUB_REF_NAME"
+            echo "- Main/production Worker and D1 were not targeted."
+            echo "- Independent Qwen endpoint and D1 migrations are included."
+          } >> "$GITHUB_STEP_SUMMARY"
