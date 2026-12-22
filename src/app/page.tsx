@@ -7215,6 +7215,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             </div> : null}
             {decorTextSuggestions.map((item, index) => <div key={item.url} className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.2)' }}>
               <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{item.title || ('منبع دکور ' + (index + 1).toLocaleString('fa-IR'))}</div>
+              {item.engineLabel ? <div className="text-[11px]" style={{ color: '#7dd3fc' }}>موتور جستجو: {item.engineLabel}</div> : item.sourceType === 'firecrawl-decor-web' ? <div className="text-[11px]" style={{ color: '#7dd3fc' }}>منبع جستجو و استخراج: Firecrawl</div> : item.sourceType === 'tavily-decor-text' ? <div className="text-[11px]" style={{ color: '#7dd3fc' }}>منبع جستجو: Tavily</div> : item.sourceType === 'serper-decor-web' ? <div className="text-[11px]" style={{ color: '#7dd3fc' }}>منبع جستجو: Serper</div> : null}
               {item.sourceType === 'free-web-bing' ? <div className="text-[11px]" style={{ color: '#a7f3d0' }}>متن اصلی صفحه بدون خلاصه‌سازی و بدون جایگزینی با ترجمه نمایش داده شده است.</div> : item.translationStatus === 'original_language' || item.translationStatus === 'unavailable' || item.translationStatus === 'translation_failed' || item.translationStatus === 'untranslated' ? <div className="text-[11px]" style={{ color: '#fcd34d' }}>ترجمهٔ فارسی در دسترس نبود؛ متن اصلی منبع نمایش داده شده و قابل افزودن است.</div> : null}
               <p className="text-xs leading-7 whitespace-pre-wrap" style={{ color: 'rgba(240,253,244,0.82)' }}>{item.excerpt}</p>
               {Array.isArray((item as any).decorImages) && (item as any).decorImages.length > 0 ? (
@@ -7798,9 +7799,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       const googleDiagnostics = diagnostics.googleImages || {};
       const providerLabel = provider === 'web' ? ('Google/Bing Images ' + decorImageWebEngine) : provider === 'tavily' ? 'Tavily Images' : provider === 'serper' ? 'Serper Images' : 'Firecrawl Images';
       const pageStatus = provider === 'web'
-        ? ('Google/Bing Images: ' + Number(diagnostics.engines?.length || 0).toLocaleString('fa-IR') + ' موتور انتخاب‌شده؛ ' + valid.length.toLocaleString('fa-IR') + ' تصویر نهایی از سقف ۲۰ تصویر')
+        ? ('Google/Bing Images: ' + Number((diagnostics.googleImages?.pagesFetched || 0) + (diagnostics.bingImages?.pagesFetched || 0)).toLocaleString('fa-IR') + ' صفحه از ' + Number((diagnostics.googleImages?.pagesRequested || 0) + (diagnostics.bingImages?.pagesRequested || 0)).toLocaleString('fa-IR') + ' دریافت شد؛ ' + valid.length.toLocaleString('fa-IR') + ' تصویر نهایی از سقف ۲۰ تصویر')
         : (providerLabel + ': ' + Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' صفحه از ۲ صفحه؛ ' + valid.length.toLocaleString('fa-IR') + ' تصویر نهایی از سقف ۲۰ تصویر');
-      const reasons = [diagnostics.error, ...(provider === 'web' && Array.isArray(googleDiagnostics.errors) ? googleDiagnostics.errors : [])].filter(Boolean).join(' · ');
+      const reasons = [diagnostics.error, ...(provider === 'web' && Array.isArray(diagnostics.errors) ? diagnostics.errors : [])].filter(Boolean).join(' · ');
       if (!valid.length) {
         const status = pageStatus + '؛ هیچ تصویر قابل‌نمایشی دریافت نشد' + (reasons ? '؛ وضعیت: ' + reasons : '');
         setDecorImageStatus(status);
