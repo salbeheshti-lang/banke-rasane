@@ -118,10 +118,6 @@ export async function POST(request: Request) {
   let env: Record<string, any> = {};
   try { env = getCloudflareContext().env as Record<string, any>; } catch {}
   const ai = env.AI;
-  if (!ai || typeof ai.run !== 'function') {
-    return NextResponse.json({ error: 'اتصال Cloudflare Workers AI در Worker فعال نیست.', code: 'AI_WORKERS_BINDING_MISSING' }, { status: 503 });
-  }
-
   const system = [
     'تو ویراستار ارشد فارسی برای معرفی و خلاصهٔ محتوایی برنامه‌های تلویزیونی هستی.',
     'وظیفه فقط ویرایش و بهینه‌سازی نگارش متن‌های موجود است؛ پژوهش وب، جست‌وجو، حدس، تکمیل اطلاعات از حافظه یا افزودن واقعیت جدید ممنوع است.',
@@ -218,8 +214,8 @@ export async function POST(request: Request) {
           (!rawDescription && descriptionFa) || (!rawSummary && summary)) {
         throw new Error('AI_OUTPUT_FIELD_MISMATCH');
       }
-      const combinedOriginal = rawDescription + '\\n' + rawSummary;
-      const combinedOptimized = descriptionFa + '\\n' + summary;
+      const combinedOriginal = rawDescription + '\n' + rawSummary;
+      const combinedOptimized = descriptionFa + '\n' + summary;
       if (!preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
         throw new Error('AI_FACT_PRESERVATION_FAILED');
       }
