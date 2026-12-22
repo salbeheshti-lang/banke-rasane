@@ -1486,7 +1486,7 @@ function HomeInner() {
       <main key={currentView} className={`app-content animate-view-enter ${isMobile ? 'p-4 pt-24 pb-28' : 'p-8 pt-28'}`}>
         {archiveLoading && talkShows.length === 0 && <div role="status" className="max-w-3xl mx-auto mb-5 rounded-xl p-4 text-center" style={{ color: '#f0fdf4', background: 'rgba(0,65,48,.78)', border: '1px solid rgba(167,243,208,.35)' }}>در حال اتصال به سرور و دریافت آرشیو برنامه‌ها…</div>}
         {!!archiveError && <div role="alert" className="max-w-3xl mx-auto mb-5 rounded-xl p-4" style={{ color: '#fff', background: 'rgba(127,29,29,.78)', border: '1px solid rgba(252,165,165,.55)' }}><p className="font-bold mb-2">بارگذاری آرشیو با مشکل روبه‌رو شد</p><p className="text-sm mb-3" dir="auto">{archiveError}</p><button type="button" disabled={archiveLoading} onClick={() => setArchiveReloadKey(value => value + 1)} className="rounded-lg px-5 py-2 font-bold" style={{ color: '#052e24', background: '#a7f3d0', minHeight: 48 }}>{archiveLoading ? 'در حال تلاش…' : 'تلاش مجدد برای دریافت برنامه‌ها'}</button></div>}
-        {currentView === 'dashboard' && <Dashboard onGenreClick={(g) => navigate('genre', g)} talkShows={talkShows} uploadedCount={uploadedShows.length} onAdd={() => { setPresetCategory(undefined); setPresetGenre(null); setEditingShow(null); navigate('add'); }} canEdit={canEdit} isAdmin={isAdmin} genres={genres} onAddGenre={handleAddGenre} onEditGenre={handleEditGenre} onDeleteGenre={handleDeleteGenre} onShowClick={setSelectedShow} />}
+        {currentView === 'dashboard' && <Dashboard onGenreClick={(g) => navigate('genre', g)} talkShows={talkShows} uploadedCount={uploadedShows.length} onAdd={() => { setPresetCategory(undefined); setPresetGenre(null); setEditingShow(null); navigate('add'); }} canEdit={canEdit} isAdmin={isAdmin} genres={genres} onAddGenre={handleAddGenre} onEditGenre={handleEditGenre} onDeleteGenre={handleDeleteGenre} onShowClick={setSelectedShow} onEditShow={(show) => { setEditingShow(show); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} />}
         {currentView === 'programs' && <ProgramsView talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
         {currentView === 'favorites' && (
           <section className="max-w-7xl mx-auto w-full">
@@ -2697,6 +2697,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
   const [showPicker, setShowPicker] = useState(false);
   const [search, setSearch] = useState('');
   const [currentIdx, setCurrentIdx] = useState(0);
+  const [carouselHovered, setCarouselHovered] = useState(false);
   const trackRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -2716,6 +2717,19 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
   const featuredShows = useMemo(() => {
     return featuredNums.map(n => talkShows.find(s => s.num === n)).filter((s): s is TalkShow => s !== undefined);
   }, [featuredNums, talkShows]);
+
+  // Keep the existing Cover Flow and manual controls, while gently advancing
+  // one card at a time. Respect reduced-motion and pause while users interact.
+  useEffect(() => {
+    if (featuredShows.length < 2 || carouselHovered || showPicker) return;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) return;
+    const timer = window.setInterval(() => {
+      const nextIndex = (currentIdx + 1) % featuredShows.length;
+      scrollToCard(nextIndex);
+    }, 7000);
+    return () => window.clearInterval(timer);
+  }, [featuredShows.length, currentIdx, carouselHovered, showPicker]);
 
   useEffect(() => {
     if (featuredNums.length === 0 && talkShows.length > 0) {
@@ -2773,7 +2787,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
   }, [search, talkShows]);
 
   return (
-    <div className="featured-carousel">
+    <div className="featured-carousel" onMouseEnter={() => setCarouselHovered(true)} onMouseLeave={() => setCarouselHovered(false)}>
       <div className="featured-carousel-header">
         <span className="featured-carousel-title">برنامه‌های منتخب</span>
         <div className="featured-carousel-nav">
@@ -3087,7 +3101,7 @@ function ContactRow({ icon, label, value, editing, onChange, placeholder, dir }:
 // ============================================
 // DASHBOARD
 // ============================================
-function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isAdmin, genres = GENRES, onAddGenre, onEditGenre, onDeleteGenre, onShowClick }: {
+function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isAdmin, genres = GENRES, onAddGenre, onEditGenre, onDeleteGenre, onShowClick, onEditShow }: {
   onGenreClick: (g: Genre) => void;
   talkShows: TalkShow[];
   uploadedCount: number;
@@ -3099,6 +3113,7 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
   onEditGenre?: (g: Genre) => void;
   onDeleteGenre?: (id: string) => void;
   onShowClick?: (s: TalkShow) => void;
+  onEditShow?: (s: TalkShow) => void;
 }) {
   const { t, lang } = useLang();
   const [showAddGenre, setShowAddGenre] = useState(false);
@@ -3118,6 +3133,31 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
   const totalGenres = genres.length;
   const withImages = talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length;
   const uploadedPct = totalShows > 0 ? Math.round((uploadedCount / totalShows) * 100) : 0;
+
+  // Three actionable completeness alerts for managers/admins. Decor fields are
+  // required only for programme types that can genuinely have a studio set.
+  const qualityAlerts = useMemo(() => talkShows.flatMap(show => {
+    const alerts: Array<{ kind: 'text' | 'structure' | 'capacity'; show: TalkShow; missing: string }> = [];
+    const missingStructure = [
+      !String(show.category || '').trim() ? 'دسته‌بندی' : '',
+      !String(show.format || '').trim() ? 'ساختار اصلی' : '',
+    ].filter(Boolean);
+    if (missingStructure.length) alerts.push({ kind: 'structure', show, missing: missingStructure.join(' و ') });
+    const missingText = [
+      !String(show.descriptionFa || '').trim() ? 'توضیحات برنامه' : '',
+      !String(show.summary || '').trim() ? 'خلاصه محتوایی' : '',
+      ...(canAnalyzeDecor(show) ? [
+        !String(show.decorSummary || '').trim() ? 'خلاصه دکور' : '',
+        !String(show.decorDescription || '').trim() ? 'توضیحات دکور' : '',
+      ] : []),
+    ].filter(Boolean);
+    if (missingText.length) alerts.push({ kind: 'text', show, missing: missingText.join('، ') });
+    if (!String(show.operationalCapacity || '').trim()) alerts.push({ kind: 'capacity', show, missing: 'ظرفیت بهره‌برداری ثبت نشده است' });
+    return alerts;
+  }), [talkShows]);
+  const textAlerts = qualityAlerts.filter(item => item.kind === 'text');
+  const structureAlerts = qualityAlerts.filter(item => item.kind === 'structure');
+  const capacityAlerts = qualityAlerts.filter(item => item.kind === 'capacity');
 
   // Donut chart geometry — 200×200 SVG, 16 segments max for readability
   const DONUT_SIZE = 200;
@@ -3428,6 +3468,48 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
         onShowClick={(s) => onShowClick?.(s)}
         isAdmin={isAdmin}
       />
+
+      {isAdmin && qualityAlerts.length > 0 && (
+        <section className="mb-7 rounded-2xl p-4 sm:p-5" aria-label="برنامه‌های نیازمند تکمیل"
+          style={{ background: 'rgba(4,35,30,0.72)', border: '1px solid rgba(153,246,228,0.22)', boxShadow: '0 12px 32px rgba(0,0,0,0.14)' }}>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 className="text-lg font-extrabold" style={{ color: '#f0fdf4' }}>برنامه‌های نیازمند تکمیل</h2>
+              <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.68)' }}>برای باز کردن ویرایش، روی هر برنامه بزنید.</p>
+            </div>
+            <span className="text-xs rounded-full px-3 py-1" style={{ color: '#a7f3d0', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(110,231,183,0.22)' }}>
+              {qualityAlerts.length.toLocaleString('fa-IR')} مورد نیازمند رسیدگی
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {([
+              { kind: 'text' as const, title: 'کمبود متن', count: textAlerts.length, color: '#eab308', background: 'rgba(234,179,8,0.09)', border: 'rgba(234,179,8,0.28)', items: textAlerts },
+              { kind: 'structure' as const, title: 'ساختار و دسته‌بندی', count: structureAlerts.length, color: '#f87171', background: 'rgba(239,68,68,0.09)', border: 'rgba(248,113,113,0.3)', items: structureAlerts },
+              { kind: 'capacity' as const, title: 'ظرفیت بهره‌برداری', count: capacityAlerts.length, color: '#7dd3fc', background: 'rgba(56,189,248,0.08)', border: 'rgba(125,211,252,0.26)', items: capacityAlerts },
+            ]).map(group => (
+              <div key={group.kind} className="rounded-xl p-3 min-w-0" style={{ background: group.background, border: '1px solid ' + group.border }}>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-sm font-bold" style={{ color: group.color }}>{group.title}</span>
+                  <span className="text-sm font-extrabold tabular-nums" style={{ color: group.color }}>{group.count.toLocaleString('fa-IR')}</span>
+                </div>
+                {group.items.length ? (
+                  <div className="space-y-1.5">
+                    {group.items.slice(0, 5).map((item, index) => (
+                      <button key={item.show.num + '-' + group.kind} type="button" onClick={() => onEditShow?.(item.show)}
+                        className="w-full text-right rounded-lg px-2.5 py-2 transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2"
+                        style={{ color: '#f0fdf4', background: 'rgba(255,255,255,0.035)' }}>
+                        <span className="block text-xs font-bold truncate">{item.show.name}</span>
+                        <span className="block text-[10px] mt-1 truncate" style={{ color: 'rgba(244,255,255,0.66)' }}>{item.missing}</span>
+                      </button>
+                    ))}
+                    {group.items.length > 5 && <p className="text-[10px] pt-1" style={{ color: 'rgba(244,255,255,0.6)' }}>و { (group.items.length - 5).toLocaleString('fa-IR') } برنامهٔ دیگر</p>}
+                  </div>
+                ) : <p className="text-xs py-2" style={{ color: 'rgba(244,255,255,0.55)' }}>موردی وجود ندارد.</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <h2 className="text-xl font-bold" style={{ color: '#f0fdf4' }}>همهٔ ژانرها</h2>
