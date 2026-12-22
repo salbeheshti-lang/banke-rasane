@@ -1242,6 +1242,14 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
  */
 function applyProgramStructure(info: Record<string, any>): void {
   const evidence = info?.research?.facts || {};
+  // Use inspected, exact-title references as supporting evidence when catalogue
+  // metadata omits the programme format. Exclude raw search leads and decor-only sources.
+  const structureSourceTypes = new Set(['imdb_title_metadata', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_metadata']);
+  const researchEvidence = (Array.isArray(info?.research?.sources) ? info.research.sources : [])
+    .filter((source: any) => structureSourceTypes.has(String(source?.type || '')))
+    .map((source: any) => [source?.title, source?.text].filter(Boolean).join(' '))
+    .join(' ')
+    .slice(0, 18000);
   const structure = inferProgramStructure({
     imdbContentType: info.imdbContentType,
     imdbGenres: info.imdbGenres || info.genres,
@@ -1251,6 +1259,7 @@ function applyProgramStructure(info: Record<string, any>): void {
     wikipediaType: evidence.wikipediaType,
     wikipediaFormat: evidence.wikipediaFormat,
     wikidataDescription: evidence.wikidataDescription,
+    researchEvidence,
   });
   // This is the broad programme form, never the archive's user-defined category.
   if (structure) {
