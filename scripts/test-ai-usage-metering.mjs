@@ -6,6 +6,7 @@ const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/r
 const quotaRoute = readFileSync(new URL('../src/app/api/central/v1/ai-usage/route.ts', import.meta.url), 'utf8');
 const providerTestRoute = readFileSync(new URL('../src/app/api/central/v1/settings/ai/test/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+const researchProviders = readFileSync(new URL('../src/lib/research-provider-orchestrator.ts', import.meta.url), 'utf8');
 const migration = readFileSync(new URL('../migrations/0016_ai_usage_events.sql', import.meta.url), 'utf8');
 
 const writes = [];
@@ -84,6 +85,9 @@ assert.match(quotaRoute, /id: 'gemini'/);
 assert.match(quotaRoute, /id: 'openai'/);
 assert.match(quotaRoute, /id: 'serper'/);
 assert.match(quotaRoute, /id: 'firecrawl'/);
+assert.match(researchProviders, /readKey\(env, \['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY'\]\)/, 'general Tavily text research must meter the dedicated search key before the image key');
+assert.match(researchProviders, /readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor text usage must remain on its own Tavily key');
+assert.match(researchProviders, /readKey\(env, \['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'\]\)/, 'Tavily image usage must remain on its image key');
 assert.match(quotaRoute, /unmeteredCalls === 0/, 'full-analysis estimates must be hidden when some inference usage is unmetered');
 assert.match(quotaRoute, /analysisAssumption/);
 assert.match(page, /شروع ثبت/);
