@@ -7,6 +7,8 @@ assert.match(page, /value=\{form\.spaceType \|\| ''\}/, 'execution-space control
 assert.match(page, /value=\{form\.colorMood \|\| ''\}/, 'visual-mood control is present');
 assert.match(page, /value=\{form\.decorDescription \|\| ''\}/, 'detailed decor description control is present');
 assert.match(page, /handleSpecialistDecorResearch\(\{ showName: String\(updated\.name \|\| lookupName\)/, 'automatic import starts specialist research using the resolved title');
+assert.match(page, /isDecorResearchExcluded\(updated\)/, 'automatic research excludes films, series and documentaries');
+assert.match(page, /isDecorResearchExcluded\(form\)/, 'manual specialist research also excludes films, series and documentaries');
 assert.match(specialist, /\['spaceType'/, 'specialist source parser extracts execution-space evidence');
 assert.match(specialist, /\['colorMood'/, 'specialist source parser extracts visual-mood evidence');
 assert.match(translation, /MAX_FIELD_CHARS = 50000/, 'server accepts long fields for chunked Google translation');

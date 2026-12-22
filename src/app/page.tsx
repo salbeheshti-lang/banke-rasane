@@ -164,6 +164,12 @@ function normalizeComparableText(value: unknown): string {
   return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
+function isDecorResearchExcluded(show: Partial<TalkShow>): boolean {
+  if (show.isFilm) return true;
+  const descriptor = [show.format, show.category].filter(Boolean).join(' ');
+  return /(?:^|[\\s|,،])(?:film|movie|feature film|series|tv series|television series|documentary|فیلم|سریال|مستند)(?:$|[\\s|,،])/i.test(descriptor);
+}
+
 function canAnalyzeDecor(show: Partial<TalkShow>): boolean {
   if (show.isFilm) return false;
   const categories = String(show.category || '').split('|').map(value => value.trim()).filter(Boolean);
@@ -5480,6 +5486,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const handleSpecialistDecorResearch = async (options?: { showName?: string; imdbUrl?: string; silent?: boolean }) => {
     const showName = String(options?.showName || form.name || '').trim();
     if (!showName) { showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
+    if (isDecorResearchExcluded(form)) { showToast('پژوهش خودکار دکور برای فیلم، سریال و مستند اجرا نمی‌شود.'); return; }
     setSpecialistDecorLoading(true);
     setSpecialistDecorResult(null);
     try {
@@ -5752,7 +5759,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setForm(updated);
       // Automatically search the curated specialist décor archive after metadata import.
       // Pass the resolved full programme name; existing field values win on response.
-      if (canAnalyzeDecor(updated)) {
+      if (!isDecorResearchExcluded(updated)) {
         void handleSpecialistDecorResearch({ showName: String(updated.name || lookupName), imdbUrl: String(updated.imdb || ''), silent: true });
       }
       // Qwen analysis remains explicitly user-triggered and separate from web research.
