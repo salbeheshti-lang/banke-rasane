@@ -110,6 +110,7 @@ const hydrated = centralRowToShow({
   decor_description: 'شرح تفصیلی مستند طراحی صحنه',
   decor_sources: JSON.stringify([{ title: 'آرشیو طراح صحنه', url: 'https://example.com/set-design', sourceType: 'specialist-archive', seasonLabel: 'فصل اول' }]),
   cover_image: 'https://example.invalid/decor-cover.jpg',
+  cover_image: 'https://example.invalid/decor-cover.jpg',
 });
 assert.equal(hydrated.spaceType, 'استودیویی');
 assert.equal(hydrated.colorMood, 'گرم');
