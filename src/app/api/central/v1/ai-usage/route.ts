@@ -197,7 +197,7 @@ export async function GET(request: Request) {
       quotaSource: 'سهمیهٔ حساب از این API Key قابل خواندن نیست؛ فقط مصرف ثبت‌شدهٔ بانک‌رسانه', quotaKnown: false },
     { id: 'tavily', name: 'Tavily', configured: !!(research?.general?.configured || research?.decor?.configured || research?.decorImages?.configured),
       todayRequests: Number(research?.localDaily?.general?.used || 0) + Number(research?.localDaily?.decor?.used || 0) + Number(research?.localDaily?.decorImages?.used || 0),
-      accountUsage: { general: research?.general, decor: research?.decor, decorImages: research?.decorImages },
+      accountUsage: { general: research?.general, decor: research?.decor, decorImages: research?.decorImages }, keySources: research?.keySources || null,
       quotaSource: 'مصرف و ماندهٔ چرخهٔ حساب از API رسمی Tavily؛ شمار درخواست‌های روزانهٔ برنامه جداگانه', quotaKnown: !!(research?.general?.ok || research?.decor?.ok || research?.decorImages?.ok) },
     { id: 'serper', name: 'Serper', configured: !!research?.serper?.configured,
       todayRequests: Number(research?.serper?.today?.total || 0), lifetimeRequests: Number(research?.serper?.lifetime?.total || 0),
