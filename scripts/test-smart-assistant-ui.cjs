@@ -9,7 +9,7 @@ const researchProvider = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib'
 
 assert.ok(!/smartAssistant|handleSmartAssistant|دستیار پژوهشی و پیشنهاد اصلاح|\/api\/central\/v1\/smart-assistant/.test(page),
   'the unused programme-wide research assistant is fully removed from the editor UI and client logic');
-assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'),
+assert.ok(page.includes('onClick={() => handleProgramAnalysis()}') && page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'),
   'the separately approved decor analysis assistant remains available');
 assert.ok(page.includes('autoTranslateDecorField') && page.includes('optimizingDescription') && page.includes('handleDecorTextSearch'),
   'the existing translation, description optimization and decor text search controls remain in place');
@@ -37,15 +37,22 @@ assert.ok(decorTextBlock.includes('const freeWebQuery =') && decorTextBlock.incl
 assert.ok(fetchShowInfo.includes('const decorQueries = [freeWebQuery]') &&
   fetchShowInfo.includes('selectedTextKeywords') &&
   fetchShowInfo.includes('const baseDecorQuery = [quoteSearchPhrase(decorTitle)') &&
+  fetchShowInfo.includes('const apiDecorQuery = [baseDecorQuery, ...programmeTypeTerms]') &&
+  fetchShowInfo.includes("decorTextProvider === 'web'") &&
+  fetchShowInfo.includes('freeWebQuery = decorTextProvider') &&
   fetchShowInfo.includes('decorSearchContext.genres') &&
-  fetchShowInfo.includes('const freeWebQuery = [...new Set([baseDecorQuery, ...selectedTextKeywords, manualTextQuery]') &&
   fetchShowInfo.includes('manualTextQuery') &&
   !fetchShowInfo.includes('paidDecorQueries'),
-  'web, Serper and Tavily use one exact full programme title plus the selected provider keywords and custom phrase');
+  'free web keeps the exact full-title + TV show + decor phrase while the independent API lane retains selected filters');
 assert.ok(fetchShowInfo.includes('mode === \'decorTextOnly\'') && fetchShowInfo.includes('translateDecorFields') &&
   fetchShowInfo.includes('info.decorTextSuggestions = info.decorResearch.sources'),
   'the established Persian translation pipeline and decor-text-only response contract remain active');
 assert.ok(researchProvider.includes('TAVILY_DECOR_API_KEY') && researchProvider.includes("selectedProvider: 'web' | 'serper' | 'tavily' = 'web'") && researchProvider.includes("if (selectedProvider === 'web')") && researchProvider.includes('decor-text-exact-two-pages-v8-') && researchProvider.includes('callSerper(serperKey, query, page)') && researchProvider.includes('maxResults: 20') && researchProvider.includes("recordProviderCall(db, 'serper_decor'"),
   'exact-query decor text research defaults to free web, calls only the selected provider and meters Serper separately');
 
-process.stdout.write('PASS: unused research assistant removed; decor analysis, translation, optimization, image discovery and enhanced field-routed Serper and Tavily research preserved.\\n');
+assert.ok(page.includes('decorTextProvider: decorTextActiveProvider') &&
+  page.includes('await handleProgramAnalysis(true, updated)') &&
+  page.includes('if (canReviewDecorSources && canAnalyzeDecor(updated)') &&
+  page.includes('const reliableProposals') && page.includes('next.decorSources'),
+  'authorized metadata import uses the selected independent provider and automatically fills only blank decor fields with source provenance');
+process.stdout.write('PASS: decor analysis, auto-fill, translation, optimization, image discovery and independent Serper/Tavily research preserved.\\n');
