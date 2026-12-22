@@ -754,7 +754,7 @@ function getShowThumbnail(show: TalkShow, preferDecor = false): { gradient: stri
   }
 
   // Other genres retain programme-artwork-first behavior.
-  const latestProgramImage = [...programmeImages].reverse().find(isRenderableImage);
+  const latestProgramImage = programmeImages.find(isRenderableImage);
   if (latestProgramImage) {
     const revision = Number(show.imageUpdatedAt || 0);
     const image = revision && !/^data:image\//i.test(latestProgramImage)
