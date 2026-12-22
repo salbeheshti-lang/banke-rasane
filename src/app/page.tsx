@@ -12296,6 +12296,7 @@ function SettingsModal({
 // --- Tab: Shared daily Workers AI quota (manager + admin) ---
 function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void }) {
   const [quota, setQuota] = useState<any>(null);
+  const [deepSeekBalance, setDeepSeekBalance] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const refresh = useCallback(async (notify = false) => {
@@ -12306,7 +12307,9 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
       setQuota(data);
-      if (notify) showToast('آمار سهمیه مشترک هوش مصنوعی به‌روزرسانی شد.');
+      const balanceResponse = await fetch('/api/central/v1/settings/ai/balance', { headers: authHeaders(), cache: 'no-store' }).catch(() => null);
+      if (balanceResponse) setDeepSeekBalance(await balanceResponse.json().catch(() => ({ error: 'دریافت موجودی DeepSeek ناموفق بود' })));
+      if (notify) showToast('آمار مصرف سرویس‌ها و موجودی DeepSeek به‌روزرسانی شد.');
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'دریافت سهمیه هوش مصنوعی ناموفق بود';
       setError(message);
@@ -12323,6 +12326,8 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
         if (active) setQuota(data);
+        const balanceResponse = await fetch('/api/central/v1/settings/ai/balance', { headers: authHeaders(), cache: 'no-store' }).catch(() => null);
+        if (active && balanceResponse) setDeepSeekBalance(await balanceResponse.json().catch(() => ({ error: 'دریافت موجودی DeepSeek ناموفق بود' })));
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : 'دریافت سهمیه هوش مصنوعی ناموفق بود');
       } finally {
@@ -12438,6 +12443,8 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
                 ))}
               </div> : null}
               {item.keySources ? <div className="mt-2 text-[10px] leading-5" style={{ color: 'rgba(240,253,244,0.58)' }}>منبع کلیدها — متن عمومی: {item.keySources.general} · متن دکور: {item.keySources.decor} · تصویر دکور: {item.keySources.decorImages}</div> : null}
+              {item.id === 'deepseek' && Array.isArray(deepSeekBalance?.balances) && deepSeekBalance.balances.length ? <div className="mt-2 space-y-1 text-[11px]" style={{ color: '#6ee7b7' }}>{deepSeekBalance.balances.map((balance: any) => <div key={balance.currency}>موجودی فعلی حساب: {balance.totalBalance} {balance.currency} · هدیه {balance.grantedBalance} · شارژشده {balance.toppedUpBalance}</div>)}</div> : null}
+              {item.id === 'deepseek' && deepSeekBalance?.error ? <div className="text-[11px] mt-2" style={{ color: '#fcd34d' }}>{deepSeekBalance.error}</div> : null}
               <div className="text-[10px] mt-2 leading-5" style={{ color: 'rgba(240,253,244,0.55)' }}>{item.quotaSource}</div>
             </div>
           ))}
