@@ -10,6 +10,7 @@ const result = serializeCentralShow({
   programAnalysis: 'تحلیل ساختاری',
   programImages: ['https://example.invalid/program.jpg'],
   images: ['https://example.invalid/cover.jpg'],
+  coverImageReference: 'https://example.invalid/decor-cover.jpg',
   isFilm: true,
   decorIncluded: false,
   format: 'تاک‌شو',
@@ -32,6 +33,7 @@ assert.equal(result.object.operational_capacity, 'دو دوربین');
 assert.equal(result.object.program_analysis, 'تحلیل ساختاری');
 assert.equal(result.object.program_images, JSON.stringify(['https://example.invalid/program.jpg']));
 assert.equal(result.object.images, JSON.stringify(['https://example.invalid/cover.jpg']));
+assert.equal(result.object.cover_image, 'https://example.invalid/decor-cover.jpg');
 assert.equal(result.object.is_film, 1);
 assert.equal(result.object.format, 'تاک‌شو');
 assert.equal(result.object.topic_tags, JSON.stringify(['تاریخی', 'سیاسی']));
@@ -68,6 +70,7 @@ assert.ok(changed.includes('decorDescription'));
 assert.ok(changed.includes('decorSources'));
 assert.ok(changed.includes('spaceType'));
 assert.ok(changed.includes('colorMood'));
+assert.ok(changed.includes('coverImageReference'));
 assert.equal(serializeCentralShow({ num: 0, name: 'نامعتبر' }), null);
 assert.equal(serializeCentralShow({ num: 2, name: ' ' }), null);
 assert.equal(centralShowRevisionColumn('operationalCapacity'), 'operational_capacity');
@@ -88,6 +91,7 @@ assert.equal(centralShowRevisionColumn('decorDescription'), 'decor_description')
 assert.equal(centralShowRevisionColumn('decorSources'), 'decor_sources');
 assert.equal(centralShowRevisionColumn('spaceType'), 'space_type');
 assert.equal(centralShowRevisionColumn('colorMood'), 'color_mood');
+assert.equal(centralShowRevisionColumn('coverImageReference'), 'cover_image');
 assert.equal(centralShowRevisionColumn('password'), null);
 assert.equal(centralShowRevisionColumn('imageKey'), null);
 
@@ -105,9 +109,11 @@ const hydrated = centralRowToShow({
   decor_summary: 'خلاصه مستند دکور برنامه',
   decor_description: 'شرح تفصیلی مستند طراحی صحنه',
   decor_sources: JSON.stringify([{ title: 'آرشیو طراح صحنه', url: 'https://example.com/set-design', sourceType: 'specialist-archive', seasonLabel: 'فصل اول' }]),
+  cover_image: 'https://example.invalid/decor-cover.jpg',
 });
 assert.equal(hydrated.spaceType, 'استودیویی');
 assert.equal(hydrated.colorMood, 'گرم');
+assert.equal(hydrated.coverImageReference, 'https://example.invalid/decor-cover.jpg');
 assert.equal(hydrated.decorSummary, 'خلاصه مستند دکور برنامه');
 assert.equal(hydrated.decorDescription, 'شرح تفصیلی مستند طراحی صحنه');
 assert.deepEqual(hydrated.decorSources, [{ title: 'آرشیو طراح صحنه', url: 'https://example.com/set-design', sourceType: 'specialist-archive', seasonLabel: 'فصل اول' }]);
