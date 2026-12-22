@@ -17,7 +17,9 @@ assert.ok(route.includes('GOOGLE_CHALLENGE_OR_CONSENT') || route.includes('_CHAL
 assert.ok(route.includes("decorTextProvider: 'web'") || route.includes("decorTextProvider: 'firecrawl'") || route.includes("decorTextProvider === 'web'"), 'free-web text route remains distinct from API providers');
 
 assert.ok(route.includes("requestBody?.decorTextProvider || ''") && route.includes("'firecrawl'"), 'text route accepts Firecrawl as an independent provider');
-assert.ok(route.includes('searchDecorResearchSources(db, [providerQuery], decorTextProvider)'), 'Tavily, Serper and Firecrawl text routes call only the selected provider');
+assert.ok(route.includes('searchDecorResearchSources(db, providerQueries, decorTextProvider)'), 'Tavily, Serper and Firecrawl text routes call only the selected provider with multiple full-title queries');
+assert.ok(providers.includes('.slice(0, 3)') && providers.includes('callFirecrawlDecorText(query, apiKey)'), 'API providers execute up to three targeted queries instead of silently truncating to one');
+assert.ok(page.includes("const decorResearchProviders: Array<'tavily' | 'serper' | 'firecrawl' | 'web'> = ['tavily', 'serper', 'firecrawl', 'web']") && page.includes("mode: 'decorTextOnly'"), 'automatic metadata import starts independent decor text research and advances to the next provider when no relevant source is found');
 assert.ok(route.includes('firecrawlContent.length >= 240'), 'Firecrawl markdown is reused as extracted page content');
 assert.ok(route.includes("decorTextProvider === 'firecrawl' ? 12 : 8"), 'Firecrawl inspects all returned markdown results while other providers retain the bounded publisher-fetch limit');
 assert.ok(route.includes("status === 'not_inspected'"), 'Firecrawl results without embedded markdown remain explicitly marked when publisher fetches are capped');
