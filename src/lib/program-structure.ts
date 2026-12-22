@@ -88,8 +88,13 @@ export function inferArchiveCategory(
         .map(normalizeCategoryText).filter(term => term.length >= 3))];
       let score = 0;
       for (const term of terms) {
-        if (topics.some(topic => topic === term || topic.includes(term) || term.includes(topic))) score += 5;
-        else if (description.includes(term)) score += 2;
+        if (topics.some(topic => topic === term || topic.includes(term) || term.includes(topic))) {
+          // A specific game-show genre is stronger evidence for the archive's
+          // "Competition" category than the broader Reality-TV label.
+          const gameShowSignal = candidate.id === 'competition' && /^(game show|game show television|competition show|contest)$/.test(term);
+          const realitySignal = candidate.id === 'reality-show' && /^(reality tv|reality television|reality show|reality series)$/.test(term);
+          score += gameShowSignal ? 9 : realitySignal ? 4 : 5;
+        } else if (description.includes(term)) score += 2;
       }
       return { candidate, score };
     })
