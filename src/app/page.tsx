@@ -6352,6 +6352,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             showName: analysisCurrent.name,
             mode: 'decorResearch',
             isDecor: true,
+            decorTextProvider: decorTextActiveProvider,
             decorSearchContext,
           }),
           signal: AbortSignal.timeout(45000),
