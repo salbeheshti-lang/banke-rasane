@@ -433,3 +433,13 @@ assert.ok(smartAssistantRoute.includes('authenticateCentralRequest') && smartAss
 assert.ok(aiSettingsRoute.includes("'qwen-workers-ai'"), 'AI settings API must accept the no-key Cloudflare Qwen option');
 assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
 assert.ok(page.includes('Google Gemini') && page.includes('OpenAI GPT'), 'Gemini and OpenAI vision options must remain available');
+
+
+// Regression guardrails for the restored independent providers and automatic decor completion.
+assert.ok(page.includes("if (provider === 'web') return") && page.includes('"TV show" decor'), 'free-web decor text keeps the exact full-title + TV show + decor phrase');
+assert.ok(decorProviderBlock.includes("readKey(env, ['TAVILY_DECOR_API_KEY'])") && decorProviderBlock.includes("readKey(env, ['SERPER_API_KEY'])"), 'Tavily and Serper retain their separate decor text keys');
+assert.ok(page.includes("handleDecorTextSearch('pipeline')") && page.includes("searchDecorImages('pipeline')"), 'the independent Tavily/Serper pipeline remains selectable for text and image searches');
+assert.ok(page.includes('await handleProgramAnalysis(true, updated)') && page.includes('if (canReviewDecorSources && hasDecor(updated)'), 'automatic metadata import starts evidence-backed decor completion for authorized manager/admin users');
+assert.ok(page.includes('const reliableProposals') && page.includes('next.decorSources') && page.includes('Only') === false, 'automatic decor completion stores provenance and applies only source-backed proposals');
+assert.ok(analysisRoute.includes("'decorDescription'") && analysisRoute.includes('توضیحات تفصیلی دکور'), 'detailed decor description is part of the source-backed analysis fields');
+assert.ok(route.includes('upstreamRateLimitCooldowns') && route.includes('parseRetryAfterSeconds') && route.includes('GOOGLE_HTTP_429'), 'Google 429 responses honor Retry-After and report the real rate-limit status');
