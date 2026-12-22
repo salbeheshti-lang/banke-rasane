@@ -9680,10 +9680,12 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // Social covers always use the official organization identity, never the report-export logo.
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
+  const isValidCoverReference = (image: unknown): image is string => typeof image === 'string'
+    && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image));
   const directImageReference = shows.length === 1
-    ? ((shows[0].coverImageReference && (/^data:image\\//i.test(shows[0].coverImageReference) || /^https:\\/\\//i.test(shows[0].coverImageReference) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(shows[0].coverImageReference))) ? shows[0].coverImageReference : undefined)
-        || (shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\\//i.test(image) || /^https:\\/\\//i.test(image) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(image)))
-        || (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\\//i.test(image) || /^https:\\/\\//i.test(image) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(image)))
+    ? (isValidCoverReference(shows[0].coverImageReference) ? shows[0].coverImageReference
+        : (shows[0].programImages || []).find(isValidCoverReference)
+          || (shows[0].images || []).find(isValidCoverReference))
     : undefined;
   const directImageUrl = directImageReference ? resolveMediaReference(directImageReference) : undefined;
   const directVideoReference = shows.length === 1
@@ -10066,16 +10068,16 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
               )}
               {shows.length === 1 && programCoverOptions.length > 1 && (
                 <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(153,246,228,0.18)' }}>
-                  <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>انتخاب تصویر پوستر از تصاویر همین برنامه</div>
+                  <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>انتخاب کاور اصلی از گالری دکور یا تصاویر معرفی برنامه</div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {programCoverOptions.map((item) => (
                       <button key={item.reference} type="button" onClick={() => setSelectedCoverImageReference(item.reference)}
                         aria-pressed={effectiveCoverImageReference === item.reference}
                         className="rounded-lg overflow-hidden text-right"
-                        style={{ border: selectedCoverImageReference === item.reference ? '2px solid #D6AE52' : '1px solid rgba(255,255,255,0.18)', background: 'rgba(0,0,0,0.22)', padding: 3 }}>
+                        style={{ border: effectiveCoverImageReference === item.reference ? '2px solid #D6AE52' : '1px solid rgba(255,255,255,0.18)', background: 'rgba(0,0,0,0.22)', padding: 3 }}>
                         <img src={resolveMediaReference(item.reference)} alt={item.label}
                           style={{ width: '100%', aspectRatio: '16/9', objectFit: 'cover', display: 'block' }} />
-                        <span className="block text-[10px] p-1" style={{ color: '#f0fdf4' }}>{selectedCoverImageReference === item.reference ? '✓ انتخاب‌شده' : item.label}</span>
+                        <span className="block text-[10px] p-1" style={{ color: '#f0fdf4' }}>{effectiveCoverImageReference === item.reference ? '✓ کاور اصلی' : item.label}</span>
                       </button>
                     ))}
                   </div>
