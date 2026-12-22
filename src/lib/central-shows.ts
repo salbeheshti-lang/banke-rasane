@@ -51,7 +51,6 @@ const INPUT_TO_COLUMN: Record<string, string> = {
   decorSources: 'decor_sources',
   spaceType: 'space_type',
   colorMood: 'color_mood',
-  coverImageReference: 'cover_image',
 };
 
 function normalizeValue(column: string, value: unknown): unknown {
@@ -148,6 +147,7 @@ const REVISION_FIELD_COLUMNS: Record<string, string> = {
   decorSources: 'decor_sources',
   spaceType: 'space_type',
   colorMood: 'color_mood',
+  coverImageReference: 'cover_image',
 };
 
 export function centralShowRevisionColumn(field: string): string | null {
