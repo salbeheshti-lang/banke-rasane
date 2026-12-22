@@ -24,14 +24,14 @@ const decorTextBlock = fetchShowInfo.slice(textStart, textEnd);
 assert.ok(textStart >= 0 && textEnd > textStart, 'the text-only decor search remains independent from image discovery');
 assert.ok(!decorTextBlock.includes('fetchDecorImage(') && !decorTextBlock.includes('searchDecorImagesWithTavily('),
   'text-only decor research never launches image discovery');
-assert.ok(decorTextBlock.includes("const baseDecorQuery = [quoteSearchPhrase(decorTitle), '\"TV show\"', 'decor'].join(' ')") &&
-  decorTextBlock.includes("const freeWebQueries = [baseDecorQuery]") &&
-  decorTextBlock.includes('searchFreeWebEngine(engine, baseDecorQuery)') &&
+assert.ok(decorTextBlock.includes('const titleQuery = cleanQuery(decorTitle)') &&
+  decorTextBlock.includes('const freeWebQueries = apiDecorQueries.slice(0, 2)') &&
+  decorTextBlock.includes('freeWebQueries.map(query => searchFreeWebEngine(engine, query))') &&
   decorTextBlock.includes("requestedEngine === 'both'"),
-  'free web text search sends the exact programme-title query to Google, Bing, or both');
+  'free web text search uses multiple full-title design queries through Google, Bing, or both');
 assert.ok(decorTextBlock.includes("requestedTextProvider") &&
-  decorTextBlock.includes("searchDecorResearchSources(db, [providerQuery], decorTextProvider)"),
-  'Tavily, Serper and Firecrawl text search remain independently selectable');
+  decorTextBlock.includes('searchDecorResearchSources(db, providerQueries, decorTextProvider)'),
+  'Tavily, Serper and Firecrawl text search remain independently selectable with multiple query variants');
 assert.ok(decorTextBlock.includes('translationSkipped') && decorTextBlock.includes('acceptedTextSources') &&
   decorTextBlock.includes('translationStatus: isPersian'),
   'publisher excerpts retain translation and source review behavior');
@@ -60,4 +60,4 @@ assert.ok(page.includes('sessionStorage') && page.includes('decorSuggestionStora
   page.includes('decorSuggestionTarget') && page.includes('appendDecorSuggestionToField'),
   'source suggestions remain persisted in the tab and can be routed into decor fields');
 
-process.stdout.write('PASS: decor text search uses the exact title query with selectable Google/Bing, independent Firecrawl/Tavily/Serper paths, and translation/source review.\\n');
+process.stdout.write('PASS: decor text search uses multiple full-title design queries with selectable Google/Bing, independent Firecrawl/Tavily/Serper paths, and translation/source review.\\n');
