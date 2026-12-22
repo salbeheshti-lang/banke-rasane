@@ -5471,11 +5471,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('متن قابل ترجمه‌ای وارد نشده است.');
         return;
       }
-      const oversizedField = Object.entries(translationFields).find(([, value]) => value.length > 5000);
-      if (oversizedField) {
-        showToast('یکی از فیلدها بیش از ۵۰۰۰ نویسه است؛ لطفاً متن را کوتاه‌تر کنید.');
-        return;
-      }
+      // Long fields are translated in bounded Google GTX chunks; do not reject
+      // an otherwise valid description merely because one section is lengthy.
       const payloadBytes = new TextEncoder().encode(JSON.stringify({ fields: translationFields })).length;
       if (payloadBytes > 90 * 1024) {
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
