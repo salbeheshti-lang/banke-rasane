@@ -515,18 +515,17 @@ function parseResponse(result: any) {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'] as const;
+const DECOR_FIELDS = ['size', 'viewers', 'spaceType', 'style', 'colorMood', 'effects', 'lighting', 'decorSummary', 'decorDescription'] as const;
 const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
   size: 'اندازهٔ استودیو',
   viewers: 'وضعیت حضور تماشاگر',
+  spaceType: 'نوع فضای اجرا',
   style: 'سبک دکور',
+  colorMood: 'حال‌وهوای بصری و رنگ غالب',
   effects: 'جلوه‌های صحنه',
   lighting: 'نورپردازی',
-  materials: 'مواد و مصالح',
-  layout: 'چیدمان',
-  elements: 'عناصر دکور',
-  colors: 'رنگ‌ها',
   decorSummary: 'خلاصه دکور',
+  decorDescription: 'توضیحات دکور',
 };
 
 function normalizedAnalysisText(value: unknown): string {
@@ -566,14 +565,13 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
   const labelPatterns: Record<(typeof DECOR_FIELDS)[number], RegExp> = {
     size: /اندازه(?:ٔ|‌)? استودیو|ابعاد استودیو|studio size|studio scale/i,
     viewers: /تماشاگر|تماشاچی|audience|spectator/i,
-    style: /سبک(?: دکور)?|style/i,
+    spaceType: /نوع فضای اجرا|استودیویی|صحنه‌ای|محیط واقعی|فضای اجرا|studio set|soundstage|on location|filming location/i,
+    style: /سبک(?: دکور)?|style|production design|set design/i,
+    colorMood: /حال‌وهوای بصری|رنگ غالب|پالت رنگ|ترکیب رنگ|color palette|colour palette|warm tones|cool tones/i,
     effects: /جلوه(?:‌| )های? صحنه|جلوه(?:‌| )های? بصری|visual effects|special effects|stage effects/i,
     lighting: /نورپردازی|نور صحنه|lighting|light design/i,
-    materials: /مصالح|مواد(?: و)? مصالح|متریال|materials?|upholstery/i,
-    layout: /چیدمان|layout/i,
-    elements: /عناصر(?: دکور)?|اجزای دکور|elements/i,
-    colors: /رنگ(?:‌ها)?|رنگ‌آمیزی|colors?/i,
     decorSummary: /خلاصه(?:ٔ|‌)? دکور|decor summary/i,
+    decorDescription: /توضیحات دکور|شرح دکور|طراحی صحنه|set design|production design|studio set/i,
   };
   return value.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
     if (!absenceClaim.test(sentence)) return sentence;
@@ -843,15 +841,14 @@ export async function POST(request: NextRequest) {
     // source. Visual claims still require an individually verified image.
     const decorFieldEvidencePatterns: Record<string, RegExp> = {
       decorSummary: decorEvidenceTextPattern,
-      size: /\b(?:large studio|small studio|medium studio|studio scale|studio size|spacious set|compact set)\b|اندازه استودیو|ابعاد استودیو|فضای بزرگ|فضای کوچک/i,
-      viewers: /\b(?:studio audience|live audience|audience seating|without audience|no audience)\b|تماشاگر|تماشاچی/i,
-      effects: /\b(?:visual effects|special effects|stage effects|projection effects)\b|جلوه های صحنه|جلوه های بصری/i,
-      lighting: /\b(?:lighting design|stage lighting|dramatic lighting|warm lighting|cool lighting|spotlight)\b|نورپردازی|نور صحنه/i,
-      style: /\b(?:interior design|production design|set design|design style|art direction|aesthetic)\b|\b(?:modern|minimalist|traditional|industrial)\s+(?:interior|office|studio|set|design)\b|طراحی داخلی|طراحی صحنه|سبک طراحی|هویت بصری|جهت‌گیری هنری/i,
-      layout: /\b(?:floor plan|room layout|office layout|studio layout|spatial arrangement|seating arrangement|desk placement|room configuration|open plan|open-plan)\b|پلان|چیدمان|آرایش فضا|نحوه قرارگیری|جایگاه صندلی/i,
-      elements: /\b(?:furniture|desk|chair|sofa|table|counter|shelving|lighting rig|backdrop|display unit)\b|مبلمان|میز|صندلی|مبل|پیشخوان|قفسه|نورپردازی|پس‌زمینه|ویترین/i,
-      materials: /\b(?:wood|timber|marble|stone|glass|metal|steel|fabric|upholstery|concrete|brick)\b|چوب|مرمر|سنگ|شیشه|فلز|فولاد|پارچه|روکش|بتن|آجر/i,
-      colors: /\b(?:colour palette|color palette|colour scheme|color scheme|colours?|colors?|tones?|red|blue|green|black|white|gold|silver|grey|gray|brown|purple|pink|orange|yellow|beige|teal)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|رنگ‌آمیزی|قرمز|آبی|سبز|مشکی|سیاه|سفید|طلایی|نقره‌ای|خاکستری|قهوه‌ای|بنفش|صورتی|نارنجی|زرد/i,
+      decorDescription: decorEvidenceTextPattern,
+      size: /\b(?:large studio|small studio|medium studio|studio scale|studio size|spacious set|compact set|large-scale set|\d[\d,]*\s*(?:square feet|sq\.?\s*ft|square metres?|m²))\b|اندازه استودیو|ابعاد استودیو|فضای بزرگ|فضای کوچک|مساحت استودیو/i,
+      viewers: /\b(?:studio audience|live audience|audience seating|without audience|no audience|filmed before an audience)\b|تماشاگر|تماشاچی|حضور تماشاگر/i,
+      spaceType: /\b(?:television studio|broadcast studio|filming studio|studio set|soundstage|stage set|on location|location filming|real-world location|outdoor location)\b|استودیوی تلویزیونی|استودیویی|صحنه‌ای|محیط واقعی|فضای بیرونی|لوکیشن واقعی/i,
+      style: /\b(?:interior design|production design|set design|design style|art direction|aesthetic|modern|minimalist|traditional|industrial|victorian|steampunk|whimsical|classical)\b|طراحی داخلی|طراحی صحنه|سبک طراحی|هویت بصری|جهت‌گیری هنری|مدرن|مینیمال|کلاسیک|سنتی|صنعتی|ویکتوریایی/i,
+      colorMood: /\b(?:colour palette|color palette|colour scheme|color scheme|dominant colours?|dominant colors?|warm tones|cool tones|neutral tones|dark palette|bright palette|purple and gold|red|blue|green|black|white|gold|silver|grey|gray|brown|purple|pink|orange|yellow|beige|teal)\b|پالت رنگ|ترکیب رنگ|رنگ‌های غالب|حال‌وهوای بصری|گرم|سرد|خنثی|تیره|روشن|رنگارنگ|قرمز|آبی|سبز|مشکی|سفید|طلایی|بنفش/i,
+      effects: /\b(?:visual effects|special effects|stage effects|projection effects|hologram|video wall|smoke|haze|fog|kinetic set|interactive display)\b|جلوه های صحنه|جلوه های بصری|پروژکشن|هولوگرام|نمایشگر تعاملی|مه صحنه/i,
+      lighting: /\b(?:lighting design|stage lighting|dramatic lighting|warm lighting|cool lighting|spotlight|softboxes|moving lights|overhead lighting grid)\b|نورپردازی|نور صحنه|نور گرم|نور سرد|نور دراماتیک/i,
     };
     const decorImageResult = await analyzeDecorImages(db, webImageRefs, usageActor, undefined, webImages);
     const decorImageAssessments = decorImageResult.analyses;
@@ -972,12 +969,13 @@ export async function POST(request: NextRequest) {
       'نبود تصویر دکور نباید مانع تحلیل منابع متنی معتبر شود: اگر تصویر تأییدشده‌ای وجود ندارد، همچنان گزارش محدود و مستند از اطلاعات صریح صفحات وب ارائه کن؛ صریحاً بگو کدام ویژگی‌های بصری به‌دلیل نبود تصویر قابل ارزیابی نیستند. در این حالت فقط فیلدی را پیشنهاد کن که خود منبع معتبر همان ویژگی را به‌طور روشن و مستقیم مستند کرده باشد؛ از اشاره کلی به استودیو یا لوکیشن، رنگ، چیدمان، جنس، نور یا مبلمان را استنباط نکن.',
       'فقط فیلدهای خالی دکور را پیشنهاد کن. مقادیر موجود را بازنویسی یا جایگزین نکن. فیلدهای مجاز دقیقاً این‌ها هستند: size, viewers, style, effects, layout, lighting, elements, materials, colors, decorSummary.',
       'ابعاد دقیق، مساحت، تعداد صندلی، ظرفیت بهره‌برداری، هزینه، جنس دقیق نامطمئن، تجهیزات خارج از قاب و مشخصات فنی پنهان را حدس نزن. اگر مقدار دقیق از منبع معتبر یا تصویر قابل استخراج نیست، آن فیلد را پیشنهاد نکن.',
-      'مواد و مصالح را فقط وقتی قطعی بنویس که منبع معتبر صریحاً جنس را مشخص کرده یا تصویر آن را بدون ابهام نشان دهد؛ در غیر این صورت ظاهر را توصیف کن.',
+      'برای نوع فضای اجرا، اندازه استودیو، حضور تماشاگر، سبک دکور، حال‌وهوای بصری/رنگ غالب و نورپردازی فقط شواهد صریح و قابل انتساب را بپذیر؛ از ظاهر نامشهود یا حدس درباره مقیاس و تجهیزات نتیجه نگیر.',
+      'مقادیر فیلدهای انتخابی باید دقیقاً از گزینه‌های فرم باشند: size = بزرگ/لوکس | متوسط/استاندارد | کوچک/اقتصادی | نامشخص؛ viewers = با تماشاگر | بدون تماشاگر | نامشخص؛ spaceType = استودیویی | صحنه‌ای | محیط واقعی | ترکیبی | نامشخص؛ style = مدرن | ترکیبی | مینیمال | کلاسیک/سنتی | فاخر/تزئینی | نامشخص؛ colorMood = گرم | سرد | خنثی | رنگارنگ | تیره | روشن | نامشخص؛ lighting = خنثی | گرم | سرد | ترکیبی | دراماتیک | نامشخص. اگر منبع صریحاً یک گزینه را پشتیبانی نمی‌کند، آن فیلد را پیشنهاد نده.',
       'اگر تصاویر متعلق به فصل‌ها یا دکورهای متفاوت‌اند، فصل/دوره هر تصویر را از منبع آن جدا کن و تفاوت‌ها را به‌عنوان روند تغییرات گزارش بده؛ آن‌ها را یک دکور واحد فرض نکن.',
       'برای هر پیشنهاد sourceIds و/یا imageNumbers بده. sourceIds به شماره منابع وب در فهرست ورودی اشاره می‌کند؛ imageNumbers به تصاویر وب تحلیل‌شده اشاره می‌کند.',
       'اگر منبع تصویری معتبر پیدا نشد، فقط اطلاعات صریح و مستند منابع وب را گزارش کن؛ ویژگی بصری نامشهود را حدس نزن و فیلد فاقد شاهد را خالی بگذار.',
       'فیلد operatingCapacity و ظرفیت بهره‌برداری مطلقاً ممنوع است.',
-      'خروجی فقط JSON معتبر و فارسی روان باشد؛ متن خارج از JSON ننویس. ساختار: {"productionAssessment":"گزارش روند فصل‌ها و تحلیل دکور آخرین فصل","proposedFields":[{"field":"style","proposedValue":"...","rationale":"...","evidence":"...","sourceIds":[1],"imageNumbers":[1],"confidence":"high"}],"recommendations":[],"warnings":[]}. اگر شاهد کافی نیست پیشنهاد نده.',
+      'خروجی فقط JSON معتبر و فارسی روان باشد؛ متن خارج از JSON ننویس. ساختار: {"productionAssessment":"شرح مستند دکور","proposedFields":[{"field":"spaceType|size|viewers|style|colorMood|lighting|effects|decorSummary|decorDescription","proposedValue":"...","rationale":"...","evidence":"...","sourceIds":[1],"imageNumbers":[],"confidence":"high"}],"recommendations":[],"warnings":[]}. خلاصه دکور کوتاه و توضیحات دکور تفصیلی باشند؛ اگر شاهد کافی نیست پیشنهاد نده.',
     ].join('\\n');
 
     const input = {
