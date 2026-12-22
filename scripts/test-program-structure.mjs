@@ -29,7 +29,9 @@ const cases = [
   [{ researchEvidence: 'An unscripted food competition series.' }, 'مسابقه / رئالیتی‌شو', false],
   [{ researchEvidence: 'A weekly video podcast with interviews.' }, 'ویدئوپادکست', false],
   [{ wikipediaFormat: 'Political debate programme' }, 'مناظره', false],
-  [{ researchEvidence: 'An investigative news report about public policy.' }, 'برنامه خبری', false],
+  [{ researchEvidence: 'An investigative news report about public policy.' }, 'گزارش', false],
+  [{ imdbContentType: 'series', imdbGenres: 'Documentary, Reality-TV' }, 'مستند سریالی', false],
+  [{ imdbContentType: 'series', imdbGenres: 'Game Show, Reality TV' }, 'مسابقه / رئالیتی‌شو', false],
   [{ wikipediaFormat: 'Interview programme' }, 'تاک‌شو', false],
   [{ imdbContentType: 'series', imdbGenres: 'Talk Show, Comedy' }, 'تاک‌شو', false],
   [{ imdbContentType: 'series', imdbGenres: 'Reality-TV, Game Show' }, 'مسابقه / رئالیتی‌شو', false],
@@ -71,5 +73,6 @@ assert.ok(!categoryAutoMapping.test(centralFetch), 'automatic metadata import mu
 const posterGallery = page.slice(page.indexOf('title="تصاویر معرفی و پوستر برنامه"'), page.indexOf('/* Tags editor'));
 assert.ok(posterGallery.includes("format: prev.format || info.format || ''"), 'IMDb programme structure must also merge when a link is imported from the programme poster gallery');
 assert.ok(page.includes('تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...'), 'the form must describe broad content structure');
+assert.ok(page.includes('updated.format = normalizePersianDisplay(info.format)'), 'IMDb/Wikipedia metadata import must transfer the inferred primary structure into the form');
 assert.ok(!page.includes("'category', 'country', 'operationalCapacity', 'format'"), 'archive category and detected structure must not be translated');
 console.log('PASS programme structure inference: IMDb, TVmaze, Wikipedia evidence; category taxonomy remains separate.');
