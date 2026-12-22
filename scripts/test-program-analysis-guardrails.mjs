@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
+const qwenRoute = readFileSync(new URL('../src/app/api/central/v1/decor-ai-analysis/route.ts', import.meta.url), 'utf8');
 const webResearchRoute = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const aiSettings = readFileSync(new URL('../src/app/api/central/v1/settings/ai/route.ts', import.meta.url), 'utf8');
@@ -10,10 +11,10 @@ const legacyLocalAssistant = readFileSync(new URL('../src/app/api/smart-assistan
 const legacyLocalAnalysis = readFileSync(new URL('../src/app/api/program-analysis/route.ts', import.meta.url), 'utf8');
 const sourceReviewRoute = readFileSync(new URL('../src/app/api/central/v1/decor-source-reviews/route.ts', import.meta.url), 'utf8');
 const sourceReviewMigration = readFileSync(new URL('../migrations/0020_decor_source_reviews.sql', import.meta.url), 'utf8');
-const decorFields = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'];
+const decorFields = ['size', 'viewers', 'spaceType', 'style', 'colorMood', 'effects', 'lighting', 'decorSummary', 'decorDescription'];
 
 assert.ok(route.includes('authenticateCentralRequest') && route.includes("user.role !== 'manager'") && route.includes('program_analysis_rate_limits'), 'Central decor analysis remains authenticated, permission-gated and rate-limited');
-assert.ok(route.includes("const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']"), 'Only the approved decor fields are editable by the analysis');
+assert.ok(route.includes("const DECOR_FIELDS = ['size', 'viewers', 'spaceType', 'style', 'colorMood', 'effects', 'lighting', 'decorSummary', 'decorDescription']"), 'Only the new approved decor fields are editable by the web-evidence legacy route');
 assert.ok(route.includes('analyzeDecorImages(db, webImageRefs') && route.includes('decorImageAssessments'), 'Temporary web-discovered decor images are inspected before any field proposal');
 assert.ok(route.includes("visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL") && route.includes("WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'The configured Qwen vision model is used for decor images');
 assert.ok(aiSettings.includes('ALLOWED_DECOR_PROVIDERS') && aiSettings.includes('decorProvider') && aiSettings.includes('textProvider = decorProvider') && aiSettings.includes('visionProvider = decorProvider'), 'One manager-selected provider is synchronized across all decor analysis stages');
@@ -63,14 +64,12 @@ assert.ok(aiUsageRoute.includes('aiInferenceAdaptiveGroups') && aiUsageRoute.inc
 assert.ok(!aiUsageRoute.includes('estimatedUsedNeurons: Number(totalNeurons'), 'Account-level usage is never fabricated from application-local logs');
 assert.ok(usageMeter.includes("'@cf/meta/m2m100-1.2b': { input: 31050, output: 31050 }"), 'M2M100 uses the published Cloudflare neuron rates for both input and output tokens');
 assert.ok(!route.includes('buildRuleBasedAnalysis(fallbackCurrent)'), 'Quota or provider failure is never disguised as a successful AI report');
-assert.ok(page.includes('decor-web-only-season-aware-v1') && page.includes("mode: 'decorResearch'") && page.includes('webImages') && page.includes('webResearch'), 'The UI cache and request fingerprint use web-discovered images and season research, never gallery references');
-const manualAnalysisStart = page.indexOf('const handleProgramAnalysis = async () => {');
-const manualAnalysisEnd = page.indexOf('const goToProgramAnalysisSection', manualAnalysisStart);
-const manualAnalysis = page.slice(manualAnalysisStart, manualAnalysisEnd);
-assert.ok(manualAnalysisStart >= 0 && manualAnalysisEnd > manualAnalysisStart && manualAnalysis.includes("style: form.style || ''") && manualAnalysis.includes("decorSummary: form.decorSummary || ''") && !manualAnalysis.includes('descriptionFa: form.descriptionFa') && !manualAnalysis.includes('categoryOptions') && !manualAnalysis.includes('sourceInfo'), 'The manual request sends decor fields only, not programme narrative fields');
-assert.ok(manualAnalysis.includes('name: String(form.name') && manualAnalysis.includes('mode: \'decorResearch\'') && manualAnalysis.includes('body: JSON.stringify({ current: analysisCurrent })') && !manualAnalysis.includes('decorImageRefs') && !manualAnalysis.includes('form.images'), 'The manual AI request uses programme name only to discover web sources and never reads gallery images');
-assert.ok(!page.includes('structured_research_enrichment_failed'), 'IMDb/Wikipedia metadata import no longer launches a hidden duplicate AI analysis request');
-assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور') && page.includes('منابع وب بررسی‌شده'), 'The user-facing action, preview and source list clearly identify web-first decor analysis');
+assert.ok(!page.includes('decor-web-only-season-aware-v1') && !page.includes("mode: 'decorResearch'") && page.includes('handleDecorTextSearch'), 'web providers run through their own selectable search actions, separate from Qwen');
+assert.ok(!page.includes('handleProgramAnalysis') && !page.includes("mode: 'decorResearch'"), 'the form no longer exposes a coupled web-search-plus-AI analysis action');
+assert.ok(page.includes('✧ تحلیل مستقل Qwen') && page.includes('handleIndependentQwenDecorAnalysis') && page.includes("'/api/central/v1/decor-ai-analysis'") && page.includes('پیش‌نمایش تحلیل تخصصی دکور'), 'the form exposes a separate Qwen action and preview');
+assert.ok(qwenRoute.includes("const MODEL = '@cf/qwen/qwen3.8-27b'") && qwenRoute.includes('evidenceIsGrounded') && qwenRoute.includes('decor_qwen_rate_limits'), 'the independent Qwen endpoint is source-grounded and has isolated rate limiting');
+assert.ok(!/fetch\\s*\\(/.test(qwenRoute) && !qwenRoute.includes('getAiProviderKey') && !qwenRoute.includes('requestExternalAiJson'), 'the independent Qwen endpoint does not call web or external provider services');
+assert.ok(!page.includes('structured_research_enrichment_failed'), 'IMDb/Wikipedia metadata import does not launch a hidden duplicate AI analysis request');
 assert.ok(page.includes("setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }))") && !page.includes('const evaluation = String(programAnalysisPreview.overview'), 'Approving the report does not rewrite the programme description');
 assert.ok(webResearchRoute.includes("https://www.bing.com/search?q=") && webResearchRoute.includes("bingHtmlResponses") && webResearchRoute.includes("bingHtmlCandidates"), 'decor text research must fall back from Bing RSS to bounded Bing HTML search');
 assert.ok(webResearchRoute.includes("searchParams.get('u')") && webResearchRoute.includes('atob(paddedBase64)'), 'Bing HTML tracking URLs must be decoded to the publisher URL before trust and content checks');
