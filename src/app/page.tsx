@@ -5340,8 +5340,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         return;
       }
       const payloadBytes = new TextEncoder().encode(JSON.stringify({ fields: translationFields })).length;
-      if (payloadBytes > 90 * 1024) {
-        showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
+      if (payloadBytes > 900 * 1024) {
+        showToast('حجم درخواست ترجمه بیش از حد است (حداکثر ۹۰۰ کیلوبایت).');
         return;
       }
       // Keep authentication, edit permission and the persistent per-user quota
@@ -5974,7 +5974,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const alreadySaved = sources.some(source => source.url === item.url);
       return {
         ...current,
-        [target]: nextText.slice(0, target === 'decorSummary' ? 5000 : 20000),
+        [target]: nextText.slice(0, target === 'decorSummary' ? 5000 : 100000),
         decorSources: alreadySaved ? sources : [...sources, { title: item.title, url: item.url, sourceType: item.sourceType || 'web', seasonLabel: item.seasonLabel || '' }].slice(0, 40),
       };
     });
