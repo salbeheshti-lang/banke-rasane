@@ -12574,11 +12574,13 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
             <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API گوگل Gemini برای بهینه‌سازی و پشتیبان</label>
             <input type="password" autoComplete="new-password" value={geminiApiKey} onChange={(event) => setGeminiApiKey(event.target.value)} placeholder={providers.gemini ? 'کلید قبلی ذخیره است؛ برای جایگزینی وارد کنید' : 'کلید Gemini را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
             <div className="text-xs" style={{ color: providers.gemini ? '#6ee7b7' : '#fcd34d' }}>{providers.gemini ? 'کلید Gemini ذخیره شده است' : 'کلید Gemini ثبت نشده است'}</div>
+            <button type="button" onClick={() => void testProvider('gemini')} disabled={loading || saving || !providers.gemini} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', opacity: !providers.gemini ? 0.5 : 1 }}>تست اتصال Gemini</button>
           </div>
           <div className="space-y-2">
             <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API اوپن‌ای‌آی برای بهینه‌سازی و پشتیبان</label>
             <input type="password" autoComplete="new-password" value={openaiApiKey} onChange={(event) => setOpenaiApiKey(event.target.value)} placeholder={providers.openai ? 'کلید قبلی ذخیره است؛ برای جایگزینی وارد کنید' : 'کلید OpenAI را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
             <div className="text-xs" style={{ color: providers.openai ? '#6ee7b7' : '#fcd34d' }}>{providers.openai ? 'کلید OpenAI ذخیره شده است' : 'کلید OpenAI ثبت نشده است'}</div>
+            <button type="button" onClick={() => void testProvider('openai')} disabled={loading || saving || !providers.openai} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', opacity: !providers.openai ? 0.5 : 1 }}>تست اتصال OpenAI</button>
           </div>
         </div>
         <p className="text-[11px] mt-3" style={{ color: 'rgba(240,253,244,0.58)' }}>کلیدها با AES-GCM در D1 رمزنگاری می‌شوند؛ در پاسخ API، گزارش‌ها یا کد مرورگر نمایش داده نمی‌شوند. اگر کلید هیچ سرویس بیرونی ثبت نشده باشد و سهمیهٔ Workers AI تمام شده باشد، بهینه‌سازی با پیام روشن متوقف می‌شود.</p>
