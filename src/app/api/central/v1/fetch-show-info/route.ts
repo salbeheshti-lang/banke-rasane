@@ -1539,7 +1539,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // Google Images is a second independent visual index. Search the exact
   // phrase and public Instagram/Facebook indexes, then merge into the same
   // twenty-result review window.
-  if (!pageOnly && effectiveManualSearchQuery) {
+  if (!pageOnly && effectiveManualSearchQuery && searchContext.exactBingImagesOnly !== true) {
     const googleImageQueries = searchContext.googleImagesOnly === true ? [effectiveManualSearchQuery] : [...new Set([
       effectiveManualSearchQuery,
       'site:instagram.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
@@ -1581,12 +1581,12 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname) ||
                 !source || source.protocol !== 'https:' || isPrivateOrReservedHost(source.hostname)) continue;
             let evidence = [alt, source.href].join(' ');
-            if (searchContext.googleImagesOnly !== true && (!matchesProgrammeTitle(evidence) || !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\b|دکور|صحنه|استودیو/i.test(evidence)) && inspectedImageSourcePages < 20) {
+            if (!matchesProgrammeTitle(evidence) || !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\b|دکور|صحنه|استودیو/i.test(evidence)) && inspectedImageSourcePages < 20) {
               inspectedImageSourcePages += 1;
               const page = await scrapeGenericPage(source, 6000, 0);
               if (!page.blocked) evidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
             }
-            if (searchContext.googleImagesOnly !== true && (!matchesProgrammeTitle(evidence) ||
+            if (!matchesProgrammeTitle(evidence) ||
                 !/\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\\b|دکور|صحنه|استودیو/i.test(evidence))) continue;
             if (/\b(?:logo|favicon|avatar|icon|sprite|tracking)\b/i.test(alt + ' ' + image.pathname)) continue;
             addCandidate({
@@ -3488,34 +3488,44 @@ export async function POST(request: NextRequest) {
           if (uniqueImages.length) decor = { ...uniqueImages[0], images: uniqueImages };
         }
       } else {
-        const requestedImageProvider = requestBody?.decorImageProvider === 'serper' || requestBody?.decorImageProvider === 'tavily'
-          ? requestBody.decorImageProvider : 'web';
-        const titlePhrase = '"' + String(decorTitle).replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
+        const requestedImageProvider = ['serper', 'tavily', 'firecrawl'].includes(String(requestBody?.decorImageProvider || ''))
+          ? requestBody.decorImageProvider as 'serper' | 'tavily' | 'firecrawl' : 'web';
+        const titlePhrase = '"' + String(decorTitle).replace(/"/g, ' ').replace(/\\s+/g, ' ').trim() + '" "TV show" decor';
+        const requestedWebEngine = ['google', 'bing', 'both'].includes(String(requestBody?.decorWebEngine || ''))
+          ? String(requestBody.decorWebEngine) as 'google' | 'bing' | 'both' : 'google';
         const apiImageQuery = requestedImageProvider === 'web' ? titlePhrase
-          : String(decorSearchContext.manualSearchQuery || '').replace(/\s+/g, ' ').trim().slice(0, 1000) || [...new Set([
+          : String(decorSearchContext.manualSearchQuery || '').replace(/\\s+/g, ' ').trim().slice(0, 1000) || [...new Set([
               titlePhrase,
               ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
-            ].map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
+            ].map(value => String(value || '').replace(/\\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
         if (requestedImageProvider === 'web') {
-          const googleDecor = await fetchDecorImage(decorTitle, '', {
-            ...decorSearchContext,
-            titleAliases,
-            manualSearchQuery: titlePhrase,
-            fastMode: true,
-            maxCandidates: 20,
-            searchTerms: [],
-            allowSocialSources: true,
-            skipLegacySearch: true,
-            googleImagesOnly: true,
-            searchDiagnosticsTarget: info,
-          }).catch(() => null);
-          const uniqueGoogleImages = [...new Map((googleDecor?.images || []).map((item: any) => [item.url, item])).values()].slice(0, 20);
-          decor = uniqueGoogleImages.length ? { ...uniqueGoogleImages[0], images: uniqueGoogleImages } : null;
+          const engines: Array<'google' | 'bing'> = requestedWebEngine === 'both' ? ['google', 'bing'] : [requestedWebEngine];
+          const engineResults = await Promise.all(engines.map(async engine => {
+            const result = await fetchDecorImage(decorTitle, '', {
+              ...decorSearchContext,
+              titleAliases,
+              manualSearchQuery: titlePhrase,
+              fastMode: true,
+              maxCandidates: 20,
+              searchTerms: [],
+              allowSocialSources: true,
+              skipLegacySearch: true,
+              googleImagesOnly: engine === 'google',
+              exactBingImagesOnly: engine === 'bing',
+              searchDiagnosticsTarget: info,
+            }).catch(() => null);
+            return result?.images || [];
+          }));
+          const mergedImages = engineResults.flat();
+          const uniqueWebImages = [...new Map(mergedImages.map((item: any) => [item.url, item])).values()].slice(0, 20);
+          decor = uniqueWebImages.length ? { ...uniqueWebImages[0], images: uniqueWebImages } : null;
+          const googleDiagnostics = engines.includes('google') ? info.decorGoogleImageDiagnostics || null : null;
+          const bingDiagnostics = engines.includes('bing') ? info.decorBingImageDiagnostics || null : null;
           info.decorSearchDiagnostics = {
-            provider: 'google-images', configured: true, cached: false,
-            candidates: uniqueGoogleImages.length, fallbackUsed: false,
-            googleImages: info.decorGoogleImageDiagnostics || null,
-            error: info.decorGoogleImageDiagnostics?.errors?.join(',') || null,
+            provider: 'free-web-images-' + requestedWebEngine,
+            configured: true, cached: false, candidates: uniqueWebImages.length, fallbackUsed: false,
+            engines, googleImages: googleDiagnostics, bingImages: bingDiagnostics,
+            errors: [...(googleDiagnostics?.errors || []), ...(bingDiagnostics?.errors || [])],
           };
         } else {
           const selectedResults = await searchDecorImagesWithTavily(db, apiImageQuery, requestedImageProvider).catch(error => ({
