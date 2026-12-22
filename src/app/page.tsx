@@ -5762,8 +5762,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // Fill the archive category only when a unique configured category is
       // supported by imported genre/topic evidence; never use the title alone.
       if (!String(updated.category || '').trim()) {
-        const categoryTopics = splitImportedTags(info.topicTags || info.imdbGenres || info.genres ||
-          researchFacts.tvmazeGenres || researchFacts.wikidataGenres);
+        const categoryTopics = [...new Set([
+          ...splitImportedTags(info.topicTags),
+          ...splitImportedTags(info.imdbGenres || info.genres),
+          ...splitImportedTags(researchFacts.tvmazeGenres),
+          ...splitImportedTags(researchFacts.wikidataGenres),
+        ])];
         const categoryEvidence = [
           info.description, info.summary, researchFacts.wikidataDescription, researchFacts.wikipediaExtract,
           ...structureSources.map((source: any) => source?.text || ''),
