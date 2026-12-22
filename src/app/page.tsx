@@ -12437,6 +12437,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
                   </div>
                 ))}
               </div> : null}
+              {item.keySources ? <div className="mt-2 text-[10px] leading-5" style={{ color: 'rgba(240,253,244,0.58)' }}>منبع کلیدها — متن عمومی: {item.keySources.general} · متن دکور: {item.keySources.decor} · تصویر دکور: {item.keySources.decorImages}</div> : null}
               <div className="text-[10px] mt-2 leading-5" style={{ color: 'rgba(240,253,244,0.55)' }}>{item.quotaSource}</div>
             </div>
           ))}
