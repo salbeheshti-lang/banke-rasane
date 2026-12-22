@@ -6,6 +6,7 @@ const translation = fs.readFileSync('src/app/api/central/v1/translate/route.ts',
 assert.match(page, /value=\{form\.spaceType \|\| ''\}/, 'execution-space control is present');
 assert.match(page, /value=\{form\.colorMood \|\| ''\}/, 'visual-mood control is present');
 assert.match(page, /value=\{form\.decorDescription \|\| ''\}/, 'detailed decor description control is present');
+assert.match(page, /form\.decorSources\.map\(\(source, index\)/, 'saved source excerpts remain visible for manager review after reload');
 assert.match(page, /handleSpecialistDecorResearch\(\{ showName: String\(updated\.name \|\| lookupName\)/, 'automatic import starts specialist research using the resolved title');
 assert.match(page, /isDecorResearchExcluded\(updated\)/, 'automatic research excludes films, series and documentaries');
 assert.match(page, /isDecorResearchExcluded\(form\)/, 'manual specialist research also excludes films, series and documentaries');

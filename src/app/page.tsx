@@ -5486,7 +5486,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const handleSpecialistDecorResearch = async (options?: { showName?: string; imdbUrl?: string; silent?: boolean }) => {
     const showName = String(options?.showName || form.name || '').trim();
     if (!showName) { showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
-    if (isDecorResearchExcluded(form)) { showToast('پژوهش خودکار دکور برای فیلم، سریال و مستند اجرا نمی‌شود.'); return; }
+    if (!options?.silent && isDecorResearchExcluded(form)) { showToast('پژوهش خودکار دکور برای فیلم، سریال و مستند اجرا نمی‌شود.'); return; }
     setSpecialistDecorLoading(true);
     setSpecialistDecorResult(null);
     try {
@@ -6719,6 +6719,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <label className="text-sm font-bold mb-2 block pt-3" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
           <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9, resize: 'vertical' }} />
         </div>
+        {Array.isArray(form.decorSources) && form.decorSources.length > 0 && (
+          <div className="sm:col-span-2 rounded-xl p-4 mt-2" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.24)' }}>
+            <div className="text-sm font-bold mb-3" style={{ color: '#d1fae5' }}>منابع پژوهش دکور و متن اصلی برای بررسی</div>
+            {form.decorSources.map((source, index) => (
+              <div key={source.url || index} className="py-2 border-b last:border-b-0" style={{ borderColor: 'rgba(255,255,255,0.12)' }}>
+                {source.url?.startsWith('https://') ? (
+                  <a href={source.url} target="_blank" rel="noreferrer" className="text-sm underline" style={{ color: '#7dd3fc' }}>{source.title || source.url}</a>
+                ) : <span className="text-sm">{source.title || 'منبع پژوهش'}</span>}
+                {source.excerpt && <p dir="auto" className="text-xs mt-2 leading-6" style={{ color: 'rgba(244,255,255,0.76)', whiteSpace: 'pre-wrap' }}>{source.excerpt}</p>}
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Admin-maintained operational capacity — intentionally separate from imported show descriptions. */}
         <div className="p-4 rounded-xl" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.24)' }}>
