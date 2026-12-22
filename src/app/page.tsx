@@ -167,7 +167,7 @@ function normalizeComparableText(value: unknown): string {
 function isDecorResearchExcluded(show: Partial<TalkShow>): boolean {
   if (show.isFilm) return true;
   const descriptor = [show.format, show.category].filter(Boolean).join(' ');
-  return /(?:^|[\\s|,،])(?:film|movie|feature film|series|tv series|television series|documentary|فیلم|سریال|مستند)(?:$|[\\s|,،])/i.test(descriptor);
+  return /(?:^|[\s|,،])(?:film|movie|feature film|series|tv series|television series|documentary|فیلم|سریال|مستند)(?:$|[\s|,،])/i.test(descriptor);
 }
 
 function canAnalyzeDecor(show: Partial<TalkShow>): boolean {
