@@ -25,6 +25,12 @@ const cases = [
   [{ wikidataDescription: 'American reality television series' }, 'مسابقه / رئالیتی‌شو', false],
   [{ researchEvidence: 'A high-stakes cooking competition and survival show featuring 100 chefs.' }, 'مسابقه / رئالیتی‌شو', false],
   [{ researchEvidence: 'A cooking contest with elimination rounds and competing chefs.' }, 'مسابقه / رئالیتی‌شو', false],
+  [{ researchEvidence: 'A cooking competition with elimination challenges and professional chefs.' }, 'مسابقه / رئالیتی‌شو', false],
+  [{ researchEvidence: 'An unscripted food competition series.' }, 'مسابقه / رئالیتی‌شو', false],
+  [{ researchEvidence: 'A weekly video podcast with interviews.' }, 'ویدئوپادکست', false],
+  [{ wikipediaFormat: 'Political debate programme' }, 'مناظره', false],
+  [{ researchEvidence: 'An investigative news report about public policy.' }, 'برنامه خبری', false],
+  [{ wikipediaFormat: 'Interview programme' }, 'تاک‌شو', false],
   [{ imdbContentType: 'series', imdbGenres: 'Talk Show, Comedy' }, 'تاک‌شو', false],
   [{ imdbContentType: 'series', imdbGenres: 'Reality-TV, Game Show' }, 'مسابقه / رئالیتی‌شو', false],
   [{ imdbContentType: 'TVSeries', imdbGenres: 'Drama' }, 'سریال تلویزیونی', false],
@@ -45,11 +51,15 @@ const legacyFetch = readFileSync(new URL('../src/app/api/fetch-show-info/route.t
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 for (const source of [centralFetch, legacyFetch]) {
   assert.ok(source.includes('applyProgramStructure(info)'), 'metadata import must classify from source evidence');
+  assert.ok(source.includes("'omdb_title_metadata'"), 'OMDb structured metadata must be included in the evidence whitelist for programme structure');
+
   assert.ok(source.includes('wikidataDescription: evidence.wikidataDescription'), 'exact-title Wikidata description must contribute to structure classification when IMDb blocks genre metadata');
   assert.ok(source.includes('info.imdbContentType = String(record.Type)'), 'name-only OMDb import must pass the IMDb content type into the structure classifier');
   assert.ok(source.includes('info.imdbGenres = String(omdbRecord.Genre)') && source.includes('info.imdbContentType = String(omdbRecord.Type)'), 'exact IMDb ID fallback preserves OMDb genre/type evidence even when display genres were already populated');
   assert.ok(source.includes('info.genres = String(record.Genre)'), 'name-only OMDb import must pass IMDb genres into the structure classifier');
   assert.ok(!source.includes('info._formatSectionText'), 'Wikipedia format prose must not be copied into the structure field or description');
+  if (source === legacyFetch) assert.ok(!source.includes('delete info.format'), 'inconclusive classification must not erase a provider-supplied format');
+
 }
 assert.ok(centralFetch.includes('[fetch-show-info] upstream_unavailable'), 'failed upstream requests must be recorded with a safe host/error classification');
 assert.match(centralFetch, /upstream_unavailable[\s\S]{0,180}return null;/, 'an unavailable optional provider must not throw and abort the whole import');
