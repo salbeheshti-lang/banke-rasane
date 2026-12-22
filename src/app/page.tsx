@@ -6746,6 +6746,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {fetching ? '⏳ در حال دریافت...' : '⚡ دریافت'}
             </button>
           </div>
+          {(canManageCapacity || canApproveInternalDecor) && (
           <div className="mt-3 rounded-xl p-3 space-y-2" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
             <div className="text-sm font-bold" style={{ color: '#a5f3fc' }}>جست‌وجوی تخصصی دکور از آرشیو طراحان صحنه</div>
             <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>با نام برنامهٔ واردشده، منابع تخصصی معرفی‌شده به‌ترتیب بررسی می‌شوند. به‌محض یافتن نخستین صفحهٔ مرتبط، جست‌وجو متوقف می‌شود؛ فیلدهای دارای مقدار قبلی تغییر نمی‌کنند.</p>
@@ -6763,6 +6764,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {specialistDecorResult.images.length ? <p className="text-[11px]" style={{ color: '#fcd34d' }}>تصاویر به‌عنوان نامزد دکور در صف بررسی قرار گرفتند؛ مجوز بازنشر آن‌ها هنوز تأیید نشده است.</p> : null}
             </div> : null}
           </div>
+          )}
           {(canManageCapacity || canApproveInternalDecor) && (
           <div>
           <ProgramAIEngineStatus />
