@@ -15,7 +15,7 @@ export const CENTRAL_SHOW_COLUMNS = [
   'operational_capacity', 'program_analysis', 'youtube', 'imdb', 'wikipedia', 'socialPost',
   'images', 'program_images', 'videos', 'program_logo_index', 'image_mime', 'image_source',
   'is_film', 'tags', 'topic_tags', 'purpose_tags', 'feature_tags', 'country', 'decor_included', 'format', 'image_key', 'image_updated_at',
-  'release_year', 'runtime', 'broadcast_status', 'key_credits', 'decor_summary', 'decor_description', 'decor_sources',
+  'release_year', 'runtime', 'broadcast_status', 'key_credits', 'decor_summary', 'decor_description', 'decor_sources', 'space_type', 'color_mood',
 ] as const;
 
 const DEFAULTS: Record<string, unknown> = {
@@ -25,7 +25,7 @@ const DEFAULTS: Record<string, unknown> = {
   socialPost: '', images: [], program_images: [], videos: [], program_logo_index: -1,
   image_mime: 'image/jpeg', image_source: '', is_film: 0, tags: [], topic_tags: [], purpose_tags: [], feature_tags: [], country: '',
   decor_included: null, format: '', image_key: '', image_updated_at: 0,
-  release_year: '', runtime: '', broadcast_status: '', key_credits: '{"cast":[],"directors":[],"hosts":[]}', decor_summary: '', decor_description: '', decor_sources: [],
+  release_year: '', runtime: '', broadcast_status: '', key_credits: '{"cast":[],"directors":[],"hosts":[]}', decor_summary: '', decor_description: '', decor_sources: [], space_type: '', color_mood: '',
 };
 
 const INPUT_TO_COLUMN: Record<string, string> = {
@@ -48,6 +48,8 @@ const INPUT_TO_COLUMN: Record<string, string> = {
   decorSummary: 'decor_summary',
   decorDescription: 'decor_description',
   decorSources: 'decor_sources',
+  spaceType: 'space_type',
+  colorMood: 'color_mood',
 };
 
 function normalizeValue(column: string, value: unknown): unknown {
@@ -113,6 +115,8 @@ export function centralShowChangedFields(before: Record<string, unknown>, after:
     : column === 'decor_summary' ? 'decorSummary'
     : column === 'decor_description' ? 'decorDescription'
     : column === 'decor_sources' ? 'decorSources'
+    : column === 'space_type' ? 'spaceType'
+    : column === 'color_mood' ? 'colorMood'
     : column);
 }
 
@@ -121,7 +125,7 @@ export const CENTRAL_SHOW_REVISION_FIELDS = [
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa',
   'operationalCapacity', 'programAnalysis', 'youtube', 'imdb', 'wikipedia',
   'socialPost', 'images', 'programImages', 'videos', 'tags', 'topicTags', 'purposeTags', 'featureTags', 'isFilm', 'format',
-  'country', 'decorIncluded', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits', 'decorSummary', 'decorDescription', 'decorSources',
+  'country', 'decorIncluded', 'releaseYear', 'runtime', 'broadcastStatus', 'keyCredits', 'decorSummary', 'decorDescription', 'decorSources', 'spaceType', 'colorMood',
 ] as const;
 
 const REVISION_FIELD_COLUMNS: Record<string, string> = {
@@ -139,6 +143,8 @@ const REVISION_FIELD_COLUMNS: Record<string, string> = {
   decorSummary: 'decor_summary',
   decorDescription: 'decor_description',
   decorSources: 'decor_sources',
+  spaceType: 'space_type',
+  colorMood: 'color_mood',
 };
 
 export function centralShowRevisionColumn(field: string): string | null {
