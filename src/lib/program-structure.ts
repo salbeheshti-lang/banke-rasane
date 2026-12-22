@@ -62,3 +62,39 @@ export function inferProgramStructure(evidence: ProgramStructureEvidence): Progr
   }
   return null;
 }
+
+
+export interface ArchiveCategoryCandidate {
+  id?: string;
+  nameFa: string;
+  name?: string;
+  aliases?: string[];
+  legacyOnly?: boolean;
+}
+
+/** Map explicit programme topics/genres to the configured archive taxonomy. */
+export function inferArchiveCategory(
+  topicValues: unknown[],
+  descriptiveEvidence: unknown,
+  candidates: ArchiveCategoryCandidate[],
+): string | null {
+  const normalizeCategoryText = (value: unknown) => normalize(value);
+  const topics = topicValues.map(normalizeCategoryText).filter(Boolean);
+  const description = normalizeCategoryText(descriptiveEvidence);
+  const scored = candidates
+    .filter(candidate => candidate && candidate.nameFa && !candidate.legacyOnly && candidate.id !== 'decor')
+    .map(candidate => {
+      const terms = [...new Set([candidate.nameFa, candidate.name, ...(candidate.aliases || [])]
+        .map(normalizeCategoryText).filter(term => term.length >= 3))];
+      let score = 0;
+      for (const term of terms) {
+        if (topics.some(topic => topic === term || topic.includes(term) || term.includes(topic))) score += 5;
+        else if (description.includes(term)) score += 2;
+      }
+      return { candidate, score };
+    })
+    .filter(item => item.score >= 2)
+    .sort((a, b) => b.score - a.score);
+  if (!scored.length || (scored[1] && scored[0].score === scored[1].score)) return null;
+  return scored[0].candidate.nameFa;
+}
