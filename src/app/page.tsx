@@ -66,7 +66,9 @@ interface TalkShow {
   source: string;
   size: string;
   viewers: string;
+  spaceType?: string;
   style: string;
+  colorMood?: string;
   effects: string;
   layout: string;
   elements: string;
@@ -5210,7 +5212,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       source: '',
       size: '',
       viewers: '',
+      spaceType: '',
       style: '',
+      colorMood: '',
       effects: 'ترکیبی',
       layout: '',
       elements: '',
@@ -5385,7 +5389,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     productionAssessment: string;
     recommendations: string[];
     fieldReviews: Array<{ field: string; label: string; analysis: string; strengths: string[]; issues: string[]; confidence: string; suggestion: string }>;
-    proposedFields: Array<{ field: string; label: string; proposedValue: string; rationale: string; evidence: string; sourceUrls: string[]; imageNumbers?: number[]; confidence: string }>;
+    proposedFields: Array<{ field: string; label: string; proposedValue: string; rationale: string; evidence: string; sourceUrls: string[]; imageNumbers?: number[]; confidence: string; contextEvidence?: boolean }>;
     suggestions: Record<string, string>;
     warnings: string[];
     note: string;
@@ -6288,13 +6292,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         name: String(form.name || '').trim(),
         size: form.size || '',
         viewers: form.viewers || '',
+        spaceType: form.spaceType || '',
         style: form.style || '',
-        layout: form.layout || '',
-        elements: form.elements || '',
-        materials: form.materials || '',
+        colorMood: form.colorMood || '',
         effects: form.effects || '',
         lighting: form.lighting || '',
-        colors: form.colors || '',
         decorSummary: form.decorSummary || '',
         decorDescription: form.decorDescription || '',
       };
@@ -6305,7 +6307,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         genres: [...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])].join(', '),
         description: String(form.descriptionFa || form.summary || '').slice(0, 700),
         topics: [...new Set([...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])])].slice(0, 16),
-        decorDetails: [form.style, form.layout, form.elements, form.materials, form.lighting, form.colors].filter(Boolean).join(' ').slice(0, 400),
+        decorDetails: [form.spaceType, form.style, form.colorMood, form.effects, form.lighting].filter(Boolean).join(' ').slice(0, 400),
         network: String(form.source || ''),
         country: String(form.country || ''),
         year: String(form.releaseYear || ''),
@@ -6488,7 +6490,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const productionAssessment = typeof result.productionAssessment === 'string' ? result.productionAssessment.trim() : '';
       const recommendations = Array.isArray(result.recommendations) ? result.recommendations.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
       const fieldReviews = Array.isArray(result.fieldReviews) ? result.fieldReviews : [];
-      const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) => item && typeof item.field === 'string' && typeof item.proposedValue === 'string' && item.proposedValue.trim() && ((Array.isArray(item.sourceUrls) && item.sourceUrls.length) || (Array.isArray(item.imageNumbers) && item.imageNumbers.length))) : [];
+      const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) => item && typeof item.field === 'string' && typeof item.proposedValue === 'string' && item.proposedValue.trim() && (item.contextEvidence === true || (Array.isArray(item.sourceUrls) && item.sourceUrls.length) || (Array.isArray(item.imageNumbers) && item.imageNumbers.length))) : [];
       setSelectedProgramProposalFields(proposedFields.map((item: any) => item.field));
       const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
       const sources = Array.isArray(result.sources) ? result.sources.filter((item: any) => item && typeof item.url === 'string' && item.url.startsWith('https://')).slice(0, 12) : [];
@@ -6560,13 +6562,97 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
+  const handleIndependentQwenDecorAnalysis = async () => {
+    setProgramAnalysisLoading(true);
+    setProgramAnalysisPreview(null);
+    setProgramAnalysisNotice('');
+    try {
+      if (!usesCentralApi()) throw new Error('برای تحلیل مستقل Qwen، اتصال سرور مرکزی را فعال کنید.');
+      const current = {
+        name: String(form.name || '').trim(),
+        category: String(form.category || ''),
+        format: String(form.format || ''),
+        descriptionFa: String(form.descriptionFa || ''),
+        summary: String(form.summary || ''),
+        releaseYear: String(form.releaseYear || ''),
+        country: String(form.country || ''),
+        source: String(form.source || ''),
+        topicTags: Array.isArray(form.topicTags) ? form.topicTags : [],
+        size: String(form.size || ''),
+        viewers: String(form.viewers || ''),
+        spaceType: String(form.spaceType || ''),
+        style: String(form.style || ''),
+        colorMood: String(form.colorMood || ''),
+        effects: String(form.effects || ''),
+        lighting: String(form.lighting || ''),
+        decorSummary: String(form.decorSummary || ''),
+        decorDescription: String(form.decorDescription || ''),
+      };
+      if (!current.name) throw new Error('ابتدا نام برنامه را وارد کنید.');
+      const response = await fetchWithSessionRecovery('/api/central/v1/decor-ai-analysis', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ current }),
+        signal: AbortSignal.timeout(45000),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.error) throw new Error(result.error || 'تحلیل مستقل Qwen ناموفق بود.');
+      const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) =>
+        item && typeof item.field === 'string' && typeof item.proposedValue === 'string' &&
+        item.proposedValue.trim() && item.contextEvidence === true
+      ) : [];
+      const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
+      if (!proposedFields.length && !String(result.overview || result.productionAssessment || '').trim()) {
+        const notice = warnings.join('\n') || 'Qwen از متن موجود شاهد مستقیمی برای تکمیل فیلدهای خالی پیدا نکرد؛ فرم بدون تغییر ماند.';
+        setProgramAnalysisNotice(notice);
+        showToast(notice);
+        return;
+      }
+      setSelectedProgramProposalFields(proposedFields.map((item: any) => item.field));
+      const providerLabel = 'Qwen مستقل · بدون جست‌وجوی وب';
+      const modelLabel = String(result.model || '@cf/qwen/qwen3.8-27b');
+      const usage = result.usage && typeof result.usage === 'object' ? result.usage : null;
+      const usageLabel = usage
+        ? (usage.usageAvailable && Number(usage.totalTokens || 0) > 0 ? Number(usage.totalTokens).toLocaleString('fa-IR') + ' توکن' : 'مصرف توکن از سرویس گزارش نشد') + ' · فقط ۱ فراخوانی متنی'
+        : '';
+      const overview = String(result.overview || '').trim();
+      const productionAssessment = String(result.productionAssessment || '').trim();
+      const fullText = [
+        'تحلیل مستقل دکور — موتور: Qwen روی Cloudflare Workers AI',
+        overview,
+        productionAssessment,
+        ...proposedFields.map((item: any) => [item.label + ': ' + item.proposedValue, 'دلیل: ' + item.rationale, 'شاهد از متن فرم: ' + item.evidence].join('\n')),
+        warnings.length ? 'محدودیت‌ها:\n' + warnings.join('\n') : '',
+        String(result.note || ''),
+      ].filter(Boolean).join('\n\n');
+      setProgramAnalysisPreview({
+        providerLabel, modelLabel, usageLabel, overview,
+        identityAssessment: '', formatAssessment: '', coherenceAssessment: '',
+        productionAssessment, recommendations: [], fieldReviews: [], proposedFields,
+        suggestions: {}, warnings, note: String(result.note || ''),
+        sources: [], reviewCandidates: [], fullText,
+      });
+      if (warnings.length) setProgramAnalysisNotice(warnings.join('\n'));
+      showToast(proposedFields.length
+        ? 'Qwen مستقل پیشنهادهای مستند از متن فرم را آماده کرد؛ برای انتقال، آن‌ها را بررسی و تأیید کن.'
+        : 'Qwen فقط گزارش محدود از متن فرم تولید کرد؛ هیچ فیلدی خودکار تغییر نکرد.');
+    } catch (error) {
+      const notice = error instanceof Error ? error.message : 'تحلیل مستقل Qwen ناموفق بود.';
+      setProgramAnalysisNotice(notice);
+      showToast(notice);
+    } finally {
+      setProgramAnalysisLoading(false);
+    }
+  };
+
   const goToProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const targetId = section === 'content' ? 'program-content-fields' : section === 'format' ? 'program-format-fields' : 'program-decor-fields';
     document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
   const applyProgramAnalysisSection = (section: 'decor') => {
-    const allowed = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']);
+    const allowed = new Set(['size', 'viewers', 'spaceType', 'style', 'colorMood', 'effects', 'lighting', 'decorSummary', 'decorDescription']);
     const selectedItems = (programAnalysisPreview?.proposedFields || [])
       .filter(item => allowed.has(item.field) && typeof item.proposedValue === 'string' && item.proposedValue.trim());
     if (selectedItems.length === 0) {
@@ -6866,7 +6952,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {fetching ? '⏳ در حال دریافت...' : '⚡ دریافت'}
             </button>
           </div>
-          {canManageCapacity && (
+          {(canManageCapacity || canApproveInternalDecor) && (
           <div>
           <ProgramAIEngineStatus />
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -6877,9 +6963,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               className="px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
             >
-              {programAnalysisLoading ? '⏳ در حال جست‌وجوی وب و تحلیل دکور…' : '✦ تحلیل تخصصی دکور'}
+              {programAnalysisLoading ? '⏳ در حال جست‌وجوی وب و تحلیل دکور…' : '✦ پژوهش وب‌محور دکور'}
             </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط بر پایه منابع معتبر و تصاویر پیدا‌شده در وب انجام می‌شود؛ گالری داخلی در تحلیل دخالت ندارد.</span>
+            <button
+              type="button"
+              onClick={handleIndependentQwenDecorAnalysis}
+              disabled={programAnalysisLoading || fetching || !String(form.name || '').trim()}
+              className="px-4 py-2 rounded-xl text-sm font-bold"
+              style={{ background: 'rgba(56,169,177,0.16)', color: '#a5f3fc', border: '1px solid rgba(56,169,177,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
+            >
+              {programAnalysisLoading ? '⏳ در حال تحلیل…' : '✧ تحلیل مستقل Qwen'}
+            </button>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>پژوهش وب‌محور از منابع وب استفاده می‌کند؛ Qwen مستقل فقط متن همین فرم را می‌خواند و هیچ جست‌وجوی خارجی اجرا نمی‌کند.</span>
           </div>
           {programAnalysisNotice && (
             <div role="status" aria-live="polite" className="mt-3 rounded-xl px-4 py-3 text-sm leading-7 whitespace-pre-line" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: '#fde68a' }}>
@@ -6906,14 +7001,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>
                 </div>
               )}
-              {(programAnalysisPreview.productionAssessment || programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field))) && (
+              {(programAnalysisPreview.productionAssessment || programAnalysisPreview.proposedFields.some(item => ['size','viewers','spaceType','style','colorMood','effects','lighting','decorSummary','decorDescription'].includes(item.field))) && (
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل دکور و روند فصل‌ها</h6>
                   {programAnalysisPreview.productionAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.productionAssessment}</p>}
                   <button type="button" onClick={() => goToProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای دکور</button>
-                  {programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field)) && (
+                  {programAnalysisPreview.proposedFields.some(item => ['size','viewers','spaceType','style','colorMood','effects','lighting','decorSummary','decorDescription'].includes(item.field)) && (
                     <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field)).map(item => (
+                      {programAnalysisPreview.proposedFields.filter(item => ['size','viewers','spaceType','style','colorMood','effects','lighting','decorSummary','decorDescription'].includes(item.field)).map(item => (
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
@@ -7136,15 +7231,28 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               { value: 'بزرگ/لوکس', label: 'بزرگ/لوکس' },
               { value: 'متوسط/استاندارد', label: 'متوسط/استاندارد' },
               { value: 'کوچک/اقتصادی', label: 'کوچک/اقتصادی' },
+              { value: 'نامشخص', label: 'نامشخص' },
             ]}
           />
           <FormSelect
-            label="تماشاگر"
+            label="وضعیت حضور تماشاگر"
             value={form.viewers || ''}
             onChange={v => setForm({ ...form, viewers: v })}
             options={[
               { value: 'با تماشاگر', label: 'با تماشاگر' },
               { value: 'بدون تماشاگر', label: 'بدون تماشاگر' },
+              { value: 'نامشخص', label: 'نامشخص' },
+            ]}
+          />
+          <FormSelect
+            label="نوع فضای اجرا"
+            value={form.spaceType || ''}
+            onChange={v => setForm({ ...form, spaceType: v })}
+            options={[
+              { value: 'استودیویی', label: 'استودیویی' },
+              { value: 'صحنه‌ای', label: 'صحنه‌ای' },
+              { value: 'محیط واقعی', label: 'محیط واقعی' },
+              { value: 'ترکیبی', label: 'ترکیبی' },
               { value: 'نامشخص', label: 'نامشخص' },
             ]}
           />
@@ -7158,10 +7266,25 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               { value: 'مینیمال', label: 'مینیمال' },
               { value: 'کلاسیک/سنتی', label: 'کلاسیک/سنتی' },
               { value: 'فاخر/تزئینی', label: 'فاخر/تزئینی' },
+              { value: 'نامشخص', label: 'نامشخص' },
             ]}
           />
           <FormSelect
-            label="نورپردازی"
+            label="حال‌وهوای بصری و رنگ غالب"
+            value={form.colorMood || ''}
+            onChange={v => setForm({ ...form, colorMood: v })}
+            options={[
+              { value: 'گرم', label: 'گرم' },
+              { value: 'سرد', label: 'سرد' },
+              { value: 'خنثی', label: 'خنثی' },
+              { value: 'رنگارنگ', label: 'رنگارنگ' },
+              { value: 'تیره', label: 'تیره' },
+              { value: 'روشن', label: 'روشن' },
+              { value: 'نامشخص', label: 'نامشخص' },
+            ]}
+          />
+          <FormSelect
+            label="سبک نورپردازی"
             value={form.lighting || ''}
             onChange={v => setForm({ ...form, lighting: v })}
             options={[
@@ -7170,6 +7293,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               { value: 'سرد', label: 'سرد' },
               { value: 'ترکیبی', label: 'ترکیبی' },
               { value: 'دراماتیک', label: 'دراماتیک' },
+              { value: 'نامشخص', label: 'نامشخص' },
+            ]}
+          />
+          <FormSelect
+            label="جلوه‌های ویژهٔ صحنه"
+            value={form.effects || ''}
+            onChange={v => setForm({ ...form, effects: v })}
+            options={[
+              { value: 'فیزیکی/واقعی', label: 'فیزیکی/واقعی' },
+              { value: 'دیجیتال/پروژکشن', label: 'دیجیتال/پروژکشن' },
+              { value: 'حرکتی/مکانیکی', label: 'حرکتی/مکانیکی' },
+              { value: 'نور و لیزر', label: 'نور و لیزر' },
+              { value: 'مه و دود', label: 'مه و دود' },
+              { value: 'ترکیبی', label: 'ترکیبی' },
+              { value: 'نامشخص', label: 'نامشخص' },
             ]}
           />
         </div>
@@ -7208,14 +7346,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <label htmlFor="decor-suggestion-target" style={{ color: '#d1fae5' }}>انتقال به فیلد:</label>
               <select id="decor-suggestion-target" value={decorSuggestionTarget} onChange={event => setDecorSuggestionTarget(event.target.value)} className="rounded-lg px-2 py-1.5" style={{ background: '#123b36', color: '#f0fdf4', border: '1px solid rgba(56,169,177,0.4)' }}>
                 <option value="decorDescription" style={{ background: '#123b36', color: '#f0fdf4' }}>توضیحات تفصیلی دکور</option>
-                <option value="descriptionFa" style={{ background: '#123b36', color: '#f0fdf4' }}>بخش توضیحات برنامه</option>
                 <option value="decorSummary" style={{ background: '#123b36', color: '#f0fdf4' }}>خلاصه دکور</option>
+                <option value="size" style={{ background: '#123b36', color: '#f0fdf4' }}>اندازهٔ استودیو</option>
+                <option value="viewers" style={{ background: '#123b36', color: '#f0fdf4' }}>وضعیت حضور تماشاگر</option>
+                <option value="spaceType" style={{ background: '#123b36', color: '#f0fdf4' }}>نوع فضای اجرا</option>
                 <option value="style" style={{ background: '#123b36', color: '#f0fdf4' }}>سبک دکور</option>
-                <option value="layout" style={{ background: '#123b36', color: '#f0fdf4' }}>چیدمان</option>
-                <option value="elements" style={{ background: '#123b36', color: '#f0fdf4' }}>عناصر دکور</option>
-                <option value="materials" style={{ background: '#123b36', color: '#f0fdf4' }}>مواد و مصالح</option>
+                <option value="colorMood" style={{ background: '#123b36', color: '#f0fdf4' }}>حال‌وهوای بصری و رنگ غالب</option>
                 <option value="lighting" style={{ background: '#123b36', color: '#f0fdf4' }}>نورپردازی</option>
-                <option value="colors" style={{ background: '#123b36', color: '#f0fdf4' }}>رنگ‌آمیزی</option>
                 <option value="effects" style={{ background: '#123b36', color: '#f0fdf4' }}>جلوه‌های صحنه</option>
               </select>
             </div>
