@@ -5215,7 +5215,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       spaceType: '',
       style: '',
       colorMood: '',
-      effects: 'ترکیبی',
+      effects: '',
       layout: '',
       elements: '',
       materials: '',
@@ -5295,10 +5295,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const historyFieldLabels: Record<string, string> = {
-    name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
+    name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', size: 'اندازهٔ استودیو', viewers: 'وضعیت حضور تماشاگر', spaceType: 'نوع فضای اجرا', colorMood: 'حال‌وهوای بصری و رنگ غالب', format: 'ساختار برنامه',
     topicTags: 'موضوع‌ها',
-    style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
-    colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه محتوایی برنامه', decorSummary: 'خلاصه دکور', decorDescription: 'توضیحات تفصیلی دکور',
+    style: 'سبک دکور', effects: 'جلوه‌های صحنه', lighting: 'نورپردازی', summary: 'خلاصه محتوایی برنامه', decorSummary: 'خلاصه دکور', decorDescription: 'توضیحات تفصیلی دکور',
     descriptionFa: 'درباره برنامه', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
     imdb: 'IMDb', wikipedia: 'ویکی‌پدیا', socialPost: 'متن انتشار', images: 'تصاویر',
     programImages: 'تصاویر برنامه', videos: 'ویدئوها', tags: 'برچسب‌ها', isFilm: 'نوع اثر',
@@ -5306,7 +5305,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
   const completenessFields: Array<[keyof TalkShow, string]> = [
     ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه محتوایی برنامه'], ['decorSummary', 'خلاصه دکور'], ['decorDescription', 'توضیحات دکور'], ['descriptionFa', 'درباره برنامه'],
-    ['style', 'سبک'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
+    ['spaceType', 'نوع فضای اجرا'], ['style', 'سبک دکور'], ['colorMood', 'حال‌وهوای بصری و رنگ غالب'], ['lighting', 'نورپردازی'], ['effects', 'جلوه‌های صحنه'], ['source', 'منبع اطلاعات'],
   ];
   const missingCompletenessFields = completenessFields.filter(([key]) => !String(form[key] ?? '').trim());
   const completenessPercent = Math.round(((completenessFields.length - missingCompletenessFields.length) / completenessFields.length) * 100);
@@ -7336,7 +7335,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => handleDecorTextSearch(decorTextActiveProvider)} disabled={decorTextLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', border: '1px solid rgba(56,169,177,0.42)', color: '#a7f3d0' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'اجرای مسیر انتخاب‌شده'}</button>
           </div>
-          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>نتایج هر موتور مستقل نمایش داده می‌شوند؛ نتیجهٔ بدون نام برنامه نیز صرفاً به‌خاطر نبود نام در عنوان یا متن حذف نمی‌شود.</p>
+          <p className="text-[11px] leading-5 mt-2" style={{ color: 'rgba(240,253,244,0.68)' }}>نتایج هر موتور مستقل نمایش داده می‌شوند. متن منبع را به خلاصه یا توضیحات دکور منتقل کن؛ سپس در صورت نیاز، تحلیل مستقل Qwen را جداگانه اجرا کن.</p>
           {(decorTextSuggestions.length > 0 || decorTextReviewCandidates.length > 0 || !!decorTextStatus) ? <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>{decorTextSuggestions.length.toLocaleString('fa-IR')} منبع پذیرفته‌شده؛ متن اصلی انگلیسی هم قابل مشاهده و افزودن است.</div>
@@ -7347,13 +7346,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <select id="decor-suggestion-target" value={decorSuggestionTarget} onChange={event => setDecorSuggestionTarget(event.target.value)} className="rounded-lg px-2 py-1.5" style={{ background: '#123b36', color: '#f0fdf4', border: '1px solid rgba(56,169,177,0.4)' }}>
                 <option value="decorDescription" style={{ background: '#123b36', color: '#f0fdf4' }}>توضیحات تفصیلی دکور</option>
                 <option value="decorSummary" style={{ background: '#123b36', color: '#f0fdf4' }}>خلاصه دکور</option>
-                <option value="size" style={{ background: '#123b36', color: '#f0fdf4' }}>اندازهٔ استودیو</option>
-                <option value="viewers" style={{ background: '#123b36', color: '#f0fdf4' }}>وضعیت حضور تماشاگر</option>
-                <option value="spaceType" style={{ background: '#123b36', color: '#f0fdf4' }}>نوع فضای اجرا</option>
-                <option value="style" style={{ background: '#123b36', color: '#f0fdf4' }}>سبک دکور</option>
-                <option value="colorMood" style={{ background: '#123b36', color: '#f0fdf4' }}>حال‌وهوای بصری و رنگ غالب</option>
-                <option value="lighting" style={{ background: '#123b36', color: '#f0fdf4' }}>نورپردازی</option>
-                <option value="effects" style={{ background: '#123b36', color: '#f0fdf4' }}>جلوه‌های صحنه</option>
               </select>
             </div>
             {decorTextStatus ? <div role="status" aria-live="polite" className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.28)', color: '#d1fae5' }}>{decorTextStatus}</div> : null}
@@ -7410,11 +7402,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             </div>)}
           </div> : null}
         </div>
-        <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
-        <FormField label="مواد و مصالح دکور" value={form.materials || ''} onChange={v => setForm({ ...form, materials: v })} placeholder="مثلاً: چوب، سنگ، فلز، مخمل" />
-        <FormField label="جلوه‌های صحنه" value={form.effects || ''} onChange={v => setForm({ ...form, effects: v })} placeholder="مثلاً: مه، نمایشگر، جلوه‌های نوری" />
-        
-        <FormField label="رنگ‌آمیزی" value={form.colors || ''} onChange={v => setForm({ ...form, colors: v })} placeholder="مثلاً: red, blue, white" />
+        {/* Legacy decor dimensions remain stored for old records; new entries use the structured fields above. */}
 
         {/* Admin-maintained operational capacity — intentionally separate from imported show descriptions. */}
         <div className="p-4 rounded-xl" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.24)' }}>
