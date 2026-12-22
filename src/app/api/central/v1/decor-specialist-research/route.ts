@@ -47,11 +47,11 @@ async function findOnDomain(domain: string, showName: string): Promise<Candidate
   const url = 'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query);
   const response = await fetch(url, {
     headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BankResanehResearch/1.0)', Accept: 'application/rss+xml, application/xml, text/xml' },
-    signal: AbortSignal.timeout(12000), cache: 'no-store',
+    signal: AbortSignal.timeout(5000), cache: 'no-store',
   });
   if (!response.ok) throw new Error('SOURCE_SEARCH_HTTP_' + response.status);
   const xml = await response.text();
-  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 5).flatMap(match => {
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 2).flatMap(match => {
     const block = match[1];
     const title = decodeXml(block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').trim();
     const link = decodeXml(block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || '').trim();
@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
       try {
         page = await fetch(candidate.url, {
           headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BankResanehResearch/1.0)', Accept: 'text/html,application/xhtml+xml' },
-          signal: AbortSignal.timeout(14000), cache: 'no-store', redirect: 'follow',
+          signal: AbortSignal.timeout(7000), cache: 'no-store', redirect: 'follow',
         });
       } catch { continue; }
       if (!page.ok) continue;
