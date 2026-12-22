@@ -41,6 +41,8 @@ jobs:
 
       - name: Test decor image discovery and poster separation
         run: bun run test:decor-image-discovery
+      - name: Test automatic décor form fill and long translation
+        run: bun run test:decor-auto-fill
 
       - name: Test central-server selection, validation and fallback
         run: bun run test:central-server

@@ -5331,8 +5331,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       // Long fields are split into bounded Google Translate chunks on the server.
       const payloadBytes = new TextEncoder().encode(JSON.stringify({ fields: translationFields })).length;
-      if (payloadBytes > 90 * 1024) {
-        showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
+      if (payloadBytes > 480 * 1024) {
+        showToast('حجم متن‌های قابل ترجمه از سقف ۴۸۰ کیلوبایت بیشتر است؛ لطفاً متن را کوتاه‌تر کنید.');
         return;
       }
       // Keep authentication, edit permission and the persistent per-user quota
