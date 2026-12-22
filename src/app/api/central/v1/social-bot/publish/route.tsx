@@ -238,8 +238,9 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     return fetchSafeImage(candidate);
   };
 
-  // The selected/programme gallery is authoritative. Never let a decor-gallery
-  // image replace a programme cover on social channels.
+  // An explicit primary-cover selection is authoritative, regardless of
+  // whether it belongs to the decor or programme gallery. Without one, prefer
+  // programme artwork and use the decor gallery only as a safe fallback.
   const preferred = preferredArtworkReference || persistedCoverReference;
   const orderedProgramCandidates = [...new Set([...(preferred ? [preferred] : []), ...programCandidates])];
   for (const candidate of orderedProgramCandidates) {
@@ -269,7 +270,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     for (const candidate of decorCandidates) {
       try {
         artwork = await loadArtworkCandidate(candidate);
-        if (artwork) { artworkSource = 'legacy-images-gallery'; break; }
+        if (artwork) { artworkSource = 'decor-gallery-fallback'; break; }
       } catch { artwork = null; }
     }
   }
