@@ -6201,25 +6201,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const applyProgramTextOptimization = () => {
     if (!programTextOptimizationPreview) return;
     const preview = programTextOptimizationPreview;
-    let preserved = 0;
-    setForm(current => {
-      const next = { ...current };
-      if (String(current.descriptionFa || '').trim() === preview.originalDescription) {
-        next.descriptionFa = preview.descriptionFa;
-      } else if (preview.originalDescription) {
-        preserved += 1;
-      }
-      if (String(current.summary || '').trim() === preview.originalSummary) {
-        next.summary = preview.summary;
-      } else if (preview.originalSummary) {
-        preserved += 1;
-      }
-      return next;
-    });
+    setForm(current => ({
+      ...current,
+      ...(String(current.descriptionFa || '').trim() === preview.originalDescription ? { descriptionFa: preview.descriptionFa } : {}),
+      ...(String(current.summary || '').trim() === preview.originalSummary ? { summary: preview.summary } : {}),
+    }));
     setProgramTextOptimizationPreview(null);
-    showToast(preserved
-      ? 'متن بهینه‌شده برای فیلدهای بدون ویرایش اعمال شد؛ فیلدی که هم‌زمان تغییر کرده بود حفظ شد.'
-      : 'متن بهینه‌شده اعمال شد؛ برای ذخیره نهایی، تغییرات برنامه را ذخیره کنید.');
+    showToast('فقط فیلدهایی که از زمان پیش‌نمایش تغییر نکرده‌اند بهینه شدند؛ متن‌های ویرایش‌شده حفظ شدند. برای ثبت نهایی، برنامه را ذخیره کنید.');
   };
 
   const handleProgramAnalysis = async (analysisForm: Partial<TalkShow> = form, options: { autoApply?: boolean } = {}) => {
