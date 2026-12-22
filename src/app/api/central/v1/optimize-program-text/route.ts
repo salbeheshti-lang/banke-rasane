@@ -155,9 +155,9 @@ export async function POST(request: Request) {
     : [selectedProvider, ...['gemini', 'openai', 'workers-ai'].filter(provider => provider !== selectedProvider)];
   const messages = [
     { role: 'system' as const, content: system },
-    { role: 'user' as const, content: 'اطلاعات زمینه‌ای فقط برای تشخیص درست نام‌ها و اصطلاحات است؛ چیزی از این بخش به متن اضافه نکن مگر در متن ورودی هم آمده باشد.\\n' +
+    { role: 'user' as const, content: 'اطلاعات زمینه‌ای فقط برای تشخیص درست نام‌ها و اصطلاحات است؛ چیزی از این بخش به متن اضافه نکن مگر در متن ورودی هم آمده باشد.\n' +
       JSON.stringify({ programmeName: context.programmeName, category: context.category, format: context.format, network: context.network, country: context.country, productionYear: context.productionYear, credits: context.credits }) +
-      '\\n\\nمتن‌های اصلی که باید جداگانه ویرایش شوند:\\n' + JSON.stringify({ descriptionFa: rawDescription, summary: rawSummary }) },
+      '\n\nمتن‌های اصلی که باید جداگانه ویرایش شوند:\n' + JSON.stringify({ descriptionFa: rawDescription, summary: rawSummary }) },
   ];
   const failures: Array<{ provider: string; code: string }> = [];
   let workersAiQuotaBlocked = false;
