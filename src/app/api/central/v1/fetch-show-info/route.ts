@@ -3022,8 +3022,19 @@ function safeFreeWebResultUrl(value: string, engine: FreeWebEngine): string {
   try {
     let parsed = new URL(decodeHtml(value), engine === 'google' ? 'https://www.google.com' : 'https://www.bing.com');
     if (engine === 'google' && /(^|\.)google\.com$/i.test(parsed.hostname)) {
-      const destination = parsed.searchParams.get('q') || parsed.searchParams.get('url') || parsed.searchParams.get('uddg') || '';
-      if (destination) parsed = new URL(destination, 'https://www.google.com');
+      const destination = [parsed.searchParams.get('q'), parsed.searchParams.get('url'), parsed.searchParams.get('uddg')]
+        .find(candidate => !!candidate && /^https?:\/\//i.test(candidate)) || '';
+      if (destination) parsed = new URL(destination);
+    }
+    if (engine === 'bing' && /(^|\.)bing\.com$/i.test(parsed.hostname)) {
+      const redirect = parsed.searchParams.get('u') || parsed.searchParams.get('url') || '';
+      if (redirect) {
+        const encoded = redirect.startsWith('a1') ? redirect.slice(2) : redirect;
+        try {
+          const decoded = atob(encoded.replace(/-/g, '+').replace(/_/g, '/'));
+          if (/^https?:\/\//i.test(decoded)) parsed = new URL(decoded);
+        } catch { /* retain the original URL; it will be rejected below */ }
+      }
     }
     if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return '';
     if (/(^|\.)(?:google|bing|microsoft)\.com$/i.test(parsed.hostname)) return '';
@@ -3031,63 +3042,124 @@ function safeFreeWebResultUrl(value: string, engine: FreeWebEngine): string {
   } catch { return ''; }
 }
 
-async function searchFreeWebEngine(engine: FreeWebEngine, query: string): Promise<FreeWebResult[]> {
-  const endpoint = engine === 'google'
-    ? 'https://www.google.com/search?q=' + encodeURIComponent(query) + '&num=20&filter=0'
-    : 'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&count=20&setlang=en-US';
-  const response = await fetch(endpoint, {
-    headers: {
-      'User-Agent': BROWSER_UA,
-      Accept: 'text/html,application/xhtml+xml',
-      'Accept-Language': 'en-US,en;q=0.9',
-    },
-    signal: AbortSignal.timeout(12000),
-    cache: 'no-store',
+type FreeWebSearchRun = {
+  engine: FreeWebEngine;
+  items: FreeWebResult[];
+  requestSent: boolean;
+  responseReceived: boolean;
+  httpStatus: number | null;
+  responseBytes: number;
+  parserStatus: 'ok' | 'empty' | 'challenge' | 'http_error' | 'network_error';
+  error?: string;
+};
+
+async function searchFreeWebEngine(engine: FreeWebEngine, query: string): Promise<FreeWebSearchRun> {
+  const htmlEndpoints = engine === 'google'
+    ? [
+        'https://www.google.com/search?q=' + encodeURIComponent(query) + '&num=20&filter=0',
+        'https://www.google.com/search?gbv=1&q=' + encodeURIComponent(query) + '&num=20',
+      ]
+    : ['https://www.bing.com/search?q=' + encodeURIComponent(query) + '&count=20&setlang=en-US'];
+  const attempts = htmlEndpoints.map(url => ({ url, mode: 'html' as const }));
+  if (engine === 'bing') attempts.push({
+    url: 'https://www.bing.com/search?format=rss&count=20&q=' + encodeURIComponent(query),
+    mode: 'rss' as const,
   });
-  if (!response.ok) throw new Error(engine.toUpperCase() + '_HTTP_' + response.status);
-  const html = (await response.text()).slice(0, 3000000);
-  if (/(unusual traffic|our systems have detected|captcha|verify you are human|robot check|consent\.google)/i.test(html.slice(0, 180000))) {
-    throw new Error(engine.toUpperCase() + '_CHALLENGE_OR_CONSENT');
-  }
-  const results: FreeWebResult[] = [];
-  const seen = new Set<string>();
-  const add = (rawHref: string, rawTitle: string, rawSnippet: string) => {
-    const title = stripSearchMarkup(rawTitle).slice(0, 300);
-    const url = safeFreeWebResultUrl(rawHref, engine);
-    if (!title || !url || seen.has(url)) return;
-    seen.add(url);
-    results.push({ title, url, snippet: stripSearchMarkup(rawSnippet).slice(0, 1600), engine });
-  };
+  let responseReceived = false;
+  let httpStatus: number | null = null;
+  let responseBytes = 0;
+  let lastError = '';
+  let parserStatus: FreeWebSearchRun['parserStatus'] = 'network_error';
 
-  if (engine === 'google') {
-    const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]{0,18000}?)<\/a>/gi)];
-    for (const match of anchors) {
-      const inner = match[2] || '';
-      const heading = inner.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i);
-      if (!heading) continue;
-      const href = match[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
-      const cardStart = Math.max(0, (match.index || 0) - 1800);
-      const cardEnd = Math.min(html.length, (match.index || 0) + match[0].length + 2200);
-      add(href, heading[1], html.slice(cardStart, cardEnd));
-      if (results.length >= 20) break;
+  for (const attempt of attempts) {
+    let response: Response;
+    try {
+      response = await fetch(attempt.url, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          Accept: attempt.mode === 'rss'
+            ? 'application/rss+xml, application/xml, text/xml'
+            : 'text/html,application/xhtml+xml',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        signal: AbortSignal.timeout(12000),
+        cache: 'no-store',
+      });
+    } catch (error) {
+      const name = error instanceof Error ? error.name : 'NETWORK_ERROR';
+      lastError = engine.toUpperCase() + '_NETWORK_' + name.toUpperCase();
+      parserStatus = 'network_error';
+      console.warn('[decor-free-web] request_failed', { engine, mode: attempt.mode, error: name });
+      continue;
     }
-  } else {
-    const cards = [...html.matchAll(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>([\s\S]{0,22000}?)<\/li>/gi)];
-    for (const match of cards) {
-      const anchor = match[1].match(/<h2\b[^>]*>[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>[\s\S]*?<\/h2>/i);
-      if (!anchor) continue;
-      const href = anchor[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
-      const snippet = match[1].match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || match[1];
-      add(href, anchor[2], snippet);
-      if (results.length >= 20) break;
+    responseReceived = true;
+    httpStatus = response.status;
+    if (!response.ok) {
+      lastError = engine.toUpperCase() + '_HTTP_' + response.status;
+      parserStatus = 'http_error';
+      console.warn('[decor-free-web] response_http_error', { engine, mode: attempt.mode, status: response.status });
+      continue;
     }
+    const body = (await response.text()).slice(0, 3000000);
+    responseBytes = body.length;
+    const results: FreeWebResult[] = [];
+    const seen = new Set<string>();
+    const add = (rawHref: string, rawTitle: string, rawSnippet: string) => {
+      const title = stripSearchMarkup(rawTitle).slice(0, 300);
+      const url = safeFreeWebResultUrl(rawHref, engine);
+      if (!title || !url || seen.has(url)) return;
+      seen.add(url);
+      results.push({ title, url, snippet: stripSearchMarkup(rawSnippet).slice(0, 1600), engine });
+    };
+
+    if (attempt.mode === 'rss') {
+      for (const match of body.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+        const field = (name: string) => {
+          const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
+          return decodeHtml(raw.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+        };
+        add(field('link'), field('title'), field('description'));
+        if (results.length >= 20) break;
+      }
+    } else if (/(unusual traffic|our systems have detected|captcha|verify you are human|robot check|consent\.google)/i.test(body.slice(0, 180000))) {
+      lastError = engine.toUpperCase() + '_CHALLENGE_OR_CONSENT';
+      parserStatus = 'challenge';
+      console.warn('[decor-free-web] challenge_page', { engine, mode: attempt.mode, status: response.status, bytes: responseBytes });
+      continue;
+    } else if (engine === 'google') {
+      const anchors = [...body.matchAll(/<a\b([^>]*)>([\s\S]{0,18000}?)<\/a>/gi)];
+      for (const match of anchors) {
+        const inner = match[2] || '';
+        const heading = inner.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i);
+        if (!heading) continue;
+        const href = match[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
+        const cardStart = Math.max(0, (match.index || 0) - 1800);
+        const cardEnd = Math.min(body.length, (match.index || 0) + match[0].length + 2200);
+        add(href, heading[1], body.slice(cardStart, cardEnd));
+        if (results.length >= 20) break;
+      }
+    } else {
+      const cards = [...body.matchAll(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>([\s\S]{0,22000}?)<\/li>/gi)];
+      for (const match of cards) {
+        const anchor = match[1].match(/<h2\b[^>]*>[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>[\s\S]*?<\/h2>/i);
+        if (!anchor) continue;
+        const href = anchor[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
+        const snippet = match[1].match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || match[1];
+        add(href, anchor[2], snippet);
+        if (results.length >= 20) break;
+      }
+    }
+
+    if (results.length) {
+      console.info('[decor-free-web] results_parsed', { engine, mode: attempt.mode, status: response.status, bytes: responseBytes, count: results.length });
+      return { engine, items: results, requestSent: true, responseReceived, httpStatus, responseBytes, parserStatus: 'ok' };
+    }
+    lastError = engine.toUpperCase() + '_NO_RESULT_CARDS';
+    parserStatus = 'empty';
+    console.warn('[decor-free-web] response_without_results', { engine, mode: attempt.mode, status: response.status, bytes: responseBytes });
   }
 
-  if (!results.length) {
-    const looksLikeSearchPage = /<html|<body|<title/i.test(html);
-    throw new Error(engine.toUpperCase() + (looksLikeSearchPage ? '_NO_RESULT_CARDS' : '_EMPTY_RESPONSE'));
-  }
-  return results;
+  return { engine, items: [], requestSent: true, responseReceived, httpStatus, responseBytes, parserStatus, error: lastError || engine.toUpperCase() + '_NO_RESULTS' };
 }
 
 export async function POST(request: NextRequest) {
@@ -3194,26 +3266,31 @@ export async function POST(request: NextRequest) {
         const engines: FreeWebEngine[] = requestedEngine === 'both' ? ['google', 'bing'] : [requestedEngine];
         const diagnostics: any = {
           provider: 'free-web-' + requestedEngine, query: baseDecorQuery, queries: freeWebQueries,
-          engines, pagesRequested: engines.length, pagesFetched: 0,
+          engines, pagesRequested: engines.length, pagesFetched: 0, httpResponsesReceived: 0,
           googleAllPagesRequested: engines.includes('google') ? 1 : 0, googleAllPagesFetched: 0,
           bingPagesRequested: engines.includes('bing') ? 1 : 0, bingPagesFetched: 0,
           rawSearchResults: 0, searchResults: 0, displayedSearchResults: 0,
-          publisherPagesRead: 0, fullTextPages: 0, blockedPages: 0, insufficientPages: 0, errors: [],
+          publisherPagesRead: 0, fullTextPages: 0, blockedPages: 0, insufficientPages: 0,
+          engineRuns: [], errors: [],
         };
-        const searchRuns = await Promise.all(engines.map(async engine => {
-          try {
-            const items = await searchFreeWebEngine(engine, baseDecorQuery);
+        const searchRuns = await Promise.all(engines.map(engine => searchFreeWebEngine(engine, baseDecorQuery)));
+        for (const run of searchRuns) {
+          if (run.responseReceived) {
+            diagnostics.httpResponsesReceived += 1;
             diagnostics.pagesFetched += 1;
-            if (engine === 'google') diagnostics.googleAllPagesFetched = 1;
-            if (engine === 'bing') diagnostics.bingPagesFetched = 1;
-            diagnostics.rawSearchResults += items.length;
-            return { engine, items };
-          } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            diagnostics.errors.push(message.match(/(?:GOOGLE|BING)_[A-Z0-9_]+/)?.[0] || engine.toUpperCase() + '_REQUEST_FAILED');
-            return { engine, items: [] as FreeWebResult[] };
           }
-        }));
+          if (run.items.length) {
+            if (run.engine === 'google') diagnostics.googleAllPagesFetched = 1;
+            if (run.engine === 'bing') diagnostics.bingPagesFetched = 1;
+          }
+          diagnostics.rawSearchResults += run.items.length;
+          diagnostics.engineRuns.push({
+            engine: run.engine, requestSent: run.requestSent, responseReceived: run.responseReceived,
+            httpStatus: run.httpStatus, responseBytes: run.responseBytes,
+            parserStatus: run.parserStatus, resultCount: run.items.length, error: run.error || '',
+          });
+          if (run.error) diagnostics.errors.push(run.error);
+        }
         const merged = new Map<string, FreeWebResult & { engines: FreeWebEngine[] }>();
         for (const run of searchRuns) for (const item of run.items) {
           const existing = merged.get(item.url);
@@ -3222,13 +3299,14 @@ export async function POST(request: NextRequest) {
             if (item.snippet.length > existing.snippet.length) existing.snippet = item.snippet;
           } else merged.set(item.url, { ...item, engines: [run.engine] });
         }
-        const selectedResults = [...merged.values()].slice(0, 20);
+        const selectedResults = [...merged.values()].slice(0, 8);
         diagnostics.searchResults = merged.size;
         diagnostics.displayedSearchResults = selectedResults.length;
         const sources: any[] = [];
-        const reviewCandidates: any[] = [];
-        for (let offset = 0; offset < selectedResults.length; offset += 5) {
-          const batch = await Promise.all(selectedResults.slice(offset, offset + 5).map(async item => {
+        const reviewCandidates: any[] = [...merged.values()].slice(8).map(item => ({ title: item.title, url: item.url, snippet: item.snippet, reason: 'نتیجه از موتور جست‌وجو دریافت شد؛ برای جلوگیری از عبور از سقف درخواست‌های Worker، صفحهٔ ناشر در این نوبت واکشی نشد و برای بررسی دستی باقی ماند.', status: 'not_inspected', engines: item.engines }));
+        diagnostics.notInspectedCandidates = reviewCandidates.length;
+        for (let offset = 0; offset < selectedResults.length; offset += 4) {
+          const batch = await Promise.all(selectedResults.slice(offset, offset + 4).map(async item => {
             try {
               const pageUrl = new URL(item.url);
               if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { item, status: 'blocked' as const };
@@ -3290,8 +3368,9 @@ export async function POST(request: NextRequest) {
         const translationFields: Record<string, string> = {};
         const translationRestorers: Record<string, (value: string) => string> = {};
         sources.forEach((source, index) => {
+          if (index >= 4) return;
           const key = 'free_source_' + index;
-          const originalText = String(source.excerpt || '').slice(0, 2600);
+          const originalText = String(source.excerpt || '').slice(0, 700);
           const protectedText = protectProgrammeTitle(originalText, decorTitle);
           translationFields[key] = protectedText.text;
           translationRestorers[key] = protectedText.restore;
