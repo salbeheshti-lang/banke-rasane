@@ -12443,6 +12443,13 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
                 ))}
               </div> : null}
               {item.keySources ? <div className="mt-2 text-[10px] leading-5" style={{ color: 'rgba(240,253,244,0.58)' }}>منبع کلیدها — متن عمومی: {item.keySources.general} · متن دکور: {item.keySources.decor} · تصویر دکور: {item.keySources.decorImages}</div> : null}
+              {item.id === 'firecrawl' && item.accountUsage?.available ? <div className="mt-2 space-y-1 text-[11px]" style={{ color: '#6ee7b7' }}>
+                <div>اعتبار باقیماندهٔ تیم: {fmt(item.accountUsage.remainingCredits)} · اعتبار پایهٔ طرح: {fmt(item.accountUsage.planCredits)}</div>
+                {item.accountUsage.currentPeriodCreditsUsed != null ? <div>مصرف دورهٔ جاری طبق تاریخچهٔ Firecrawl: {fmt(item.accountUsage.currentPeriodCreditsUsed)} اعتبار</div> : null}
+                <div>دوره: {item.accountUsage.billingPeriodStart || 'نامشخص'} تا {item.accountUsage.billingPeriodEnd || 'نامشخص'}</div>
+                <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>اعتبار باقیمانده می‌تواند شامل شارژ یا اعتبارهای اضافه باشد؛ از تفاضل اعتبار طرح و مانده، مصرف را محاسبه نمی‌کنیم.</div>
+              </div> : null}
+              {item.id === 'firecrawl' && item.accountUsage?.error ? <div className="mt-2 text-[11px]" style={{ color: '#fcd34d' }}>گزارش حساب Firecrawl: {item.accountUsage.error}</div> : null}
               {item.id === 'deepseek' && Array.isArray(deepSeekBalance?.balances) && deepSeekBalance.balances.length ? <div className="mt-2 space-y-1 text-[11px]" style={{ color: '#6ee7b7' }}>{deepSeekBalance.balances.map((balance: any) => <div key={balance.currency}>موجودی فعلی حساب: {balance.totalBalance} {balance.currency} · هدیه {balance.grantedBalance} · شارژشده {balance.toppedUpBalance}</div>)}</div> : null}
               {item.id === 'deepseek' && deepSeekBalance?.error ? <div className="text-[11px] mt-2" style={{ color: '#fcd34d' }}>{deepSeekBalance.error}</div> : null}
               <div className="text-[10px] mt-2 leading-5" style={{ color: 'rgba(240,253,244,0.55)' }}>{item.quotaSource}</div>
