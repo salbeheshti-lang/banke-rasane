@@ -13,8 +13,9 @@ export const runtime = 'nodejs';
 //      anyway, so translating makes no sense and would waste the quota).
 //   2. Rate limited — per-user PERSISTENT token bucket: max 10 requests /
 //      minute. Stored on disk so it survives server restarts.
-//   3. Input size capped — max 25 fields per request, max 5 000 chars per
-//      field, max 100 KB total payload (measured in UTF-8 BYTES).
+//   3. Input size capped — max 25 fields per request, max 50 000 chars per
+//      field, max 100 KB total payload (measured in UTF-8 BYTES). Long fields
+//      are translated in bounded Google GTX chunks.
 //   4. Output sanity-checked — every returned value must contain at least
 //      one Persian/Arabic character; non-Persian results are rejected.
 //   5. Server-side only — the SDK key never reaches the client.
@@ -51,7 +52,7 @@ const PRESERVE_ORIGINAL_TITLE = true;
 
 // === Input validation caps ===
 const MAX_FIELDS = 25;
-const MAX_FIELD_CHARS = 5000;
+const MAX_FIELD_CHARS = 50000;
 const MAX_TOTAL_BYTES = 100 * 1024; // 100 KB (in UTF-8 bytes, not chars)
 
 // === Output sanity check: must contain at least one Persian/Arabic letter ===
