@@ -3464,7 +3464,7 @@ export async function POST(request: NextRequest) {
       }));
       const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
         .map((value: unknown) => String(value || '').trim()).filter(Boolean);
-      const relevantInspected = inspected.filter(entry => entry.url && isProgrammeSpecificDecorSource({
+      const relevantInspected = inspected.filter(entry => entry.status !== 'not_inspected' && entry.url && isProgrammeSpecificDecorSource({
         title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet, url: entry.url,
         pageTitle: entry.pageTitle, pageText: entry.pageText,
       }, programmeNames));
