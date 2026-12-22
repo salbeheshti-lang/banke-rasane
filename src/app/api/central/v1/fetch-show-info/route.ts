@@ -3063,7 +3063,7 @@ async function searchFreeWebEngine(engine: FreeWebEngine, query: string): Promis
         'https://www.google.com/search?gbv=1&q=' + encodeURIComponent(query) + '&num=20',
       ]
     : ['https://www.bing.com/search?q=' + encodeURIComponent(query) + '&count=20&setlang=en-US'];
-  const attempts = htmlEndpoints.map(url => ({ url, mode: 'html' as const }));
+  const attempts: Array<{ url: string; mode: 'html' | 'rss' }> = htmlEndpoints.map(url => ({ url, mode: 'html' }));
   if (engine === 'bing') attempts.push({
     url: 'https://www.bing.com/search?format=rss&count=20&q=' + encodeURIComponent(query),
     mode: 'rss' as const,
