@@ -5894,6 +5894,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const skipAutomaticDecorResearch = updated.isFilm === true || /فیلم|سریال|مستند|film|series|documentary/i.test(autoDecorEligibilityText);
       if (!skipAutomaticDecorResearch && String(updated.name || '').trim()) {
         await handleSpecialistDecorResearch(updated, { silent: true });
+        await handleAutomaticDecorResearch(updated);
         await handleProgramAnalysis(updated, { autoApply: true });
       }
 
@@ -5957,6 +5958,143 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const message = error instanceof Error ? error.message : 'جست‌وجوی متن دکور ناموفق بود.';
       setDecorTextStatus(message);
       showToast(message);
+    } finally {
+      setDecorTextLoading(false);
+    }
+  };
+
+  // Automatic web décor research runs independent providers in a bounded fallback chain.
+  // The full programme title is sent on every request; a provider is skipped only
+  // after a previous provider returned at least one programme-specific accepted source.
+  const handleAutomaticDecorResearch = async (researchForm: Partial<TalkShow>) => {
+    const title = String(researchForm.name || '').trim();
+    if (!title || !usesCentralApi()) {
+      setDecorTextStatus(!title ? 'نام کامل برنامه برای پژوهش دکور لازم است.' : 'پژوهش خودکار دکور به سرور مرکزی نیاز دارد.');
+      return;
+    }
+    const providers = ['tavily', 'serper', 'firecrawl', 'web'] as const;
+    const collectedSources: any[] = [];
+    const collectedReviews: any[] = [];
+    const providerDiagnostics: Array<{ provider: string; sources: number; candidates: number; errors: string[]; error?: string }> = [];
+    setDecorTextLoading(true);
+    setDecorTextStatus('در حال پژوهش خودکار دکور با نام کامل برنامه و مسیرهای مستقل وب…');
+    setDecorTextSuggestions([]);
+    setDecorTextReviewCandidates([]);
+    try {
+      for (const provider of providers) {
+        try {
+          const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({
+              mode: 'decorTextOnly',
+              isDecor: true,
+              showName: title,
+              decorTextProvider: provider,
+              decorWebEngine: provider === 'web' ? 'both' : undefined,
+              decorSearchContext: {
+                titleAliases: [title],
+                category: String(researchForm.category || ''),
+                format: String(researchForm.format || ''),
+                textKeywords: ['set design', 'set decoration', 'production design', 'television studio', 'stage design', 'behind the scenes', 'lighting design'],
+              },
+            }),
+            signal: AbortSignal.timeout(150000),
+          });
+          if (await confirmSessionExpiry(response)) break;
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || payload.error) {
+            providerDiagnostics.push({ provider, sources: 0, candidates: 0, errors: [String(payload.error || 'HTTP_' + response.status)] });
+            continue;
+          }
+          const info = payload.info || {};
+          const diagnostics = info.decorResearch?.diagnostics || {};
+          const sources = (Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [])
+            .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
+              typeof item?.excerpt === 'string' && item.excerpt.trim().length >= 80)
+            .map((item: any) => ({ ...item, provider }));
+          const reviews = Array.isArray(info.decorResearch?.reviewCandidates) ? info.decorResearch.reviewCandidates : [];
+          const errors = Array.isArray(diagnostics.errors) ? diagnostics.errors.map((item: any) => String(item)) : [];
+          providerDiagnostics.push({
+            provider,
+            sources: sources.length,
+            candidates: Number(diagnostics.rawCandidates ?? diagnostics.searchResults ?? diagnostics.rawSearchResults ?? 0),
+            errors,
+          });
+          collectedSources.push(...sources);
+          collectedReviews.push(...reviews);
+          // A relevant source is enough to stop the fallback chain; do not burn
+          // additional provider quotas after programme-specific evidence is found.
+          if (sources.length) break;
+        } catch (error) {
+          providerDiagnostics.push({
+            provider, sources: 0, candidates: 0, errors: [],
+            error: error instanceof Error ? error.name + ': ' + error.message : String(error),
+          });
+        }
+      }
+
+      const uniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
+      const uniqueReviews = [...new Map(collectedReviews.filter(item => item?.url).map(item => [item.url, item])).values()].slice(0, 72);
+      setDecorTextSuggestions(uniqueSources);
+      setDecorTextReviewCandidates(uniqueReviews);
+
+      if (uniqueSources.length) {
+        const sourceBlocks = uniqueSources.slice(0, 4).map((item: any) => {
+          const excerpt = String(item.excerpt || item.originalExcerpt || '').trim().slice(0, 4500);
+          return [String(item.title || '').trim(), excerpt, 'منبع: ' + String(item.url || '')].filter(Boolean).join('\n');
+        }).filter(Boolean);
+        const summary = sourceBlocks[0]?.slice(0, 900) || '';
+        const description = sourceBlocks.join('\n\n').slice(0, 100000);
+        setForm(current => {
+          const next = { ...current };
+          if (!String(current.decorSummary || '').trim() && summary) next.decorSummary = summary;
+          if (!String(current.decorDescription || '').trim() && description) next.decorDescription = description;
+          const existingSources = Array.isArray(current.decorSources) ? current.decorSources : [];
+          const knownUrls = new Set(existingSources.map(source => source.url));
+          const additions = uniqueSources
+            .filter((item: any) => !knownUrls.has(item.url))
+            .map((item: any) => ({
+              title: String(item.title || 'منبع پژوهش دکور').slice(0, 300),
+              url: String(item.url),
+              sourceType: String(item.sourceType || item.provider || 'web'),
+              seasonLabel: String(item.seasonLabel || ''),
+            }));
+          next.decorSources = [...existingSources, ...additions].slice(0, 40);
+          return next;
+        });
+
+        const scope = String(editingShow?.num ?? 'new') + ':' + title;
+        const sourceImages = uniqueSources.flatMap((item: any) =>
+          (Array.isArray(item.decorImages) ? item.decorImages : [])
+            .filter((image: any) => typeof image?.url === 'string' && /^https:\/\//i.test(image.url))
+            .map((image: any) => ({
+              url: image.url,
+              sourceUrl: /^https:\/\//i.test(String(image.sourceUrl || '')) ? image.sourceUrl : item.url,
+              description: String(image.description || item.title || 'تصویر استخراج‌شده از منبع پژوهش دکور').slice(0, 1200),
+              licenseStatus: 'unknown' as const,
+              license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
+            }))
+        );
+        if (sourceImages.length) {
+          setDiscoveredDecorCandidates(current => {
+            const existing = current?.scope === scope ? current.items : [];
+            const known = new Set(existing.map(item => item.url));
+            return { scope, items: [...existing, ...sourceImages.filter(item => !known.has(item.url))].slice(0, 20) };
+          });
+        }
+        setDecorTextStatus('پژوهش خودکار: ' + uniqueSources.length.toLocaleString('fa-IR') +
+          ' منبع مرتبط؛ مسیر موفق: ' + String(uniqueSources[0]?.provider || '') +
+          '. خلاصه و توضیحات فقط در فیلدهای خالی ثبت شدند. ' +
+          providerDiagnostics.map(item => item.provider + ': ' + item.sources + ' منبع' +
+            (item.errors.length ? ' (' + item.errors.join('، ') + ')' : item.error ? ' (' + item.error + ')' : '')).join('؛ '));
+      } else {
+        setDecorTextStatus('منبع مرتبط و قابل‌تطبیق برای این برنامه پیدا نشد. ' +
+          providerDiagnostics.map(item => item.provider + ': ' +
+            (item.error || (item.candidates + ' نامزد خام، ' + item.sources + ' منبع پذیرفته‌شده') +
+              (item.errors.length ? '؛ ' + item.errors.join('، ') : ''))).join('؛ '));
+      }
     } finally {
       setDecorTextLoading(false);
     }
