@@ -5024,7 +5024,6 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
               <DetailField label="ساختار برنامه" value={show.format || ''} />
               <DetailField label="موضوع‌ها" value={(show.topicTags || []).join('، ')} />
               <DetailField label="دسته‌بندی" value={cleanReportCategory(show.category)} />
-              <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
               <DetailField label="وضعیت حضور تماشاگر" value={show.viewers} />
               <DetailField label="نوع فضای اجرا" value={show.spaceType} />
