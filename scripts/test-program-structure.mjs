@@ -89,6 +89,6 @@ assert.ok(page.includes('inferProgramStructure({'), 'the form must retry structu
 const posterGallery = page.slice(page.indexOf('title="تصاویر معرفی و پوستر برنامه"'), page.indexOf('/* Tags editor'));
 assert.ok(posterGallery.includes("format: prev.format || info.format || ''"), 'IMDb programme structure must also merge when a link is imported from the programme poster gallery');
 assert.ok(page.includes('تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...'), 'the form must describe broad content structure');
-assert.ok(page.includes('updated.format = normalizePersianDisplay(info.format)'), 'IMDb/Wikipedia metadata import must transfer the inferred primary structure into the form');
+assert.ok(page.includes('updated.format = normalizePersianDisplay(String(info.format || inferredStructure?.label))'), 'IMDb/Wikipedia metadata import must transfer the inferred primary structure into the form');
 assert.ok(!page.includes("'category', 'country', 'operationalCapacity', 'format'"), 'archive category and detected structure must not be translated');
 console.log('PASS programme structure inference: IMDb, TVmaze, Wikipedia evidence; category taxonomy remains separate.');
