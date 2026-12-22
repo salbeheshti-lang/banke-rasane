@@ -110,6 +110,9 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
       });
       if (!response.ok) {
         console.warn('[google-translate] endpoint returned HTTP', response.status, url.hostname);
+        // Google GTX rate limits apply across its hostnames; retrying the same
+        // query against another hostname only burns the Worker subrequest budget.
+        if (response.status === 429 || response.status === 403) return null;
         continue;
       }
       const rawPayload = await response.text();
@@ -128,7 +131,8 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.warn('[google-translate] request failed', endpoint.host, message.slice(0, 180));
-      // Try the next free Google GTX endpoint for this chunk.
+      if (/too many subrequests/i.test(message)) return null;
+      // Try another public Google hostname only for ordinary network failures.
     }
   }
   return null;
