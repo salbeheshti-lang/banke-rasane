@@ -176,6 +176,7 @@ export function centralRowToShow(row: Record<string, unknown>) {
     country: fa(row.country || ''),
     images,
     programImages,
+    coverImageReference: String(row.cover_image || ''),
     videos,
     tags,
     topicTags,
