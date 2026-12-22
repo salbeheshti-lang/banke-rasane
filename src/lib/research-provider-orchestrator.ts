@@ -288,9 +288,12 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   const env = getResearchEnv();
   // Keep each configured Tavily key independently measurable: SEARCH for general text research,
   // DECOR for specialist décor text, and API_KEY (or its dedicated override) for images.
-  const generalKey = readKey(env, ['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY']);
+  const dedicatedSearchKey = readKey(env, ['TAVILY_SEARCH_API_KEY']);
+  const legacyGeneralKey = readKey(env, ['TAVILY_API_KEY']);
+  const generalKey = dedicatedSearchKey || legacyGeneralKey;
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
-  const decorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY']);
+  const dedicatedDecorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
+  const decorImageKey = dedicatedDecorImageKey || legacyGeneralKey;
   const serperConfigured = Boolean(readKey(env, ['SERPER_API_KEY']));
   const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
     if (!apiKey) return { configured: false, ok: false };
@@ -362,6 +365,11 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   const decorLimit = PROVIDER_LIMITS.tavily_decor;
   return {
     general, decor, decorImages,
+    keySources: {
+      general: dedicatedSearchKey ? 'TAVILY_SEARCH_API_KEY' : legacyGeneralKey ? 'TAVILY_API_KEY (fallback)' : 'not-configured',
+      decor: decorKey ? 'TAVILY_DECOR_API_KEY' : 'not-configured',
+      decorImages: dedicatedDecorImageKey ? 'TAVILY_DECOR_IMAGE_API_KEY' : legacyGeneralKey ? 'TAVILY_API_KEY' : 'not-configured',
+    },
     localDaily: {
       general: { used: dailyGeneralUsed, limit: generalLimit, remaining: Math.max(0, generalLimit - dailyGeneralUsed) },
       decor: { used: dailyDecorUsed, limit: decorLimit, remaining: Math.max(0, decorLimit - dailyDecorUsed) },
