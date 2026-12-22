@@ -1,0 +1,1 @@
+ALTER TABLE shows ADD COLUMN decor_description TEXT NOT NULL DEFAULT '';
