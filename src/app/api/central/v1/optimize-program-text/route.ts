@@ -237,7 +237,7 @@ export async function POST(request: Request) {
       } catch (usageError) {
         console.warn('[program-text-optimization] usage recording failed', provider, usageError instanceof Error ? usageError.message : 'unknown');
       }
-      try { await recordCentralAiAttempt(db, actor, provider, actualModel, 'program-text-optimization', 'success'); }
+      try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, actualModel, 'program-text-optimization', 'success'); }
       catch (telemetryError) { console.warn('[program-text-optimization] success telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
 
       return NextResponse.json({
@@ -268,7 +268,7 @@ export async function POST(request: Request) {
         : 'AI_WORKERS_AI_UNAVAILABLE';
       if (provider === 'workers-ai' && code === 'AI_WORKERS_AI_QUOTA_EXCEEDED') workersAiQuotaBlocked = true;
       failures.push({ provider, code });
-      try { await recordCentralAiAttempt(db, actor, provider, model, 'program-text-optimization', 'failed', code, status); }
+      try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, model, 'program-text-optimization', 'failed', code, status); }
       catch (telemetryError) { console.warn('[program-text-optimization] failure telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
       console.warn('[program-text-optimization] provider failed', provider, code);
     }
