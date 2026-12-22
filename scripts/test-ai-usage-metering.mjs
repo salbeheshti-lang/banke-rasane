@@ -85,6 +85,7 @@ assert.match(quotaRoute, /id: 'gemini'/);
 assert.match(quotaRoute, /id: 'openai'/);
 assert.match(quotaRoute, /id: 'serper'/);
 assert.match(quotaRoute, /id: 'firecrawl'/);
+assert.match(researchProviders, /const tavilyKey = readKey\(env, \['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY'\]\)/, 'general Tavily text research must use the dedicated search key before the image key');
 assert.match(researchProviders, /readKey\(env, \['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY'\]\)/, 'general Tavily text research must meter the dedicated search key before the image key');
 assert.match(researchProviders, /readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor text usage must remain on its own Tavily key');
 assert.match(researchProviders, /readKey\(env, \['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'\]\)/, 'Tavily image usage must remain on its image key');
