@@ -2833,9 +2833,9 @@ if (mode === 'decorTextOnly') {
               title: String(page.title || result.item.title).slice(0, 300),
               url: result.item.url, excerpt, originalExcerpt: excerpt,
               translationStatus: 'untranslated',
-              extractionStatus: String(page.extractionStatus || (fullText ? 'article_text' : 'search_result_snippet')),
+              extractionStatus: fullText ? 'article_text' : 'search_result_snippet',
               extractedCharacters: excerpt.length, sourceType, engines: result.item.engines, engineLabel,
-              decorImages: (Array.isArray(page.images) ? page.images : []).slice(0, 12).map((image: any) => ({
+              decorImages: (page.image ? [{ url: page.image, alt: page.imageAlt || '' }] : []).slice(0, 12).map((image: any) => ({
                 url: image.url, sourceUrl: result.item.url,
                 description: [page.title, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
                 licenseStatus: 'unknown', license: 'مجوز بازنشر از منبع اصلی تأیید نشده است',
@@ -2946,7 +2946,7 @@ if (mode === 'decorTextOnly') {
               : providerText.length >= 160 ? 'provider_excerpt' : 'needs_review';
           return {
             item, url: parsed.href, pageText, pageTitle: String(page.title || item.title || ''),
-            images: Array.isArray(page.images) ? page.images.slice(0, 12) : [],
+            images: page.image ? [{ url: page.image, alt: page.imageAlt || '' }] : [],
             status,
           };
         } catch {
