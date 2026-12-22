@@ -283,5 +283,6 @@ assert.doesNotMatch(specialistRoute, /spaceType|colorMood|decorDescription|decor
 assert.match(page, /handleSpecialistDecorResearch/, 'the existing programme form must expose the specialist decor action');
 assert.match(page, /جست‌وجوی تخصصی دکور از آرشیو طراحان صحنه/, 'the specialist decor section label must remain stable');
 assert.match(page, /جست‌وجوی خودکار اطلاعات و تصاویر دکور/, 'the specialist decor action label must remain stable');
-assert.match(page, /if \(!String\(\(form as any\)\[field\] \|\| ''\)\.trim\(\)\)/, 'specialist suggestions must never overwrite fields already populated in the form');
+assert.match(page, /setForm\(current =>/, 'specialist suggestions must merge into the latest form state');
+assert.match(page, /if \(!String\(\(current as any\)\[field\] \|\| ''\)\.trim\(\)\)/, 'specialist suggestions must never overwrite fields populated while the search was running');
 assert.match(page, /api\/central\/v1\/translate/, 'the publisher excerpt must use the existing central Persian translation path before filling the summary field');
