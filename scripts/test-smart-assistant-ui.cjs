@@ -23,24 +23,26 @@ const decorTextBlock = fetchShowInfo.slice(textStart, textEnd);
 assert.ok(textStart >= 0 && textEnd > textStart, 'the text-only decor search remains independent from image discovery');
 assert.ok(!decorTextBlock.includes('fetchDecorImage(') && !decorTextBlock.includes('searchDecorImagesWithTavily('),
   'text-only decor research never launches image discovery');
-assert.ok(decorTextBlock.includes("const baseDecorQuery = [quoteSearchPhrase(decorTitle)") &&
-  decorTextBlock.includes("provider: 'google-all-free'") &&
-  decorTextBlock.includes('encodeURIComponent(baseDecorQuery)'),
-  'free web text search uses the exact Google All query');
+assert.ok(decorTextBlock.includes("const baseDecorQuery = [quoteSearchPhrase(decorTitle), '\"TV show\"', 'decor'].join(' ')") &&
+  decorTextBlock.includes("const freeWebQueries = [baseDecorQuery]") &&
+  decorTextBlock.includes('searchFreeWebEngine(engine, baseDecorQuery)') &&
+  decorTextBlock.includes("requestedEngine === 'both'"),
+  'free web text search sends the exact programme-title query to Google, Bing, or both');
 assert.ok(decorTextBlock.includes("requestedTextProvider") &&
   decorTextBlock.includes("searchDecorResearchSources(db, [apiDecorQuery], decorTextProvider)"),
-  'Tavily and Serper text search are independently selectable');
+  'Tavily, Serper and Firecrawl text search remain independently selectable');
 assert.ok(decorTextBlock.includes('translationSkipped') && decorTextBlock.includes('acceptedTextSources') &&
   decorTextBlock.includes('translationStatus: isPersian'),
   'publisher excerpts retain translation and source review behavior');
 
-assert.ok(page.includes("type DecorSearchProvider = 'web' | 'tavily' | 'serper'") &&
-  page.includes("type DecorImageProvider = 'web' | 'tavily' | 'serper'"),
-  'three independent search choices remain available for text and images');
-assert.ok(page.includes('Google All · رایگان') && page.includes('Tavily · API مستقل') && page.includes('Serper · API مستقل'),
-  'the UI labels Google, Tavily and Serper as separate providers');
+assert.ok(page.includes("type DecorSearchProvider = 'web' | 'tavily' | 'serper' | 'firecrawl'") &&
+  page.includes("type DecorImageProvider = 'web' | 'tavily' | 'serper' | 'firecrawl'"),
+  'Google/Bing, Firecrawl, Tavily and Serper remain four independent search choices for text and images');
+assert.ok(page.includes('Google / Bing · رایگان') && page.includes('Firecrawl · مستقل') &&
+  page.includes('Tavily · API مستقل') && page.includes('Serper · API مستقل'),
+  'the UI labels all four provider paths independently');
 assert.ok(page.includes('sessionStorage') && page.includes('decorSuggestionStorageKey') &&
   page.includes('decorSuggestionTarget') && page.includes('appendDecorSuggestionToField'),
   'source suggestions remain persisted in the tab and can be routed into decor fields');
 
-process.stdout.write('PASS: decor text search remains text-only, uses the exact Google All query, and keeps translation/source review.\\n');
+process.stdout.write('PASS: decor text search uses the exact title query with selectable Google/Bing, independent Firecrawl/Tavily/Serper paths, and translation/source review.\\n');
