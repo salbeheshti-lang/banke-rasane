@@ -6198,7 +6198,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         method: 'POST', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ showName }),
-        signal: AbortSignal.timeout(150000),
+        signal: AbortSignal.timeout(180000),
       });
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
@@ -6214,17 +6214,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         style: 'سبک دکور', colorMood: 'حال‌وهوای بصری', lighting: 'نورپردازی',
         effects: 'جلوه‌های صحنه', decorSummary: 'خلاصه دکور', decorDescription: 'توضیحات دکور',
       };
-      setForm(current => {
-        const next = { ...current } as TalkShow;
-        for (const [field, value] of Object.entries(fields)) {
-          if (!labels[field] || typeof value !== 'string' || !value.trim()) continue;
-          if (!String((current as any)[field] || '').trim()) {
-            (next as any)[field] = value.trim();
-            applied.push(labels[field]);
-          }
+      const nextForm = { ...form } as TalkShow;
+      for (const [field, value] of Object.entries(fields)) {
+        if (!labels[field] || typeof value !== 'string' || !value.trim()) continue;
+        if (!String((form as any)[field] || '').trim()) {
+          (nextForm as any)[field] = value.trim();
+          applied.push(labels[field]);
         }
-        return next;
-      });
+      }
+      setForm(nextForm);
       const images = (Array.isArray(payload.images) ? payload.images : [])
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
         .slice(0, 12)
