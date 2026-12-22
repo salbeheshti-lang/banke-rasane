@@ -112,24 +112,8 @@ export async function POST(request: Request) {
     context.programmeName, context.network, context.productionYear, ...creditNames,
   ].filter(Boolean);
 
-  const now = Math.floor(Date.now() / 1000);
-  const windowStart = Math.floor(now / 60) * 60;
-  // Text editing has its own independent rate window; décor/programme analysis
-  // requests must not consume the user's five text-optimization attempts.
-  const rate = await db.prepare(`INSERT INTO program_text_optimization_rate_limits (user_id, window_start, window_count)
-    VALUES (?, ?, 1)
-    ON CONFLICT(user_id) DO UPDATE SET
-      window_start = excluded.window_start,
-      window_count = CASE WHEN program_text_optimization_rate_limits.window_start = excluded.window_start
-        THEN program_text_optimization_rate_limits.window_count + 1 ELSE 1 END
-    WHERE program_text_optimization_rate_limits.window_start <> excluded.window_start
-       OR program_text_optimization_rate_limits.window_count < 5
-    RETURNING window_count`).bind(user.id, windowStart).first<{ window_count: number }>();
-  if (!rate) {
-    return NextResponse.json({ error: 'سقف ۵ درخواست بهینه‌سازی در دقیقه پر شده است؛ یک دقیقه دیگر دوباره تلاش کنید.' },
-      { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
-  }
-
+  // No application-level request cap: authenticated managers/admins may optimize
+  // as often as needed. Cloudflare's own account/model allocation remains authoritative.
   let env: Record<string, any> = {};
   try { env = getCloudflareContext().env as Record<string, any>; } catch {}
   const ai = env.AI;
