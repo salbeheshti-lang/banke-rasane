@@ -89,6 +89,7 @@ assert.match(researchProviders, /const tavilyKey = readKey\(env, \['TAVILY_SEARC
 assert.match(researchProviders, /readKey\(env, \['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY'\]\)/, 'general Tavily text research must meter the dedicated search key before the image key');
 assert.match(researchProviders, /readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor text usage must remain on its own Tavily key');
 assert.match(researchProviders, /readKey\(env, \['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'\]\)/, 'Tavily image usage must remain on its image key');
+assert.match(researchProviders, /keySources:/, 'Tavily usage must disclose which separate key is actually active');
 assert.match(quotaRoute, /unmeteredCalls === 0/, 'full-analysis estimates must be hidden when some inference usage is unmetered');
 assert.match(quotaRoute, /analysisAssumption/);
 assert.match(page, /شروع ثبت/);
