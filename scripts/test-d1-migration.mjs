@@ -21,6 +21,11 @@ try {
     '0014_program_image_classification_rate_limits.sql',
     '0015_media_attributions.sql',
     '0016_ai_usage_events.sql',
+    '0017_add_decor_description.sql',
+    '0018_add_decor_sources.sql',
+    '0022_decor_form_dimensions.sql',
+    '0023_decor_qwen_rate_limits.sql',
+    '0024_primary_cover_image.sql',
   ]) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
   }
@@ -30,6 +35,7 @@ try {
   );
   assert.ok(columns('shows').has('image_updated_at'), 'shows.image_updated_at must exist');
   assert.ok(columns('shows').has('program_analysis'), 'shows.program_analysis must exist');
+  assert.ok(columns('shows').has('cover_image'), 'shows.cover_image must persist the selected primary image across both galleries');
   for (const name of ['release_year', 'runtime', 'broadcast_status', 'key_credits', 'decor_summary']) {
     assert.ok(columns('shows').has(name), `shows.${name} must exist after migration 0013`);
   }
