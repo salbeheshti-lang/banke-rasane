@@ -221,7 +221,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
     catch { /* discard malformed cache row */ }
   }
   const env = getResearchEnv();
-  const tavilyKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
+  const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY']);
   const serperKey = readKey(env, ['SERPER_API_KEY']);
   const quotaBlocked: string[] = [];
   const providerErrors: string[] = [];
