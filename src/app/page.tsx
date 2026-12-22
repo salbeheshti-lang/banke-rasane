@@ -6306,7 +6306,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             summary: originalSummary,
           },
         }),
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.timeout(90000),
       });
       if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
