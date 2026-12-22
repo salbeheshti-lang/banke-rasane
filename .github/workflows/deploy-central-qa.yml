@@ -7,6 +7,7 @@ on:
       - fix/bing-search-redirect-resolution-2026-12-19
       - fix/decor-tavily-two-routes-metadata-2026-12-19
       - fix/free-web-two-page-decor-search-2026-12-21
+      - fix/decor-auto-fill-qa-2026-12-22
   workflow_dispatch:
 
 permissions:
@@ -18,7 +19,7 @@ concurrency:
 
 jobs:
   deploy-qa:
-    if: github.ref == 'refs/heads/fix/free-web-two-page-decor-search-2026-12-21'
+    if: github.ref == 'refs/heads/fix/free-web-two-page-decor-search-2026-12-21' || github.ref == 'refs/heads/fix/decor-auto-fill-qa-2026-12-22'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
