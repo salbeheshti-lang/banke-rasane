@@ -8180,9 +8180,9 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     const nextImages = images.filter((_, i) => i !== idx);
     onChange(nextImages);
     if (programLogo && programLogo === removed) {
-      onProgramLogoChange(nextImages[0] || '');
+      onProgramLogoChange('');
       showToast(nextImages.length
-        ? 'تصویر لوگوی انتخاب‌شده حذف شد؛ اولین تصویر باقی‌مانده به‌عنوان جایگزین انتخاب شد. آن را بررسی کنید.'
+        ? 'تصویر لوگوی انتخاب‌شده حذف شد؛ انتخاب لوگو پاک شد. لطفاً لوگوی درست را از تصاویر باقی‌مانده دوباره انتخاب کنید.'
         : 'تصویر لوگوی انتخاب‌شده حذف شد؛ انتخاب لوگو پاک شد.');
       return;
     }
@@ -8206,7 +8206,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     if (!move(imageReference)) return;
     const nextImages = images.filter((_, imageIndex) => imageIndex !== idx);
     onChange(nextImages);
-    if (programLogo === imageReference) onProgramLogoChange(nextImages[0] || '');
+    if (programLogo === imageReference) onProgramLogoChange('');
     showToast(imageKind === 'decor'
       ? 'تصویر به گالری کاور برنامه منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.'
       : 'تصویر به گالری دکور منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.');
