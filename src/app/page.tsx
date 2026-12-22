@@ -7453,40 +7453,11 @@ function FormSelect({ label, value, onChange, options }: {
 
 // Shows the exact shared providers selected by the manager before an analysis starts.
 function ProgramAIEngineStatus() {
-  const [settings, setSettings] = useState<{ deepSeekModel?: string; textProvider?: string; decorProvider?: string; geminiModel?: string; openaiModel?: string; visionProvider?: string; fallbackMode?: string } | null>(null);
-  const [loadError, setLoadError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    fetch('/api/central/v1/settings/ai', { headers: authHeaders(), cache: 'no-store' })
-      .then(async (response) => {
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || 'settings unavailable');
-        if (active) setSettings(data);
-      })
-      .catch(() => { if (active) setLoadError(true); });
-    return () => { active = false; };
-  }, []);
-  const selectedDecorProvider = settings?.decorProvider || settings?.visionProvider || settings?.textProvider;
-  const decorModel = selectedDecorProvider === 'qwen-workers-ai'
-    ? 'Cloudflare Qwen 3.8 27B'
-    : selectedDecorProvider === 'gemini'
-      ? (settings?.geminiModel === 'gemini-2.5-pro' ? 'Google Gemini 2.5 Pro' : 'Google Gemini 2.5 Flash')
-      : selectedDecorProvider === 'openai'
-        ? (settings?.openaiModel === 'gpt-4.1' ? 'OpenAI GPT-4.1' : 'OpenAI GPT-4.1 mini')
-        : 'مدل پیش‌فرض Qwen 3.8 27B';
   return (
     <div className="mt-3 rounded-xl p-3 space-y-1" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(56,169,177,0.28)' }}>
-      <div className="text-xs font-bold" style={{ color: '#99f6e4' }}>موتورهای فعال این تحلیل</div>
-      {loadError || !settings ? (
-        <p className="text-[11px]" style={{ color: '#fcdba5' }}>تنظیمات موتور در دسترس نیست؛ پیش از تحلیل، اتصال تنظیمات هوش مصنوعی را بررسی کنید. نام موتور حدس زده نمی‌شود.</p>
-      ) : (
-        <>
-          <p className="text-[11px]" style={{ color: '#f0fdf4' }}>مدل اصلی تمام مراحل تحلیل دکور: <strong>{decorModel}</strong></p>
-          <p className="text-[11px]" style={{ color: settings.fallbackMode === 'workers-ai' ? '#fcdba5' : 'rgba(240,253,244,0.65)' }}>
-            جایگزینی خودکار در خطای فنی: {settings.fallbackMode === 'workers-ai' ? (selectedDecorProvider === 'qwen-workers-ai' ? 'Moondream 3.1 سپس Mistral Small 3.1' : 'Qwen 3.8 سپس Moondream 3.1 و Mistral Small 3.1') : 'خاموش — فقط پیام خطا نمایش داده می‌شود'}
-          </p>
-        </>
-      )}
+      <div className="text-xs font-bold" style={{ color: '#99f6e4' }}>موتور تحلیل مستقل دکور</div>
+      <p className="text-[11px]" style={{ color: '#f0fdf4' }}>Cloudflare Workers AI · Qwen 3.8 27B</p>
+      <p className="text-[11px]" style={{ color: 'rgba(240,253,244,0.68)' }}>بدون اتصال به Firecrawl، Tavily، Serper یا جست‌وجوی وب؛ بدون جایگزینی خودکار با مدل دیگر. در صورت نبود سهمیه یا خطا، فرم بدون تغییر می‌ماند.</p>
     </div>
   );
 }
