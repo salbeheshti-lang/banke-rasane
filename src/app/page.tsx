@@ -2736,7 +2736,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
       const offset = cardRect.left - elRect.left - (el.clientWidth / 2 - card.offsetWidth / 2);
       el.scrollBy({ left: offset, behavior: 'smooth' });
       setCurrentIdx(nextIndex);
-    }, 7000);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [featuredShows.length, currentIdx, carouselHovered, showPicker]);
 
@@ -3167,6 +3167,15 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
   const textAlerts = qualityAlerts.filter(item => item.kind === 'text');
   const structureAlerts = qualityAlerts.filter(item => item.kind === 'structure');
   const capacityAlerts = qualityAlerts.filter(item => item.kind === 'capacity');
+  const [qualityAlertsVisible, setQualityAlertsVisible] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    try { return localStorage.getItem('bankresaneh_quality_alerts_visible_v1') !== 'false'; }
+    catch { return true; }
+  });
+  const setQualityAlertsVisibility = (visible: boolean) => {
+    setQualityAlertsVisible(visible);
+    try { localStorage.setItem('bankresaneh_quality_alerts_visible_v1', visible ? 'true' : 'false'); } catch {}
+  };
 
   // Donut chart geometry — 200×200 SVG, 16 segments max for readability
   const DONUT_SIZE = 200;
@@ -3478,7 +3487,16 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
         isAdmin={isAdmin}
       />
 
-      {isAdmin && qualityAlerts.length > 0 && (
+      {isAdmin && qualityAlerts.length > 0 && !qualityAlertsVisible && (
+        <div className="mb-5 flex items-center justify-between gap-3 rounded-xl px-4 py-3"
+          style={{ background: 'rgba(4,35,30,0.48)', border: '1px solid rgba(153,246,228,0.14)' }}>
+          <span className="text-xs" style={{ color: 'rgba(240,253,244,0.72)' }}>هشدارهای تکمیل اطلاعات پنهان شده‌اند · {qualityAlerts.length.toLocaleString('fa-IR')} مورد</span>
+          <button type="button" onClick={() => setQualityAlertsVisibility(true)}
+            className="rounded-lg px-3 py-1.5 text-xs font-bold transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2"
+            style={{ color: '#a7f3d0', border: '1px solid rgba(110,231,183,0.25)' }}>نمایش هشدارها</button>
+        </div>
+      )}
+      {isAdmin && qualityAlerts.length > 0 && qualityAlertsVisible && (
         <section className="mb-7 rounded-2xl p-4 sm:p-5" aria-label="برنامه‌های نیازمند تکمیل"
           style={{ background: 'rgba(4,35,30,0.72)', border: '1px solid rgba(153,246,228,0.22)', boxShadow: '0 12px 32px rgba(0,0,0,0.14)' }}>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -3486,6 +3504,9 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
               <h2 className="text-lg font-extrabold" style={{ color: '#f0fdf4' }}>برنامه‌های نیازمند تکمیل</h2>
               <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.68)' }}>برای باز کردن ویرایش، روی هر برنامه بزنید.</p>
             </div>
+            <button type="button" onClick={() => setQualityAlertsVisibility(false)}
+              className="rounded-lg px-3 py-2 text-xs font-bold transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2"
+              style={{ color: 'rgba(240,253,244,0.78)', border: '1px solid rgba(153,246,228,0.18)' }}>پنهان کردن این کارت</button>
             <span className="text-xs rounded-full px-3 py-1" style={{ color: '#a7f3d0', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(110,231,183,0.22)' }}>
               {qualityAlerts.length.toLocaleString('fa-IR')} مورد نیازمند رسیدگی
             </span>
