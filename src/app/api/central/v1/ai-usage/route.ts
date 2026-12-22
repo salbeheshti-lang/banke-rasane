@@ -19,6 +19,54 @@ function hasKey(env: Record<string, unknown>, ...keys: string[]) {
   return keys.some(key => typeof env[key] === 'string' && String(env[key]).trim().length > 0);
 }
 
+async function readFirecrawlAccountUsage() {
+  const env = readEnv();
+  const apiKey = typeof env.FIRECRAWL_API_KEY === 'string' ? env.FIRECRAWL_API_KEY.trim() : '';
+  if (!apiKey) return { configured: false, available: false, error: 'FIRECRAWL_API_KEY_MISSING' };
+  const headers = { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' };
+  try {
+    const [balanceResponse, historyResponse] = await Promise.all([
+      fetch('https://api.firecrawl.dev/v2/team/credit-usage', {
+        method: 'GET', headers, cache: 'no-store', signal: AbortSignal.timeout(8_000),
+      }),
+      fetch('https://api.firecrawl.dev/v2/team/credit-usage/historical', {
+        method: 'GET', headers, cache: 'no-store', signal: AbortSignal.timeout(8_000),
+      }).catch(() => null),
+    ]);
+    if (!balanceResponse.ok) {
+      return { configured: true, available: false, error: balanceResponse.status === 401 || balanceResponse.status === 403 ? 'FIRECRAWL_AUTH_FAILED' : 'FIRECRAWL_USAGE_UNAVAILABLE' };
+    }
+    const payload = await balanceResponse.json() as any;
+    const data = payload?.data || {};
+    const remainingCredits = Number(data.remainingCredits);
+    const planCredits = Number(data.planCredits);
+    if (payload?.success !== true || !Number.isFinite(remainingCredits) || !Number.isFinite(planCredits)) {
+      return { configured: true, available: false, error: 'FIRECRAWL_USAGE_INVALID_RESPONSE' };
+    }
+    let currentPeriodCreditsUsed: number | null = null;
+    if (historyResponse?.ok) {
+      const history = await historyResponse.json().catch(() => null) as any;
+      const periods = Array.isArray(history?.periods) ? history.periods : [];
+      const start = typeof data.billingPeriodStart === 'string' ? data.billingPeriodStart : null;
+      const matching = periods.find((period: any) => start && period?.startDate === start)
+        || periods.find((period: any) => period?.endDate === data.billingPeriodEnd);
+      if (matching && Number.isFinite(Number(matching.totalCredits))) currentPeriodCreditsUsed = Number(matching.totalCredits);
+    }
+    return {
+      configured: true, available: true, remainingCredits, planCredits,
+      billingPeriodStart: data.billingPeriodStart || null,
+      billingPeriodEnd: data.billingPeriodEnd || null,
+      currentPeriodCreditsUsed,
+      historyAvailable: currentPeriodCreditsUsed !== null,
+      checkedAt: new Date().toISOString(),
+      source: 'firecrawl-team-credit-usage',
+    };
+  } catch (error) {
+    console.warn('[ai-usage] Firecrawl account usage unavailable', error instanceof Error ? error.message.slice(0, 160) : 'unknown');
+    return { configured: true, available: false, error: 'FIRECRAWL_USAGE_UNAVAILABLE' };
+  }
+}
+
 async function readCloudflareAccountAiUsage(dayUtc: string) {
   const env = readEnv();
   const token = env.CF_ANALYTICS_TOKEN;
@@ -90,7 +138,7 @@ export async function GET(request: Request) {
   const dayUtc = now.toISOString().slice(0, 10);
   const resetAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
   const env = readEnv();
-  const [trackingMeta, accountAnalytics, totals, attempts, analysisCosts, modelRows, providerRows, providerAttemptRows, tavilyUsage, aiKeys] = await Promise.all([
+  const [trackingMeta, accountAnalytics, totals, attempts, analysisCosts, modelRows, providerRows, providerAttemptRows, tavilyUsage, firecrawlAccountUsage, aiKeys] = await Promise.all([
     db.prepare('SELECT tracking_started_at FROM ai_usage_meta WHERE id = 1').first<{ tracking_started_at: number }>(),
     readCloudflareAccountAiUsage(dayUtc),
     db.prepare(`SELECT COUNT(*) AS inference_count,
@@ -129,6 +177,7 @@ export async function GET(request: Request) {
       console.warn('[ai-usage] research usage snapshot unavailable', error instanceof Error ? error.message : 'unknown');
       return null;
     }),
+    readFirecrawlAccountUsage(),
     getAiProviderStatus(db).catch(() => ({ gemini: false, openai: false, qwen: false })),
   ]);
 
@@ -204,7 +253,9 @@ export async function GET(request: Request) {
       quotaSource: 'Serper موجودی/سقف حساب را از API کلید گزارش نمی‌کند؛ فقط شمار درخواست‌های ثبت‌شدهٔ بانک‌رسانه', quotaKnown: false },
     { id: 'firecrawl', name: 'Firecrawl', configured: hasKey(env, 'FIRECRAWL_API_KEY'),
       todayRequests: dailyFirecrawlText + dailyFirecrawlImages, lifetimeRequests: lifetimeFirecrawlText + lifetimeFirecrawlImages,
-      quotaSource: 'سقف اعتبار حساب از این مسیر API در دسترس نیست؛ شمار درخواست‌های ثبت‌شدهٔ بانک‌رسانه', quotaKnown: false },
+      accountUsage: firecrawlAccountUsage,
+      quotaSource: firecrawlAccountUsage.available ? 'اعتبار باقیمانده و دورهٔ صورتحساب از API رسمی Firecrawl؛ مصرف روزانهٔ برنامه جداگانه' : 'گزارش حساب Firecrawl در دسترس نیست؛ شمار درخواست‌های داخلی برنامه همچنان ثبت می‌شود',
+      quotaKnown: !!firecrawlAccountUsage.available },
   ];
 
   return NextResponse.json({
