@@ -1547,14 +1547,25 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     ])];
     let googleCandidatesAccepted = 0;
     const googleDiagnostics: any = { provider: 'google-images', query: effectiveManualSearchQuery, queries: googleImageQueries, pagesRequested: googleImageQueries.length, pagesFetched: 0, imageCardsRead: 0, candidates: 0, errors: [] as string[] };
-    await Promise.all(googleImageQueries.map(async (googleQuery, queryIndex) => {
+    for (let queryIndex = 0; queryIndex < googleImageQueries.length; queryIndex += 1) {\n      const googleQuery = googleImageQueries[queryIndex];
       try {
         const endpoint = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(googleQuery) + '&num=20';
         const response = await fetchRetry(endpoint, {
           headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
           signal: AbortSignal.timeout(9000),
+          onHttpError: (details: any) => {
+            if (details.status === 429) {
+              googleDiagnostics.rateLimited = true;
+              googleDiagnostics.retryAfterSeconds = details.retryAfterSeconds;
+              googleDiagnostics.retryAt = details.retryAt;
+              googleDiagnostics.errors.push('GOOGLE_IMAGES_HTTP_429');
+            } else googleDiagnostics.errors.push('GOOGLE_IMAGES_HTTP_' + details.status);
+          },
         }, 0);
-        if (!response?.ok) { googleDiagnostics.errors.push('GOOGLE_IMAGES_QUERY_' + queryIndex + '_UNAVAILABLE'); return; }
+        if (!response?.ok) {
+          if (!googleDiagnostics.rateLimited) googleDiagnostics.errors.push('GOOGLE_IMAGES_QUERY_' + queryIndex + '_UNAVAILABLE');
+          continue;
+        }
         googleDiagnostics.pagesFetched += 1;
         const html = (await response.text()).slice(0, 3000000);
         let googleLaneAccepted = 0;
@@ -1604,7 +1615,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       } catch (error) {
         googleDiagnostics.errors.push('GOOGLE_IMAGES_QUERY_' + queryIndex + '_ERROR:' + String(error instanceof Error ? error.message : error).slice(0, 100));
       }
-    }));
+    }
     googleDiagnostics.candidates = googleCandidatesAccepted;
     if (searchContext.searchDiagnosticsTarget && typeof searchContext.searchDiagnosticsTarget === 'object') {
       searchContext.searchDiagnosticsTarget.decorGoogleImageDiagnostics = googleDiagnostics;
@@ -2977,18 +2988,48 @@ async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): 
   return out;
 }
 
+// A 429 cooldown is scoped to the upstream host and this Worker isolate.
+// It never couples Google, Bing, Tavily, Serper, or Firecrawl to one another.
+const upstreamRateLimitCooldowns = new Map<string, { until: number; retryAfterSeconds: number }>();
+
+function parseRetryAfterSeconds(value: string | null): number {
+  if (!value) return 60;
+  const numeric = Number(value.trim());
+  if (Number.isFinite(numeric) && numeric >= 0) return Math.max(1, Math.min(86400, Math.ceil(numeric)));
+  const timestamp = Date.parse(value);
+  if (Number.isFinite(timestamp)) return Math.max(1, Math.min(86400, Math.ceil((timestamp - Date.now()) / 1000)));
+  return 60;
+}
+
 async function fetchRetry(url: string, opts: any = {}, retries = 2) {
   let hostname = 'unknown';
-  try { hostname = new URL(url).hostname; } catch { /* do not log malformed URLs */ }
+  try { hostname = new URL(url).hostname.toLowerCase(); } catch { /* do not log malformed URLs */ }
+  const { onHttpError, signal: initialSignal, ...requestOptions } = opts || {};
+  const notifyHttpError = (details: any) => {
+    try { if (typeof onHttpError === 'function') onHttpError(details); } catch { /* diagnostics must not break fetching */ }
+  };
+  const cooldown = upstreamRateLimitCooldowns.get(hostname);
+  if (cooldown && cooldown.until > Date.now()) {
+    const details = { hostname, status: 429, retryAfterSeconds: Math.max(1, Math.ceil((cooldown.until - Date.now()) / 1000)), retryAt: new Date(cooldown.until).toISOString(), fromCooldown: true };
+    notifyHttpError(details);
+    return null;
+  }
+  if (cooldown) upstreamRateLimitCooldowns.delete(hostname);
   for (let i = 0; i <= retries; i++) {
     try {
-      const response = await fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(12000) });
+      const signal = i === 0 && initialSignal ? initialSignal : AbortSignal.timeout(12000);
+      const response = await fetch(url, { ...requestOptions, signal });
       if (response.ok) return response;
-      if (response.status === 429 && i < retries) {
-        console.warn('[fetch-show-info] upstream_rate_limited', { hostname, status: 429, attempt: i + 1 });
-        await new Promise(resolve => setTimeout(resolve, 1500 * (i + 1)));
-        continue;
+      if (response.status === 429) {
+        const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get('Retry-After'));
+        const until = Date.now() + retryAfterSeconds * 1000;
+        upstreamRateLimitCooldowns.set(hostname, { until, retryAfterSeconds });
+        const details = { hostname, status: 429, retryAfterSeconds, retryAt: new Date(until).toISOString(), fromCooldown: false };
+        notifyHttpError(details);
+        console.warn('[fetch-show-info] upstream_rate_limited', details);
+        return null;
       }
+      notifyHttpError({ hostname, status: response.status, fromCooldown: false });
       console.warn('[fetch-show-info] upstream_http_error', { hostname, status: response.status, attempt: i + 1 });
       return null;
     } catch (error) {
@@ -3236,9 +3277,19 @@ export async function POST(request: NextRequest) {
           const response = await fetchRetry(endpoint, {
             headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
             signal: AbortSignal.timeout(10000),
+            onHttpError: (details: any) => {
+              diagnostics.httpStatus = details.status;
+              if (details.status === 429) {
+                diagnostics.rateLimited = true;
+                diagnostics.retryAfterSeconds = details.retryAfterSeconds;
+                diagnostics.retryAt = details.retryAt;
+                diagnostics.errors.push('GOOGLE_HTTP_429');
+              } else diagnostics.errors.push('GOOGLE_HTTP_' + details.status);
+            },
           }, 1);
-          if (!response) diagnostics.errors.push('GOOGLE_ALL_UNAVAILABLE');
-          else {
+          if (!response) {
+            if (!diagnostics.rateLimited) diagnostics.errors.push('GOOGLE_ALL_UNAVAILABLE');
+          } else {
             const html = (await response.text()).slice(0, 2500000);
             const anchors = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>[\s\S]{0,2200}?<h3\b[^>]*>([\s\S]*?)<\/h3>[\s\S]{0,1200}?<\/a>/gi)];
             const seenGoogle = new Set<string>();
@@ -3265,8 +3316,17 @@ export async function POST(request: NextRequest) {
           const response = await fetchRetry(endpoint, {
             headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
             signal: AbortSignal.timeout(9000),
+            onHttpError: (details: any) => {
+              diagnostics.specialistHttpStatus = details.status;
+              if (details.status === 429) {
+                diagnostics.rateLimited = true;
+                diagnostics.retryAfterSeconds = details.retryAfterSeconds;
+                diagnostics.retryAt = details.retryAt;
+                diagnostics.errors.push('GOOGLE_SPECIALIST_HTTP_429');
+              } else diagnostics.errors.push('GOOGLE_SPECIALIST_HTTP_' + details.status);
+            },
           }, 0);
-          if (!response) diagnostics.errors.push('GOOGLE_SPECIALIST_ALL_UNAVAILABLE');
+          if (!response && !diagnostics.rateLimited) diagnostics.errors.push('GOOGLE_SPECIALIST_ALL_UNAVAILABLE');
           else {
             diagnostics.googleAllPagesFetched += 1;
             const html = (await response.text()).slice(0, 2200000);
