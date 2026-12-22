@@ -3471,12 +3471,27 @@ export async function POST(request: NextRequest) {
             translationStatus: isPersianTranslation ? 'translated' : 'untranslated',
           };
         });
-        const acceptedTextSources = translatedSources.slice(0, 20);
+        const webProgrammeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
+          .map((value: unknown) => String(value || '').trim()).filter(Boolean);
+        const acceptedTextSources = translatedSources.filter(source => isProgrammeSpecificDecorSource({
+          title: source.title, snippet: source.excerpt, url: source.url,
+          pageTitle: source.title, pageText: source.originalExcerpt || source.excerpt,
+        }, webProgrammeNames)).slice(0, 20);
+        const acceptedUrls = new Set(acceptedTextSources.map(source => source.url));
+        const rejectedForRelevance = translatedSources.filter(source => !acceptedUrls.has(source.url));
+        for (const source of rejectedForRelevance) reviewCandidates.push({
+          title: String(source.title || 'نتیجهٔ وب نیازمند بررسی').slice(0, 300),
+          url: source.url,
+          snippet: String(source.originalExcerpt || source.excerpt || '').slice(0, 1800),
+          reason: 'نتیجه از موتور وب دریافت شد، اما در عنوان/متن آن شواهد هم‌زمان کافی برای هویت همین برنامه و طراحی صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
+          status: 'needs_relevance_review',
+        });
         info.decorResearch = {
           sources: acceptedTextSources, reviewCandidates,
           diagnostics: {
             ...diagnostics, selectedKeywords: [], acceptedTextSources: acceptedTextSources.length,
-            sourceGroups: ['Google/Bing؛ عبارت دقیق نام برنامه + TV show + decor؛ نتایج هر موتور با برچسب منبع'],
+            rejectedIrrelevantCandidates: rejectedForRelevance.length,
+            sourceGroups: ['Google/Bing؛ نام کامل برنامه همراه با اصطلاحات طراحی صحنه و استودیو'],
             translationEngine: translationResult.engine,
             translationWarnings: translationResult.warnings,
             translationSkipped, notInspectedCandidates: 0,
