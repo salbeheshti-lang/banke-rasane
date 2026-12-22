@@ -54,45 +54,52 @@ function audienceLabel(raw) {
 }
 
 /** Build only the approved archive fields for a single-programme social post. */
+/** Build the approved programme and decor fields for a single-programme Bale post. */
 export function buildArchiveSocialCaption(show, options = {}) {
   const maxLength = Number.isFinite(options.maxLength) ? Math.max(256, options.maxLength) : 3900;
   const title = normalizeSocialProse(show.name);
-  const about = mergeDistinctSocialText([show.descriptionFa, show.summary]);
-  const capacity = normalizeSocialProse(show.operational_capacity);
-  const year = normalizeSocialProse(show.release_year || show.releaseYear);
+  const about = normalizeSocialProse(show.descriptionFa);
+  const decorSummary = normalizeSocialProse(show.summary);
+  const capacity = normalizeSocialProse(show.operational_capacity ?? show.operationalCapacity);
+  const year = normalizeSocialProse(show.release_year ?? show.releaseYear);
   const network = normalizeSocialProse(show.source);
   const audience = audienceLabel(show.viewers);
+  const characteristics = [
+    ['اندازه استودیو', show.size], ['سبک دکور', show.style],
+    ['نورپردازی', show.lighting], ['چیدمان صحنه', show.layout], ['جلوه‌های صحنه', show.effects],
+  ].flatMap(([label, raw]) => {
+    const value = normalizeSocialProse(raw);
+    return value ? [label + ': ' + value] : [];
+  });
+  if (audience) characteristics.unshift('حضور تماشاگر: ' + audience);
   const hashtags = [...new Set([...categoryHashtags(show.category), '#بانک_رسانه', '#برنامه_تلویزیونی'])];
   const blocks = [];
   let aboutIndex = -1;
+  let decorIndex = -1;
   if (title) blocks.push('🎬 ' + title);
-  if (about) {
-    aboutIndex = blocks.length;
-    blocks.push('📝 توضیحات برنامه\n' + about);
-  }
-  if (capacity) blocks.push('📊 ظرفیت بهره‌برداری: ' + capacity);
-  if (year) blocks.push('📅 سال ساخت: ' + year);
-  if (network) blocks.push('📡 شبکه: ' + network);
-  if (audience) blocks.push('🎨 وضعیت دکور: ' + audience);
-  blocks.push(hashtags.join(' '));
+  if (about) { aboutIndex = blocks.length; blocks.push('📝 توضیحات برنامه:\n' + about); }
+  if (year || network) blocks.push('📺 اطلاعات تولید: ' + [year ? 'سال تولید: ' + year : '', network ? 'شبکه: ' + network : ''].filter(Boolean).join(' | '));
+  if (capacity) blocks.push('🏢 ظرفیت بهره‌برداری: ' + capacity);
+  if (decorSummary) { decorIndex = blocks.length; blocks.push('🎨 خلاصه دکور: ' + decorSummary); }
+  if (characteristics.length) blocks.push('✨ ویژگی‌های خاص دکور:\n' + characteristics.map(value => '• ' + value).join('\n'));
+  if (hashtags.length) blocks.push(hashtags.join(' '));
   blocks.push('📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید.');
-
   const fit = (value, budget) => {
     if (value.length <= budget) return value;
-    if (budget <= 1) return '…'.slice(0, Math.max(0, budget));
-    const window = value.slice(0, budget - 1);
-    let cut = -1;
-    for (let i = window.length - 1; i >= 0; i--) {
-      if (/[.!؟…](?:\s|$)/.test(window.slice(i))) { cut = i + 1; break; }
-    }
-    if (cut < Math.floor(budget * 0.4)) cut = Math.max(window.lastIndexOf(' '), window.lastIndexOf('\n'));
-    if (cut <= 0) cut = window.length;
+    const window = value.slice(0, Math.max(0, budget - 1));
+    let cut = Math.max(window.lastIndexOf(' '), window.lastIndexOf('\n'));
+    if (cut < Math.floor(budget * 0.4)) cut = window.length;
     return window.slice(0, cut).trimEnd() + '…';
   };
   let text = blocks.join('\n\n').trim();
   if (text.length > maxLength && aboutIndex >= 0) {
-    const fixedLength = text.length - about.length;
-    blocks[aboutIndex] = '📝 توضیحات برنامه\n' + fit(about, Math.max(0, maxLength - fixedLength - 1));
+    const fixed = text.length - about.length;
+    blocks[aboutIndex] = '📝 توضیحات برنامه:\n' + fit(about, maxLength - fixed - 1);
+    text = blocks.join('\n\n').trim();
+  }
+  if (text.length > maxLength && decorIndex >= 0) {
+    const fixed = text.length - decorSummary.length;
+    blocks[decorIndex] = '🎨 خلاصه دکور: ' + fit(decorSummary, maxLength - fixed - 1);
     text = blocks.join('\n\n').trim();
   }
   return text;
