@@ -1,0 +1,1 @@
+ALTER TABLE shows ADD COLUMN decor_sources TEXT NOT NULL DEFAULT '[]';
