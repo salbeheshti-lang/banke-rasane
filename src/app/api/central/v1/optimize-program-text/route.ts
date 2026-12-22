@@ -166,11 +166,16 @@ export async function POST(request: Request) {
     const model = provider === 'gemini' ? geminiModel : provider === 'openai' ? openaiModel : MODEL;
     const apiKey = provider === 'gemini' ? geminiKey : provider === 'openai' ? openaiKey : '';
     if ((provider === 'gemini' || provider === 'openai') && !apiKey) {
-      failures.push({ provider, code: provider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING' });
+      const code = provider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING';
+      failures.push({ provider, code });
+      try { await recordCentralAiAttempt(db, actor, provider, model, 'program-text-optimization', 'failed', code); }
+      catch (telemetryError) { console.warn('[program-text-optimization] missing-key telemetry failed', provider); }
       continue;
     }
     if (provider === 'workers-ai' && (!ai || typeof ai.run !== 'function')) {
       failures.push({ provider, code: 'AI_WORKERS_BINDING_MISSING' });
+      try { await recordCentralAiAttempt(db, actor, 'cloudflare-workers-ai', model, 'program-text-optimization', 'failed', 'AI_WORKERS_BINDING_MISSING'); }
+      catch (telemetryError) { console.warn('[program-text-optimization] missing-binding telemetry failed'); }
       continue;
     }
     if (provider === 'workers-ai' && workersAiQuotaBlocked) {
