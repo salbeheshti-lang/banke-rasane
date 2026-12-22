@@ -5286,6 +5286,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
   const [qwenDecorLoading, setQwenDecorLoading] = useState(false);
+  const [programTextOptimizationLoading, setProgramTextOptimizationLoading] = useState(false);
+  const [programTextOptimizationPreview, setProgramTextOptimizationPreview] = useState<{
+    model: string;
+    originalDescription: string;
+    originalSummary: string;
+    descriptionFa: string;
+    summary: string;
+    changes: string[];
+    warnings: string[];
+  } | null>(null);
   const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
     providerLabel: string;
     modelLabel: string;
@@ -6128,6 +6138,88 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       };
     });
     showToast(target === 'decorSummary' ? 'منبع به خلاصه دکور افزوده شد.' : 'منبع به توضیحات تفصیلی دکور افزوده شد.');
+  };
+
+  const handleOptimizeProgramText = async () => {
+    const originalDescription = String(form.descriptionFa || '').trim();
+    const originalSummary = String(form.summary || '').trim();
+    if (!originalDescription && !originalSummary) {
+      showToast('ابتدا متن «دربارهٔ برنامه» یا «خلاصه محتوایی برنامه» را وارد کنید.');
+      return;
+    }
+    if (!usesCentralApi()) {
+      showToast('بهینه‌سازی متن فقط از طریق سرور مرکزی Cloudflare در دسترس است.');
+      return;
+    }
+    setProgramTextOptimizationLoading(true);
+    setProgramTextOptimizationPreview(null);
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/optimize-program-text', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          current: {
+            name: String(form.name || ''),
+            category: String(form.category || ''),
+            format: String(form.format || ''),
+            source: String(form.source || ''),
+            country: String(form.country || ''),
+            releaseYear: String(form.releaseYear || ''),
+            keyCredits: form.keyCredits || { cast: [], directors: [], hosts: [] },
+            descriptionFa: originalDescription,
+            summary: originalSummary,
+          },
+        }),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن ناموفق بود.');
+      const nextDescription = String(result.descriptionFa || '').trim();
+      const nextSummary = String(result.summary || '').trim();
+      if ((originalDescription && !nextDescription) || (originalSummary && !nextSummary)) {
+        throw new Error('مدل برای یکی از فیلدهای دارای متن، خروجی معتبر نداد؛ متن اصلی حفظ شد.');
+      }
+      setProgramTextOptimizationPreview({
+        model: String(result.model || '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
+        originalDescription,
+        originalSummary,
+        descriptionFa: nextDescription,
+        summary: nextSummary,
+        changes: Array.isArray(result.changes) ? result.changes.filter((item: unknown) => typeof item === 'string').slice(0, 8) : [],
+        warnings: Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string').slice(0, 8) : [],
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'بهینه‌سازی متن انجام نشد.';
+      showToast(message);
+    } finally {
+      setProgramTextOptimizationLoading(false);
+    }
+  };
+
+  const applyProgramTextOptimization = () => {
+    if (!programTextOptimizationPreview) return;
+    const preview = programTextOptimizationPreview;
+    let preserved = 0;
+    setForm(current => {
+      const next = { ...current };
+      if (String(current.descriptionFa || '').trim() === preview.originalDescription) {
+        next.descriptionFa = preview.descriptionFa;
+      } else if (preview.originalDescription) {
+        preserved += 1;
+      }
+      if (String(current.summary || '').trim() === preview.originalSummary) {
+        next.summary = preview.summary;
+      } else if (preview.originalSummary) {
+        preserved += 1;
+      }
+      return next;
+    });
+    setProgramTextOptimizationPreview(null);
+    showToast(preserved
+      ? 'متن بهینه‌شده برای فیلدهای بدون ویرایش اعمال شد؛ فیلدی که هم‌زمان تغییر کرده بود حفظ شد.'
+      : 'متن بهینه‌شده اعمال شد؛ برای ذخیره نهایی، تغییرات برنامه را ذخیره کنید.');
   };
 
   const handleProgramAnalysis = async (analysisForm: Partial<TalkShow> = form, options: { autoApply?: boolean } = {}) => {
@@ -7063,6 +7155,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         {/* Persian description */}
         <div id="program-content-fields">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3" style={{ background: 'rgba(56,169,177,0.10)', border: '1px solid rgba(56,169,177,0.28)' }}>
+            <div>
+              <div className="text-sm font-bold" style={{ color: '#eafff6' }}>بهینه‌سازی نگارش متن برنامه</div>
+              <p className="text-[11px] mt-1" style={{ color: 'rgba(244,255,255,0.72)' }}>دو فیلد مستقل با حفظ نام‌ها، اعداد و اطلاعات واقعی؛ بدون جست‌وجوی وب یا تغییر اطلاعات دکور.</p>
+            </div>
+            <button type="button" onClick={() => handleOptimizeProgramText()} disabled={programTextOptimizationLoading || (!String(form.descriptionFa || '').trim() && !String(form.summary || '').trim())} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>
+              {programTextOptimizationLoading ? 'در حال بهینه‌سازی…' : '✦ بهینه‌سازی متن'}
+            </button>
+          </div>
           <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>دربارهٔ برنامه</label>
           <textarea
             value={normalizePersianDisplay(form.descriptionFa || '')}
@@ -7107,6 +7208,39 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             }}
           />
         </div>
+        {programTextOptimizationPreview && (
+          <div className="mt-3 rounded-xl p-4 space-y-3" style={{ background: 'rgba(0,0,0,0.24)', border: '1px solid rgba(56,169,177,0.45)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-sm" style={{ color: '#d1fae5' }}>پیش‌نمایش بهینه‌سازی متن</div>
+              <span className="text-[10px]" style={{ color: 'rgba(244,255,255,0.65)' }}>مدل: {programTextOptimizationPreview.model}</span>
+            </div>
+            {programTextOptimizationPreview.descriptionFa && (
+              <div>
+                <div className="text-xs font-bold mb-1" style={{ color: '#a7f3d0' }}>دربارهٔ برنامه — متن پیشنهادی</div>
+                <p dir="rtl" className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programTextOptimizationPreview.descriptionFa}</p>
+              </div>
+            )}
+            {programTextOptimizationPreview.summary && (
+              <div>
+                <div className="text-xs font-bold mb-1" style={{ color: '#a5f3fc' }}>خلاصه محتوایی برنامه — متن پیشنهادی</div>
+                <p dir="rtl" className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programTextOptimizationPreview.summary}</p>
+              </div>
+            )}
+            {programTextOptimizationPreview.changes.length > 0 && (
+              <ul className="list-disc pr-5 text-xs leading-6" style={{ color: 'rgba(244,255,255,0.78)' }}>
+                {programTextOptimizationPreview.changes.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            )}
+            {programTextOptimizationPreview.warnings.length > 0 && (
+              <p className="text-xs leading-6" style={{ color: '#fde68a' }}>{programTextOptimizationPreview.warnings.join('؛ ')}</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={applyProgramTextOptimization} className="rounded-lg px-3 py-2 text-xs font-bold" style={{ background: '#059669', color: 'white' }}>تأیید و اعمال متن پیشنهادی</button>
+              <button type="button" onClick={() => setProgramTextOptimizationPreview(null)} className="rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(255,255,255,0.10)', color: '#f0fdf4' }}>رد پیشنهاد</button>
+            </div>
+            <p className="text-[10px]" style={{ color: 'rgba(244,255,255,0.58)' }}>متن اصلی تا زمان تأیید شما تغییر نمی‌کند؛ بعد از اعمال، برای ثبت در آرشیو باید برنامه را ذخیره کنید.</p>
+          </div>
+        )}
 
         {/* Multi-image upload section — up to 8 images per show */}
         <ImageGalleryEditor
@@ -7125,12 +7259,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           imdbUrl={form.imdb || ''}
           onMoveToProgramGallery={(imageReference) => {
             const current = form.programImages || [];
-            if (current.includes(imageReference)) return true;
+            const key = normalizeGalleryReference(imageReference);
+            if (current.some(item => normalizeGalleryReference(item) === key)) return true;
             if (current.length >= 8) {
-              showToast('گالری تصاویر برنامه پر است؛ ابتدا یک تصویر را حذف کنید.');
+              showToast('گالری کاور برنامه ظرفیت ۸ تصویر دارد؛ ابتدا یک تصویر را حذف کنید.');
               return false;
             }
-            setForm((prev) => ({ ...prev, programImages: [...(prev.programImages || []), imageReference] }));
+            setForm((prev) => {
+              const next = prev.programImages || [];
+              if (next.some(item => normalizeGalleryReference(item) === key) || next.length >= 8) return prev;
+              return { ...prev, programImages: [...next, imageReference] };
+            });
             return true;
           }}
           onMetadata={(info) => setForm((prev) => ({
@@ -7162,6 +7301,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           showLogoPicker={false}
           showName={form.name || ''}
           category={form.category || ''}
+          onMoveToDecorGallery={(imageReference) => {
+            const current = form.images || [];
+            const key = normalizeGalleryReference(imageReference);
+            if (current.some(item => normalizeGalleryReference(item) === key)) return true;
+            if (current.length >= 8) {
+              showToast('گالری دکور ظرفیت ۸ تصویر دارد؛ ابتدا یک تصویر را حذف کنید.');
+              return false;
+            }
+            setForm((prev) => {
+              const next = prev.images || [];
+              if (next.some(item => normalizeGalleryReference(item) === key) || next.length >= 8) return prev;
+              return { ...prev, images: [...next, imageReference] };
+            });
+            return true;
+          }}
           onMetadata={(info) => setForm((prev) => ({
             ...prev,
             name: prev.name || info.title || '',
@@ -7409,11 +7563,28 @@ function ProgramAIEngineStatus() {
   );
 }
 
+function normalizeGalleryReference(value: string): string {
+  const reference = String(value || '').trim();
+  if (!reference || /^data:image\//i.test(reference)) return reference;
+  const mediaMatch = reference.match(/^\/?api\/media\/([0-9a-f-]{36})$/i);
+  if (mediaMatch) return '/api/media/' + mediaMatch[1].toLowerCase();
+  try {
+    const url = new URL(reference);
+    url.hash = '';
+    url.hostname = url.hostname.toLowerCase();
+    url.searchParams.sort();
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
+    return url.toString();
+  } catch {
+    return reference;
+  }
+}
+
 // ============================================
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', imdbUrl = '', onMetadata, onMoveToProgramGallery, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
+function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', imdbUrl = '', onMetadata, onMoveToProgramGallery, onMoveToDecorGallery, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
   images: string[];
   onChange: (imgs: string[]) => void;
   programLogo: string;
@@ -7427,6 +7598,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   imdbUrl?: string;
   onMetadata?: (info: Record<string, string>) => void;
   onMoveToProgramGallery?: (imageReference: string) => boolean;
+  onMoveToDecorGallery?: (imageReference: string) => boolean;
   discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }>;
   allowInternalArchiveApproval?: boolean;
 }) {
@@ -8014,8 +8186,42 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
 
   const removeImage = (idx: number) => {
     const removed = images[idx];
-    onChange(images.filter((_, i) => i !== idx));
-    if (programLogo && programLogo === removed) onProgramLogoChange('');
+    if (!removed || !window.confirm(imageKind === 'program'
+      ? 'این تصویر از گالری کاور برنامه حذف شود؟ فایل اصلی در فضای B2 باقی می‌ماند.'
+      : 'این تصویر از گالری دکور حذف شود؟ فایل اصلی در فضای B2 باقی می‌ماند.')) return;
+    const nextImages = images.filter((_, i) => i !== idx);
+    onChange(nextImages);
+    if (programLogo && programLogo === removed) {
+      onProgramLogoChange(nextImages[0] || '');
+      showToast(nextImages.length
+        ? 'تصویر لوگوی انتخاب‌شده حذف شد؛ اولین تصویر باقی‌مانده به‌عنوان جایگزین انتخاب شد. آن را بررسی کنید.'
+        : 'تصویر لوگوی انتخاب‌شده حذف شد؛ انتخاب لوگو پاک شد.');
+      return;
+    }
+    if (imageKind === 'program' && idx === 0) {
+      showToast(nextImages.length
+        ? 'کاور اصلی حذف شد؛ اولین تصویر باقی‌مانده به‌طور خودکار کاور اصلی شد.'
+        : 'کاور اصلی حذف شد؛ گالری کاور اکنون خالی است.');
+      return;
+    }
+    showToast('تصویر از گالری حذف شد؛ فایل اصلی در B2 حفظ شد.');
+  };
+
+  const moveImageToOtherGallery = (idx: number) => {
+    const imageReference = images[idx];
+    if (!imageReference) return;
+    const move = imageKind === 'decor' ? onMoveToProgramGallery : onMoveToDecorGallery;
+    if (!move) {
+      showToast('انتقال به گالری مقصد در دسترس نیست.');
+      return;
+    }
+    if (!move(imageReference)) return;
+    const nextImages = images.filter((_, imageIndex) => imageIndex !== idx);
+    onChange(nextImages);
+    if (programLogo === imageReference) onProgramLogoChange(nextImages[0] || '');
+    showToast(imageKind === 'decor'
+      ? 'تصویر به گالری کاور برنامه منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.'
+      : 'تصویر به گالری دکور منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.');
   };
 
   const moveImage = (idx: number, dir: 'left' | 'right') => {
@@ -8326,7 +8532,19 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 >
                   {programLogo === img ? '★ انتخاب شد' : '★ لوگو'}
                 </button>
+                {(imageKind === 'decor' && onMoveToProgramGallery) || (imageKind === 'program' && onMoveToDecorGallery) ? (
+                  <button
+                    type="button"
+                    onClick={() => moveImageToOtherGallery(idx)}
+                    className="px-2 py-1.5 rounded-lg text-[10px] font-bold"
+                    style={{ background: 'rgba(56,169,177,0.95)', color: '#073F3B' }}
+                    title={imageKind === 'decor' ? 'انتقال تصویر به گالری کاور برنامه' : 'انتقال تصویر به گالری دکور'}
+                  >
+                    ↔ انتقال
+                  </button>
+                ) : null}
                 <button
+                  type="button"
                   onClick={() => removeImage(idx)}
                   className="p-1.5 rounded-lg"
                   style={{ background: 'rgba(220,38,38,0.9)', color: 'white' }}
