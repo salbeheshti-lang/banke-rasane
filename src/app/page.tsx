@@ -5502,18 +5502,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         colors: 'رنگ غالب', lighting: 'نورپردازی', effects: 'جلوه‌های صحنه',
         layout: 'چیدمان صحنه', elements: 'عناصر دکور', materials: 'مصالح دکور',
       };
-      const nextForm = { ...form } as TalkShow;
-      const applied: string[] = [];
+      const proposedFields: Record<string, string> = {};
       for (const [field, value] of Object.entries(fields)) {
-        if (!labels[field] || typeof value !== 'string' || !value.trim()) continue;
-        if (!String((form as any)[field] || '').trim()) {
-          (nextForm as any)[field] = value.trim();
-          applied.push(labels[field]);
-        }
+        if (labels[field] && typeof value === 'string' && value.trim()) proposedFields[field] = value.trim();
       }
 
       // Translate the publisher excerpt with the existing Google-only central
       // translation endpoint. Never put an English excerpt into a Persian field.
+      let translatedSummary = '';
       if (!String(form.summary || '').trim() && typeof payload.excerpt === 'string' && payload.excerpt.trim()) {
         try {
           const translationResponse = await fetchWithSessionRecovery('/api/central/v1/translate', {
@@ -5525,19 +5521,25 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (!await confirmSessionExpiry(translationResponse) && translationResponse.ok) {
             const translationPayload = await translationResponse.json().catch(() => ({}));
             const translated = String(translationPayload?.translations?.summary || '').trim();
-            const persianCount = (translated.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+            const persianCount = (translated.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
             const latinCount = (translated.match(/[A-Za-z]/g) || []).length;
-            if (translated && persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25) && !String(form.summary || '').trim()) {
-              nextForm.summary = translated;
-              applied.push('خلاصه دکور');
-            }
+            if (translated && persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25)) translatedSummary = translated;
           }
         } catch (translationError) {
           console.warn('[decor-specialist] Persian excerpt translation unavailable', translationError instanceof Error ? translationError.message : String(translationError));
         }
       }
 
-      setForm(nextForm);
+      // Merge into the latest form state, not the snapshot from request start:
+      // edits made while the research request was running always win.
+      setForm(current => {
+        const next = { ...current };
+        for (const [field, value] of Object.entries(proposedFields)) {
+          if (!String((current as any)[field] || '').trim()) (next as any)[field] = value;
+        }
+        if (!String(current.summary || '').trim() && translatedSummary) next.summary = translatedSummary;
+        return next;
+      });
       const images = (Array.isArray(payload.images) ? payload.images : [])
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
         .slice(0, 12)
@@ -5569,7 +5571,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         images,
       });
       showToast('نخستین منبع تخصصی مرتبط: ' + String(payload.source || '') +
-        (applied.length ? '؛ فیلدهای خالی تکمیل شدند: ' + applied.join('، ') : '؛ فیلدهای دارای مقدار قبلی دست‌نخورده ماندند.') +
+        '؛ فقط فیلدهای خالی تکمیل شدند و مقادیر قبلی حفظ شدند.' +
         (images.length ? '؛ ' + images.length + ' تصویر به صف بررسی دکور اضافه شد.' : '؛ تصویر قابل استخراجی در صفحه نبود.') +
         ' برای ذخیره دائمی، ذخیره برنامه را بزنید.');
     } catch (error) {
