@@ -5494,30 +5494,30 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     while (sourceInfoSize() > 20_000 && result.research.sources.length > 8) result.research.sources.pop();
     return result;
   };
-  const handleSpecialistDecorResearch = async () => {
-    const showName = String(form.name || '').trim();
-    if (!showName) { showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
+  const handleSpecialistDecorResearch = async (researchForm: Partial<TalkShow> = form, options: { silent?: boolean } = {}) => {
+    const showName = String(researchForm.name || '').trim();
+    if (!showName) { if (!options.silent) showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
     setSpecialistDecorLoading(true);
     setSpecialistDecorResult(null);
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/decor-specialist-research', {
         method: 'POST', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ showName, imdbUrl: form.imdb || '' }),
+        body: JSON.stringify({ showName, imdbUrl: researchForm.imdb || '' }),
         signal: AbortSignal.timeout(180000),
       });
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'جست‌وجوی تخصصی دکور ناموفق بود.');
       if (!payload.found) {
-        showToast(payload.error || 'در منابع تخصصی فهرست‌شده اطلاعات مرتبطی پیدا نشد.');
+        if (!options.silent) showToast(payload.error || 'در منابع تخصصی فهرست‌شده اطلاعات مرتبطی پیدا نشد.');
         return;
       }
 
       const fields = payload.fields && typeof payload.fields === 'object' ? payload.fields : {};
       const labels: Record<string, string> = {
-        size: 'اندازه استودیو', viewers: 'وضعیت تماشاگر', style: 'سبک دکور',
-        colors: 'رنگ غالب', lighting: 'نورپردازی', effects: 'جلوه‌های صحنه',
+        size: 'اندازه استودیو', viewers: 'وضعیت تماشاگر', spaceType: 'نوع فضای اجرا', style: 'سبک دکور',
+        colorMood: 'حال‌وهوای بصری و رنگ غالب', colors: 'رنگ غالب', lighting: 'نورپردازی', effects: 'جلوه‌های صحنه',
         layout: 'چیدمان صحنه', elements: 'عناصر دکور', materials: 'مصالح دکور',
       };
       const proposedFields: Record<string, string> = {};
@@ -5525,26 +5525,26 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (labels[field] && typeof value === 'string' && value.trim()) proposedFields[field] = value.trim();
       }
 
-      // Translate the publisher excerpt with the existing Google-only central
-      // translation endpoint. Never put an English excerpt into a Persian field.
-      let translatedSummary = '';
-      if (!String(form.summary || '').trim() && typeof payload.excerpt === 'string' && payload.excerpt.trim()) {
+      // Translate the specialist publisher excerpt into the décor description field,
+      // never into the general programme summary.
+      let translatedDecorDescription = '';
+      if (!String(researchForm.decorDescription || '').trim() && typeof payload.excerpt === 'string' && payload.excerpt.trim()) {
         try {
           const translationResponse = await fetchWithSessionRecovery('/api/central/v1/translate', {
             method: 'POST', cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ fields: { summary: payload.excerpt.slice(0, 5000) } }),
-            signal: AbortSignal.timeout(30000),
+            body: JSON.stringify({ fields: { decorDescription: payload.excerpt.slice(0, 50000) } }),
+            signal: AbortSignal.timeout(90000),
           });
           if (!await confirmSessionExpiry(translationResponse) && translationResponse.ok) {
             const translationPayload = await translationResponse.json().catch(() => ({}));
-            const translated = String(translationPayload?.translations?.summary || '').trim();
+            const translated = String(translationPayload?.translations?.decorDescription || '').trim();
             const persianCount = (translated.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
             const latinCount = (translated.match(/[A-Za-z]/g) || []).length;
-            if (translated && persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25)) translatedSummary = translated;
+            if (translated && persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25)) translatedDecorDescription = translated;
           }
         } catch (translationError) {
-          console.warn('[decor-specialist] Persian excerpt translation unavailable', translationError instanceof Error ? translationError.message : String(translationError));
+          console.warn('[decor-specialist] Persian décor description translation unavailable', translationError instanceof Error ? translationError.message : String(translationError));
         }
       }
 
@@ -5555,7 +5555,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         for (const [field, value] of Object.entries(proposedFields)) {
           if (!String((current as any)[field] || '').trim()) (next as any)[field] = value;
         }
-        if (!String(current.summary || '').trim() && translatedSummary) next.summary = translatedSummary;
+        if (!String(current.decorDescription || '').trim() && translatedDecorDescription) next.decorDescription = translatedDecorDescription;
+        const summaryCandidate = translatedDecorDescription.split(/(?<=[.!؟؛])\s+/).slice(0, 2).join(' ').trim().slice(0, 900);
+        if (!String(current.decorSummary || '').trim() && summaryCandidate) next.decorSummary = summaryCandidate;
+        if (payload.url && (!Array.isArray(current.decorSources) || !current.decorSources.some(source => source.url === payload.url))) {
+          const existingSources = Array.isArray(current.decorSources) ? current.decorSources : [];
+          next.decorSources = [...existingSources, { title: String(payload.title || payload.source || 'منبع تخصصی دکور'), url: String(payload.url), sourceType: String(payload.source || 'specialist-archive'), seasonLabel: '' }].slice(0, 40);
+        }
         return next;
       });
       const images = (Array.isArray(payload.images) ? payload.images : [])
@@ -5588,12 +5594,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         excerpt: String(payload.excerpt || ''),
         images,
       });
-      showToast('نخستین منبع تخصصی مرتبط: ' + String(payload.source || '') +
+      if (!options.silent) showToast('نخستین منبع تخصصی مرتبط: ' + String(payload.source || '') +
         '؛ فقط فیلدهای خالی تکمیل شدند و مقادیر قبلی حفظ شدند.' +
         (images.length ? '؛ ' + images.length + ' تصویر به صف بررسی دکور اضافه شد.' : '؛ تصویر قابل استخراجی در صفحه نبود.') +
         ' برای ذخیره دائمی، ذخیره برنامه را بزنید.');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'جست‌وجوی تخصصی دکور ناموفق بود.');
+      if (!options.silent) showToast(error instanceof Error ? error.message : 'جست‌وجوی تخصصی دکور ناموفق بود.');
+      else console.warn('[decor-specialist] automatic research failed', error instanceof Error ? error.message : String(error));
     } finally {
       setSpecialistDecorLoading(false);
     }
@@ -5893,6 +5900,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const autoDecorEligibilityText = [updated.category || '', updated.format || ''].join(' ');
       const skipAutomaticDecorResearch = updated.isFilm === true || /فیلم|سریال|مستند|film|series|documentary/i.test(autoDecorEligibilityText);
       if (!skipAutomaticDecorResearch && String(updated.name || '').trim()) {
+        await handleSpecialistDecorResearch(updated, { silent: true });
         await handleProgramAnalysis(updated, { autoApply: true });
       }
 
