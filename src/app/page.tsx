@@ -7558,6 +7558,8 @@ function normalizeGalleryReference(value: string): string {
   if (mediaMatch) return '/api/media/' + mediaMatch[1].toLowerCase();
   try {
     const url = new URL(reference);
+    const mediaPath = url.pathname.match(/^\/api\/media\/([0-9a-f-]{36})$/i);
+    if (mediaPath) return '/api/media/' + mediaPath[1].toLowerCase();
     url.hash = '';
     url.hostname = url.hostname.toLowerCase();
     url.searchParams.sort();
