@@ -8,6 +8,8 @@ const providerTestRoute = readFileSync(new URL('../src/app/api/central/v1/settin
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const researchProviders = readFileSync(new URL('../src/lib/research-provider-orchestrator.ts', import.meta.url), 'utf8');
 const migration = readFileSync(new URL('../migrations/0016_ai_usage_events.sql', import.meta.url), 'utf8');
+const providerMigration = readFileSync(new URL('../migrations/0021_ai_provider_usage.sql', import.meta.url), 'utf8');
+const attemptMigration = readFileSync(new URL('../migrations/0026_ai_provider_usage_and_attempts.sql', import.meta.url), 'utf8');
 
 const writes = [];
 const db = {
@@ -77,6 +79,8 @@ assert.match(quotaRoute, /bankresaneh-provider-usage-only/, 'the endpoint must d
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_events/);
 assert.match(migration, /idx_ai_usage_events_day/);
 assert.match(migration, /CREATE TABLE IF NOT EXISTS ai_usage_meta/);
+assert.match(providerMigration, /ADD COLUMN provider TEXT NOT NULL DEFAULT 'cloudflare-workers-ai'/);
+assert.match(attemptMigration, /ALTER TABLE ai_usage_attempts\s+ADD COLUMN provider TEXT NOT NULL DEFAULT 'cloudflare-workers-ai'/);
 assert.match(quotaRoute, /trackingStartedAt/);
 assert.match(quotaRoute, /estimatedRemainingFullAnalyses/);
 assert.match(quotaRoute, /provider = 'cloudflare-workers-ai'/, 'external provider token usage must never be counted as Cloudflare neurons');
