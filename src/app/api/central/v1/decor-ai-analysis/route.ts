@@ -190,8 +190,10 @@ export async function POST(request: NextRequest) {
     const warnings = Array.isArray(parsed.warnings)
       ? parsed.warnings.map((v: unknown) => safeText(v, 350)).filter(Boolean).slice(0, 8) : [];
     if (!proposedFields.length) warnings.unshift('در اطلاعات فعلی فرم شاهد مستقیم و کافی برای تکمیل فیلدهای خالی پیدا نشد؛ برای پرکردن ویژگی‌های بصری از حدس استفاده نشد.');
-    const overview = safeText(parsed.overview, 900);
-    const productionAssessment = safeText(parsed.productionAssessment, 1800);
+    const overviewCandidate = safeText(parsed.overview, 900);
+    const productionCandidate = safeText(parsed.productionAssessment, 1800);
+    const overview = evidenceIsGrounded(overviewCandidate, evidenceText) ? overviewCandidate : '';
+    const productionAssessment = evidenceIsGrounded(productionCandidate, evidenceText) ? productionCandidate : '';
     const usage = result?.usage || null;
     return NextResponse.json({
       analysisAvailable: proposedFields.length > 0 || !!overview || !!productionAssessment,
