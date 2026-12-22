@@ -13,7 +13,7 @@ const handlerEnd = page.indexOf('const handleIndependentQwenDecorAnalysis', hand
 const handler = page.slice(handlerStart, handlerEnd);
 
 assert.doesNotMatch(page, /handleSmartAssistant|smartAssistantPreview|smartAssistantLoading|applySmartAssistantSuggestions/, 'the Add/Edit UI exposes one explicit analysis action');
-assert.ok(page.includes('onClick={handleProgramAnalysis}'), 'the decor analysis button invokes the unified analysis handler');
+assert.ok(page.includes('onClick={() => handleProgramAnalysis()}'), 'the decor analysis button invokes the unified analysis handler without forwarding the click event');
 assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'), 'the action and preview are clearly labelled as decor-only');
 assert.ok(handler.includes('decor-web-only-season-aware-v1'), 'the cache version invalidates all older gallery-based analysis results');
 assert.ok(handler.includes("mode: 'decorResearch'") && handler.includes('webResearch') && handler.includes('webImages'), 'the analysis retrieves season-aware web sources and web images before invoking the model');
