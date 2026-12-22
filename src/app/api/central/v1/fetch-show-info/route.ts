@@ -1540,7 +1540,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // phrase and public Instagram/Facebook indexes, then merge into the same
   // twenty-result review window.
   if (!pageOnly && effectiveManualSearchQuery && searchContext.exactBingImagesOnly !== true) {
-    const googleImageQueries = searchContext.googleImagesOnly === true ? [effectiveManualSearchQuery] : [...new Set([
+    const googleImageQueries = [...new Set([
       effectiveManualSearchQuery,
       'site:instagram.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
       'site:facebook.com ' + effectiveManualSearchQuery + ' (set decoration OR studio OR stage OR behind the scenes)',
