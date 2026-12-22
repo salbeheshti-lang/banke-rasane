@@ -1034,11 +1034,20 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   const tavilyQueries = specialistQueries.slice(0, 4);
 
   const rssItems: Array<{ title: string; url: string; snippet: string; priority?: number }> = [];
-  // Automatic decor analysis uses the free public-web path only.
-  // Serper and Tavily are reserved for the explicit provider buttons in manual text/image search.
-  if (db) {
+  const requestedDecorTextProvider = context.decorTextProvider === 'pipeline' ? 'pipeline' : 'web';
+  // Automatic decor completion uses the same explicit provider choice as the
+  // manual text search. The API pipeline is Tavily first, then Serper only when
+  // Tavily has no exact-title, programme-specific decor evidence. It never
+  // silently mixes free-web results into that API lane.
+  if (db && requestedDecorTextProvider === 'pipeline') {
     try {
-      const providerSearch = await searchDecorResearchSources(db, tavilyQueries.length ? tavilyQueries : [cleanTitle + ' television studio set design']);
+      let providerSearch = await searchDecorResearchSources(db, tavilyQueries.length ? tavilyQueries : [cleanTitle + ' television studio set design'], 'tavily');
+      const tavilyHasUsableTitleMatch = providerSearch.items.some((item: any) =>
+        hasExactProgrammeTitle(item, cleanTitle) && isProgrammeSpecificDecorSource(item, [cleanTitle]));
+      if (!tavilyHasUsableTitleMatch) {
+        const serperSearch = await searchDecorResearchSources(db, tavilyQueries.length ? tavilyQueries : [cleanTitle + ' television studio set design'], 'serper');
+        if (serperSearch.items.length || serperSearch.configuredProviders.length) providerSearch = serperSearch;
+      }
       result.diagnostics.researchProvider = providerSearch.provider;
       result.diagnostics.researchCacheHit = providerSearch.cached;
       result.diagnostics.researchFallbackUsed = providerSearch.fallbackUsed;
@@ -1051,18 +1060,17 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
         const titleMatch = matchesTitle(searchText);
         const decorMatch = decorContext.test(searchText);
         if (titleMatch) result.diagnostics.researchProviderCandidates = (result.diagnostics.researchProviderCandidates || 0) + 1;
-        // Search-result snippets are often generic headlines. Keep them for
-        // publisher-page verification; the programme identity and decor context
-        // are decided from the fetched page body below, not the snippet alone.
         if (!rssItems.some(existing => existing.url === item.url)) {
           rssItems.push({ title: item.title, url: item.url, snippet: item.snippet, priority: (titleMatch ? 4 : 0) + (decorMatch ? 2 : 0) });
         }
       }
     } catch (error) {
-      console.warn('[fetch-show-info] paid research provider unavailable; using public fallbacks', String(error).slice(0, 160));
+      result.diagnostics.researchProviderErrors = [String(error).slice(0, 160)];
     }
+  } else {
+    result.diagnostics.researchProvider = 'free-web';
   }
-  if (rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) await Promise.all(queries.map(async query => {
+  if (requestedDecorTextProvider === 'web' && rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) await Promise.all(queries.map(async query => {
     try {
       const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query);
       const response = await fetch(endpoint, {
@@ -1092,7 +1100,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
 
   // Bing RSS can return HTTP 200 with an empty feed from Worker egress. Use Google News RSS
   // as a no-key fallback, then inspect the publisher page before accepting any evidence.
-  if (rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) {
+  if (requestedDecorTextProvider === 'web' && rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) {
     const googleNewsQueries = queries.slice(0, 3);
     await Promise.all(googleNewsQueries.map(async query => {
       try {
@@ -1124,7 +1132,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
   // Search-engine RSS feeds are frequently empty or blocked from Worker egress.
   // Fall back to public HTML result pages, then inspect publisher pages using the
   // same title, trust and decor-context checks used for RSS candidates.
-  if (rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) {
+  if (requestedDecorTextProvider === 'web' && rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) {
     const fallbackQueries = queries.slice(0, 3);
     await Promise.all(fallbackQueries.map(async query => {
       try {
@@ -1170,7 +1178,7 @@ async function fetchDecorWebResearch(title: string, context: Record<string, any>
     }));
   }
 
-  if (rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) {
+  if (requestedDecorTextProvider === 'web' && rssItems.filter(item => matchesTitle(item.title + ' ' + item.snippet)).length < 3) {
     const fallbackQueries = queries.slice(0, 3);
     await Promise.all(fallbackQueries.map(async query => {
       try {
@@ -3794,7 +3802,7 @@ export async function POST(request: NextRequest) {
         // text sources arrive, inspect their pages for original studio images
         // only if the first image pass did not fill the six-image target.
         const [researchResult, initialDecor] = await Promise.all([
-          fetchDecorWebResearch(decorTitle, decorSearchContext, db),
+          fetchDecorWebResearch(decorTitle, { ...decorSearchContext, decorTextProvider: requestBody?.decorTextProvider || 'web' }, db),
           fetchDecorImage(decorTitle, '', {
             ...decorSearchContext,
             fastMode: true,
