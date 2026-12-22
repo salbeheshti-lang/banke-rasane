@@ -6917,7 +6917,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleProgramAnalysis}
+              onClick={() => handleProgramAnalysis()}
               disabled={programAnalysisLoading || fetching}
               className="px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
