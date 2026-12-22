@@ -286,7 +286,9 @@ export type TavilyUsageScope = {
  */
 export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ general: TavilyUsageScope; decor: TavilyUsageScope; decorImages: TavilyUsageScope; serper: { configured: boolean; today: { general: number; images: number; decor: number; total: number }; lifetime: { general: number; images: number; decor: number; total: number }; dailyLimits: null }; localDaily: { general: { used: number; limit: number; remaining: number }; decor: { used: number; limit: number; remaining: number }; decorImages: { used: number; limit: number; remaining: number }; serper: { general: number; images: number; decor: number; total: number } }; checkedAt: string }> {
   const env = getResearchEnv();
-  const generalKey = readKey(env, ['TAVILY_API_KEY', 'TAVILY_SEARCH_API_KEY']);
+  // Keep each configured Tavily key independently measurable: SEARCH for general text research,
+  // DECOR for specialist décor text, and API_KEY (or its dedicated override) for images.
+  const generalKey = readKey(env, ['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY']);
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
   const decorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY']);
   const serperConfigured = Boolean(readKey(env, ['SERPER_API_KEY']));
