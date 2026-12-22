@@ -11,8 +11,7 @@ CREATE TABLE IF NOT EXISTS ai_usage_events (
   total_tokens INTEGER,
   estimated_neurons REAL,
   usage_available INTEGER NOT NULL DEFAULT 0 CHECK (usage_available IN (0, 1)),
-  created_at INTEGER NOT NULL,
-  provider TEXT NOT NULL DEFAULT 'cloudflare-workers-ai'
+  created_at INTEGER NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_usage_events_day
