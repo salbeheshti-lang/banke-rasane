@@ -2984,7 +2984,8 @@ async function fetchRetry(url: string, opts: any = {}, retries = 2) {
     try {
       // An AbortSignal is single-use: after one timeout, retries must receive a fresh signal.
       const signal = i === 0 && opts.signal ? opts.signal : AbortSignal.timeout(Number(opts.timeoutMs) || 12000);
-      const { timeoutMs: _timeoutMs, ...fetchOptions } = opts;
+      const fetchOptions = { ...opts };
+      delete fetchOptions.timeoutMs;
       const response = await fetch(url, { ...fetchOptions, signal });
       if (response.ok) return response;
       if (response.status === 429 && i < retries) {
