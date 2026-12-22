@@ -51,8 +51,8 @@ export function inferProgramStructure(evidence: ProgramStructureEvidence): Progr
   if (/documentary|documentaries|مستند/.test(all)) return { label: seriesEvidence ? 'مستند سریالی' : 'مستند', isFilm: false };
   if (/reality|game show|quiz show|competition|contest|survival show|cooking competition|food competition|talent competition|elimination round|elimination challenge|unscripted competition|مسابقه|رئالیتی|رقابت/.test(all)) return { label: 'مسابقه / رئالیتی‌شو', isFilm: false };
   if (/animation|animated|انیمیشن/.test(all)) return { label: seriesEvidence ? 'سریال انیمیشنی' : 'انیمیشن', isFilm: false };
-  if (/news|news magazine|news programme|news program|اخبار|خبری/.test(all)) return { label: 'برنامه خبری', isFilm: false };
   if (/reportage|news report|current affairs report|investigative report|report programme|report program|گزارش خبری|گزارش تلویزیونی/.test(all)) return { label: 'گزارش', isFilm: false };
+  if (/news|news magazine|news programme|news program|اخبار|خبری/.test(all)) return { label: 'برنامه خبری', isFilm: false };
   if (/variety show|variety programme|variety program|magazine show|برنامه ترکیبی/.test(all)) return { label: 'برنامه ترکیبی', isFilm: false };
   if (/morning show|breakfast television|صبحگاهی/.test(all)) return { label: 'برنامه صبحگاهی', isFilm: false };
   if (/sport|sports|ورزشی/.test(all)) return { label: 'برنامه ورزشی', isFilm: false };
