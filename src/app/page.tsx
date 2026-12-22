@@ -12418,6 +12418,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
 function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   const [model, setModel] = useState('deepseek-v4-pro');
   const [textProvider, setTextProvider] = useState<'gemini' | 'openai' | 'qwen-workers-ai'>('qwen-workers-ai');
+  const [optimizationProvider, setOptimizationProvider] = useState<'auto' | 'gemini' | 'openai' | 'workers-ai'>('auto');
   const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash');
   const [openaiModel, setOpenaiModel] = useState('gpt-4.1-mini');
   const [geminiApiKey, setGeminiApiKey] = useState('');
@@ -12457,6 +12458,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           : ['gemini', 'openai', 'qwen-workers-ai'].includes(data.visionProvider) ? data.visionProvider : 'qwen-workers-ai';
         setTextProvider(configuredDecorProvider);
         setVisionProvider(configuredDecorProvider);
+        setOptimizationProvider(['auto', 'gemini', 'openai', 'workers-ai'].includes(data.optimizationProvider) ? data.optimizationProvider : 'auto');
         if (data.geminiModel === 'gemini-2.5-pro' || data.geminiModel === 'gemini-2.5-flash') setGeminiModel(data.geminiModel);
         if (data.openaiModel === 'gpt-4.1' || data.openaiModel === 'gpt-4.1-mini') setOpenaiModel(data.openaiModel);
         setFallbackMode(data.fallbackMode === 'workers-ai' ? 'workers-ai' : 'manual');
@@ -12473,7 +12475,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     setSaving(true);
     try {
       const payload = {
-        deepSeekModel: model, textProvider: visionProvider, decorProvider: visionProvider, geminiModel, openaiModel, fallbackMode, visionProvider, qwenEndpoint,
+        deepSeekModel: model, optimizationProvider, textProvider: visionProvider, decorProvider: visionProvider, geminiModel, openaiModel, fallbackMode, visionProvider, qwenEndpoint,
         ...(geminiApiKey.trim() ? { geminiApiKey: geminiApiKey.trim() } : {}),
         ...(openaiApiKey.trim() ? { openaiApiKey: openaiApiKey.trim() } : {}),
         ...(qwenApiKey.trim() ? { qwenApiKey: qwenApiKey.trim() } : {}),
@@ -12506,6 +12508,30 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   };
   return (
     <div className="space-y-5">
+      <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(56,169,177,0.3)' }}>
+        <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>موتور مستقل بهینه‌سازی متن برنامه</div>
+        <p className="text-sm mb-3" style={{ color: 'rgba(240,253,244,0.72)' }}>این انتخاب از مدل تحلیل دکور جداست. در حالت خودکار، ابتدا Gemini، سپس OpenAI و در پایان Workers AI امتحان می‌شود؛ اگر Workers AI به سقف نورون برسد، مسیر به سرویس بیرونیِ دارای کلید معتبر برمی‌گردد. متن اصلی فقط پس از تأیید شما جایگزین می‌شود.</p>
+        <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>ارائه‌دهندهٔ اصلی بهینه‌سازی متن</label>
+        <select value={optimizationProvider} onChange={(event) => setOptimizationProvider(event.target.value as 'auto' | 'gemini' | 'openai' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
+          <option value="auto">خودکار؛ Gemini ← OpenAI ← Workers AI</option>
+          <option value="gemini">Gemini در اولویت</option>
+          <option value="openai">OpenAI در اولویت</option>
+          <option value="workers-ai">Workers AI در اولویت؛ سپس سرویس‌های بیرونی</option>
+        </select>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4">
+          <div className="space-y-2">
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API گوگل Gemini برای بهینه‌سازی و پشتیبان</label>
+            <input type="password" autoComplete="new-password" value={geminiApiKey} onChange={(event) => setGeminiApiKey(event.target.value)} placeholder={providers.gemini ? 'کلید قبلی ذخیره است؛ برای جایگزینی وارد کنید' : 'کلید Gemini را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
+            <div className="text-xs" style={{ color: providers.gemini ? '#6ee7b7' : '#fcd34d' }}>{providers.gemini ? 'کلید Gemini ذخیره شده است' : 'کلید Gemini ثبت نشده است'}</div>
+          </div>
+          <div className="space-y-2">
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API اوپن‌ای‌آی برای بهینه‌سازی و پشتیبان</label>
+            <input type="password" autoComplete="new-password" value={openaiApiKey} onChange={(event) => setOpenaiApiKey(event.target.value)} placeholder={providers.openai ? 'کلید قبلی ذخیره است؛ برای جایگزینی وارد کنید' : 'کلید OpenAI را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
+            <div className="text-xs" style={{ color: providers.openai ? '#6ee7b7' : '#fcd34d' }}>{providers.openai ? 'کلید OpenAI ذخیره شده است' : 'کلید OpenAI ثبت نشده است'}</div>
+          </div>
+        </div>
+        <p className="text-[11px] mt-3" style={{ color: 'rgba(240,253,244,0.58)' }}>کلیدها با AES-GCM در D1 رمزنگاری می‌شوند؛ در پاسخ API، گزارش‌ها یا کد مرورگر نمایش داده نمی‌شوند. اگر کلید هیچ سرویس بیرونی ثبت نشده باشد و سهمیهٔ Workers AI تمام شده باشد، بهینه‌سازی با پیام روشن متوقف می‌شود.</p>
+      </div>
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
         <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مدل اصلی تحلیل دکور</div>
         <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>مدل انتخاب‌شده فقط برای بررسی تصاویر دکور و پیشنهاد مقادیر مستند برای فیلدهای خالی دکور استفاده می‌شود؛ اطلاعات محتوایی برنامه و ظرفیت بهره‌برداری در این مسیر تحلیل یا پیشنهاد نمی‌شوند. Qwen 3.8 روی Cloudflare کلید جداگانه نمی‌خواهد و سهمیه روزانه Workers AI محدود است. کلیدهای Gemini و OpenAI به‌صورت رمزنگاری‌شده در سرور ذخیره می‌شوند. تمام مراحل تحلیل دکور با یک مدل انجام می‌شود.</p>
@@ -12519,8 +12545,6 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         {visionProvider === 'qwen-workers-ai' ? <div className="mt-2"><button type="button" onClick={() => void testProvider('qwen-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش مدل اصلی Qwen</button></div> : null}
         {textProvider === 'gemini' || visionProvider === 'gemini' ? (
           <div className="mt-4 space-y-2">
-            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API گوگل Gemini</label>
-            <input type="password" autoComplete="new-password" value={geminiApiKey} onChange={(event) => setGeminiApiKey(event.target.value)} placeholder={providers.gemini ? 'کلید قبلی ذخیره شده؛ برای جایگزینی کلید جدید وارد کنید' : 'کلید Gemini را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
             <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>مدل Gemini</label>
             <select value={geminiModel} onChange={(event) => setGeminiModel(event.target.value)} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
               <option value="gemini-2.5-flash">Gemini 2.5 Flash — سریع‌تر و اقتصادی‌تر</option>
@@ -12534,8 +12558,6 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         ) : null}
         {textProvider === 'openai' || visionProvider === 'openai' ? (
           <div className="mt-4 space-y-2">
-            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API اوپن‌ای‌آی (ChatGPT API)</label>
-            <input type="password" autoComplete="new-password" value={openaiApiKey} onChange={(event) => setOpenaiApiKey(event.target.value)} placeholder={providers.openai ? 'کلید قبلی ذخیره شده؛ برای جایگزینی کلید جدید وارد کنید' : 'کلید OpenAI را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
             <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>مدل OpenAI</label>
             <select value={openaiModel} onChange={(event) => setOpenaiModel(event.target.value)} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
               <option value="gpt-4.1-mini">GPT-4.1 mini — سریع‌تر و اقتصادی‌تر</option>
