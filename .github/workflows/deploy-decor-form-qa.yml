@@ -20,6 +20,9 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Verify isolated QA target only
         shell: bash
         run: |
