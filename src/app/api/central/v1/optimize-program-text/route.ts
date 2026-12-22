@@ -114,14 +114,16 @@ export async function POST(request: Request) {
 
   const now = Math.floor(Date.now() / 1000);
   const windowStart = Math.floor(now / 60) * 60;
-  const rate = await db.prepare(`INSERT INTO program_analysis_rate_limits (user_id, window_start, window_count)
+  // Text editing has its own independent rate window; décor/programme analysis
+  // requests must not consume the user's five text-optimization attempts.
+  const rate = await db.prepare(`INSERT INTO program_text_optimization_rate_limits (user_id, window_start, window_count)
     VALUES (?, ?, 1)
     ON CONFLICT(user_id) DO UPDATE SET
       window_start = excluded.window_start,
-      window_count = CASE WHEN program_analysis_rate_limits.window_start = excluded.window_start
-        THEN program_analysis_rate_limits.window_count + 1 ELSE 1 END
-    WHERE program_analysis_rate_limits.window_start <> excluded.window_start
-       OR program_analysis_rate_limits.window_count < 5
+      window_count = CASE WHEN program_text_optimization_rate_limits.window_start = excluded.window_start
+        THEN program_text_optimization_rate_limits.window_count + 1 ELSE 1 END
+    WHERE program_text_optimization_rate_limits.window_start <> excluded.window_start
+       OR program_text_optimization_rate_limits.window_count < 5
     RETURNING window_count`).bind(user.id, windowStart).first<{ window_count: number }>();
   if (!rate) {
     return NextResponse.json({ error: 'سقف ۵ درخواست بهینه‌سازی در دقیقه پر شده است؛ یک دقیقه دیگر دوباره تلاش کنید.' },
@@ -169,7 +171,13 @@ export async function POST(request: Request) {
       throw new Error('AI_WORKERS_AI_UNAVAILABLE');
     }
     const actor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
-    await recordCentralWorkersAiUsage(db, actor, MODEL, result?.usage, 'program-text-optimization');
+    // Usage telemetry must never turn a successful model response into a failed
+    // user operation. Keep the failure visible in logs, but continue to preview.
+    try {
+      await recordCentralWorkersAiUsage(db, actor, MODEL, result?.usage, 'program-text-optimization');
+    } catch (usageError) {
+      console.warn('[program-text-optimization] usage recording failed', usageError instanceof Error ? usageError.message : 'unknown');
+    }
     const raw = typeof result?.response === 'string' ? result.response
       : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
     if (!raw.trim()) throw new Error('AI_EMPTY_RESPONSE');
@@ -204,10 +212,11 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
+    const quotaFailure = /quota|neuron|3036|4006|free allocation|daily limit|429/i.test(message);
     const code = message === 'AI_FACT_PRESERVATION_FAILED' ? message
       : message === 'AI_FIELDS_NOT_INDEPENDENT' ? message
       : message === 'AI_OUTPUT_FIELD_MISMATCH' ? message
-      : message === 'AI_WORKERS_AI_QUOTA_EXCEEDED' ? message
+      : quotaFailure ? 'AI_WORKERS_AI_QUOTA_EXCEEDED'
       : 'AI_PROGRAM_TEXT_OPTIMIZATION_FAILED';
     console.error('[program-text-optimization] failed', code);
     const detail = code === 'AI_FACT_PRESERVATION_FAILED'
@@ -217,6 +226,6 @@ export async function POST(request: Request) {
         : code === 'AI_OUTPUT_FIELD_MISMATCH'
           ? 'خروجی مدل با فیلدهای ورودی سازگار نبود؛ متن اصلی دست‌نخورده ماند.'
           : 'بهینه‌سازی متن انجام نشد؛ متن اصلی حفظ شد. لطفاً بعداً دوباره تلاش کنید.';
-    return NextResponse.json({ error: detail, code }, { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
+    return NextResponse.json({ error: detail, code }, { status: quotaFailure ? 429 : 503, headers: { 'Cache-Control': 'no-store, private' } });
   }
 }
