@@ -2725,8 +2725,17 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotion) return;
     const timer = window.setInterval(() => {
+      const el = trackRef.current;
+      if (!el) return;
       const nextIndex = (currentIdx + 1) % featuredShows.length;
-      scrollToCard(nextIndex);
+      const cards = el.querySelectorAll('[data-card-idx]');
+      const card = cards[nextIndex] as HTMLElement | undefined;
+      if (!card) return;
+      const elRect = el.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      const offset = cardRect.left - elRect.left - (el.clientWidth / 2 - card.offsetWidth / 2);
+      el.scrollBy({ left: offset, behavior: 'smooth' });
+      setCurrentIdx(nextIndex);
     }, 7000);
     return () => window.clearInterval(timer);
   }, [featuredShows.length, currentIdx, carouselHovered, showPicker]);
