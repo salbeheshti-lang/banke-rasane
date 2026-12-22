@@ -5032,9 +5032,9 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
               <DetailField label="دسته‌بندی" value={cleanReportCategory(show.category)} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
               <DetailField label="وضعیت حضور تماشاگر" value={show.viewers} />
-              <DetailField label="نوع فضای اجرا" value={show.spaceType} />
+              <DetailField label="نوع فضای اجرا" value={show.spaceType || ''} />
               <DetailField label="سبک دکور" value={show.style} />
-              <DetailField label="حال‌وهوای بصری و رنگ غالب" value={show.colorMood} />
+              <DetailField label="حال‌وهوای بصری و رنگ غالب" value={show.colorMood || ''} />
               <DetailField label="سبک نورپردازی" value={show.lighting} />
               <DetailField label="جلوه‌های ویژهٔ صحنه" value={show.effects} />
             </div>
