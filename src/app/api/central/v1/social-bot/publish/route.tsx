@@ -229,8 +229,8 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     } catch { return ''; }
   };
   const programCandidates = parseImageList(rawProgramImages);
-  const decorIncluded = Number(show.decor_included ?? show.decorIncluded ?? 0) === 1
-    || show.decor_included === true || show.decorIncluded === true;
+  const decorCandidates = parseImageList(show.images);
+  const persistedCoverReference = typeof show.cover_image === 'string' ? show.cover_image.trim() : '';
   const loadArtworkCandidate = async (candidate: string) => {
     const mediaId = mediaReferenceId(candidate);
     if (mediaId) return fetchB2Image(db, mediaId);
@@ -240,13 +240,13 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
 
   // The selected/programme gallery is authoritative. Never let a decor-gallery
   // image replace a programme cover on social channels.
-  const preferred = preferredArtworkReference ? [preferredArtworkReference] : [];
-  const orderedProgramCandidates = [...new Set([...preferred, ...programCandidates])];
+  const preferred = preferredArtworkReference || persistedCoverReference;
+  const orderedProgramCandidates = [...new Set([...(preferred ? [preferred] : []), ...programCandidates])];
   for (const candidate of orderedProgramCandidates) {
     try {
       artwork = await loadArtworkCandidate(candidate);
       if (artwork) {
-        artworkSource = preferredArtworkReference === candidate ? 'selected-program-cover' : 'program-gallery';
+        artworkSource = preferred === candidate ? 'selected-primary-cover' : 'program-gallery';
         break;
       }
     } catch { artwork = null; }
@@ -262,10 +262,11 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     } catch { artwork = null; }
   }
 
-  // Backward compatibility only: images[] is a programme gallery in older
-  // records that do not have a separate decor gallery.
-  if (!artwork && !decorIncluded) {
-    for (const candidate of parseImageList(show.images)) {
+  // If no explicit/programme cover is available, the decor gallery may also
+  // supply the programme's primary cover. The same user-selected reference is
+  // accepted regardless of which gallery currently contains it.
+  if (!artwork) {
+    for (const candidate of decorCandidates) {
       try {
         artwork = await loadArtworkCandidate(candidate);
         if (artwork) { artworkSource = 'legacy-images-gallery'; break; }
@@ -288,8 +289,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
 
   // If the record says a programme image exists but every reference is broken,
   // fail closed instead of silently publishing the no-image template.
-  if (!artwork && (programCandidates.length > 0 || (typeof show.image_key === 'string' && show.image_key.trim()) ||
-      (!decorIncluded && parseImageList(show.images).length > 0))) {
+  if (!artwork && (programCandidates.length > 0 || decorCandidates.length > 0 || persistedCoverReference || (typeof show.image_key === 'string' && show.image_key.trim()))) {
     throw new Error('programme_artwork_unavailable');
   }
 
@@ -405,7 +405,7 @@ export async function POST(request: Request) {
   } catch { return fail('بازیابی امن توکن ربات ناموفق بود؛ تنظیمات ربات را دوباره ذخیره کنید', 500); }
 
   const placeholders = showNums.map(() => '?').join(',');
-  const rows = await db.prepare(`SELECT num, name, category, country, source, release_year, size, viewers, style, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, format, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key FROM shows WHERE num IN (${placeholders}) ORDER BY num`)
+  const rows = await db.prepare(`SELECT num, name, category, country, source, release_year, size, viewers, style, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, format, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key, cover_image FROM shows WHERE num IN (${placeholders}) ORDER BY num`)
     .bind(...showNums).all<any>();
   if (!rows.results || rows.results.length !== showNums.length) return fail('یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد', 404);
   const posts = rows.results.map((row: any) => buildProgramPostText({
@@ -427,10 +427,9 @@ export async function POST(request: Request) {
       try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [value]; }
       catch { return [value]; }
     };
-    const decorIncluded = Number(rows.results[0].decor_included || 0) === 1;
     const allowedCoverReferences = [
       ...parseStoredImages(rows.results[0].program_images),
-      ...(!decorIncluded ? parseStoredImages(rows.results[0].images) : []),
+      ...parseStoredImages(rows.results[0].images),
     ];
     const selectedExists = allowedCoverReferences.includes(requestedCoverImage);
     if (!selectedExists) return fail('تصویر انتخاب‌شده دیگر در گالری همین برنامه وجود ندارد؛ پنجره انتشار را تازه‌سازی کنید', 409);
@@ -496,7 +495,7 @@ export async function POST(request: Request) {
       const coverDimensions = coverOrientation === 'portrait'
         ? { width: 540, height: 960 }
         : { width: 960, height: 540 };
-      let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, coverDimensions.width, coverDimensions.height, requestedCoverImage);
+      let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, coverDimensions.width, coverDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''));
       let cover = coverResult.bytes;
       let coverMime = coverResult.mime;
       coverSource = coverResult.artworkSource;
@@ -508,7 +507,7 @@ export async function POST(request: Request) {
         const reducedDimensions = coverOrientation === 'portrait'
           ? { width: 360, height: 640 }
           : { width: 720, height: 405 };
-        coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, reducedDimensions.width, reducedDimensions.height, requestedCoverImage);
+        coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, reducedDimensions.width, reducedDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''));
         cover = coverResult.bytes;
         coverMime = coverResult.mime;
         coverSource = coverResult.artworkSource;
