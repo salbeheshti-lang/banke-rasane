@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { getAiProviderKey, requestExternalAiVisionJson } from '@/lib/ai-provider-secrets';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { recordCentralProviderUsage, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -79,6 +79,8 @@ export async function POST(request: Request) {
       [testImage], 128, endpoint);
     const parsed = JSON.parse(result.content.replace(/^`{3}(?:json)?\s*/i, '').replace(/\s*`{3}$/, ''));
     if (parsed?.ok !== true) throw new Error('AI_PROVIDER_TEST_INVALID_RESPONSE');
+    try { await recordCentralProviderUsage(db, usageActor, provider, result.model, result.usage, 'ai-provider-connection-test'); }
+    catch (meterError) { console.warn('[ai-settings] external provider test metering failed', provider, meterError instanceof Error ? meterError.message : 'unknown'); }
     return NextResponse.json({ ok: true, provider, model: result.model, vision: true }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
