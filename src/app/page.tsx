@@ -5539,7 +5539,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (!await confirmSessionExpiry(translationResponse) && translationResponse.ok) {
             const translationPayload = await translationResponse.json().catch(() => ({}));
             const translated = String(translationPayload?.translations?.decorDescription || '').trim();
-            const persianCount = (translated.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+            const persianCount = (translated.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
             const latinCount = (translated.match(/[A-Za-z]/g) || []).length;
             if (translated && persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25)) translatedDecorDescription = translated;
           }
