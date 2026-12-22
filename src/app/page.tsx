@@ -5999,13 +5999,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         spaceType: analysisForm.spaceType || '',
         style: analysisForm.style || '',
         colorMood: analysisForm.colorMood || '',
-        layout: analysisForm.layout || '',
-        elements: analysisForm.elements || '',
-        materials: analysisForm.materials || '',
-        effects: analysisForm.effects || '',
+              effects: analysisForm.effects || '',
         lighting: analysisForm.lighting || '',
-        colors: analysisForm.colors || '',
-        decorSummary: analysisForm.decorSummary || '',
+          decorSummary: analysisForm.decorSummary || '',
         decorDescription: analysisForm.decorDescription || '',
       };
       if (!analysisCurrent.name) {
