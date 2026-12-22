@@ -3321,9 +3321,18 @@ export async function POST(request: NextRequest) {
         ? rawDecorSearchContext.textKeywords.map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10)
         : [];
       const manualTextQuery = cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420);
-      const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '"';
-      const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ');
-      const apiDecorQuery = [...new Set([baseDecorQuery, ...selectedTextKeywords, manualTextQuery].map(value => String(value || '').trim()).filter(Boolean))].join(' ').slice(0, 1000);
+      // Keep the complete programme name in every query, but avoid an exact-phrase
+      // requirement that hides articles using aliases, network names or production terminology.
+      const titleQuery = cleanQuery(decorTitle).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim();
+      const baseDecorQuery = [titleQuery, 'television programme set design studio production design'].join(' ');
+      const apiDecorQueries = [...new Set([
+        baseDecorQuery,
+        [titleQuery, '"set design"', '"behind the scenes"'].join(' '),
+        [titleQuery, '"studio set"', 'lighting production design'].join(' '),
+        ...selectedTextKeywords.map(keyword => [titleQuery, keyword].join(' ')),
+        manualTextQuery ? [titleQuery, manualTextQuery].join(' ') : '',
+      ].map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 3).map(value => value.slice(0, 1000));
+      const apiDecorQuery = apiDecorQueries.join(' || ').slice(0, 1200);
       const freeWebQueries = [baseDecorQuery];
       if (decorTextProvider === 'web') {
         const requestedEngine = ['google', 'bing', 'both'].includes(String(requestBody?.decorWebEngine || ''))
@@ -3482,11 +3491,12 @@ export async function POST(request: NextRequest) {
       const providerDiagnostics: string[] = [];
       // Firecrawl needs explicit television/set-design terminology; the programme's
       // full title remains mandatory and is never replaced by an IMDb identifier.
-      const providerQuery = decorTextProvider === 'firecrawl'
-        ? [apiDecorQuery, '("set design" OR "set decoration" OR "production design" OR "studio set" OR "stage design" OR "behind the scenes" OR "lighting design")'].join(' ').slice(0, 1200)
-        : apiDecorQuery;
+      const providerQueries = apiDecorQueries.map(query => decorTextProvider === 'firecrawl'
+        ? [query, '("set design" OR "set decoration" OR "production design" OR "studio set" OR "stage design" OR "behind the scenes" OR "lighting design")'].join(' ').slice(0, 1200)
+        : query);
+      const providerQuery = providerQueries.join(' || ').slice(0, 1200);
       const providerSearch = db
-        ? await searchDecorResearchSources(db, [providerQuery], decorTextProvider).catch(error => {
+        ? await searchDecorResearchSources(db, providerQueries, decorTextProvider).catch(error => {
             const message = error instanceof Error ? error.message : String(error || '');
             providerDiagnostics.push(message.match(/(?:SERPER|TAVILY|FIRECRAWL)_[A-Z0-9_]+/)?.[0] || 'DECOR_PROVIDER_REQUEST_FAILED');
             return null;
