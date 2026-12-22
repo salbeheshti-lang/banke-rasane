@@ -6,6 +6,7 @@ const { readFileSync } = require('node:fs');
 const route = readFileSync('src/app/api/central/v1/fetch-show-info/route.ts', 'utf8');
 const legacyRoute = readFileSync('src/app/api/fetch-show-info/route.ts', 'utf8');
 const page = readFileSync('src/app/page.tsx', 'utf8');
+const specialistRoute = readFileSync('src/app/api/central/v1/decor-specialist-research/route.ts', 'utf8');
 const mediaImportRoute = readFileSync('src/app/api/central/v1/media/import-image/route.ts', 'utf8');
 const attributionMigration = readFileSync('migrations/0015_media_attributions.sql', 'utf8');
 
@@ -273,3 +274,14 @@ assert.ok(smartAssistantRoute.includes('این مسیر قدیمی غیرفعا�
 assert.ok(aiSettingsRoute.includes("'qwen-workers-ai'"), 'AI settings API must accept the no-key Cloudflare Qwen option');
 assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
 assert.ok(page.includes('Google Gemini') && page.includes('OpenAI GPT'), 'Gemini and OpenAI vision options must remain available');
+
+assert.match(specialistRoute, /for \(const source of SOURCES\)/, 'specialist decor sources must be inspected sequentially');
+assert.match(specialistRoute, /matchesProgramIdentity\(identity, titleVariants\)/, 'a specialist page must match the entered programme identity before acceptance');
+assert.match(specialistRoute, /return NextResponse\.json\(\{\s*found: true/, 'specialist search must stop and return immediately on its first relevant page');
+assert.match(specialistRoute, /extractEvidenceFields\(text \+ ' ' \+ candidate\.snippet\)/, 'specialist field suggestions must be grounded in inspected page evidence');
+assert.doesNotMatch(specialistRoute, /spaceType|colorMood|decorDescription|decorSummary/, 'specialist search must not introduce unapproved new form fields');
+assert.match(page, /handleSpecialistDecorResearch/, 'the existing programme form must expose the specialist decor action');
+assert.match(page, /جست‌وجوی تخصصی دکور از آرشیو طراحان صحنه/, 'the specialist decor section label must remain stable');
+assert.match(page, /جست‌وجوی خودکار اطلاعات و تصاویر دکور/, 'the specialist decor action label must remain stable');
+assert.match(page, /if \(!String\(\(form as any\)\[field\] \|\| ''\)\.trim\(\)\)/, 'specialist suggestions must never overwrite fields already populated in the form');
+assert.match(page, /api\/central\/v1\/translate/, 'the publisher excerpt must use the existing central Persian translation path before filling the summary field');
