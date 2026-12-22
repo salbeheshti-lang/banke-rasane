@@ -58,6 +58,22 @@ assert.equal(inferArchiveCategory(['Comedy', 'News'], '', [
   { id: 'comedy', nameFa: 'تاک‌شوی طنز و کمدی', name: 'Comedy' },
   { id: 'news', nameFa: 'تاک‌شوی سیاسی و خبری', name: 'News' },
 ]), null, 'ambiguous genre evidence must not arbitrarily choose a category');
+
+const gameShowCandidates = [
+  { id: 'reality-show', nameFa: 'رئالیتی‌شو', name: 'Reality TV', aliases: ['Reality-TV', 'Reality Television'] },
+  { id: 'competition', nameFa: 'مسابقه', name: 'Competition / Game Show', aliases: ['Competition', 'Game Show', 'Game-Show', 'Contest'] },
+];
+assert.equal(
+  inferArchiveCategory(['Game-Show', 'Reality-TV'], '', gameShowCandidates),
+  'مسابقه',
+  'Game-Show must take precedence over the broader Reality-TV tag for archive category inference',
+);
+assert.equal(
+  inferArchiveCategory(['Reality-TV'], '', gameShowCandidates),
+  'رئالیتی‌شو',
+  'Reality-TV without a game-show signal must map to the reality-show category',
+);
+
 assert.equal(inferArchiveCategory([], 'A programme with a modern studio set.', [
   { id: 'comedy', nameFa: 'تاک‌شوی طنز و کمدی', name: 'Comedy' },
 ]), null, 'decor/style language must not infer an archive category');
