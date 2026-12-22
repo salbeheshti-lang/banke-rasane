@@ -2832,7 +2832,7 @@ async function scrapeGenericPage(pageUrl: URL, timeoutMs = 12000, retries = 1): 
       'Accept': 'text/html,application/xhtml+xml',
       'Accept-Language': 'fa,en;q=0.8',
     },
-    signal: AbortSignal.timeout(timeoutMs),
+    timeoutMs,
   }, retries);
   // Non-OK / unreachable / bot-challenge: the source refused server-side access.
   if (!response) return { blocked: true };
@@ -2982,7 +2982,10 @@ async function fetchRetry(url: string, opts: any = {}, retries = 2) {
   try { hostname = new URL(url).hostname; } catch { /* do not log malformed URLs */ }
   for (let i = 0; i <= retries; i++) {
     try {
-      const response = await fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(12000) });
+      // An AbortSignal is single-use: after one timeout, retries must receive a fresh signal.
+      const signal = i === 0 && opts.signal ? opts.signal : AbortSignal.timeout(Number(opts.timeoutMs) || 12000);
+      const { timeoutMs: _timeoutMs, ...fetchOptions } = opts;
+      const response = await fetch(url, { ...fetchOptions, signal });
       if (response.ok) return response;
       if (response.status === 429 && i < retries) {
         console.warn('[fetch-show-info] upstream_rate_limited', { hostname, status: 429, attempt: i + 1 });
