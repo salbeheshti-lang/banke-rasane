@@ -241,7 +241,9 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   // An explicit primary-cover selection is authoritative, regardless of
   // whether it belongs to the decor or programme gallery. Without one, prefer
   // programme artwork and use the decor gallery only as a safe fallback.
-  const preferred = preferredArtworkReference || persistedCoverReference;
+  const galleryReferenceSet = new Set([...programCandidates, ...decorCandidates]);
+  const requestedOrSavedCover = preferredArtworkReference || persistedCoverReference;
+  const preferred = galleryReferenceSet.has(requestedOrSavedCover) ? requestedOrSavedCover : '';
   const orderedProgramCandidates = [...new Set([...(preferred ? [preferred] : []), ...programCandidates])];
   for (const candidate of orderedProgramCandidates) {
     try {
@@ -290,7 +292,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
 
   // If the record says a programme image exists but every reference is broken,
   // fail closed instead of silently publishing the no-image template.
-  if (!artwork && (programCandidates.length > 0 || decorCandidates.length > 0 || persistedCoverReference || (typeof show.image_key === 'string' && show.image_key.trim()))) {
+  if (!artwork && (programCandidates.length > 0 || decorCandidates.length > 0 || (typeof show.image_key === 'string' && show.image_key.trim()))) {
     throw new Error('programme_artwork_unavailable');
   }
 
