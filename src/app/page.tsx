@@ -76,6 +76,10 @@ interface TalkShow {
   lighting: string;
   summary: string;
   decorSummary?: string;
+  decorDescription?: string;
+  spaceType?: string;
+  colorMood?: string;
+  decorSources?: Array<{ title: string; url: string; excerpt: string; sourceType?: string; seasonLabel?: string }>;
   descriptionFa: string;
   format?: string;
   operationalCapacity?: string;
@@ -5308,8 +5312,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // data URLs (often several megabytes), which must never be posted to the
       // 100 KB translation endpoint.
       const translationKeys = [
-        'summary', 'descriptionFa', 'elements', 'materials', 'colors',
-        'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
+        'summary', 'decorSummary', 'decorDescription', 'descriptionFa', 'elements', 'materials', 'colors',
+        'lighting', 'layout', 'style', 'effects', 'viewers', 'size', 'spaceType', 'colorMood',
         'operationalCapacity',
       ] as const;
       const translationFields: Record<string, string> = {};
@@ -5323,11 +5327,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('متن قابل ترجمه‌ای وارد نشده است.');
         return;
       }
-      const oversizedField = Object.entries(translationFields).find(([, value]) => value.length > 5000);
-      if (oversizedField) {
-        showToast('یکی از فیلدها بیش از ۵۰۰۰ نویسه است؛ لطفاً متن را کوتاه‌تر کنید.');
-        return;
-      }
+      // Long fields are split into bounded Google Translate chunks on the server.
       const payloadBytes = new TextEncoder().encode(JSON.stringify({ fields: translationFields })).length;
       if (payloadBytes > 90 * 1024) {
         showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
@@ -5476,8 +5476,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     while (sourceInfoSize() > 20_000 && result.research.sources.length > 8) result.research.sources.pop();
     return result;
   };
-  const handleSpecialistDecorResearch = async () => {
-    const showName = String(form.name || '').trim();
+  const handleSpecialistDecorResearch = async (options?: { showName?: string; imdbUrl?: string; silent?: boolean }) => {
+    const showName = String(options?.showName || form.name || '').trim();
     if (!showName) { showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
     setSpecialistDecorLoading(true);
     setSpecialistDecorResult(null);
@@ -5485,21 +5485,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const response = await fetchWithSessionRecovery('/api/central/v1/decor-specialist-research', {
         method: 'POST', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ showName, imdbUrl: form.imdb || '' }),
+        body: JSON.stringify({ showName, imdbUrl: options?.imdbUrl || form.imdb || '' }),
         signal: AbortSignal.timeout(180000),
       });
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'جست‌وجوی تخصصی دکور ناموفق بود.');
       if (!payload.found) {
-        showToast(payload.error || 'در منابع تخصصی فهرست‌شده اطلاعات مرتبطی پیدا نشد.');
+        if (!options?.silent) showToast(payload.error || 'در منابع تخصصی فهرست‌شده اطلاعات مرتبطی پیدا نشد.');
         return;
       }
 
       const fields = payload.fields && typeof payload.fields === 'object' ? payload.fields : {};
       const labels: Record<string, string> = {
-        size: 'اندازه استودیو', viewers: 'وضعیت تماشاگر', style: 'سبک دکور',
-        colors: 'رنگ غالب', lighting: 'نورپردازی', effects: 'جلوه‌های صحنه',
+        size: 'اندازه استودیو', viewers: 'وضعیت تماشاگر', spaceType: 'نوع فضای اجرا', style: 'سبک دکور',
+        colorMood: 'حال‌وهوای بصری و رنگ غالب', colors: 'رنگ غالب', lighting: 'نورپردازی', effects: 'جلوه‌های صحنه',
         layout: 'چیدمان صحنه', elements: 'عناصر دکور', materials: 'مصالح دکور',
       };
       const proposedFields: Record<string, string> = {};
@@ -5510,17 +5510,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // Translate the publisher excerpt with the existing Google-only central
       // translation endpoint. Never put an English excerpt into a Persian field.
       let translatedSummary = '';
-      if (!String(form.summary || '').trim() && typeof payload.excerpt === 'string' && payload.excerpt.trim()) {
+      if ((!String(form.decorSummary || '').trim() || !String(form.decorDescription || '').trim()) && typeof payload.excerpt === 'string' && payload.excerpt.trim()) {
         try {
           const translationResponse = await fetchWithSessionRecovery('/api/central/v1/translate', {
             method: 'POST', cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ fields: { summary: payload.excerpt.slice(0, 5000) } }),
+            body: JSON.stringify({ fields: { decorDescription: payload.excerpt.slice(0, 45000) } }),
             signal: AbortSignal.timeout(30000),
           });
           if (!await confirmSessionExpiry(translationResponse) && translationResponse.ok) {
             const translationPayload = await translationResponse.json().catch(() => ({}));
-            const translated = String(translationPayload?.translations?.summary || '').trim();
+            const translated = String(translationPayload?.translations?.decorDescription || '').trim();
             const persianCount = (translated.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
             const latinCount = (translated.match(/[A-Za-z]/g) || []).length;
             if (translated && persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25)) translatedSummary = translated;
@@ -5537,7 +5537,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         for (const [field, value] of Object.entries(proposedFields)) {
           if (!String((current as any)[field] || '').trim()) (next as any)[field] = value;
         }
-        if (!String(current.summary || '').trim() && translatedSummary) next.summary = translatedSummary;
+        if (!String(current.decorSummary || '').trim() && translatedSummary) next.decorSummary = translatedSummary.slice(0, 900);
+        if (!String(current.decorDescription || '').trim() && translatedSummary) next.decorDescription = translatedSummary;
         return next;
       });
       const images = (Array.isArray(payload.images) ? payload.images : [])
@@ -5570,7 +5571,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         excerpt: String(payload.excerpt || ''),
         images,
       });
-      showToast('نخستین منبع تخصصی مرتبط: ' + String(payload.source || '') +
+      if (!options?.silent) showToast('نخستین منبع تخصصی مرتبط: ' + String(payload.source || '') +
         '؛ فقط فیلدهای خالی تکمیل شدند و مقادیر قبلی حفظ شدند.' +
         (images.length ? '؛ ' + images.length + ' تصویر به صف بررسی دکور اضافه شد.' : '؛ تصویر قابل استخراجی در صفحه نبود.') +
         ' برای ذخیره دائمی، ذخیره برنامه را بزنید.');
@@ -5748,9 +5749,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       // Render direct metadata immediately; optional decor discovery must never block the first populated form.
       setForm(updated);
-      // AI analysis is deliberately user-triggered; metadata import must not consume
-      // a second Qwen request in the background. The explicit action below analyses decor only.
-      setForm(updated);
+      // Automatically search the curated specialist décor archive after metadata import.
+      // Pass the resolved full programme name; existing field values win on response.
+      if (canAnalyzeDecor(updated)) {
+        void handleSpecialistDecorResearch({ showName: String(updated.name || lookupName), imdbUrl: String(updated.imdb || ''), silent: true });
+      }
+      // Qwen analysis remains explicitly user-triggered and separate from web research.
 
       // Select artwork by intent: decor imports populate the decor gallery;
       // programme imports populate the independent poster gallery.

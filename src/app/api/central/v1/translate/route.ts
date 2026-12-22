@@ -12,8 +12,8 @@ const PRESERVED_FIELDS = new Set([
   'videos', 'tags', 'isFilm', 'imageSource', 'country', 'category', 'format',
 ]);
 const MAX_FIELDS = 25;
-const MAX_FIELD_CHARS = 5000;
-const MAX_TOTAL_BYTES = 100 * 1024;
+const MAX_FIELD_CHARS = 50000;
+const MAX_TOTAL_BYTES = 512 * 1024;
 const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
 
 function fail(error: string, status: number, retryAfter?: number) {
