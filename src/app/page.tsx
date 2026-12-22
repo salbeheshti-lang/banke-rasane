@@ -6544,7 +6544,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           const hasImageEvidence = Array.isArray(item.imageNumbers) && item.imageNumbers.length > 0;
           return autoDecorFields.has(item.field) && confidenceOk && (hasSourceEvidence || hasImageEvidence);
         });
-        let autoFilledCount = 0;
         setForm((current) => {
           const next: any = { ...current };
           for (const item of reliableProposals) {
@@ -6552,7 +6551,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             const alreadyFilled = Array.isArray(existing) ? existing.length > 0 : String(existing ?? '').trim().length > 0;
             if (!alreadyFilled) {
               next[item.field] = item.proposedValue.trim();
-              autoFilledCount += 1;
             }
           }
           const sourceRows = sources.map((item: any) => ({
