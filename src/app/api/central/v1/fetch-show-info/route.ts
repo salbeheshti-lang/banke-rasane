@@ -3206,8 +3206,9 @@ export async function POST(request: NextRequest) {
               }
             },
           }, 1);
-          if (!response && !diagnostics.rateLimited) diagnostics.errors.push('GOOGLE_ALL_UNAVAILABLE');
-          else {
+          if (!response) {
+            if (!diagnostics.rateLimited) diagnostics.errors.push('GOOGLE_ALL_UNAVAILABLE');
+          } else {
             const html = (await response.text()).slice(0, 2500000);
             const anchors = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>[\s\S]{0,2200}?<h3\b[^>]*>([\s\S]*?)<\/h3>[\s\S]{0,1200}?<\/a>/gi)];
             const seenGoogle = new Set<string>();
