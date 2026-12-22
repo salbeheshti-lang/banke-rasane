@@ -455,15 +455,15 @@ async function fetchImdbGalleryImages(imdbId: string, title: string): Promise<Ar
         candidates.add(url.href);
       } catch { /* ignore malformed gallery asset */ }
     };
-    for (const tagMatch of html.matchAll(/<(?:img|source)\\b[^>]*>/gi)) {
+    for (const tagMatch of html.matchAll(/<(?:img|source)\b[^>]*>/gi)) {
       const tag = tagMatch[0];
       for (const attr of ['src', 'data-src', 'data-image', 'data-srcset', 'srcset']) {
-        const value = tag.match(new RegExp('\\\\b' + attr + '=["\\']([^"\\']+)["\\']', 'i'))?.[1];
+        const value = tag.match(new RegExp('\\b' + attr + '=["\\']([^"\\']+)["\\']', 'i'))?.[1];
         if (!value) continue;
-        for (const entry of value.split(',')) add(entry.trim().split(/\\s+/)[0]);
+        for (const entry of value.split(',')) add(entry.trim().split(/\s+/)[0]);
       }
     }
-    const rawUrls = html.match(/https?:\\\\?\/\\\\?\/m\\.media-amazon\\.com\/images\/[^"'\\s<>\\\\]+/gi) || [];
+    const rawUrls = html.match(/https?:\/\/m\.media-amazon\.com\/images\/[^"'\s<>\\]+/gi) || [];
     for (const raw of rawUrls) add(raw.replace(/\\\\\//g, '/').replace(/\\\\u002F/gi, '/'));
     return [...candidates].slice(0, 20).map((url, index) => ({
       url, sourceUrl: galleryUrl,
