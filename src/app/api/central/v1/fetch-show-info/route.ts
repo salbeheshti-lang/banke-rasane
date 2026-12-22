@@ -3333,29 +3333,29 @@ export async function POST(request: NextRequest) {
         manualTextQuery ? [titleQuery, manualTextQuery].join(' ') : '',
       ].map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 3).map(value => value.slice(0, 1000));
       const apiDecorQuery = apiDecorQueries.join(' || ').slice(0, 1200);
-      const freeWebQueries = [baseDecorQuery];
+      const freeWebQueries = apiDecorQueries.slice(0, 2);
       if (decorTextProvider === 'web') {
         const requestedEngine = ['google', 'bing', 'both'].includes(String(requestBody?.decorWebEngine || ''))
           ? String(requestBody.decorWebEngine) as 'google' | 'bing' | 'both' : 'google';
         const engines: FreeWebEngine[] = requestedEngine === 'both' ? ['google', 'bing'] : [requestedEngine];
         const diagnostics: any = {
           provider: 'free-web-' + requestedEngine, query: baseDecorQuery, queries: freeWebQueries,
-          engines, pagesRequested: engines.length, pagesFetched: 0, httpResponsesReceived: 0,
-          googleAllPagesRequested: engines.includes('google') ? 1 : 0, googleAllPagesFetched: 0,
-          bingPagesRequested: engines.includes('bing') ? 1 : 0, bingPagesFetched: 0,
+          engines, pagesRequested: engines.length * freeWebQueries.length, pagesFetched: 0, httpResponsesReceived: 0,
+          googleAllPagesRequested: engines.includes('google') ? freeWebQueries.length : 0, googleAllPagesFetched: 0,
+          bingPagesRequested: engines.includes('bing') ? freeWebQueries.length : 0, bingPagesFetched: 0,
           rawSearchResults: 0, searchResults: 0, displayedSearchResults: 0,
           publisherPagesRead: 0, fullTextPages: 0, blockedPages: 0, insufficientPages: 0,
           engineRuns: [], errors: [],
         };
-        const searchRuns = await Promise.all(engines.map(engine => searchFreeWebEngine(engine, baseDecorQuery)));
+        const searchRuns = await Promise.all(engines.flatMap(engine => freeWebQueries.map(query => searchFreeWebEngine(engine, query))));
         for (const run of searchRuns) {
           if (run.responseReceived) {
             diagnostics.httpResponsesReceived += 1;
             diagnostics.pagesFetched += 1;
           }
           if (run.items.length) {
-            if (run.engine === 'google') diagnostics.googleAllPagesFetched = 1;
-            if (run.engine === 'bing') diagnostics.bingPagesFetched = 1;
+            if (run.engine === 'google') diagnostics.googleAllPagesFetched += 1;
+            if (run.engine === 'bing') diagnostics.bingPagesFetched += 1;
           }
           diagnostics.rawSearchResults += run.items.length;
           diagnostics.engineRuns.push({
