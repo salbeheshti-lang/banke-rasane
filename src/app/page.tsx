@@ -76,6 +76,10 @@ interface TalkShow {
   lighting: string;
   summary: string;
   decorSummary?: string;
+  decorDescription?: string;
+  decorSources?: Array<{ title: string; url: string; sourceType?: string; seasonLabel?: string }>;
+  spaceType?: string;
+  colorMood?: string;
   descriptionFa: string;
   format?: string;
   operationalCapacity?: string;
@@ -5020,18 +5024,15 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
               <DetailField label="ساختار برنامه" value={show.format || ''} />
               <DetailField label="موضوع‌ها" value={(show.topicTags || []).join('، ')} />
               <DetailField label="دسته‌بندی" value={cleanReportCategory(show.category)} />
-              <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
-              <DetailField label="تماشاگر" value={show.viewers} />
+              <DetailField label="وضعیت حضور تماشاگر" value={show.viewers} />
+              <DetailField label="نوع فضای اجرا" value={show.spaceType || ''} />
               <DetailField label="سبک دکور" value={show.style} />
-              <DetailField label="جلوه‌ها" value={show.effects} />
-              <DetailField label="چیدمان" value={show.layout} />
+              <DetailField label="حال‌وهوای بصری و رنگ غالب" value={show.colorMood || ''} />
               <DetailField label="نورپردازی" value={show.lighting} />
-              <DetailField label="عناصر دکور" value={show.elements} />
-              
-              <div className="sm:col-span-2">
-                <DetailField label="رنگ‌آمیزی" value={show.colors} />
-              </div>
+              <DetailField label="جلوه‌های صحنه" value={show.effects} />
+              <DetailField label="خلاصه دکور" value={show.decorSummary || ''} />
+              <DetailField label="توضیحات تفصیلی دکور" value={show.decorDescription || ''} />
             </div>
           </div>
 
@@ -5170,7 +5171,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       source: '',
       size: '',
       viewers: '',
+      spaceType: '',
       style: '',
+      colorMood: '',
       effects: 'ترکیبی',
       layout: '',
       elements: '',
@@ -5178,6 +5181,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       colors: '',
       lighting: '',
       summary: '',
+      decorSummary: '',
+      decorDescription: '',
+      decorSources: [],
       descriptionFa: '',
       operationalCapacity: '',
       releaseYear: '',
@@ -5248,18 +5254,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const historyFieldLabels: Record<string, string> = {
-    name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
+    name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', format: 'ساختار برنامه',
     topicTags: 'موضوع‌ها',
-    style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
-    colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
+    size: 'اندازهٔ استودیو', viewers: 'وضعیت حضور تماشاگر', spaceType: 'نوع فضای اجرا',
+    style: 'سبک دکور', colorMood: 'حال‌وهوای بصری و رنگ غالب', effects: 'جلوه‌های صحنه',
+    lighting: 'نورپردازی', decorSummary: 'خلاصه دکور', decorDescription: 'توضیحات تفصیلی دکور', summary: 'خلاصه محتوایی برنامه',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
     imdb: 'IMDb', wikipedia: 'ویکی‌پدیا', socialPost: 'متن انتشار', images: 'تصاویر',
     programImages: 'تصاویر برنامه', videos: 'ویدئوها', tags: 'برچسب‌ها', isFilm: 'نوع اثر',
     country: 'کشور', decorIncluded: 'دارای دکور',
   };
   const completenessFields: Array<[keyof TalkShow, string]> = [
-    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه محتوایی برنامه'], ['decorSummary', 'خلاصه دکور'], ['descriptionFa', 'درباره برنامه'],
-    ['style', 'سبک'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
+    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه محتوایی برنامه'], ['decorSummary', 'خلاصه دکور'], ['decorDescription', 'توضیحات تفصیلی دکور'], ['descriptionFa', 'درباره برنامه'],
+    ['size', 'اندازهٔ استودیو'], ['viewers', 'وضعیت حضور تماشاگر'], ['spaceType', 'نوع فضای اجرا'], ['style', 'سبک دکور'], ['colorMood', 'حال‌وهوای بصری و رنگ غالب'], ['lighting', 'نورپردازی'], ['effects', 'جلوه‌های صحنه'], ['source', 'منبع اطلاعات'],
   ];
   const missingCompletenessFields = completenessFields.filter(([key]) => !String(form[key] ?? '').trim());
   const completenessPercent = Math.round(((completenessFields.length - missingCompletenessFields.length) / completenessFields.length) * 100);
@@ -5268,9 +5275,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetching, setFetching] = useState(false);
   const [specialistDecorLoading, setSpecialistDecorLoading] = useState(false);
   const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null>(null);
+  const [decorTextProvider, setDecorTextProvider] = useState<'web' | 'tavily' | 'serper' | 'firecrawl'>('web');
+  const [decorTextWebEngine, setDecorTextWebEngine] = useState<'both' | 'google' | 'bing'>('both');
+  const [decorTextManualQuery, setDecorTextManualQuery] = useState('');
+  const [decorTextLoading, setDecorTextLoading] = useState(false);
+  const [decorTextStatus, setDecorTextStatus] = useState('');
+  const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; provider?: string; seasonLabel?: string }>>([]);
+  const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; snippet: string; reason: string; status?: string }>>([]);
   const [translating, setTranslating] = useState(false);
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
+  const [qwenDecorLoading, setQwenDecorLoading] = useState(false);
   const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
     providerLabel: string;
     modelLabel: string;
@@ -5310,6 +5325,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const translationKeys = [
         'summary', 'descriptionFa', 'elements', 'materials', 'colors',
         'lighting', 'layout', 'style', 'effects', 'viewers', 'size',
+        'spaceType', 'colorMood', 'decorSummary', 'decorDescription',
         'operationalCapacity',
       ] as const;
       const translationFields: Record<string, string> = {};
@@ -5323,14 +5339,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         showToast('متن قابل ترجمه‌ای وارد نشده است.');
         return;
       }
-      const oversizedField = Object.entries(translationFields).find(([, value]) => value.length > 5000);
-      if (oversizedField) {
-        showToast('یکی از فیلدها بیش از ۵۰۰۰ نویسه است؛ لطفاً متن را کوتاه‌تر کنید.');
-        return;
-      }
       const payloadBytes = new TextEncoder().encode(JSON.stringify({ fields: translationFields })).length;
-      if (payloadBytes > 90 * 1024) {
-        showToast('حجم متن‌های قابل ترجمه زیاد است؛ لطفاً توضیحات را کوتاه‌تر کنید.');
+      if (payloadBytes > 900 * 1024) {
+        showToast('حجم درخواست ترجمه بیش از حد است (حداکثر ۹۰۰ کیلوبایت).');
         return;
       }
       // Keep authentication, edit permission and the persistent per-user quota
@@ -5476,57 +5487,57 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     while (sourceInfoSize() > 20_000 && result.research.sources.length > 8) result.research.sources.pop();
     return result;
   };
-  const handleSpecialistDecorResearch = async () => {
-    const showName = String(form.name || '').trim();
-    if (!showName) { showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
+  const handleSpecialistDecorResearch = async (researchForm: Partial<TalkShow> = form, options: { silent?: boolean } = {}) => {
+    const showName = String(researchForm.name || '').trim();
+    if (!showName) { if (!options.silent) showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
     setSpecialistDecorLoading(true);
     setSpecialistDecorResult(null);
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/decor-specialist-research', {
         method: 'POST', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ showName, imdbUrl: form.imdb || '' }),
+        body: JSON.stringify({ showName, imdbUrl: researchForm.imdb || '' }),
         signal: AbortSignal.timeout(180000),
       });
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'جست‌وجوی تخصصی دکور ناموفق بود.');
       if (!payload.found) {
-        showToast(payload.error || 'در منابع تخصصی فهرست‌شده اطلاعات مرتبطی پیدا نشد.');
+        if (!options.silent) showToast(payload.error || 'در منابع تخصصی فهرست‌شده اطلاعات مرتبطی پیدا نشد.');
         return;
       }
 
       const fields = payload.fields && typeof payload.fields === 'object' ? payload.fields : {};
       const labels: Record<string, string> = {
-        size: 'اندازه استودیو', viewers: 'وضعیت تماشاگر', style: 'سبک دکور',
-        colors: 'رنگ غالب', lighting: 'نورپردازی', effects: 'جلوه‌های صحنه',
-        layout: 'چیدمان صحنه', elements: 'عناصر دکور', materials: 'مصالح دکور',
+        size: 'اندازهٔ استودیو', viewers: 'وضعیت حضور تماشاگر', spaceType: 'نوع فضای اجرا', style: 'سبک دکور',
+        colorMood: 'حال‌وهوای بصری و رنگ غالب', lighting: 'نورپردازی', effects: 'جلوه‌های صحنه',
       };
+      const allowedSpecialistFields = new Set(['size', 'viewers', 'spaceType', 'style', 'colorMood', 'lighting', 'effects']);
       const proposedFields: Record<string, string> = {};
       for (const [field, value] of Object.entries(fields)) {
-        if (labels[field] && typeof value === 'string' && value.trim()) proposedFields[field] = value.trim();
+        if (allowedSpecialistFields.has(field) && labels[field] && typeof value === 'string' && value.trim()) proposedFields[field] = value.trim();
       }
 
-      // Translate the publisher excerpt with the existing Google-only central
-      // translation endpoint. Never put an English excerpt into a Persian field.
-      let translatedSummary = '';
-      if (!String(form.summary || '').trim() && typeof payload.excerpt === 'string' && payload.excerpt.trim()) {
+      // Translate the specialist publisher excerpt into the décor description field,
+      // never into the general programme summary.
+      let translatedDecorDescription = '';
+      if (!String(researchForm.decorDescription || '').trim() && typeof payload.excerpt === 'string' && payload.excerpt.trim()) {
         try {
           const translationResponse = await fetchWithSessionRecovery('/api/central/v1/translate', {
             method: 'POST', cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ fields: { summary: payload.excerpt.slice(0, 5000) } }),
-            signal: AbortSignal.timeout(30000),
+            body: JSON.stringify({ fields: { decorDescription: payload.excerpt.slice(0, 50000) } }),
+            signal: AbortSignal.timeout(90000),
           });
           if (!await confirmSessionExpiry(translationResponse) && translationResponse.ok) {
             const translationPayload = await translationResponse.json().catch(() => ({}));
-            const translated = String(translationPayload?.translations?.summary || '').trim();
-            const persianCount = (translated.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+            const translated = String(translationPayload?.translations?.decorDescription || '').trim();
+            const persianCount = (translated.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
             const latinCount = (translated.match(/[A-Za-z]/g) || []).length;
-            if (translated && persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25)) translatedSummary = translated;
+            if (translated && persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25)) translatedDecorDescription = translated;
           }
         } catch (translationError) {
-          console.warn('[decor-specialist] Persian excerpt translation unavailable', translationError instanceof Error ? translationError.message : String(translationError));
+          console.warn('[decor-specialist] Persian décor description translation unavailable', translationError instanceof Error ? translationError.message : String(translationError));
         }
       }
 
@@ -5537,7 +5548,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         for (const [field, value] of Object.entries(proposedFields)) {
           if (!String((current as any)[field] || '').trim()) (next as any)[field] = value;
         }
-        if (!String(current.summary || '').trim() && translatedSummary) next.summary = translatedSummary;
+        if (!String(current.decorDescription || '').trim() && translatedDecorDescription) next.decorDescription = translatedDecorDescription;
+        const summaryCandidate = translatedDecorDescription.split(/(?<=[.!؟؛])\s+/).slice(0, 2).join(' ').trim().slice(0, 900);
+        if (!String(current.decorSummary || '').trim() && summaryCandidate) next.decorSummary = summaryCandidate;
+        if (payload.url && (!Array.isArray(current.decorSources) || !current.decorSources.some(source => source.url === payload.url))) {
+          const existingSources = Array.isArray(current.decorSources) ? current.decorSources : [];
+          next.decorSources = [...existingSources, { title: String(payload.title || payload.source || 'منبع تخصصی دکور'), url: String(payload.url), sourceType: String(payload.source || 'specialist-archive'), seasonLabel: '' }].slice(0, 40);
+        }
         return next;
       });
       const images = (Array.isArray(payload.images) ? payload.images : [])
@@ -5570,12 +5587,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         excerpt: String(payload.excerpt || ''),
         images,
       });
-      showToast('نخستین منبع تخصصی مرتبط: ' + String(payload.source || '') +
+      if (!options.silent) showToast('نخستین منبع تخصصی مرتبط: ' + String(payload.source || '') +
         '؛ فقط فیلدهای خالی تکمیل شدند و مقادیر قبلی حفظ شدند.' +
         (images.length ? '؛ ' + images.length + ' تصویر به صف بررسی دکور اضافه شد.' : '؛ تصویر قابل استخراجی در صفحه نبود.') +
         ' برای ذخیره دائمی، ذخیره برنامه را بزنید.');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'جست‌وجوی تخصصی دکور ناموفق بود.');
+      if (!options.silent) showToast(error instanceof Error ? error.message : 'جست‌وجوی تخصصی دکور ناموفق بود.');
+      else console.warn('[decor-specialist] automatic research failed', error instanceof Error ? error.message : String(error));
     } finally {
       setSpecialistDecorLoading(false);
     }
@@ -5746,10 +5764,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (updated.name && !updated.socialPost) {
         updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
       }
-      // Render direct metadata immediately; optional decor discovery must never block the first populated form.
-      setForm(updated);
-      // AI analysis is deliberately user-triggered; metadata import must not consume
-      // a second Qwen request in the background. The explicit action below analyses decor only.
+      // Apply metadata first; automatic web décor research runs afterward using the final programme title.
       setForm(updated);
 
       // Select artwork by intent: decor imports populate the decor gallery;
@@ -5875,6 +5890,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         imageFailure = 'تصاویر پیدا‌شده فقط نامزد پژوهشی هستند؛ در صف بررسی گالری دکور قرار گرفتند و تا تأیید بینایی یا تأیید دستی وارد گالری نمی‌شوند.';
       }
 
+      const autoDecorEligibilityText = [updated.category || '', updated.format || ''].join(' ');
+      const skipAutomaticDecorResearch = updated.isFilm === true || /فیلم|سریال|مستند|film|series|documentary/i.test(autoDecorEligibilityText);
+      if (!skipAutomaticDecorResearch && String(updated.name || '').trim()) {
+        await handleSpecialistDecorResearch(updated, { silent: true });
+        const researchedForm = await handleAutomaticDecorResearch(updated);
+        await handleIndependentQwenDecorAnalysis(researchedForm);
+      }
+
       if (imageFailure) {
         showToast(imageFailure);
       } else if (info.titleMismatch) {
@@ -5890,7 +5913,224 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
-  const handleProgramAnalysis = async () => {
+  const handleDecorTextSearch = async () => {
+    const title = String(form.name || '').trim();
+    if (!title) { showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
+    const manualTextQuery = decorTextManualQuery.replace(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 360);
+    setDecorTextLoading(true);
+    setDecorTextStatus('در حال جست‌وجوی مستقل منابع متن دکور با نام کامل برنامه…');
+    setDecorTextSuggestions([]);
+    setDecorTextReviewCandidates([]);
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          mode: 'decorTextOnly',
+          isDecor: true,
+          showName: title,
+          decorTextProvider,
+          decorWebEngine: decorTextProvider === 'web' ? decorTextWebEngine : undefined,
+          decorSearchContext: {
+            manualTextQuery,
+            textKeywords: ['set design', 'set decoration', 'production design', 'television studio', 'stage design', 'behind the scenes'],
+            category: form.category || '',
+            format: form.format || '',
+            titleAliases: [title],
+          },
+        }),
+        signal: AbortSignal.timeout(150000),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.error) throw new Error(payload.error || 'جست‌وجوی متن دکور ناموفق بود.');
+      const info = payload.info || {};
+      const suggestions = Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [];
+      const reviewCandidates = Array.isArray(info.decorResearch?.reviewCandidates) ? info.decorResearch.reviewCandidates : [];
+      const diagnostics = info.decorResearch?.diagnostics || {};
+      setDecorTextSuggestions(suggestions);
+      setDecorTextReviewCandidates(reviewCandidates);
+      const providerLabel = decorTextProvider === 'web' ? 'وب آزاد (' + decorTextWebEngine + ')' : decorTextProvider.toUpperCase();
+      setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
+      if (!suggestions.length) showToast('منبع متنِ قابل‌تطبیق پیدا نشد؛ نامزدهای نیازمند بررسی در پایین نمایش داده می‌شوند.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'جست‌وجوی متن دکور ناموفق بود.';
+      setDecorTextStatus(message);
+      showToast(message);
+    } finally {
+      setDecorTextLoading(false);
+    }
+  };
+
+  // Automatic web décor research runs independent providers in a bounded fallback chain.
+  // The full programme title is sent on every request; a provider is skipped only
+  // after a previous provider returned at least one programme-specific accepted source.
+  const handleAutomaticDecorResearch = async (researchForm: Partial<TalkShow>): Promise<Partial<TalkShow>> => {
+    const title = String(researchForm.name || '').trim();
+    if (!title || !usesCentralApi()) {
+      setDecorTextStatus(!title ? 'نام کامل برنامه برای پژوهش دکور لازم است.' : 'پژوهش خودکار دکور به سرور مرکزی نیاز دارد.');
+      return researchForm;
+    }
+    const providers = ['tavily', 'serper', 'firecrawl', 'web'] as const;
+    const collectedSources: any[] = [];
+    const collectedReviews: any[] = [];
+    const providerDiagnostics: Array<{ provider: string; sources: number; candidates: number; errors: string[]; error?: string }> = [];
+    let enrichedForm: Partial<TalkShow> = { ...researchForm };
+    setDecorTextLoading(true);
+    setDecorTextStatus('در حال پژوهش خودکار دکور با نام کامل برنامه و مسیرهای مستقل وب…');
+    setDecorTextSuggestions([]);
+    setDecorTextReviewCandidates([]);
+    try {
+      for (const provider of providers) {
+        try {
+          const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({
+              mode: 'decorTextOnly',
+              isDecor: true,
+              showName: title,
+              decorTextProvider: provider,
+              decorWebEngine: provider === 'web' ? 'both' : undefined,
+              decorSearchContext: {
+                titleAliases: [title],
+                category: String(researchForm.category || ''),
+                format: String(researchForm.format || ''),
+                textKeywords: ['set design', 'set decoration', 'production design', 'television studio', 'stage design', 'behind the scenes', 'lighting design'],
+              },
+            }),
+            signal: AbortSignal.timeout(150000),
+          });
+          if (await confirmSessionExpiry(response)) break;
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || payload.error) {
+            providerDiagnostics.push({ provider, sources: 0, candidates: 0, errors: [String(payload.error || 'HTTP_' + response.status)] });
+            continue;
+          }
+          const info = payload.info || {};
+          const diagnostics = info.decorResearch?.diagnostics || {};
+          const sources = (Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [])
+            .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
+              typeof item?.excerpt === 'string' && item.excerpt.trim().length >= 80)
+            .map((item: any) => ({ ...item, provider }));
+          const reviews = Array.isArray(info.decorResearch?.reviewCandidates) ? info.decorResearch.reviewCandidates : [];
+          const errors = Array.isArray(diagnostics.errors) ? diagnostics.errors.map((item: any) => String(item)) : [];
+          providerDiagnostics.push({
+            provider,
+            sources: sources.length,
+            candidates: Number(diagnostics.rawCandidates ?? diagnostics.searchResults ?? diagnostics.rawSearchResults ?? 0),
+            errors,
+          });
+          collectedSources.push(...sources);
+          collectedReviews.push(...reviews);
+          // A relevant source is enough to stop the fallback chain; do not burn
+          // additional provider quotas after programme-specific evidence is found.
+          if (sources.length) break;
+        } catch (error) {
+          providerDiagnostics.push({
+            provider, sources: 0, candidates: 0, errors: [],
+            error: error instanceof Error ? error.name + ': ' + error.message : String(error),
+          });
+        }
+      }
+
+      const uniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
+      const uniqueReviews = [...new Map(collectedReviews.filter(item => item?.url).map(item => [item.url, item])).values()].slice(0, 72);
+      setDecorTextSuggestions(uniqueSources);
+      setDecorTextReviewCandidates(uniqueReviews);
+
+      if (uniqueSources.length) {
+        const sourceBlocks = uniqueSources.slice(0, 4).map((item: any) => {
+          const excerpt = String(item.excerpt || item.originalExcerpt || '').trim().slice(0, 4500);
+          return [String(item.title || '').trim(), excerpt, 'منبع: ' + String(item.url || '')].filter(Boolean).join('\n');
+        }).filter(Boolean);
+        const summary = sourceBlocks[0]?.slice(0, 900) || '';
+        const description = sourceBlocks.join('\n\n').slice(0, 100000);
+        const existingSources = Array.isArray(researchForm.decorSources) ? researchForm.decorSources : [];
+        const knownUrls = new Set(existingSources.map(source => source.url));
+        const additions = uniqueSources
+          .filter((item: any) => !knownUrls.has(item.url))
+          .map((item: any) => ({
+            title: String(item.title || 'منبع پژوهش دکور').slice(0, 300),
+            url: String(item.url),
+            sourceType: String(item.sourceType || item.provider || 'web'),
+            seasonLabel: String(item.seasonLabel || ''),
+          }));
+        enrichedForm = {
+          ...researchForm,
+          decorSummary: String(researchForm.decorSummary || '').trim() || summary,
+          decorDescription: String(researchForm.decorDescription || '').trim() || description,
+          decorSources: [...existingSources, ...additions].slice(0, 40),
+        };
+        setForm(current => {
+          const next = { ...current };
+          if (!String(current.decorSummary || '').trim() && summary) next.decorSummary = summary;
+          if (!String(current.decorDescription || '').trim() && description) next.decorDescription = description;
+          const currentSources = Array.isArray(current.decorSources) ? current.decorSources : [];
+          const currentUrls = new Set(currentSources.map(source => source.url));
+          const currentAdditions = additions.filter(source => !currentUrls.has(source.url));
+          next.decorSources = [...currentSources, ...currentAdditions].slice(0, 40);
+          return next;
+        });
+
+        const scope = String(editingShow?.num ?? 'new') + ':' + title;
+        const sourceImages = uniqueSources.flatMap((item: any) =>
+          (Array.isArray(item.decorImages) ? item.decorImages : [])
+            .filter((image: any) => typeof image?.url === 'string' && /^https:\/\//i.test(image.url))
+            .map((image: any) => ({
+              url: image.url,
+              sourceUrl: /^https:\/\//i.test(String(image.sourceUrl || '')) ? image.sourceUrl : item.url,
+              description: String(image.description || item.title || 'تصویر استخراج‌شده از منبع پژوهش دکور').slice(0, 1200),
+              licenseStatus: 'unknown' as const,
+              license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
+            }))
+        );
+        if (sourceImages.length) {
+          setDiscoveredDecorCandidates(current => {
+            const existing = current?.scope === scope ? current.items : [];
+            const known = new Set(existing.map(item => item.url));
+            return { scope, items: [...existing, ...sourceImages.filter(item => !known.has(item.url))].slice(0, 20) };
+          });
+        }
+        setDecorTextStatus('پژوهش خودکار: ' + uniqueSources.length.toLocaleString('fa-IR') +
+          ' منبع مرتبط؛ مسیر موفق: ' + String(uniqueSources[0]?.provider || '') +
+          '. خلاصه و توضیحات فقط در فیلدهای خالی ثبت شدند. ' +
+          providerDiagnostics.map(item => item.provider + ': ' + item.sources + ' منبع' +
+            (item.errors.length ? ' (' + item.errors.join('، ') + ')' : item.error ? ' (' + item.error + ')' : '')).join('؛ '));
+      } else {
+        setDecorTextStatus('منبع مرتبط و قابل‌تطبیق برای این برنامه پیدا نشد. ' +
+          providerDiagnostics.map(item => item.provider + ': ' +
+            (item.error || (item.candidates + ' نامزد خام، ' + item.sources + ' منبع پذیرفته‌شده') +
+              (item.errors.length ? '؛ ' + item.errors.join('، ') : ''))).join('؛ '));
+      }
+      return enrichedForm;
+    } finally {
+      setDecorTextLoading(false);
+    }
+  };
+
+  const appendDecorSuggestionToField = (item: { title: string; url: string; excerpt: string; sourceType?: string; seasonLabel?: string }, target: 'decorSummary' | 'decorDescription') => {
+    const excerpt = String(item.excerpt || '').trim();
+    const sourceLine = '\nمنبع: ' + (item.title || 'منبع دکور') + ' — ' + item.url;
+    const addition = (excerpt + sourceLine).trim();
+    if (!addition) return;
+    setForm(current => {
+      const existing = String(current[target] || '').trim();
+      const nextText = existing ? existing + '\n\n' + addition : addition;
+      const sources = Array.isArray(current.decorSources) ? current.decorSources : [];
+      const alreadySaved = sources.some(source => source.url === item.url);
+      return {
+        ...current,
+        [target]: nextText.slice(0, target === 'decorSummary' ? 5000 : 100000),
+        decorSources: alreadySaved ? sources : [...sources, { title: item.title, url: item.url, sourceType: item.sourceType || 'web', seasonLabel: item.seasonLabel || '' }].slice(0, 40),
+      };
+    });
+    showToast(target === 'decorSummary' ? 'منبع به خلاصه دکور افزوده شد.' : 'منبع به توضیحات تفصیلی دکور افزوده شد.');
+  };
+
+  const handleProgramAnalysis = async (analysisForm: Partial<TalkShow> = form, options: { autoApply?: boolean } = {}) => {
     setProgramAnalysisLoading(true);
     setProgramAnalysisPreview(null);
     setProgramAnalysisNotice('');
@@ -5902,17 +6142,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         return;
       }
       const analysisCurrent: Record<string, any> = {
-        name: String(form.name || '').trim(),
-        size: form.size || '',
-        viewers: form.viewers || '',
-        style: form.style || '',
-        layout: form.layout || '',
-        elements: form.elements || '',
-        materials: form.materials || '',
-        effects: form.effects || '',
-        lighting: form.lighting || '',
-        colors: form.colors || '',
-        decorSummary: form.decorSummary || '',
+        name: String(analysisForm.name || '').trim(),
+        size: analysisForm.size || '',
+        viewers: analysisForm.viewers || '',
+        spaceType: analysisForm.spaceType || '',
+        style: analysisForm.style || '',
+        colorMood: analysisForm.colorMood || '',
+              effects: analysisForm.effects || '',
+        lighting: analysisForm.lighting || '',
+          decorSummary: analysisForm.decorSummary || '',
+        decorDescription: analysisForm.decorDescription || '',
       };
       if (!analysisCurrent.name) {
         const notice = 'برای پژوهش وب‌محور، ابتدا نام برنامه را وارد کنید.';
@@ -6116,6 +6355,24 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         suggestions: result.suggestions && typeof result.suggestions === 'object' ? result.suggestions : {},
         warnings, note, sources, fullText,
       });
+      if (options.autoApply) {
+        const allowedAutoFields = new Set(['size', 'viewers', 'spaceType', 'style', 'colorMood', 'effects', 'lighting', 'decorSummary', 'decorDescription']);
+        const reportText = productionAssessment.slice(0, 5000);
+        const reportSummary = reportText.split(/(?<=[.!؟؛])\s+/).slice(0, 2).join(' ').trim().slice(0, 900);
+        setForm(current => {
+          const next = { ...current };
+          for (const item of proposedFields) {
+            if (!allowedAutoFields.has(item.field) || !String(item.proposedValue || '').trim()) continue;
+            if (!String((current as any)[item.field] || '').trim()) (next as any)[item.field] = item.proposedValue.trim();
+          }
+          if (!String((next as any).decorSummary || '').trim() && reportSummary) next.decorSummary = reportSummary;
+          if (!String((next as any).decorDescription || '').trim() && reportText) next.decorDescription = reportText;
+          if ((!Array.isArray(current.decorSources) || current.decorSources.length === 0) && sources.length) {
+            next.decorSources = sources.map(item => ({ title: item.title, url: item.url, sourceType: item.sourceType || '', seasonLabel: item.seasonLabel || '' }));
+          }
+          return next;
+        });
+      }
     } catch (error) {
       console.error('[program-analysis] request failed', error);
       const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
@@ -6129,13 +6386,97 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
+  const handleIndependentQwenDecorAnalysis = async (analysisForm: Partial<TalkShow> = form) => {
+    setQwenDecorLoading(true);
+    setProgramAnalysisPreview(null);
+    setProgramAnalysisNotice('');
+    try {
+      if (!usesCentralApi()) throw new Error('برای تحلیل مستقل Qwen، اتصال سرور مرکزی را فعال کنید.');
+      const current = {
+        name: String(analysisForm.name || '').trim(),
+        category: String(analysisForm.category || ''),
+        format: String(analysisForm.format || ''),
+        descriptionFa: String(analysisForm.descriptionFa || ''),
+        summary: String(analysisForm.summary || ''),
+        releaseYear: String(analysisForm.releaseYear || ''),
+        country: String(analysisForm.country || ''),
+        source: String(analysisForm.source || ''),
+        topicTags: Array.isArray(analysisForm.topicTags) ? analysisForm.topicTags : [],
+        size: String(analysisForm.size || ''),
+        viewers: String(analysisForm.viewers || ''),
+        spaceType: String(analysisForm.spaceType || ''),
+        style: String(analysisForm.style || ''),
+        colorMood: String(analysisForm.colorMood || ''),
+        effects: String(analysisForm.effects || ''),
+        lighting: String(analysisForm.lighting || ''),
+        decorSummary: String(analysisForm.decorSummary || ''),
+        decorDescription: String(analysisForm.decorDescription || ''),
+      };
+      if (!current.name) throw new Error('ابتدا نام برنامه را وارد کنید.');
+      const response = await fetchWithSessionRecovery('/api/central/v1/decor-ai-analysis', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ current }),
+        signal: AbortSignal.timeout(45000),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.error) throw new Error(result.error || 'تحلیل مستقل Qwen ناموفق بود.');
+      const proposedFields = Array.isArray(result.proposedFields) ? result.proposedFields.filter((item: any) =>
+        item && typeof item.field === 'string' && typeof item.proposedValue === 'string' &&
+        item.proposedValue.trim() && item.contextEvidence === true
+      ) : [];
+      const warnings = Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string' && item.trim()) : [];
+      if (!proposedFields.length && !String(result.overview || result.productionAssessment || '').trim()) {
+        const notice = warnings.join('\n') || 'Qwen از متن موجود شاهد مستقیمی برای تکمیل فیلدهای خالی پیدا نکرد؛ فرم بدون تغییر ماند.';
+        setProgramAnalysisNotice(notice);
+        showToast(notice);
+        return;
+      }
+      setSelectedProgramProposalFields(proposedFields.map((item: any) => item.field));
+      const providerLabel = 'Qwen مستقل · بدون جست‌وجوی وب';
+      const modelLabel = String(result.model || '@cf/qwen/qwen3.8-27b');
+      const usage = result.usage && typeof result.usage === 'object' ? result.usage : null;
+      const usageLabel = usage
+        ? (usage.usageAvailable && Number(usage.totalTokens || 0) > 0 ? Number(usage.totalTokens).toLocaleString('fa-IR') + ' توکن' : 'مصرف توکن از سرویس گزارش نشد') + ' · فقط ۱ فراخوانی متنی'
+        : '';
+      const overview = String(result.overview || '').trim();
+      const productionAssessment = String(result.productionAssessment || '').trim();
+      const fullText = [
+        'تحلیل مستقل دکور — موتور: Qwen روی Cloudflare Workers AI',
+        overview,
+        productionAssessment,
+        ...proposedFields.map((item: any) => [item.label + ': ' + item.proposedValue, 'دلیل: ' + item.rationale, 'شاهد از متن فرم: ' + item.evidence].join('\n')),
+        warnings.length ? 'محدودیت‌ها:\n' + warnings.join('\n') : '',
+        String(result.note || ''),
+      ].filter(Boolean).join('\n\n');
+      setProgramAnalysisPreview({
+        providerLabel, modelLabel, usageLabel, overview,
+        identityAssessment: '', formatAssessment: '', coherenceAssessment: '',
+        productionAssessment, recommendations: [], fieldReviews: [], proposedFields,
+        suggestions: {}, warnings, note: String(result.note || ''),
+        sources: [], fullText,
+      });
+      if (warnings.length) setProgramAnalysisNotice(warnings.join('\n'));
+      showToast(proposedFields.length
+        ? 'Qwen مستقل پیشنهادهای مستند از متن فرم را آماده کرد؛ برای انتقال، آن‌ها را بررسی و تأیید کن.'
+        : 'Qwen فقط گزارش محدود از متن فرم تولید کرد؛ هیچ فیلدی خودکار تغییر نکرد.');
+    } catch (error) {
+      const notice = error instanceof Error ? error.message : 'تحلیل مستقل Qwen ناموفق بود.';
+      setProgramAnalysisNotice(notice);
+      showToast(notice);
+    } finally {
+      setQwenDecorLoading(false);
+    }
+  };
+
   const goToProgramAnalysisSection = (section: 'content' | 'format' | 'decor') => {
     const targetId = section === 'content' ? 'program-content-fields' : section === 'format' ? 'program-format-fields' : 'program-decor-fields';
     document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
   const applyProgramAnalysisSection = (section: 'decor') => {
-    const allowed = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']);
+    const allowed = new Set(['size', 'viewers', 'spaceType', 'style', 'colorMood', 'effects', 'lighting', 'decorSummary', 'decorDescription']);
     const selectedItems = (programAnalysisPreview?.proposedFields || [])
       .filter(item => allowed.has(item.field) && typeof item.proposedValue === 'string' && item.proposedValue.trim());
     if (selectedItems.length === 0) {
@@ -6401,7 +6742,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <div className="mt-3 rounded-xl p-3 space-y-2" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
             <div className="text-sm font-bold" style={{ color: '#a5f3fc' }}>جست‌وجوی تخصصی دکور از آرشیو طراحان صحنه</div>
             <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>با نام برنامهٔ واردشده، منابع تخصصی معرفی‌شده به‌ترتیب بررسی می‌شوند. به‌محض یافتن نخستین صفحهٔ مرتبط، جست‌وجو متوقف می‌شود؛ فیلدهای دارای مقدار قبلی تغییر نمی‌کنند.</p>
-            <button type="button" onClick={handleSpecialistDecorResearch} disabled={specialistDecorLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', border: '1px solid rgba(56,169,177,0.5)', color: '#a5f3fc' }}>
+            <button type="button" onClick={() => handleSpecialistDecorResearch()} disabled={specialistDecorLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', border: '1px solid rgba(56,169,177,0.5)', color: '#a5f3fc' }}>
               {specialistDecorLoading ? '⏳ بررسی منابع تخصصی به‌ترتیب…' : '⌕ جست‌وجوی خودکار اطلاعات و تصاویر دکور'}
             </button>
             {specialistDecorResult ? <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)' }}>
@@ -6416,20 +6757,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             </div> : null}
           </div>
           )}
-          {canManageCapacity && (
+          {(canManageCapacity || canApproveInternalDecor) && (
           <div>
           <ProgramAIEngineStatus />
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleProgramAnalysis}
+              onClick={() => handleProgramAnalysis()}
               disabled={programAnalysisLoading || fetching}
               className="px-4 py-2 rounded-xl text-sm font-bold"
               style={{ background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
             >
               {programAnalysisLoading ? '⏳ در حال جست‌وجوی وب و تحلیل دکور…' : '✦ تحلیل تخصصی دکور'}
             </button>
-            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل فقط بر پایه منابع معتبر و تصاویر پیدا‌شده در وب انجام می‌شود؛ گالری داخلی در تحلیل دخالت ندارد.</span>
+            <button type="button" onClick={() => handleIndependentQwenDecorAnalysis()} disabled={qwenDecorLoading || programAnalysisLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(99,102,241,0.18)', border: '1px solid rgba(129,140,248,0.45)', color: '#c7d2fe' }}>{qwenDecorLoading ? 'در حال تحلیل Qwen…' : 'تحلیل مستقل Qwen · بدون وب'}</button>
+            <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل وب‌محور از منابع طراحی صحنه و تصاویر اینترنتی؛ Qwen مستقل فقط متن همین فرم را می‌خواند.</span>
           </div>
           {programAnalysisNotice && (
             <div role="status" aria-live="polite" className="mt-3 rounded-xl px-4 py-3 text-sm leading-7 whitespace-pre-line" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: '#fde68a' }}>
@@ -6441,7 +6783,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <h5 className="font-bold text-sm" style={{ color: '#a7f3d0' }}>پیش‌نمایش تحلیل تخصصی دکور</h5>
-                  <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.72)' }}>فقط فیلدهای خالی دکور پیشنهاد می‌شوند؛ هیچ مقداری بدون تأیید شما تغییر نمی‌کند.</p>
+                  <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.72)' }}>در دریافت خودکار، پیشنهادهای مستند به فیلدهای خالی منتقل می‌شوند؛ مقادیر موجود و ویرایش‌های هم‌زمان حفظ می‌شوند.</p>
                   <p className="text-xs mt-1" style={{ color: '#a7f3d0' }}>موتور تحلیل: {programAnalysisPreview.providerLabel} · مدل: {programAnalysisPreview.modelLabel}{programAnalysisPreview.usageLabel ? ' · مصرف: ' + programAnalysisPreview.usageLabel : ''}</p>
                 </div>
                 <div className="flex gap-2">
@@ -6455,14 +6797,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.overview}</p>
                 </div>
               )}
-              {(programAnalysisPreview.productionAssessment || programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field))) && (
+              {(programAnalysisPreview.productionAssessment || programAnalysisPreview.proposedFields.some(item => ['size','viewers','spaceType','style','colorMood','effects','lighting','decorSummary','decorDescription'].includes(item.field))) && (
                 <div className="space-y-2">
                   <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل دکور و روند فصل‌ها</h6>
                   {programAnalysisPreview.productionAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.productionAssessment}</p>}
                   <button type="button" onClick={() => goToProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای دکور</button>
-                  {programAnalysisPreview.proposedFields.some(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field)) && (
+                  {programAnalysisPreview.proposedFields.some(item => ['size','viewers','spaceType','style','colorMood','effects','lighting','decorSummary','decorDescription'].includes(item.field)) && (
                     <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(16,185,129,0.08)' }}>
-                      {programAnalysisPreview.proposedFields.filter(item => ['size','viewers','style','effects','layout','lighting','elements','materials','colors','decorSummary'].includes(item.field)).map(item => (
+                      {programAnalysisPreview.proposedFields.filter(item => ['size','viewers','spaceType','style','colorMood','effects','lighting','decorSummary','decorDescription'].includes(item.field)).map(item => (
                         <div key={item.field} className="text-xs leading-6" style={{ color: '#f0fdf4' }}>
                           <strong>{item.label}</strong>: {item.proposedValue}
                           <div style={{ color: 'rgba(244,255,255,0.72)' }}>دلیل: {item.rationale} · شاهد: {item.evidence}</div>
@@ -6612,61 +6954,98 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <span><strong>قرار دادن در ژانر «دکور برنامه‌ها»</strong><span className="block text-xs opacity-75 mt-1">{canAnalyzeDecor(form) ? 'فقط با انتخاب این گزینه، برنامه در بخش دکور نمایش داده می‌شود.' : 'این ژانر یا نوع برنامه برای تحلیل دکور استودیویی مناسب نیست و در بخش دکور قرار نمی‌گیرد.'}</span></span>
           </label>
 
-          <FormSelect
-            label="اندازهٔ استودیو"
-            value={form.size || ''}
-            onChange={v => setForm({ ...form, size: v })}
-            options={[
-              { value: 'بزرگ/لوکس', label: 'بزرگ/لوکس' },
-              { value: 'متوسط/استاندارد', label: 'متوسط/استاندارد' },
-              { value: 'کوچک/اقتصادی', label: 'کوچک/اقتصادی' },
-            ]}
-          />
-          <FormSelect
-            label="تماشاگر"
-            value={form.viewers || ''}
-            onChange={v => setForm({ ...form, viewers: v })}
-            options={[
-              { value: 'با تماشاگر', label: 'با تماشاگر' },
-              { value: 'بدون تماشاگر', label: 'بدون تماشاگر' },
-              { value: 'نامشخص', label: 'نامشخص' },
-            ]}
-          />
-          <FormSelect
-            label="سبک دکور"
-            value={form.style || ''}
-            onChange={v => setForm({ ...form, style: v })}
-            options={[
-              { value: 'مدرن', label: 'مدرن' },
-              { value: 'ترکیبی', label: 'ترکیبی' },
-              { value: 'مینیمال', label: 'مینیمال' },
-              { value: 'کلاسیک/سنتی', label: 'کلاسیک/سنتی' },
-              { value: 'فاخر/تزئینی', label: 'فاخر/تزئینی' },
-            ]}
-          />
-          <FormSelect
-            label="نورپردازی"
-            value={form.lighting || ''}
-            onChange={v => setForm({ ...form, lighting: v })}
-            options={[
-              { value: 'خنثی', label: 'خنثی' },
-              { value: 'گرم', label: 'گرم' },
-              { value: 'سرد', label: 'سرد' },
-              { value: 'ترکیبی', label: 'ترکیبی' },
-              { value: 'دراماتیک', label: 'دراماتیک' },
-            ]}
-          />
+          <FormSelect label="اندازهٔ استودیو" value={form.size || ''} onChange={v => setForm({ ...form, size: v })} options={[
+            { value: 'بزرگ/لوکس', label: 'بزرگ/لوکس' }, { value: 'متوسط/استاندارد', label: 'متوسط/استاندارد' },
+            { value: 'کوچک/اقتصادی', label: 'کوچک/اقتصادی' }, { value: 'نامشخص', label: 'نامشخص' },
+          ]} />
+          <FormSelect label="وضعیت حضور تماشاگر" value={form.viewers || ''} onChange={v => setForm({ ...form, viewers: v })} options={[
+            { value: 'با تماشاگر', label: 'با تماشاگر' }, { value: 'بدون تماشاگر', label: 'بدون تماشاگر' }, { value: 'نامشخص', label: 'نامشخص' },
+          ]} />
+          <FormSelect label="نوع فضای اجرا" value={form.spaceType || ''} onChange={v => setForm({ ...form, spaceType: v })} options={[
+            { value: 'استودیویی', label: 'استودیویی' }, { value: 'صحنه‌ای', label: 'صحنه‌ای' },
+            { value: 'محیط واقعی', label: 'محیط واقعی' }, { value: 'ترکیبی', label: 'ترکیبی' }, { value: 'نامشخص', label: 'نامشخص' },
+          ]} />
+          <FormSelect label="سبک دکور" value={form.style || ''} onChange={v => setForm({ ...form, style: v })} options={[
+            { value: 'مدرن', label: 'مدرن' }, { value: 'ترکیبی', label: 'ترکیبی' }, { value: 'مینیمال', label: 'مینیمال' },
+            { value: 'کلاسیک/سنتی', label: 'کلاسیک/سنتی' }, { value: 'فاخر/تزئینی', label: 'فاخر/تزئینی' }, { value: 'نامشخص', label: 'نامشخص' },
+          ]} />
+          <FormSelect label="حال‌وهوای بصری و رنگ غالب" value={form.colorMood || ''} onChange={v => setForm({ ...form, colorMood: v })} options={[
+            { value: 'گرم', label: 'گرم' }, { value: 'سرد', label: 'سرد' }, { value: 'خنثی', label: 'خنثی' },
+            { value: 'رنگارنگ', label: 'رنگارنگ' }, { value: 'تیره', label: 'تیره' }, { value: 'روشن', label: 'روشن' }, { value: 'نامشخص', label: 'نامشخص' },
+          ]} />
+          <FormSelect label="نورپردازی" value={form.lighting || ''} onChange={v => setForm({ ...form, lighting: v })} options={[
+            { value: 'خنثی', label: 'خنثی' }, { value: 'گرم', label: 'گرم' }, { value: 'سرد', label: 'سرد' },
+            { value: 'ترکیبی', label: 'ترکیبی' }, { value: 'دراماتیک', label: 'دراماتیک' }, { value: 'نامشخص', label: 'نامشخص' },
+          ]} />
+          <FormSelect label="جلوه‌های ویژهٔ صحنه" value={form.effects || ''} onChange={v => setForm({ ...form, effects: v })} options={[
+            { value: 'فیزیکی/واقعی', label: 'فیزیکی/واقعی' }, { value: 'دیجیتال/پروژکشن', label: 'دیجیتال/پروژکشن' },
+            { value: 'حرکتی/مکانیکی', label: 'حرکتی/مکانیکی' }, { value: 'نور و لیزر', label: 'نور و لیزر' },
+            { value: 'مه و دود', label: 'مه و دود' }, { value: 'ترکیبی', label: 'ترکیبی' }, { value: 'نامشخص', label: 'نامشخص' },
+          ]} />
         </div>
 
-        <div>
+        <div className="space-y-2">
           <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه دکور</label>
-          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="توصیف مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
+          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="خلاصهٔ مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
+          <label className="text-sm font-bold block pt-2" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
+          <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} placeholder="شرح مستند طراحی صحنه، ساختار فضا، نورپردازی و روند تغییرات دکور..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9 }} />
         </div>
-        <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
-        <FormField label="مواد و مصالح دکور" value={form.materials || ''} onChange={v => setForm({ ...form, materials: v })} placeholder="مثلاً: چوب، سنگ، فلز، مخمل" />
-        <FormField label="جلوه‌های صحنه" value={form.effects || ''} onChange={v => setForm({ ...form, effects: v })} placeholder="مثلاً: مه، نمایشگر، جلوه‌های نوری" />
-        
-        <FormField label="رنگ‌آمیزی" value={form.colors || ''} onChange={v => setForm({ ...form, colors: v })} placeholder="مثلاً: red, blue, white" />
+
+        <div className="mt-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
+          <div className="text-sm font-bold" style={{ color: '#a5f3fc' }}>جست‌وجوی مستقل متن دکور</div>
+          <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>نام کامل برنامه در تمام Queryها اجباری است. هر مسیر مستقل اجرا می‌شود؛ نتایج این جست‌وجوی دستی با Google ترجمه می‌شوند و فقط با انتخاب شما به فیلدها افزوده خواهند شد.</p>
+          <div className="flex flex-wrap gap-2">
+            {([
+              ['web', 'Google / Bing · وب آزاد'],
+              ['firecrawl', 'Firecrawl'],
+              ['tavily', 'Tavily'],
+              ['serper', 'Serper'],
+            ] as const).map(([provider, label]) => (
+              <button key={provider} type="button" onClick={() => setDecorTextProvider(provider)} className="rounded-full px-3 py-1.5 text-xs font-bold" style={{ background: decorTextProvider === provider ? 'rgba(16,185,129,0.24)' : 'rgba(255,255,255,0.08)', color: decorTextProvider === provider ? '#a7f3d0' : '#eafff6', border: decorTextProvider === provider ? '1px solid rgba(16,185,129,0.6)' : '1px solid rgba(56,169,177,0.25)' }}>{label}</button>
+            ))}
+          </div>
+          {decorTextProvider === 'web' && (
+            <div className="flex flex-wrap gap-2 items-center">
+              <span className="text-xs" style={{ color: '#cbd5e1' }}>موتور وب:</span>
+              {(['both', 'google', 'bing'] as const).map(engine => (
+                <button key={engine} type="button" onClick={() => setDecorTextWebEngine(engine)} className="rounded-full px-3 py-1 text-xs" style={{ background: decorTextWebEngine === engine ? 'rgba(56,169,177,0.22)' : 'rgba(255,255,255,0.06)', color: '#eafff6', border: '1px solid rgba(56,169,177,0.25)' }}>{engine === 'both' ? 'هر دو' : engine === 'google' ? 'Google' : 'Bing'}</button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <input value={decorTextManualQuery} onChange={event => setDecorTextManualQuery(event.target.value)} placeholder="عبارت تکمیلی انگلیسی (اختیاری)، مثل studio set behind the scenes" dir="ltr" className="min-w-[220px] flex-1 rounded-lg px-3 py-2 text-sm" style={{ background: '#fff', color: '#17352c', textAlign: 'left' }} />
+            <button type="button" onClick={handleDecorTextSearch} disabled={decorTextLoading || !String(form.name || '').trim()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'جست‌وجوی متن دکور'}</button>
+          </div>
+          {decorTextStatus ? <p className="text-xs leading-6" style={{ color: '#bae6fd' }}>{decorTextStatus}</p> : null}
+          {decorTextSuggestions.length ? (
+            <div className="space-y-2">
+              <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>منابع پذیرفته‌شده برای بررسی</div>
+              {decorTextSuggestions.map((item, index) => (
+                <div key={item.url + '-' + index} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.18)' }}>
+                  <a href={item.url} target="_blank" rel="noreferrer" className="text-xs font-bold underline break-all" style={{ color: '#7dd3fc' }}>{item.title || item.url}</a>
+                  <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: 'rgba(244,255,255,0.82)' }}>{String(item.excerpt || '').slice(0, 1800)}</p>
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <span className="text-[10px]" style={{ color: item.translationStatus === 'translated' ? '#86efac' : '#fcd34d' }}>{item.translationStatus === 'translated' ? 'ترجمه‌شده با Google' : 'متن اصلی / نیازمند بازبینی ترجمه'}</span>
+                    {item.seasonLabel ? <span className="text-[10px]" style={{ color: '#c4b5fd' }}>{item.seasonLabel}</span> : null}
+                    <button type="button" onClick={() => appendDecorSuggestionToField(item, 'decorSummary')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>افزودن به خلاصه</button>
+                    <button type="button" onClick={() => appendDecorSuggestionToField(item, 'decorDescription')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(56,169,177,0.18)', color: '#a5f3fc' }}>افزودن به توضیحات</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {decorTextReviewCandidates.length ? (
+            <div className="space-y-2">
+              <div className="text-xs font-bold" style={{ color: '#fcd34d' }}>نامزدهای نیازمند بررسی دستی</div>
+              {decorTextReviewCandidates.map((item, index) => (
+                <div key={item.url + '-' + index} className="rounded-lg p-2" style={{ background: 'rgba(120,80,0,0.12)' }}>
+                  <a href={item.url} target="_blank" rel="noreferrer" className="text-xs underline break-all" style={{ color: '#fde68a' }}>{item.title || item.url}</a>
+                  <p className="text-[11px] leading-5" style={{ color: '#fef3c7' }}>{item.reason || item.snippet || 'نیازمند بررسی مدیر'}</p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
 
         {/* Admin-maintained operational capacity — intentionally separate from imported show descriptions. */}
         <div className="p-4 rounded-xl" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.24)' }}>
@@ -7055,6 +7434,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const defaultDecorTerms = ['television studio', 'television set decor', 'set design', 'production design'];
   const [decorSearchTerms, setDecorSearchTerms] = useState<string[]>(imageKind === 'decor' ? defaultDecorTerms : []);
   const [decorSearchQuery, setDecorSearchQuery] = useState(() => imageKind === 'decor' ? [showName, ...defaultDecorTerms].filter(Boolean).join(' ') : '');
+  const [decorImageProvider, setDecorImageProvider] = useState<'web' | 'tavily' | 'serper' | 'firecrawl'>('web');
   const [searchingDecor, setSearchingDecor] = useState(false);
   const [importingUrl, setImportingUrl] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
@@ -7114,6 +7494,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
             searchTerms: decorSearchTerms,
             category,
           },
+          decorImageProvider,
         }),
       });
       if (await confirmSessionExpiry(response)) return;
@@ -7664,7 +8045,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       {imageKind === 'decor' && (
         <div className="mb-3 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
           <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>جست‌وجوی وب برای دکور همین برنامه</div>
-          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>نام برنامه خودکار به عبارت جست‌وجو اضافه شده است. کلمات تخصصی را انتخاب یا عبارت را ویرایش کنید؛ جست‌وجو فقط با زدن دکمه انجام می‌شود.</p>
+          <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>نام کامل برنامه در عبارت جست‌وجو حفظ می‌شود. هر مسیر تصویر مستقل اجرا می‌شود و نامزدها پیش از ورود به گالری نیازمند بررسی‌اند.</p>
+          <div className="flex flex-wrap gap-2">
+            {([['web', 'وب آزاد · Bing و منابع عمومی'], ['firecrawl', 'Firecrawl Images'], ['tavily', 'Tavily Images'], ['serper', 'Serper Images']] as const).map(([provider, label]) => (
+              <button key={provider} type="button" onClick={() => setDecorImageProvider(provider)} className="rounded-full px-3 py-1.5 text-xs font-bold" style={{ background: decorImageProvider === provider ? 'rgba(16,185,129,0.24)' : 'rgba(255,255,255,0.08)', color: decorImageProvider === provider ? '#a7f3d0' : '#eafff6', border: decorImageProvider === provider ? '1px solid rgba(16,185,129,0.6)' : '1px solid rgba(56,169,177,0.25)' }}>{label}</button>
+            ))}
+          </div>
           <div className="flex flex-wrap gap-2">
             {['television studio', 'set design', 'studio interior', 'production design', 'stage design', 'filming location', 'talk show set', 'behind the scenes studio', 'studio decor', 'television set decor', 'set interior', 'broadcast studio'].map((term) => (
               <label key={term} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] cursor-pointer" style={{ background: decorSearchTerms.includes(term) ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.08)', color: '#eafff6', border: '1px solid rgba(56,169,177,0.25)' }}>

@@ -8,12 +8,14 @@ export const dynamic = 'force-dynamic';
 
 interface TranslateRequest { fields?: Record<string, string>; authorizeOnly?: boolean }
 const PRESERVED_FIELDS = new Set([
-  'youtube', 'imdb', 'wikipedia', 'socialPost', 'num', 'source', 'images',
-  'videos', 'tags', 'isFilm', 'imageSource', 'country', 'category', 'format',
+  'name', 'source', 'releaseYear', 'productionYear', 'year', 'network', 'networkName', 'channelName',
+  'youtube', 'imdb', 'imdbUrl', 'wikipedia', 'wikipediaUrl', 'num', 'id',
+  'images', 'programImages', 'programLogo', 'videos', 'imageSource', 'imageUpdatedAt',
+  'isFilm', 'decorIncluded', 'decorSources', 'hasImage',
 ]);
-const MAX_FIELDS = 25;
-const MAX_FIELD_CHARS = 5000;
-const MAX_TOTAL_BYTES = 100 * 1024;
+const MAX_FIELDS = 32;
+const MAX_FIELD_CHARS = 100000;
+const MAX_TOTAL_BYTES = 1024 * 1024;
 const PERSIAN_RE = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/;
 
 function fail(error: string, status: number, retryAfter?: number) {
@@ -49,7 +51,7 @@ export async function POST(request: Request) {
   let raw: string;
   try { raw = await request.text(); } catch { return fail('JSON نامعتبر', 400); }
   const rawBytes = new TextEncoder().encode(raw).byteLength;
-  if (rawBytes > MAX_TOTAL_BYTES) return fail('حجم درخواست بیش از حد است (حداکثر ۱۰۰ کیلوبایت)', 413);
+  if (rawBytes > MAX_TOTAL_BYTES) return fail('حجم درخواست بیش از حد است (حداکثر ۱ مگابایت)', 413);
   let body: TranslateRequest;
   try { body = JSON.parse(raw) as TranslateRequest; } catch { return fail('JSON نامعتبر', 400); }
   if (body.authorizeOnly === true) {

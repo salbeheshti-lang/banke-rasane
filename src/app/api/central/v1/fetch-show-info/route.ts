@@ -4,6 +4,8 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
+import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
+import { searchDecorResearchSources, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
@@ -83,6 +85,55 @@ function protectProgrammeTitle(source: string, title: string) {
     ),
   };
 }
+function normalizeDecorResearchText(value: unknown): string {
+  return String(value || '').normalize('NFKC').toLocaleLowerCase()
+    .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632))
+    .replace(/2\s+شات/g, '2 shot').replace(/شات/g, 'shot')
+    .replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک')
+    .replace(/[\u200c\u200f\u202a-\u202e]/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function hasExactProgrammeTitle(
+  item: { title?: string; snippet?: string; url?: string; pageTitle?: string; pageText?: string },
+  programmeTitle: string,
+): boolean {
+  const exactTitle = normalizeDecorResearchText(programmeTitle);
+  if (!exactTitle || exactTitle.length < 3) return false;
+  const evidence = normalizeDecorResearchText([item.title, item.snippet, item.url, item.pageTitle, item.pageText]
+    .map(value => String(value || '')).join(' ').slice(0, 16000));
+  return evidence.includes(exactTitle);
+}
+
+function isProgrammeSpecificDecorSource(
+  item: { title?: string; snippet?: string; url?: string; pageTitle?: string; pageText?: string },
+  programmeNames: string[],
+): boolean {
+  const rawEvidence = [item.title, item.snippet, item.url, item.pageTitle, item.pageText]
+    .map(value => String(value || '')).join(' ').slice(0, 12000);
+  const evidence = normalizeDecorResearchText(rawEvidence);
+  const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(Boolean))];
+  const celebrityTraitorsEdition = normalizedNames.some(name => /\bcelebrity\s+traitors?\b/i.test(name));
+  const traitorsLocationEvidence = /\b(?:ardross\s+castle|round\s+table|cloister|banquet\s+hall|castle\s+interiors?|library)\b/i.test(rawEvidence);
+  const franchiseIdentityMatch = celebrityTraitorsEdition &&
+    /\bthe\s+traitors?\b/i.test(rawEvidence) && traitorsLocationEvidence;
+  const identityMatch = normalizedNames.some(identity => {
+    if (identity.length >= 3 && evidence.includes(identity)) return true;
+    const tokens = identity.split(' ').filter(token => token.length > 1 && !['the', 'a', 'an', 'of'].includes(token));
+    const matched = tokens.filter(token => evidence.includes(token)).length;
+    return tokens.length >= 2 && matched >= Math.max(2, Math.ceil(tokens.length * 0.6));
+  }) || franchiseIdentityMatch;
+  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|behind the scenes|filming location|location scout|طراحی تولید|طراح تولید|طراحی دکور|دکوراتور صحنه|طراحی صحنه|ساخت دکور|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence);
+  return identityMatch && (designEvidence || franchiseIdentityMatch);
+}
+
+async function translateDecorFields(fields: Record<string, string>) {
+  // Match the explicit "ترجمه به فارسی" action: free Google GTX only.
+  // Avoid M2M100 chunk fan-out; the same Worker subrequest budget serves image discovery.
+  return translateFieldsWithFallback(fields, async () => null, async () => null, translateWithGoogle);
+}
+
 async function ensurePersianDescription(info: Record<string, any>): Promise<void> {
   const description = typeof info?.description === 'string' ? info.description.trim() : '';
   const persianLetters = (description.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
@@ -2453,6 +2504,163 @@ async function fetchRetry(url: string, opts: any = {}, retries = 2) {
   return null;
 }
 
+type FreeWebEngine = 'google' | 'bing';
+type FreeWebResult = { title: string; url: string; snippet: string; engine: FreeWebEngine };
+
+function stripSearchMarkup(value: string): string {
+  return decodeHtml(String(value || '')
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim());
+}
+
+function safeFreeWebResultUrl(value: string, engine: FreeWebEngine): string {
+  try {
+    let parsed = new URL(decodeHtml(value), engine === 'google' ? 'https://www.google.com' : 'https://www.bing.com');
+    if (engine === 'google' && /(^|\.)google\.com$/i.test(parsed.hostname)) {
+      const destination = [parsed.searchParams.get('q'), parsed.searchParams.get('url'), parsed.searchParams.get('uddg')]
+        .find(candidate => !!candidate && /^https?:\/\//i.test(candidate)) || '';
+      if (destination) parsed = new URL(destination);
+    }
+    if (engine === 'bing' && /(^|\.)bing\.com$/i.test(parsed.hostname)) {
+      const redirect = parsed.searchParams.get('u') || parsed.searchParams.get('url') || '';
+      if (redirect) {
+        const encoded = redirect.startsWith('a1') ? redirect.slice(2) : redirect;
+        try {
+          const decoded = atob(encoded.replace(/-/g, '+').replace(/_/g, '/'));
+          if (/^https?:\/\//i.test(decoded)) parsed = new URL(decoded);
+        } catch { /* retain the original URL; it will be rejected below */ }
+      }
+    }
+    if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return '';
+    if (/(^|\.)(?:google|bing|microsoft)\.com$/i.test(parsed.hostname)) return '';
+    return parsed.href;
+  } catch { return ''; }
+}
+
+type FreeWebSearchRun = {
+  engine: FreeWebEngine;
+  items: FreeWebResult[];
+  requestSent: boolean;
+  responseReceived: boolean;
+  httpStatus: number | null;
+  responseBytes: number;
+  parserStatus: 'ok' | 'empty' | 'challenge' | 'http_error' | 'network_error';
+  error?: string;
+};
+
+async function searchFreeWebEngine(engine: FreeWebEngine, query: string): Promise<FreeWebSearchRun> {
+  const htmlEndpoints = engine === 'google'
+    ? [
+        'https://www.google.com/search?q=' + encodeURIComponent(query) + '&num=20&filter=0',
+        'https://www.google.com/search?gbv=1&q=' + encodeURIComponent(query) + '&num=20',
+      ]
+    : ['https://www.bing.com/search?q=' + encodeURIComponent(query) + '&count=20&setlang=en-US'];
+  const attempts: Array<{ url: string; mode: 'html' | 'rss' }> = htmlEndpoints.map(url => ({ url, mode: 'html' }));
+  if (engine === 'bing') attempts.push({
+    url: 'https://www.bing.com/search?format=rss&count=20&q=' + encodeURIComponent(query),
+    mode: 'rss' as const,
+  });
+  let responseReceived = false;
+  let httpStatus: number | null = null;
+  let responseBytes = 0;
+  let lastError = '';
+  let parserStatus: FreeWebSearchRun['parserStatus'] = 'network_error';
+
+  for (const attempt of attempts) {
+    let response: Response;
+    try {
+      response = await fetch(attempt.url, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          Accept: attempt.mode === 'rss'
+            ? 'application/rss+xml, application/xml, text/xml'
+            : 'text/html,application/xhtml+xml',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        signal: AbortSignal.timeout(12000),
+        cache: 'no-store',
+      });
+    } catch (error) {
+      const name = error instanceof Error ? error.name : 'NETWORK_ERROR';
+      lastError = engine.toUpperCase() + '_NETWORK_' + name.toUpperCase();
+      parserStatus = 'network_error';
+      console.warn('[decor-free-web] request_failed', { engine, mode: attempt.mode, error: name });
+      continue;
+    }
+    responseReceived = true;
+    httpStatus = response.status;
+    if (!response.ok) {
+      lastError = engine.toUpperCase() + '_HTTP_' + response.status;
+      parserStatus = 'http_error';
+      console.warn('[decor-free-web] response_http_error', { engine, mode: attempt.mode, status: response.status });
+      continue;
+    }
+    const body = (await response.text()).slice(0, 3000000);
+    responseBytes = body.length;
+    const results: FreeWebResult[] = [];
+    const seen = new Set<string>();
+    const add = (rawHref: string, rawTitle: string, rawSnippet: string) => {
+      const title = stripSearchMarkup(rawTitle).slice(0, 300);
+      const url = safeFreeWebResultUrl(rawHref, engine);
+      if (!title || !url || seen.has(url)) return;
+      seen.add(url);
+      results.push({ title, url, snippet: stripSearchMarkup(rawSnippet).slice(0, 1600), engine });
+    };
+
+    if (attempt.mode === 'rss') {
+      for (const match of body.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+        const field = (name: string) => {
+          const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
+          return decodeHtml(raw.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+        };
+        add(field('link'), field('title'), field('description'));
+        if (results.length >= 20) break;
+      }
+    } else if (/(unusual traffic|our systems have detected|captcha|verify you are human|robot check|consent\.google)/i.test(body.slice(0, 180000))) {
+      lastError = engine.toUpperCase() + '_CHALLENGE_OR_CONSENT';
+      parserStatus = 'challenge';
+      console.warn('[decor-free-web] challenge_page', { engine, mode: attempt.mode, status: response.status, bytes: responseBytes });
+      continue;
+    } else if (engine === 'google') {
+      const anchors = [...body.matchAll(/<a\b([^>]*)>([\s\S]{0,18000}?)<\/a>/gi)];
+      for (const match of anchors) {
+        const inner = match[2] || '';
+        const heading = inner.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i);
+        if (!heading) continue;
+        const href = match[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
+        const cardStart = Math.max(0, (match.index || 0) - 1800);
+        const cardEnd = Math.min(body.length, (match.index || 0) + match[0].length + 2200);
+        add(href, heading[1], body.slice(cardStart, cardEnd));
+        if (results.length >= 20) break;
+      }
+    } else {
+      const cards = [...body.matchAll(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>([\s\S]{0,22000}?)<\/li>/gi)];
+      for (const match of cards) {
+        const anchor = match[1].match(/<h2\b[^>]*>[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>[\s\S]*?<\/h2>/i);
+        if (!anchor) continue;
+        const href = anchor[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
+        const snippet = match[1].match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || match[1];
+        add(href, anchor[2], snippet);
+        if (results.length >= 20) break;
+      }
+    }
+
+    if (results.length) {
+      console.info('[decor-free-web] results_parsed', { engine, mode: attempt.mode, status: response.status, bytes: responseBytes, count: results.length });
+      return { engine, items: results, requestSent: true, responseReceived, httpStatus, responseBytes, parserStatus: 'ok' };
+    }
+    lastError = engine.toUpperCase() + '_NO_RESULT_CARDS';
+    parserStatus = 'empty';
+    console.warn('[decor-free-web] response_without_results', { engine, mode: attempt.mode, status: response.status, bytes: responseBytes });
+  }
+
+  return { engine, items: [], requestSent: true, responseReceived, httpStatus, responseBytes, parserStatus, error: lastError || engine.toUpperCase() + '_NO_RESULTS' };
+}
+
 export async function POST(request: NextRequest) {
   const requestId = crypto.randomUUID();
   let failureStage = 'database_initialization';
@@ -2495,6 +2703,10 @@ export async function POST(request: NextRequest) {
         : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
       manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 320),
+      manualTextQuery: cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420),
+      textKeywords: Array.isArray(rawDecorSearchContext.textKeywords)
+        ? rawDecorSearchContext.textKeywords.slice(0, 12).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)
+        : [],
       searchTerms: Array.isArray(rawDecorSearchContext.searchTerms)
         ? rawDecorSearchContext.searchTerms.slice(0, 8).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)
         : [],
@@ -2503,7 +2715,348 @@ export async function POST(request: NextRequest) {
       ? explicitIsDecor
       : /(?:^|[,،\s])(?:دکور|decor)(?:$|[,،\s])/i.test(String(category || ''));
     const info: Record<string, any> = { decorSearchRequested: isDecor };
-    if (mode === 'decorOnly' || mode === 'decorResearch') {
+if (mode === 'decorTextOnly') {
+      const decorTitle = String(showName || '').replace(/\s+/g, ' ').trim();
+      if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
+      failureStage = 'decor_text_research';
+      const requestedTextProvider = ['serper', 'tavily', 'firecrawl'].includes(String(requestBody?.decorTextProvider || ''))
+        ? requestBody.decorTextProvider as 'serper' | 'tavily' | 'firecrawl' : 'web';
+      const decorTextProvider: 'web' | 'serper' | 'tavily' | 'firecrawl' = requestedTextProvider;
+      const selectedTextKeywords: string[] = Array.isArray(rawDecorSearchContext.textKeywords)
+        ? rawDecorSearchContext.textKeywords.map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10)
+        : [];
+      const manualTextQuery = cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420);
+      // Keep the complete programme name in every query, but avoid an exact-phrase
+      // requirement that hides articles using aliases, network names or production terminology.
+      const titleQuery = cleanQuery(decorTitle).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim();
+      const baseDecorQuery = [titleQuery, 'television programme set design studio production design'].join(' ');
+      const apiDecorQueries = [...new Set([
+        baseDecorQuery,
+        [titleQuery, '"set design"', '"behind the scenes"'].join(' '),
+        [titleQuery, '"studio set"', 'lighting production design'].join(' '),
+        ...selectedTextKeywords.map(keyword => [titleQuery, keyword].join(' ')),
+        manualTextQuery ? [titleQuery, manualTextQuery].join(' ') : '',
+      ].map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 3).map(value => value.slice(0, 1000));
+      const apiDecorQuery = apiDecorQueries.join(' || ').slice(0, 1200);
+      const freeWebQueries = apiDecorQueries.slice(0, 2);
+      if (decorTextProvider === 'web') {
+        const requestedEngine = ['google', 'bing', 'both'].includes(String(requestBody?.decorWebEngine || ''))
+          ? String(requestBody.decorWebEngine) as 'google' | 'bing' | 'both' : 'google';
+        const engines: FreeWebEngine[] = requestedEngine === 'both' ? ['google', 'bing'] : [requestedEngine];
+        const diagnostics: any = {
+          provider: 'free-web-' + requestedEngine, query: baseDecorQuery, queries: freeWebQueries,
+          engines, pagesRequested: engines.length * freeWebQueries.length, pagesFetched: 0, httpResponsesReceived: 0,
+          googleAllPagesRequested: engines.includes('google') ? freeWebQueries.length : 0, googleAllPagesFetched: 0,
+          bingPagesRequested: engines.includes('bing') ? freeWebQueries.length : 0, bingPagesFetched: 0,
+          rawSearchResults: 0, searchResults: 0, displayedSearchResults: 0,
+          publisherPagesRead: 0, fullTextPages: 0, blockedPages: 0, insufficientPages: 0,
+          engineRuns: [], errors: [],
+        };
+        const searchRuns = await Promise.all(engines.flatMap(engine => freeWebQueries.map(query => searchFreeWebEngine(engine, query))));
+        for (const run of searchRuns) {
+          if (run.responseReceived) {
+            diagnostics.httpResponsesReceived += 1;
+            diagnostics.pagesFetched += 1;
+          }
+          if (run.items.length) {
+            if (run.engine === 'google') diagnostics.googleAllPagesFetched += 1;
+            if (run.engine === 'bing') diagnostics.bingPagesFetched += 1;
+          }
+          diagnostics.rawSearchResults += run.items.length;
+          diagnostics.engineRuns.push({
+            engine: run.engine, requestSent: run.requestSent, responseReceived: run.responseReceived,
+            httpStatus: run.httpStatus, responseBytes: run.responseBytes,
+            parserStatus: run.parserStatus, resultCount: run.items.length, error: run.error || '',
+          });
+          if (run.error) diagnostics.errors.push(run.error);
+        }
+        const merged = new Map<string, FreeWebResult & { engines: FreeWebEngine[] }>();
+        for (const run of searchRuns) for (const item of run.items) {
+          const existing = merged.get(item.url);
+          if (existing) {
+            if (!existing.engines.includes(run.engine)) existing.engines.push(run.engine);
+            if (item.snippet.length > existing.snippet.length) existing.snippet = item.snippet;
+          } else merged.set(item.url, { ...item, engines: [run.engine] });
+        }
+        const selectedResults = [...merged.values()].slice(0, 8);
+        diagnostics.searchResults = merged.size;
+        diagnostics.displayedSearchResults = selectedResults.length;
+        const sources: any[] = [];
+        const reviewCandidates: any[] = [...merged.values()].slice(8).map(item => ({ title: item.title, url: item.url, snippet: item.snippet, reason: 'نتیجه از موتور جست‌وجو دریافت شد؛ برای جلوگیری از عبور از سقف درخواست‌های Worker، صفحهٔ ناشر در این نوبت واکشی نشد و برای بررسی دستی باقی ماند.', status: 'not_inspected', engines: item.engines }));
+        diagnostics.notInspectedCandidates = reviewCandidates.length;
+        for (let offset = 0; offset < selectedResults.length; offset += 4) {
+          const batch = await Promise.all(selectedResults.slice(offset, offset + 4).map(async item => {
+            try {
+              const pageUrl = new URL(item.url);
+              if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { item, status: 'blocked' as const };
+              const page = await scrapeGenericPage(pageUrl);
+              if (page.blocked) return { item, status: 'blocked' as const };
+              const text = String(page.text || '').trim();
+              if (text.length < 240) return { item, status: 'insufficient' as const, page };
+              return { item, status: 'ok' as const, page };
+            } catch { return { item, status: 'blocked' as const }; }
+          }));
+          for (const result of batch) {
+            diagnostics.publisherPagesRead += 1;
+            const engineLabel = result.item.engines.join(' + ').toUpperCase();
+            const sourceType = 'free-web-' + result.item.engines.join('-');
+            if (result.status === 'blocked') {
+              diagnostics.blockedPages += 1;
+              reviewCandidates.push({
+                title: result.item.title, url: result.item.url, snippet: result.item.snippet,
+                reason: 'نتیجه از موتور جستجو دریافت شد، اما سرور بانک‌رسانه نتوانست متن کامل ناشر را واکشی کند؛ خلاصه و لینک منبع برای بررسی ادمین حفظ شده است.',
+                status: 'page_unavailable', engines: result.item.engines,
+              });
+              sources.push({
+                title: result.item.title, url: result.item.url,
+                excerpt: String(result.item.snippet || 'صفحهٔ ناشر از سرور قابل دریافت نبود.'),
+                originalExcerpt: String(result.item.snippet || ''),
+                translationStatus: 'untranslated', extractionStatus: 'search_result_snippet',
+                extractedCharacters: String(result.item.snippet || '').length,
+                sourceType, engines: result.item.engines, engineLabel, decorImages: [], seasonLabel: '',
+              });
+              continue;
+            }
+            const page = result.page || {};
+            const fullText = String(page.text || '').trim();
+            const excerpt = fullText || String(result.item.snippet || '');
+            if (result.status === 'insufficient') {
+              diagnostics.insufficientPages += 1;
+              reviewCandidates.push({
+                title: String(page.title || result.item.title), url: result.item.url,
+                snippet: excerpt,
+                reason: 'صفحه از موتور جستجو پیدا شد، اما متن کافی برای استخراج خودکار نداشت؛ نتیجه برای بررسی دستی حفظ شده است.',
+                status: 'insufficient_article_text', engines: result.item.engines,
+              });
+            } else diagnostics.fullTextPages += 1;
+            sources.push({
+              title: String(page.title || result.item.title).slice(0, 300),
+              url: result.item.url, excerpt, originalExcerpt: excerpt,
+              translationStatus: 'untranslated',
+              extractionStatus: fullText ? 'article_text' : 'search_result_snippet',
+              extractedCharacters: excerpt.length, sourceType, engines: result.item.engines, engineLabel,
+              decorImages: (page.image ? [{ url: page.image, alt: page.imageAlt || '' }] : []).slice(0, 12).map((image: any) => ({
+                url: image.url, sourceUrl: result.item.url,
+                description: [page.title, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
+                licenseStatus: 'unknown', license: 'مجوز بازنشر از منبع اصلی تأیید نشده است',
+              })),
+              seasonLabel: '',
+            });
+          }
+        }
+        const translationFields: Record<string, string> = {};
+        const translationRestorers: Record<string, (value: string) => string> = {};
+        sources.forEach((source, index) => {
+          if (index >= 4) return;
+          const key = 'free_source_' + index;
+          const originalText = String(source.excerpt || '').slice(0, 4500);
+          const protectedText = protectProgrammeTitle(originalText, decorTitle);
+          translationFields[key] = protectedText.text;
+          translationRestorers[key] = protectedText.restore;
+        });
+        const translationResult = Object.keys(translationFields).length
+          ? await translateDecorFields(translationFields)
+          : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
+        let translationSkipped = 0;
+        const translatedSources = sources.map((source, index) => {
+          const key = 'free_source_' + index;
+          const originalText = String(source.excerpt || '');
+          const translated = String(translationResult.translations[key] || '').trim();
+          const candidate = translated || originalText;
+          const restored = translationRestorers[key] ? translationRestorers[key](candidate) : candidate;
+          const cleanTranslated = stripCjkText(restored).trim();
+          const persianCount = (cleanTranslated.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+          const latinCount = (cleanTranslated.match(/[A-Za-z]/g) || []).length;
+          const isPersianTranslation = persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25);
+          if (!isPersianTranslation) translationSkipped += 1;
+          return {
+            ...source,
+            originalExcerpt: originalText,
+            excerpt: isPersianTranslation ? cleanTranslated : stripCjkText(originalText).trim(),
+            translationStatus: isPersianTranslation ? 'translated' : 'untranslated',
+          };
+        });
+        const webProgrammeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
+          .map((value: unknown) => String(value || '').trim()).filter(Boolean);
+        const acceptedTextSources = translatedSources.filter(source => isProgrammeSpecificDecorSource({
+          title: source.title, snippet: source.excerpt, url: source.url,
+          pageTitle: source.title, pageText: source.originalExcerpt || source.excerpt,
+        }, webProgrammeNames)).slice(0, 20);
+        const acceptedUrls = new Set(acceptedTextSources.map(source => source.url));
+        const rejectedForRelevance = translatedSources.filter(source => !acceptedUrls.has(source.url));
+        for (const source of rejectedForRelevance) reviewCandidates.push({
+          title: String(source.title || 'نتیجهٔ وب نیازمند بررسی').slice(0, 300),
+          url: source.url,
+          snippet: String(source.originalExcerpt || source.excerpt || '').slice(0, 1800),
+          reason: 'نتیجه از موتور وب دریافت شد، اما در عنوان/متن آن شواهد هم‌زمان کافی برای هویت همین برنامه و طراحی صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
+          status: 'needs_relevance_review',
+        });
+        info.decorResearch = {
+          sources: acceptedTextSources, reviewCandidates,
+          diagnostics: {
+            ...diagnostics, selectedKeywords: [], acceptedTextSources: acceptedTextSources.length,
+            rejectedIrrelevantCandidates: rejectedForRelevance.length,
+            sourceGroups: ['Google/Bing؛ نام کامل برنامه همراه با اصطلاحات طراحی صحنه و استودیو'],
+            translationEngine: translationResult.engine,
+            translationWarnings: translationResult.warnings,
+            translationSkipped, notInspectedCandidates: 0,
+          },
+        };
+        info.decorTextSuggestions = acceptedTextSources;
+        return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
+      }
+
+      // Independent API paths: the selected provider is called directly.
+      // No Tavily-to-Serper fallback and no Google scraping in these paths.
+      const providerDiagnostics: string[] = [];
+      // Firecrawl needs explicit television/set-design terminology; the programme's
+      // full title remains mandatory and is never replaced by an IMDb identifier.
+      const providerQueries = apiDecorQueries.map(query => decorTextProvider === 'firecrawl'
+        ? [query, '("set design" OR "set decoration" OR "production design" OR "studio set" OR "stage design" OR "behind the scenes" OR "lighting design")'].join(' ').slice(0, 1200)
+        : query);
+      const providerQuery = providerQueries.join(' || ').slice(0, 1200);
+      const providerSearch = db
+        ? await searchDecorResearchSources(db, providerQueries, decorTextProvider).catch(error => {
+            const message = error instanceof Error ? error.message : String(error || '');
+            providerDiagnostics.push(message.match(/(?:SERPER|TAVILY|FIRECRAWL)_[A-Z0-9_]+/)?.[0] || 'DECOR_PROVIDER_REQUEST_FAILED');
+            return null;
+          })
+        : null;
+      const rawCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items.slice(0, 20) : [];
+      // Firecrawl already returns publisher markdown with Search results. Inspect all
+      // twelve returned items when that content is present, while keeping fallback
+      // publisher fetches capped at eight to respect the Worker subrequest budget.
+      const inspectionLimit = decorTextProvider === 'firecrawl' ? 12 : 8;
+      const inspected = await Promise.all(rawCandidates.slice(0, inspectionLimit).map(async (item, index) => {
+        const url = String(item.url || '');
+        try {
+          const parsed = new URL(url);
+          if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) {
+            return { item, url: '', pageText: String(item.snippet || '').slice(0, 5000), pageTitle: String(item.title || ''), images: [], status: 'unsafe' };
+          }
+          const firecrawlContent = String((item as any).content || '').trim();
+          const canUseProviderContent = firecrawlContent.length >= 240;
+          const mayFetchPublisher = index < 8;
+          const page = canUseProviderContent || !mayFetchPublisher ? {} : await scrapeGenericPage(parsed);
+          const publisherText = firecrawlContent || [page.description, page.text].filter(Boolean).join('\n').trim();
+          const providerText = String(item.snippet || '').trim();
+          const pageText = (publisherText.length >= 160 ? publisherText : providerText || publisherText).slice(0, 6500);
+          const status = publisherText.length >= 240 ? 'full_text'
+            : !mayFetchPublisher && decorTextProvider === 'firecrawl' ? 'not_inspected'
+              : providerText.length >= 160 ? 'provider_excerpt' : 'needs_review';
+          return {
+            item, url: parsed.href, pageText, pageTitle: String(page.title || item.title || ''),
+            images: page.image ? [{ url: page.image, alt: page.imageAlt || '' }] : [],
+            status,
+          };
+        } catch {
+          return { item, url: /^https:\/\//i.test(url) ? url : '', pageText: String(item.snippet || '').slice(0, 5000), pageTitle: String(item.title || ''), images: [], status: 'page_unavailable' };
+        }
+      }));
+      const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
+        .map((value: unknown) => String(value || '').trim()).filter(Boolean);
+      const relevantInspected = inspected.filter(entry => entry.status !== 'not_inspected' && entry.url && isProgrammeSpecificDecorSource({
+        title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet, url: entry.url,
+        pageTitle: entry.pageTitle, pageText: entry.pageText,
+      }, programmeNames));
+      const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry));
+      const translationFields: Record<string, string> = {};
+      const translationRestorers: Record<string, (value: string) => string> = {};
+      relevantInspected.forEach((entry, index) => {
+        if (index >= 4 || !entry.url || !entry.pageText.trim()) return;
+        const key = 'api_source_' + index;
+        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText.slice(0, 4500)].filter(Boolean).join('\n'), decorTitle);
+        translationFields[key] = protectedText.text;
+        translationRestorers[key] = protectedText.restore;
+      });
+      const translationResult = Object.keys(translationFields).length
+        ? await translateDecorFields(translationFields)
+        : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
+      const apiSources: any[] = [];
+      const reviewCandidates: any[] = [
+        ...rejectedInspected.map(entry => ({
+          title: String(entry.pageTitle || entry.item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
+          url: String(entry.url || entry.item.url || ''),
+          snippet: String(entry.pageText || entry.item.snippet || '').slice(0, 1800),
+          reason: entry.status === 'not_inspected'
+            ? 'متن کامل این نتیجه در پاسخ جست‌وجوی Firecrawl موجود نبود و به‌دلیل سقف واکشی صفحهٔ ناشر در این نوبت خوانده نشد؛ برای بررسی دستی حفظ شده است.'
+            : 'نتیجه از سرویس جست‌وجو دریافت شد، اما شواهد کافی برای ارتباط هم‌زمان با همین برنامهٔ تلویزیونی و طراحی دکور/صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
+          status: entry.status === 'not_inspected' ? 'not_inspected' : 'needs_relevance_review',
+        })),
+        ...rawCandidates.slice(inspected.length).map(item => ({
+          title: String(item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
+          url: String(item.url || ''),
+          snippet: String(item.snippet || '').slice(0, 1800),
+          reason: 'نتیجه از موتور دریافت شد؛ صفحهٔ ناشر در این نوبت به‌دلیل محدودیت تعداد واکشی بررسی نشد.',
+          status: 'not_inspected',
+        })),
+      ];
+      relevantInspected.forEach((entry, index) => {
+        if (!entry.url) return;
+        const key = 'api_source_' + index;
+        const original = [entry.pageTitle || entry.item.title || 'منبع دکور', entry.pageText].filter(Boolean).join('\n').trim();
+        const translated = String(translationResult.translations[key] || '').trim();
+        const restored = translationRestorers[key] ? translationRestorers[key](translated || original) : (translated || original);
+        const persianCount = (restored.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+        const latinCount = (restored.match(/[A-Za-z]/g) || []).length;
+        const isPersian = persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25);
+        const displayText = isPersian ? restored : original;
+        const parts = displayText.split(/\n+/).map(value => value.trim()).filter(Boolean);
+        const excerpt = (parts.length > 1 ? parts.slice(1).join('\n') : displayText).slice(0, 5000);
+        const sourceProvider = String(entry.item.provider || (decorTextProvider === 'serper' ? 'serper' : decorTextProvider === 'firecrawl' ? 'firecrawl' : 'tavily'));
+        apiSources.push({
+          title: String(parts.length > 1 ? parts[0] : entry.pageTitle || entry.item.title || 'منبع دکور').slice(0, 300),
+          url: entry.url,
+          excerpt,
+          originalExcerpt: String(entry.pageText || entry.item.snippet || '').slice(0, 2200),
+          translationStatus: isPersian ? 'translated' : 'untranslated',
+          extractionStatus: entry.status,
+          extractedCharacters: entry.pageText.length,
+          sourceType: sourceProvider === 'serper' ? 'serper-decor-web' : sourceProvider === 'firecrawl' ? 'firecrawl-decor-web' : 'tavily-decor-text',
+          decorImages: entry.images.map((image: any) => ({
+            url: image.url, sourceUrl: entry.url,
+            description: [entry.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
+            licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
+          })),
+          seasonLabel: '',
+        });
+        if (entry.status !== 'full_text') reviewCandidates.push({
+          title: String(entry.pageTitle || entry.item.title || 'منبع دکور').slice(0, 300),
+          url: entry.url, snippet: String(entry.pageText || '').slice(0, 1800),
+          reason: entry.status === 'provider_excerpt'
+            ? 'متن کامل صفحه از ناشر دریافت نشد؛ متن خام سرویس جست‌وجو برای بررسی نگه داشته شد.'
+            : 'صفحهٔ ناشر متن کافی نداشت؛ نتیجه برای بررسی دستی حفظ شد.',
+          status: entry.status,
+        });
+      });
+      info.decorResearch = {
+        sources: apiSources.slice(0, 20), reviewCandidates,
+        diagnostics: {
+          provider: decorTextProvider === 'serper' ? 'serper-decor-web' : decorTextProvider === 'firecrawl' ? 'firecrawl-decor-web' : 'tavily-decor',
+          query: providerQuery, queries: [providerQuery],
+          pagesRequested: providerSearch?.pagesRequested || 1,
+          pagesFetched: providerSearch?.pagesFetched || 0,
+          searchResults: rawCandidates.length,
+          rawCandidates: rawCandidates.length,
+          inspectedCandidates: inspected.filter(entry => entry.status !== 'not_inspected').length,
+          notInspectedCandidates: inspected.filter(entry => entry.status === 'not_inspected').length + Math.max(0, rawCandidates.length - inspected.length),
+          rejectedIrrelevantCandidates: rejectedInspected.length,
+          fullTextPages: relevantInspected.filter(item => item.status === 'full_text').length,
+          needsReview: reviewCandidates.length,
+          configured: providerSearch?.configuredProviders || [],
+          errors: [...(providerSearch?.providerErrors || []), ...providerDiagnostics],
+          cached: !!providerSearch?.cached,
+          translationSkipped: apiSources.filter(item => item.translationStatus !== 'translated').length,
+          translationEngine: translationResult.engine,
+          translationWarnings: translationResult.warnings,
+          selectedKeywords: selectedTextKeywords,
+        },
+      };
+      info.decorTextSuggestions = info.decorResearch.sources;
+      return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
+    }
+
+        if (mode === 'decorOnly' || mode === 'decorResearch') {
       const decorTitle = cleanQuery(String(showName || ''));
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       failureStage = 'decor_web_research';
@@ -2513,6 +3066,42 @@ export async function POST(request: NextRequest) {
         ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
         ...(decorResearch?.searchTerms || []),
       ])].slice(0, 8);
+      const requestedImageProvider = ['tavily', 'serper', 'firecrawl'].includes(String(requestBody?.decorImageProvider || '').toLowerCase())
+        ? String(requestBody.decorImageProvider).toLowerCase() as 'tavily' | 'serper' | 'firecrawl'
+        : 'web';
+      if (mode === 'decorOnly' && requestedImageProvider !== 'web') {
+        const imageQuery = [decorTitle, decorSearchContext.manualSearchQuery, ...(decorSearchContext.searchTerms || [])].filter(Boolean).join(' ').slice(0, 1000);
+        const providerImages = await searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider);
+        info.decorImages = providerImages.items
+          .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+          .slice(0, 20)
+          .map((item: any) => ({
+            url: item.url,
+            sourceUrl: item.sourceUrl || item.url,
+            description: String(item.description || item.title || '').slice(0, 1200),
+            licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown',
+            license: item.license || '',
+            licenseUrl: item.licenseUrl || '',
+            creator: item.creator || '',
+            date: item.date || '',
+            provider: item.provider || requestedImageProvider,
+          }));
+        info.decorSearchDiagnostics = {
+          provider: requestedImageProvider,
+          configured: providerImages.configured,
+          cached: providerImages.cached,
+          pagesRequested: providerImages.pagesRequested || 0,
+          pagesFetched: providerImages.pagesFetched || 0,
+          error: providerImages.error || '',
+          resultCount: info.decorImages.length,
+        };
+        if (info.decorImages.length) {
+          info.decorImage = info.decorImages[0].url;
+          info.decorImageSource = info.decorImages[0].sourceUrl;
+          info.decorImageDescription = info.decorImages[0].description;
+        }
+        return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private', 'x-request-id': requestId } });
+      }
       const decor = await fetchDecorImage(decorTitle, imdbId, {
         ...decorSearchContext,
         fastMode: mode === 'decorResearch',
