@@ -2849,7 +2849,7 @@ if (mode === 'decorTextOnly') {
         sources.forEach((source, index) => {
           if (index >= 4) return;
           const key = 'free_source_' + index;
-          const originalText = String(source.excerpt || '').slice(0, 700);
+          const originalText = String(source.excerpt || '').slice(0, 4500);
           const protectedText = protectProgrammeTitle(originalText, decorTitle);
           translationFields[key] = protectedText.text;
           translationRestorers[key] = protectedText.restore;
@@ -2965,7 +2965,7 @@ if (mode === 'decorTextOnly') {
       relevantInspected.forEach((entry, index) => {
         if (index >= 4 || !entry.url || !entry.pageText.trim()) return;
         const key = 'api_source_' + index;
-        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText.slice(0, 700)].filter(Boolean).join('\n'), decorTitle);
+        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText.slice(0, 4500)].filter(Boolean).join('\n'), decorTitle);
         translationFields[key] = protectedText.text;
         translationRestorers[key] = protectedText.restore;
       });
