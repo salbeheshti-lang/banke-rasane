@@ -2789,7 +2789,7 @@ if (mode === 'decorTextOnly') {
             try {
               const pageUrl = new URL(item.url);
               if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { item, status: 'blocked' as const };
-              const page = await scrapeGenericPage(pageUrl, 14000, 1);
+              const page = await scrapeGenericPage(pageUrl);
               if (page.blocked) return { item, status: 'blocked' as const };
               const text = String(page.text || '').trim();
               if (text.length < 240) return { item, status: 'insufficient' as const, page };
@@ -2937,7 +2937,7 @@ if (mode === 'decorTextOnly') {
           const firecrawlContent = String((item as any).content || '').trim();
           const canUseProviderContent = firecrawlContent.length >= 240;
           const mayFetchPublisher = index < 8;
-          const page = canUseProviderContent || !mayFetchPublisher ? {} : await scrapeGenericPage(parsed, 12000, 0);
+          const page = canUseProviderContent || !mayFetchPublisher ? {} : await scrapeGenericPage(parsed);
           const publisherText = firecrawlContent || [page.description, page.text].filter(Boolean).join('\n').trim();
           const providerText = String(item.snippet || '').trim();
           const pageText = (publisherText.length >= 160 ? publisherText : providerText || publisherText).slice(0, 6500);
