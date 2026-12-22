@@ -7,6 +7,9 @@ assert.match(page, /value=\{form\.spaceType \|\| ''\}/, 'execution-space control
 assert.match(page, /value=\{form\.colorMood \|\| ''\}/, 'visual-mood control is present');
 assert.match(page, /value=\{form\.decorDescription \|\| ''\}/, 'detailed decor description control is present');
 assert.match(page, /form\.decorSources\.map\(\(source, index\)/, 'saved source excerpts remain visible for manager review after reload');
+assert.match(page, /const sourceRecord = \{ title: String\(payload\.title \|\| ''\)/, 'source excerpt and URL are persisted with the show');
+assert.match(route, /cleanText\(html\)\.slice\(0, 45000\)/, 'specialist research retains long source text');
+assert.match(route, /text\.slice\(0, 45000\)/, 'specialist research returns long source excerpts');
 assert.match(page, /handleSpecialistDecorResearch\(\{ showName: String\(updated\.name \|\| lookupName\)/, 'automatic import starts specialist research using the resolved title');
 assert.match(page, /isDecorResearchExcluded\(updated\)/, 'automatic research excludes films, series and documentaries');
 assert.match(page, /isDecorResearchExcluded\(form\)/, 'manual specialist research also excludes films, series and documentaries');

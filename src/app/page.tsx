@@ -5547,6 +5547,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
         if (!String(current.decorSummary || '').trim() && translatedSummary) next.decorSummary = translatedSummary.slice(0, 900);
         if (!String(current.decorDescription || '').trim() && translatedSummary) next.decorDescription = translatedSummary;
+        const sourceRecord = { title: String(payload.title || ''), url: String(payload.url || ''), excerpt: String(payload.excerpt || '').slice(0, 45000), sourceType: 'specialist-decor-archive', seasonLabel: '' };
+        if (sourceRecord.url.startsWith('https://')) {
+          const existingSources = Array.isArray(current.decorSources) ? current.decorSources : [];
+          next.decorSources = [...existingSources.filter(item => item.url !== sourceRecord.url), sourceRecord].slice(-8);
+        }
         return next;
       });
       const images = (Array.isArray(payload.images) ? payload.images : [])

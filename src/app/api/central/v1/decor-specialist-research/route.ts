@@ -199,12 +199,12 @@ export async function POST(request: NextRequest) {
       if (finalUrl.protocol !== 'https:' || !(finalUrl.hostname === source.domain || finalUrl.hostname.endsWith('.' + source.domain))) continue;
       const html = (await page.text()).slice(0, 1_500_000);
       const pageTitle = cleanText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || candidate.title).slice(0, 300);
-      const text = cleanText(html).slice(0, 18000);
+      const text = cleanText(html).slice(0, 45000);
       const identity = pageTitle + ' ' + candidate.snippet + ' ' + text.slice(0, 10000);
       if (!matchesProgramIdentity(identity, titleVariants)) continue;
       if (!/(set design|production design|set decoration|studio|stage|lighting|scenography|television|broadcast|طراحی صحنه|دکور)/i.test(text + ' ' + candidate.snippet)) continue;
       const images = extractImages(html, finalUrl.href, pageTitle);
-      const excerpt = text.slice(0, 6500);
+      const excerpt = text.slice(0, 45000);
       const fields = extractEvidenceFields(text + ' ' + candidate.snippet);
       return NextResponse.json({
         found: true, source: source.name, domain: source.domain, title: pageTitle || candidate.title,
