@@ -7597,6 +7597,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   const [decorImageProvider, setDecorImageProvider] = useState<'web' | 'tavily' | 'serper' | 'firecrawl'>('web');
   const [searchingDecor, setSearchingDecor] = useState(false);
   const [importingUrl, setImportingUrl] = useState(false);
+  const [movingImageReference, setMovingImageReference] = useState('');
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
   type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string };
   const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
@@ -8195,21 +8196,45 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
     showToast('تصویر از گالری حذف شد؛ فایل اصلی در B2 حفظ شد.');
   };
 
-  const moveImageToOtherGallery = (idx: number) => {
+  const moveImageToOtherGallery = async (idx: number) => {
     const imageReference = images[idx];
-    if (!imageReference) return;
+    if (!imageReference || movingImageReference) return;
     const move = imageKind === 'decor' ? onMoveToProgramGallery : onMoveToDecorGallery;
     if (!move) {
       showToast('انتقال به گالری مقصد در دسترس نیست.');
       return;
     }
-    if (!move(imageReference)) return;
-    const nextImages = images.filter((_, imageIndex) => imageIndex !== idx);
-    onChange(nextImages);
-    if (programLogo === imageReference) onProgramLogoChange('');
-    showToast(imageKind === 'decor'
-      ? 'تصویر به گالری کاور برنامه منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.'
-      : 'تصویر به گالری دکور منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.');
+    setMovingImageReference(imageReference);
+    try {
+      if (imageKind === 'program') {
+        const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify({ action: 'classify-image', imageReference }),
+        });
+        if (await confirmSessionExpiry(response)) return;
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || 'بررسی تصویر برای انتقال به گالری دکور ناموفق بود.');
+        if (payload.classification !== 'decor') {
+          showToast(payload.classification === 'program'
+            ? 'این تصویر پوستر یا تصویر معرفی برنامه تشخیص داده شد و به گالری دکور منتقل نشد.'
+            : 'مدل نتوانست دکور بودن تصویر را تأیید کند؛ تصویر در گالری کاور باقی ماند.');
+          return;
+        }
+      }
+      if (!move(imageReference)) return;
+      const nextImages = images.filter((_, imageIndex) => imageIndex !== idx);
+      onChange(nextImages);
+      if (programLogo === imageReference) onProgramLogoChange('');
+      showToast(imageKind === 'decor'
+        ? 'تصویر به گالری کاور برنامه منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.'
+        : 'تصویر پس از تأیید بصری به گالری دکور منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'انتقال تصویر ناموفق بود؛ تصویر در گالری مبدأ باقی ماند.');
+    } finally {
+      setMovingImageReference('');
+    }
   };
 
   const moveImage = (idx: number, dir: 'left' | 'right') => {
@@ -8523,12 +8548,13 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                 {(imageKind === 'decor' && onMoveToProgramGallery) || (imageKind === 'program' && onMoveToDecorGallery) ? (
                   <button
                     type="button"
-                    onClick={() => moveImageToOtherGallery(idx)}
-                    className="px-2 py-1.5 rounded-lg text-[10px] font-bold"
+                    onClick={() => void moveImageToOtherGallery(idx)}
+                    disabled={movingImageReference === img || !!movingImageReference}
+                    className="px-2 py-1.5 rounded-lg text-[10px] font-bold disabled:opacity-50"
                     style={{ background: 'rgba(56,169,177,0.95)', color: '#073F3B' }}
-                    title={imageKind === 'decor' ? 'انتقال تصویر به گالری کاور برنامه' : 'انتقال تصویر به گالری دکور'}
+                    title={imageKind === 'decor' ? 'انتقال تصویر به گالری کاور برنامه' : 'ابتدا تصویر از نظر بصری برای دکور بررسی می‌شود'}
                   >
-                    ↔ انتقال
+                    {movingImageReference === img ? 'بررسی…' : '↔ انتقال'}
                   </button>
                 ) : null}
                 <button
