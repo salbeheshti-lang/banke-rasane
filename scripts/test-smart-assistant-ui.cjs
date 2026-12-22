@@ -5,6 +5,7 @@ const path = require('node:path');
 
 const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'page.tsx'), 'utf8');
 const fetchShowInfo = fs.readFileSync(path.join(__dirname, '..', 'src', 'app', 'api', 'central', 'v1', 'fetch-show-info', 'route.ts'), 'utf8');
+const translationFallback = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'translation-fallback.ts'), 'utf8');
 
 assert.ok(!/smartAssistant|handleSmartAssistant|دستیار پژوهشی و پیشنهاد اصلاح|\/api\/central\/v1\/smart-assistant/.test(page),
   'the unused programme-wide research assistant remains removed');
@@ -29,11 +30,25 @@ assert.ok(decorTextBlock.includes("const baseDecorQuery = [quoteSearchPhrase(dec
   decorTextBlock.includes("requestedEngine === 'both'"),
   'free web text search sends the exact programme-title query to Google, Bing, or both');
 assert.ok(decorTextBlock.includes("requestedTextProvider") &&
-  decorTextBlock.includes("searchDecorResearchSources(db, [apiDecorQuery], decorTextProvider)"),
+  decorTextBlock.includes("searchDecorResearchSources(db, [providerQuery], decorTextProvider)"),
   'Tavily, Serper and Firecrawl text search remain independently selectable');
 assert.ok(decorTextBlock.includes('translationSkipped') && decorTextBlock.includes('acceptedTextSources') &&
   decorTextBlock.includes('translationStatus: isPersian'),
   'publisher excerpts retain translation and source review behavior');
+
+assert.ok(fetchShowInfo.includes("const redirect = parsed.searchParams.get('u')") && fetchShowInfo.includes('atob(encoded.replace'),
+  'Bing click-tracking redirect URLs are decoded to the actual publisher URL');
+assert.ok(fetchShowInfo.includes("format=rss&count=20") && fetchShowInfo.includes("search?gbv=1"),
+  'Bing RSS and Google simplified-HTML fallbacks are available when the primary parser fails');
+assert.ok(fetchShowInfo.includes('httpResponsesReceived') && fetchShowInfo.includes('engineRuns'),
+  'free-web diagnostics distinguish sent requests, HTTP responses, parser status and result counts');
+assert.ok(fetchShowInfo.includes('isProgrammeSpecificDecorSource') && fetchShowInfo.includes('rejectedIrrelevantCandidates'),
+  'API search results must match both the exact programme identity and set/design evidence');
+assert.ok(fetchShowInfo.includes('if (index >= 4) return;') && fetchShowInfo.includes('slice(0, 700)'),
+  'automatic publisher translation is capped to four short excerpts per Worker invocation');
+assert.ok(translationFallback.includes('response.status === 429 || response.status === 403') &&
+  translationFallback.includes('/too many subrequests/i.test(message)'),
+  'Google translation stops retrying on rate limits and Worker subrequest exhaustion');
 
 assert.ok(page.includes("type DecorSearchProvider = 'web' | 'tavily' | 'serper' | 'firecrawl'") &&
   page.includes("type DecorImageProvider = 'web' | 'tavily' | 'serper' | 'firecrawl'"),
