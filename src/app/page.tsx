@@ -6770,7 +6770,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             >
               {programAnalysisLoading ? '⏳ در حال جست‌وجوی وب و تحلیل دکور…' : '✦ تحلیل تخصصی دکور'}
             </button>
-            <button type="button" onClick={handleIndependentQwenDecorAnalysis} disabled={qwenDecorLoading || programAnalysisLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(99,102,241,0.18)', border: '1px solid rgba(129,140,248,0.45)', color: '#c7d2fe' }}>{qwenDecorLoading ? 'در حال تحلیل Qwen…' : 'تحلیل مستقل Qwen · بدون وب'}</button>
+            <button type="button" onClick={() => handleIndependentQwenDecorAnalysis()} disabled={qwenDecorLoading || programAnalysisLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(99,102,241,0.18)', border: '1px solid rgba(129,140,248,0.45)', color: '#c7d2fe' }}>{qwenDecorLoading ? 'در حال تحلیل Qwen…' : 'تحلیل مستقل Qwen · بدون وب'}</button>
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>تحلیل وب‌محور از منابع طراحی صحنه و تصاویر اینترنتی؛ Qwen مستقل فقط متن همین فرم را می‌خواند.</span>
           </div>
           {programAnalysisNotice && (
