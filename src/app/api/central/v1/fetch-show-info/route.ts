@@ -1547,7 +1547,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     ])];
     let googleCandidatesAccepted = 0;
     const googleDiagnostics: any = { provider: 'google-images', query: effectiveManualSearchQuery, queries: googleImageQueries, pagesRequested: googleImageQueries.length, pagesFetched: 0, imageCardsRead: 0, candidates: 0, errors: [] as string[] };
-    for (let queryIndex = 0; queryIndex < googleImageQueries.length; queryIndex += 1) {\n      const googleQuery = googleImageQueries[queryIndex];
+    for (let queryIndex = 0; queryIndex < googleImageQueries.length; queryIndex += 1) {
+      const googleQuery = googleImageQueries[queryIndex];
       try {
         const endpoint = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(googleQuery) + '&num=20';
         const response = await fetchRetry(endpoint, {
