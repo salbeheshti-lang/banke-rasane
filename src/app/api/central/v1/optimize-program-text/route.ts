@@ -1,0 +1,223 @@
+import { NextResponse } from 'next/server';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
+import { recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { fixZwnj } from '@/lib/persian-text';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+// PR #211 selected this larger Workers AI model for narrative programme analysis.
+// It is deliberately separate from Qwen, which remains dedicated to décor analysis.
+const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const MAX_DESCRIPTION_CHARS = 24000;
+const MAX_SUMMARY_CHARS = 12000;
+
+function cleanText(value: unknown, limit: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, limit) : '';
+}
+
+function parseJson(value: unknown): Record<string, unknown> {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('AI_INVALID_JSON');
+  const parsed = JSON.parse(cleaned.slice(start, end + 1));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('AI_INVALID_JSON');
+  return parsed as Record<string, unknown>;
+}
+
+function normalized(value: string): string {
+  return value.normalize('NFKC').toLocaleLowerCase()
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[\u200c\u200f\u202a-\u202e]/g, '')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function numericTokens(value: string): string[] {
+  return (value.match(/[0-9۰-۹٠-٩]+(?:[.,٫][0-9۰-۹٠-٩]+)?/g) || [])
+    .map(token => token.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+      .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))));
+}
+
+function preservedFacts(
+  original: string,
+  optimized: string,
+  protectedTerms: string[],
+): boolean {
+  const source = normalized(original);
+  const output = normalized(optimized);
+  if (!source || !output) return source === output;
+  const originalNumbers = numericTokens(original);
+  const optimizedNumbers = numericTokens(optimized);
+  if (originalNumbers.some(token => !optimizedNumbers.includes(token))) return false;
+  for (const term of protectedTerms) {
+    const key = normalized(term);
+    if (key.length >= 3 && source.includes(key) && !output.includes(key)) return false;
+  }
+  return true;
+}
+
+export async function POST(request: Request) {
+  const db = await getCentralDatabase();
+  if (!db) return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست.' }, { status: 503 });
+  const user = await authenticateCentralRequest(request);
+  if (!user) return NextResponse.json({ error: 'برای بهینه‌سازی متن ابتدا وارد شوید.' }, { status: 401 });
+  if (user.role !== 'manager' && !(user.role === 'admin' && hasCentralPermission(user, 'edit_shows'))) {
+    return NextResponse.json({ error: 'بهینه‌سازی متن فقط برای مدیر و ادمین دارای مجوز ویرایش برنامه فعال است.' }, { status: 403 });
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ error: 'ساختار درخواست معتبر نیست.' }, { status: 400 });
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: 'درخواست JSON معتبر نیست.' }, { status: 400 });
+  }
+
+  const current = body.current && typeof body.current === 'object' && !Array.isArray(body.current)
+    ? body.current as Record<string, unknown> : {};
+  const rawDescription = typeof current.descriptionFa === 'string' ? current.descriptionFa.trim() : '';
+  const rawSummary = typeof current.summary === 'string' ? current.summary.trim() : '';
+  if (rawDescription.length > MAX_DESCRIPTION_CHARS || rawSummary.length > MAX_SUMMARY_CHARS) {
+    return NextResponse.json({
+      error: 'متن برای یک نوبت بهینه‌سازی بیش از حد طولانی است؛ لطفاً متن را به بخش‌های کوتاه‌تر تقسیم کنید.',
+      limits: { descriptionFa: MAX_DESCRIPTION_CHARS, summary: MAX_SUMMARY_CHARS },
+    }, { status: 413 });
+  }
+  if (!rawDescription && !rawSummary) {
+    return NextResponse.json({ error: 'حداقل یکی از دو فیلد دربارهٔ برنامه یا خلاصه محتوایی باید متن داشته باشد.' }, { status: 400 });
+  }
+
+  const context = {
+    programmeName: cleanText(current.name, 240),
+    category: cleanText(current.category, 160),
+    format: cleanText(current.format, 160),
+    network: cleanText(current.source, 160),
+    country: cleanText(current.country, 120),
+    productionYear: cleanText(current.releaseYear, 80),
+    credits: current.keyCredits && typeof current.keyCredits === 'object' && !Array.isArray(current.keyCredits)
+      ? current.keyCredits as Record<string, unknown> : {},
+    aboutProgramme: rawDescription,
+    contentSummary: rawSummary,
+  };
+  const creditNames = ['cast', 'directors', 'hosts'].flatMap(key =>
+    Array.isArray(context.credits[key]) ? (context.credits[key] as unknown[]).map(value => cleanText(value, 120)).filter(Boolean) : [],
+  );
+  const protectedTerms = [
+    context.programmeName, context.network, context.productionYear, ...creditNames,
+  ].filter(Boolean);
+
+  const now = Math.floor(Date.now() / 1000);
+  const windowStart = Math.floor(now / 60) * 60;
+  const rate = await db.prepare(`INSERT INTO program_analysis_rate_limits (user_id, window_start, window_count)
+    VALUES (?, ?, 1)
+    ON CONFLICT(user_id) DO UPDATE SET
+      window_start = excluded.window_start,
+      window_count = CASE WHEN program_analysis_rate_limits.window_start = excluded.window_start
+        THEN program_analysis_rate_limits.window_count + 1 ELSE 1 END
+    WHERE program_analysis_rate_limits.window_start <> excluded.window_start
+       OR program_analysis_rate_limits.window_count < 5
+    RETURNING window_count`).bind(user.id, windowStart).first<{ window_count: number }>();
+  if (!rate) {
+    return NextResponse.json({ error: 'سقف ۵ درخواست بهینه‌سازی در دقیقه پر شده است؛ یک دقیقه دیگر دوباره تلاش کنید.' },
+      { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store, private' } });
+  }
+
+  let env: Record<string, any> = {};
+  try { env = getCloudflareContext().env as Record<string, any>; } catch {}
+  const ai = env.AI;
+  if (!ai || typeof ai.run !== 'function') {
+    return NextResponse.json({ error: 'اتصال Cloudflare Workers AI در Worker فعال نیست.', code: 'AI_WORKERS_BINDING_MISSING' }, { status: 503 });
+  }
+
+  const system = [
+    'تو ویراستار ارشد فارسی برای معرفی و خلاصهٔ محتوایی برنامه‌های تلویزیونی هستی.',
+    'وظیفه فقط ویرایش و بهینه‌سازی نگارش متن‌های موجود است؛ پژوهش وب، جست‌وجو، حدس، تکمیل اطلاعات از حافظه یا افزودن واقعیت جدید ممنوع است.',
+    'تمام واقعیت‌های متن ورودی را حفظ کن: نام برنامه و اشخاص، شبکه، سال، مکان، قالب، نقش افراد، هدف برنامه، رویدادها، اعداد و روابط میان آن‌ها. نام‌های خاص و اعداد را دقیقاً حفظ کن.',
+    'هیچ نام، جایزه، تعداد فصل یا قسمت، تاریخ، مکان، شبکه، بازیگر، مجری، کارگردان، هدف یا ویژگی تازه‌ای اضافه نکن. اگر عبارتی مبهم است، همان میزان قطعیت متن اصلی را حفظ کن و آن را قطعی‌تر نساز.',
+    'فیلد «دربارهٔ برنامه» باید معرفی کامل، روان و منسجم باقی بماند. تکرارها را حذف و ترتیب جمله‌ها را بهتر کن؛ اما معرفی اصلی را حذف یا با یک ارزیابی جایگزین نکن. اگر متن ورودی شواهد کافی دارد، یک جمع‌بندی و ارزیابی کوتاه و محتوایی را در پایان همین متن اضافه کن؛ این جمع‌بندی باید مکمل معرفی باشد، نه جایگزین آن.',
+    'فیلد «خلاصه محتوایی برنامه» باید خلاصه‌ای مستقل، دقیق و فشرده از موضوع و شیوهٔ اجرای برنامه باشد. آن را به معرفی کامل تبدیل نکن و جمله‌های «دربارهٔ برنامه» را عیناً تکرار نکن. این فیلد هرگز خلاصهٔ دکور نیست.',
+    'دو فیلد را با هم ادغام نکن. اطلاعات دکور، طراحی صحنه، ظرفیت بهره‌برداری، مواد و مصالح یا توصیف تصویر را وارد هیچ‌یک از این دو فیلد نکن، مگر اینکه همان اطلاعات صریحاً در متن ورودی همان فیلد وجود داشته باشد.',
+    'زبان و لحن فارسی حرفه‌ای، طبیعی و بی‌طرف باشد. نیم‌فاصله، نشانه‌گذاری، جمله‌بندی و پیوستگی را اصلاح کن. صفت‌های تبلیغاتی و بی‌پشتوانه مانند جذاب، شگفت‌انگیز، بی‌نظیر و فوق‌العاده را اضافه نکن.',
+    'اگر یکی از فیلدها خالی است، خروجی همان فیلد باید رشتهٔ خالی بماند؛ از فیلد دیگر برای ساختن آن استفاده نکن.',
+    'نمونهٔ سبک مورد پسند: معرفی یک مسابقه با توضیح روشن قالب رقابت، شرکت‌کنندگان، محل برگزاری و هدف اعلام‌شده؛ این نمونه فقط الگوی نظم و شفافیت است و هیچ جزئیات آن را به برنامهٔ دیگری تعمیم نده.',
+    'فقط یک شیء JSON معتبر با کلیدهای descriptionFa، summary، changes و warnings برگردان. متن بیرون JSON، Markdown یا کدبلاک ننویس.',
+  ].join('\n');
+
+  try {
+    const result = await ai.run(MODEL, {
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: 'اطلاعات زمینه‌ای فقط برای تشخیص درست نام‌ها و اصطلاحات است؛ چیزی از این بخش به متن اضافه نکن مگر در متن ورودی هم آمده باشد.\n' +
+          JSON.stringify({ programmeName: context.programmeName, category: context.category, format: context.format, network: context.network, country: context.country, productionYear: context.productionYear, credits: context.credits }) +
+          '\n\nمتن‌های اصلی که باید جداگانه ویرایش شوند:\n' + JSON.stringify({ descriptionFa: rawDescription, summary: rawSummary }) },
+      ],
+      max_tokens: 7000,
+      temperature: 0.15,
+      reasoning_effort: 'medium',
+      response_format: { type: 'json_object' },
+    });
+    if (result?.success === false) {
+      const detail = JSON.stringify(result.errors || []);
+      if (/3036|4006|free allocation|quota|neuron/i.test(detail)) {
+        return NextResponse.json({ error: 'سهمیهٔ روزانهٔ Cloudflare Workers AI در دسترس نیست یا به سقف رسیده است.', code: 'AI_WORKERS_AI_QUOTA_EXCEEDED' }, { status: 429 });
+      }
+      throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+    }
+    const actor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
+    await recordCentralWorkersAiUsage(db, actor, MODEL, result?.usage, 'program-text-optimization');
+    const raw = typeof result?.response === 'string' ? result.response
+      : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
+    if (!raw.trim()) throw new Error('AI_EMPTY_RESPONSE');
+    const parsed = parseJson(raw);
+    const descriptionFa = fixZwnj(cleanText(parsed.descriptionFa, MAX_DESCRIPTION_CHARS));
+    const summary = fixZwnj(cleanText(parsed.summary, MAX_SUMMARY_CHARS));
+    if ((rawDescription && !descriptionFa) || (rawSummary && !summary) ||
+        (!rawDescription && descriptionFa) || (!rawSummary && summary)) {
+      throw new Error('AI_OUTPUT_FIELD_MISMATCH');
+    }
+    const combinedOriginal = rawDescription + '\n' + rawSummary;
+    const combinedOptimized = descriptionFa + '\n' + summary;
+    if (!preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
+      throw new Error('AI_FACT_PRESERVATION_FAILED');
+    }
+    if (normalized(descriptionFa) && normalized(descriptionFa) === normalized(summary)) {
+      throw new Error('AI_FIELDS_NOT_INDEPENDENT');
+    }
+    const changes = Array.isArray(parsed.changes)
+      ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
+    const warnings = Array.isArray(parsed.warnings)
+      ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
+    warnings.unshift('این خروجی فقط ویرایش متن‌های واردشده است و پیش از ذخیره باید توسط شما بازبینی شود.');
+    return NextResponse.json({
+      success: true,
+      provider: 'cloudflare-workers-ai',
+      model: MODEL,
+      descriptionFa,
+      summary,
+      changes,
+      warnings,
+    }, { headers: { 'Cache-Control': 'no-store, private' } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const code = message === 'AI_FACT_PRESERVATION_FAILED' ? message
+      : message === 'AI_FIELDS_NOT_INDEPENDENT' ? message
+      : message === 'AI_OUTPUT_FIELD_MISMATCH' ? message
+      : message === 'AI_WORKERS_AI_QUOTA_EXCEEDED' ? message
+      : 'AI_PROGRAM_TEXT_OPTIMIZATION_FAILED';
+    console.error('[program-text-optimization] failed', code);
+    const detail = code === 'AI_FACT_PRESERVATION_FAILED'
+      ? 'مدل نتوانست همهٔ اعداد و نام‌های محافظت‌شده را بدون تغییر حفظ کند؛ متن اصلی دست‌نخورده ماند.'
+      : code === 'AI_FIELDS_NOT_INDEPENDENT'
+        ? 'مدل دو فیلد را بیش از حد شبیه تولید کرد؛ متن اصلی دست‌نخورده ماند.'
+        : code === 'AI_OUTPUT_FIELD_MISMATCH'
+          ? 'خروجی مدل با فیلدهای ورودی سازگار نبود؛ متن اصلی دست‌نخورده ماند.'
+          : 'بهینه‌سازی متن انجام نشد؛ متن اصلی حفظ شد. لطفاً بعداً دوباره تلاش کنید.';
+    return NextResponse.json({ error: detail, code }, { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
+  }
+}
