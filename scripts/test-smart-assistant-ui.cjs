@@ -9,8 +9,8 @@ const translationFallback = fs.readFileSync(path.join(__dirname, '..', 'src', 'l
 
 assert.ok(!/smartAssistant|handleSmartAssistant|دستیار پژوهشی و پیشنهاد اصلاح|\/api\/central\/v1\/smart-assistant/.test(page),
   'the unused programme-wide research assistant remains removed');
-assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'),
-  'the dedicated decor analysis assistant remains available');
+assert.ok(page.includes('onClick={handleProgramAnalysis}') && page.includes('✦ پژوهش وب‌محور دکور') && page.includes('✧ تحلیل مستقل Qwen') && page.includes('پیش‌نمایش تحلیل تخصصی دکور'),
+  'the independent web-research and Qwen decor analysis actions remain available');
 assert.ok(page.includes('autoTranslateDecorField') && page.includes('optimizingDescription') && page.includes('handleDecorTextSearch'),
   'translation, description optimization, and decor text search remain available');
 assert.ok(page.includes('sessionStorage') && page.includes('decorSuggestionStorageKey') && page.includes('پاک‌کردن پیشنهادها'),
