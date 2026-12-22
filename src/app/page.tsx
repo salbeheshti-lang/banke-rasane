@@ -6077,7 +6077,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // After metadata import, automatically research and fill empty decor fields
       // for manager/admin users. The same publisher-page extraction and AI evidence
       // pipeline used by the dedicated decor analysis action is reused.
-      if (canReviewDecorSources && hasDecor(updated) && String(updated.name || '').trim()) {
+      if (canReviewDecorSources && canAnalyzeDecor(updated) && String(updated.name || '').trim()) {
         await handleProgramAnalysis(true, updated);
       }
 
