@@ -5302,6 +5302,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     warnings: string[];
     note: string;
     sources: Array<{ title: string; url: string; sourceType?: string; seasonLabel?: string }>;
+    reviewCandidates: Array<{ title: string; url: string; snippet?: string; excerpt?: string; reason?: string; status?: string }>;
     fullText: string;
   } | null>(null);
   const [programAnalysisNotice, setProgramAnalysisNotice] = useState('');
