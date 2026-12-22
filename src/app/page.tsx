@@ -5894,8 +5894,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const skipAutomaticDecorResearch = updated.isFilm === true || /فیلم|سریال|مستند|film|series|documentary/i.test(autoDecorEligibilityText);
       if (!skipAutomaticDecorResearch && String(updated.name || '').trim()) {
         await handleSpecialistDecorResearch(updated, { silent: true });
-        await handleAutomaticDecorResearch(updated);
-        await handleProgramAnalysis(updated, { autoApply: true });
+        const researchedForm = await handleAutomaticDecorResearch(updated);
+        await handleIndependentQwenDecorAnalysis(researchedForm);
       }
 
       if (imageFailure) {
@@ -5966,16 +5966,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   // Automatic web décor research runs independent providers in a bounded fallback chain.
   // The full programme title is sent on every request; a provider is skipped only
   // after a previous provider returned at least one programme-specific accepted source.
-  const handleAutomaticDecorResearch = async (researchForm: Partial<TalkShow>) => {
+  const handleAutomaticDecorResearch = async (researchForm: Partial<TalkShow>): Promise<Partial<TalkShow>> => {
     const title = String(researchForm.name || '').trim();
     if (!title || !usesCentralApi()) {
       setDecorTextStatus(!title ? 'نام کامل برنامه برای پژوهش دکور لازم است.' : 'پژوهش خودکار دکور به سرور مرکزی نیاز دارد.');
-      return;
+      return researchForm;
     }
     const providers = ['tavily', 'serper', 'firecrawl', 'web'] as const;
     const collectedSources: any[] = [];
     const collectedReviews: any[] = [];
     const providerDiagnostics: Array<{ provider: string; sources: number; candidates: number; errors: string[]; error?: string }> = [];
+    let enrichedForm: Partial<TalkShow> = { ...researchForm };
     setDecorTextLoading(true);
     setDecorTextStatus('در حال پژوهش خودکار دکور با نام کامل برنامه و مسیرهای مستقل وب…');
     setDecorTextSuggestions([]);
@@ -6047,21 +6048,30 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }).filter(Boolean);
         const summary = sourceBlocks[0]?.slice(0, 900) || '';
         const description = sourceBlocks.join('\n\n').slice(0, 100000);
+        const existingSources = Array.isArray(researchForm.decorSources) ? researchForm.decorSources : [];
+        const knownUrls = new Set(existingSources.map(source => source.url));
+        const additions = uniqueSources
+          .filter((item: any) => !knownUrls.has(item.url))
+          .map((item: any) => ({
+            title: String(item.title || 'منبع پژوهش دکور').slice(0, 300),
+            url: String(item.url),
+            sourceType: String(item.sourceType || item.provider || 'web'),
+            seasonLabel: String(item.seasonLabel || ''),
+          }));
+        enrichedForm = {
+          ...researchForm,
+          decorSummary: String(researchForm.decorSummary || '').trim() || summary,
+          decorDescription: String(researchForm.decorDescription || '').trim() || description,
+          decorSources: [...existingSources, ...additions].slice(0, 40),
+        };
         setForm(current => {
           const next = { ...current };
           if (!String(current.decorSummary || '').trim() && summary) next.decorSummary = summary;
           if (!String(current.decorDescription || '').trim() && description) next.decorDescription = description;
-          const existingSources = Array.isArray(current.decorSources) ? current.decorSources : [];
-          const knownUrls = new Set(existingSources.map(source => source.url));
-          const additions = uniqueSources
-            .filter((item: any) => !knownUrls.has(item.url))
-            .map((item: any) => ({
-              title: String(item.title || 'منبع پژوهش دکور').slice(0, 300),
-              url: String(item.url),
-              sourceType: String(item.sourceType || item.provider || 'web'),
-              seasonLabel: String(item.seasonLabel || ''),
-            }));
-          next.decorSources = [...existingSources, ...additions].slice(0, 40);
+          const currentSources = Array.isArray(current.decorSources) ? current.decorSources : [];
+          const currentUrls = new Set(currentSources.map(source => source.url));
+          const currentAdditions = additions.filter(source => !currentUrls.has(source.url));
+          next.decorSources = [...currentSources, ...currentAdditions].slice(0, 40);
           return next;
         });
 
@@ -6095,6 +6105,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             (item.error || (item.candidates + ' نامزد خام، ' + item.sources + ' منبع پذیرفته‌شده') +
               (item.errors.length ? '؛ ' + item.errors.join('، ') : ''))).join('؛ '));
       }
+      return enrichedForm;
     } finally {
       setDecorTextLoading(false);
     }
@@ -6375,7 +6386,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
-  const handleIndependentQwenDecorAnalysis = async () => {
+  const handleIndependentQwenDecorAnalysis = async (analysisForm: Partial<TalkShow> = form) => {
     setQwenDecorLoading(true);
     setProgramAnalysisPreview(null);
     setProgramAnalysisNotice('');
