@@ -3415,15 +3415,21 @@ export async function POST(request: NextRequest) {
       // Independent API paths: the selected provider is called directly.
       // No Tavily-to-Serper fallback and no Google scraping in these paths.
       const providerDiagnostics: string[] = [];
+      // Firecrawl needs explicit television/set-design terminology; the programme's
+      // full title remains mandatory and is never replaced by an IMDb identifier.
+      const providerQuery = decorTextProvider === 'firecrawl'
+        ? [apiDecorQuery, '("set design" OR "set decoration" OR "production design" OR "studio set" OR "stage design" OR "behind the scenes" OR "lighting design")'].join(' ').slice(0, 1200)
+        : apiDecorQuery;
       const providerSearch = db
-        ? await searchDecorResearchSources(db, [apiDecorQuery], decorTextProvider).catch(error => {
+        ? await searchDecorResearchSources(db, [providerQuery], decorTextProvider).catch(error => {
             const message = error instanceof Error ? error.message : String(error || '');
             providerDiagnostics.push(message.match(/(?:SERPER|TAVILY|FIRECRAWL)_[A-Z0-9_]+/)?.[0] || 'DECOR_PROVIDER_REQUEST_FAILED');
             return null;
           })
         : null;
       const rawCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items.slice(0, 20) : [];
-      const inspected = await Promise.all(rawCandidates.map(async item => {
+      // Limit publisher fetches to keep one Worker invocation below the subrequest ceiling.
+      const inspected = await Promise.all(rawCandidates.slice(0, 8).map(async item => {
         const url = String(item.url || '');
         try {
           const parsed = new URL(url);
@@ -3444,12 +3450,19 @@ export async function POST(request: NextRequest) {
           return { item, url: /^https:\/\//i.test(url) ? url : '', pageText: String(item.snippet || '').slice(0, 5000), pageTitle: String(item.title || ''), images: [], status: 'page_unavailable' };
         }
       }));
+      const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
+        .map((value: unknown) => String(value || '').trim()).filter(Boolean);
+      const relevantInspected = inspected.filter(entry => entry.url && isProgrammeSpecificDecorSource({
+        title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet, url: entry.url,
+        pageTitle: entry.pageTitle, pageText: entry.pageText,
+      }, programmeNames));
+      const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry));
       const translationFields: Record<string, string> = {};
       const translationRestorers: Record<string, (value: string) => string> = {};
-      inspected.forEach((entry, index) => {
-        if (!entry.url || !entry.pageText.trim()) return;
+      relevantInspected.forEach((entry, index) => {
+        if (index >= 4 || !entry.url || !entry.pageText.trim()) return;
         const key = 'api_source_' + index;
-        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText].filter(Boolean).join('\n'), decorTitle);
+        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText.slice(0, 700)].filter(Boolean).join('\n'), decorTitle);
         translationFields[key] = protectedText.text;
         translationRestorers[key] = protectedText.restore;
       });
@@ -3457,8 +3470,23 @@ export async function POST(request: NextRequest) {
         ? await translateDecorFields(translationFields)
         : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
       const apiSources: any[] = [];
-      const reviewCandidates: any[] = [];
-      inspected.forEach((entry, index) => {
+      const reviewCandidates: any[] = [
+        ...rejectedInspected.map(entry => ({
+          title: String(entry.pageTitle || entry.item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
+          url: String(entry.url || entry.item.url || ''),
+          snippet: String(entry.pageText || entry.item.snippet || '').slice(0, 1800),
+          reason: 'نتیجه از سرویس جست‌وجو دریافت شد، اما شواهد کافی برای ارتباط هم‌زمان با همین برنامهٔ تلویزیونی و طراحی دکور/صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
+          status: 'needs_relevance_review',
+        })),
+        ...rawCandidates.slice(inspected.length).map(item => ({
+          title: String(item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
+          url: String(item.url || ''),
+          snippet: String(item.snippet || '').slice(0, 1800),
+          reason: 'نتیجه از موتور دریافت شد؛ صفحهٔ ناشر در این نوبت به‌دلیل محدودیت تعداد واکشی بررسی نشد.',
+          status: 'not_inspected',
+        })),
+      ];
+      relevantInspected.forEach((entry, index) => {
         if (!entry.url) return;
         const key = 'api_source_' + index;
         const original = [entry.pageTitle || entry.item.title || 'منبع دکور', entry.pageText].filter(Boolean).join('\n').trim();
@@ -3500,12 +3528,15 @@ export async function POST(request: NextRequest) {
         sources: apiSources.slice(0, 20), reviewCandidates,
         diagnostics: {
           provider: decorTextProvider === 'serper' ? 'serper-decor-web' : decorTextProvider === 'firecrawl' ? 'firecrawl-decor-web' : 'tavily-decor',
-          query: apiDecorQuery, queries: [apiDecorQuery],
-          pagesRequested: providerSearch?.pagesRequested || 2,
+          query: providerQuery, queries: [providerQuery],
+          pagesRequested: providerSearch?.pagesRequested || 1,
           pagesFetched: providerSearch?.pagesFetched || 0,
           searchResults: rawCandidates.length,
           rawCandidates: rawCandidates.length,
-          fullTextPages: inspected.filter(item => item.status === 'full_text').length,
+          inspectedCandidates: inspected.length,
+          notInspectedCandidates: Math.max(0, rawCandidates.length - inspected.length),
+          rejectedIrrelevantCandidates: rejectedInspected.length,
+          fullTextPages: relevantInspected.filter(item => item.status === 'full_text').length,
           needsReview: reviewCandidates.length,
           configured: providerSearch?.configuredProviders || [],
           errors: [...(providerSearch?.providerErrors || []), ...providerDiagnostics],
