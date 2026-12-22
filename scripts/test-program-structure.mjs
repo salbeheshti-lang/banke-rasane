@@ -48,6 +48,20 @@ for (const [evidence, expected, isFilm] of cases) {
 assert.equal(inferProgramStructure({ wikipediaType: 'Comedy, satire, political' }), null,
   'ordinary subject genres must not be mistaken for a programme structure');
 assert.equal(inferProgramStructure({}), null, 'no evidence must remain unclassified');
+
+import { inferArchiveCategory } from '../src/lib/program-structure.ts';
+assert.equal(inferArchiveCategory(['Comedy'], '', [
+  { id: 'comedy', nameFa: 'تاک‌شوی طنز و کمدی', name: 'Comedy', aliases: ['طنز'] },
+  { id: 'news', nameFa: 'تاک‌شوی سیاسی و خبری', name: 'News/Politics', aliases: ['خبری', 'سیاسی'] },
+]), 'تاک‌شوی طنز و کمدی', 'a unique explicit genre must map to the configured archive category');
+assert.equal(inferArchiveCategory(['Comedy', 'News'], '', [
+  { id: 'comedy', nameFa: 'تاک‌شوی طنز و کمدی', name: 'Comedy' },
+  { id: 'news', nameFa: 'تاک‌شوی سیاسی و خبری', name: 'News' },
+]), null, 'ambiguous genre evidence must not arbitrarily choose a category');
+assert.equal(inferArchiveCategory([], 'A programme with a modern studio set.', [
+  { id: 'comedy', nameFa: 'تاک‌شوی طنز و کمدی', name: 'Comedy' },
+]), null, 'decor/style language must not infer an archive category');
+
 const centralFetch = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const legacyFetch = readFileSync(new URL('../src/app/api/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
@@ -69,7 +83,9 @@ assert.ok(centralFetch.includes('optional_reference_research_failed'), 'secondar
 assert.ok(centralFetch.includes('optional_decor_search_failed'), 'decor image discovery must not block core programme metadata');
 assert.ok(centralFetch.includes('FETCH_INFO_INTERNAL_ERROR') && centralFetch.includes('requestId') && centralFetch.includes('failureStage'), 'unexpected server errors must return a correlation ID and log the failing stage without exposing internals');
 const categoryAutoMapping = /info\.category\s*=/;
-assert.ok(!categoryAutoMapping.test(centralFetch), 'automatic metadata import must not modify the user-managed archive category');
+assert.ok(!categoryAutoMapping.test(centralFetch), 'the server resolver must not invent the dynamic archive category catalogue');
+assert.ok(page.includes('inferArchiveCategory(categoryTopics, categoryEvidence, genres || [])'), 'the form must map explicit imported topics into the configured archive category catalogue');
+assert.ok(page.includes('inferProgramStructure({'), 'the form must retry structure inference from imported source evidence when the API response omits it');
 const posterGallery = page.slice(page.indexOf('title="تصاویر معرفی و پوستر برنامه"'), page.indexOf('/* Tags editor'));
 assert.ok(posterGallery.includes("format: prev.format || info.format || ''"), 'IMDb programme structure must also merge when a link is imported from the programme poster gallery');
 assert.ok(page.includes('تشخیص از لینک: فیلم، سریال، مستند، تاک‌شو، مسابقه و...'), 'the form must describe broad content structure');
