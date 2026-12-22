@@ -98,6 +98,7 @@ interface TalkShow {
   topicTags?: string[];
   images?: string[]; // Decor / studio photos (legacy field retained).
   programImages?: string[]; // Programme posters and promotional artwork.
+  coverImageReference?: string; // Explicit primary cover, selected from either gallery.
   programLogo?: string;
   videos?: string[];
   // Explicit user choice; undefined preserves legacy decor classification.
@@ -736,6 +737,11 @@ function getShowThumbnail(show: TalkShow, preferDecor = false): { gradient: stri
     );
   const decorImages = Array.isArray(show.images) ? show.images : [];
   const programmeImages = Array.isArray(show.programImages) ? show.programImages : [];
+
+  // A single saved cover selection takes precedence in every card and genre.
+  if (show.coverImageReference && isRenderableImage(show.coverImageReference)) {
+    return { ...thumb, image: resolveMediaReference(show.coverImageReference) };
+  }
 
   // In the Decor genre, show the selected decor/studio image first.
   if (preferDecor) {
@@ -7238,6 +7244,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           discoveredCandidates={discoveredDecorCandidates?.scope === String(editingShow?.num ?? 'new') + ':' + String(form.name || '') ? discoveredDecorCandidates.items : []}
           allowInternalArchiveApproval={canApproveInternalDecor}
           images={form.images || []}
+          selectedCoverImage={form.coverImageReference || ''}
+          onCoverSelect={(reference) => setForm((prev) => ({ ...prev, coverImageReference: reference }))}
           onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
           onProgramLogoChange={(logo) => setForm((prev) => ({ ...prev, programLogo: logo }))}
@@ -7282,6 +7290,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           title="تصاویر معرفی و پوستر برنامه"
           imageKind="program"
           images={form.programImages || []}
+          selectedCoverImage={form.coverImageReference || ''}
+          onCoverSelect={(reference) => setForm((prev) => ({ ...prev, coverImageReference: reference }))}
           onChange={(imgs) => setForm((prev) => ({ ...prev, programImages: imgs }))}
           programLogo=""
           onProgramLogoChange={() => {}}
@@ -7574,9 +7584,11 @@ function normalizeGalleryReference(value: string): string {
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
 // ============================================
-function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', imdbUrl = '', onMetadata, onMoveToProgramGallery, onMoveToDecorGallery, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
+function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCoverSelect, programLogo, onProgramLogoChange, showToast, title = 'تصاویر دکور و استودیو', imageKind = 'decor', showLogoPicker = true, showName = '', category = '', imdbUrl = '', onMetadata, onMoveToProgramGallery, onMoveToDecorGallery, discoveredCandidates = [], allowInternalArchiveApproval = false }: {
   images: string[];
   onChange: (imgs: string[]) => void;
+  selectedCoverImage?: string;
+  onCoverSelect?: (reference: string) => void;
   programLogo: string;
   onProgramLogoChange: (logo: string) => void;
   showToast: (msg: string) => void;
@@ -8169,10 +8181,12 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
   };
 
   const selectAsCover = (idx: number) => {
-    if (idx <= 0 || idx >= images.length) return;
+    if (idx < 0 || idx >= images.length) return;
     const selected = images[idx];
-    onChange([selected, ...images.filter((_, imageIndex) => imageIndex !== idx)]);
-    showToast('کاور انتشار برنامه تغییر کرد.');
+    if (!selected) return;
+    onCoverSelect?.(selected);
+    if (idx > 0) onChange([selected, ...images.filter((_, imageIndex) => imageIndex !== idx)]);
+    showToast('این تصویر به‌عنوان کاور اصلی برنامه انتخاب شد؛ انتخاب در هر دو گالری و انتشار اعمال می‌شود.');
   };
 
   const removeImage = (idx: number) => {
@@ -8182,6 +8196,7 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       : 'این تصویر از گالری دکور حذف شود؟ فایل اصلی در فضای B2 باقی می‌ماند.')) return;
     const nextImages = images.filter((_, i) => i !== idx);
     onChange(nextImages);
+    if (selectedCoverImage === removed) onCoverSelect?.(nextImages[0] || '');
     if (programLogo && programLogo === removed) {
       onProgramLogoChange('');
       showToast(nextImages.length
@@ -8482,33 +8497,29 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
                   </div>
                 </div>
               )}
-              {/* The first image is the default cover candidate in this gallery. */}
-              {idx === 0 && (
+              {/* The explicit primary cover is shared by both galleries. */}
+              {(selectedCoverImage ? selectedCoverImage === img : imageKind === 'program' && idx === 0) && (
                 <span
                   className="absolute top-1 right-1 text-xs px-2 py-0.5 rounded-md font-bold"
                   style={{ background: '#10b981', color: 'white' }}
                 >
-                  {imageKind === 'program' ? 'کاور انتخاب‌شده' : 'اولویت کاور'}
+                  کاور اصلی برنامه
                 </span>
               )}
               <button
                 type="button"
                 onClick={() => selectAsCover(idx)}
-                disabled={idx === 0}
+                disabled={selectedCoverImage === img}
                 className="absolute bottom-1 right-1 text-[10px] px-2 py-1 rounded-md font-bold"
                 style={{
-                  background: idx === 0 ? '#10b981' : 'rgba(7, 63, 59, 0.94)',
+                  background: selectedCoverImage === img ? '#10b981' : 'rgba(7, 63, 59, 0.94)',
                   color: 'white',
                   border: '1px solid rgba(255,255,255,0.65)',
-                  cursor: idx === 0 ? 'default' : 'pointer',
+                  cursor: selectedCoverImage === img ? 'default' : 'pointer',
                 }}
-                title={idx === 0
-                  ? (imageKind === 'decor' ? 'این تصویر اولویت کاور ژانر دکور است' : 'این تصویر کاور جایگزین است')
-                  : (imageKind === 'decor' ? 'انتخاب این تصویر به‌عنوان کاور ژانر دکور' : 'انتخاب این تصویر به‌عنوان کاور جایگزین')}
+                title={selectedCoverImage === img ? 'این تصویر کاور اصلی برنامه است' : 'انتخاب این تصویر به‌عنوان کاور اصلی برنامه'}
               >
-                {idx === 0
-                  ? (imageKind === 'decor' ? 'کاور دکور' : 'کاور جایگزین')
-                  : (imageKind === 'decor' ? 'انتخاب کاور دکور' : 'انتخاب کاور')}
+                {selectedCoverImage === img ? 'کاور اصلی' : 'انتخاب کاور'}
               </button>
               {programLogo === img && (
                 <span
@@ -9670,13 +9681,9 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
 
   const directSendSupported = selectedPlatform === 'تلگرام' || selectedPlatform === 'بله';
   const directImageReference = shows.length === 1
-    ? ((shows[0].programImages || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
-        || (shows[0].decorIncluded !== true
-          ? (shows[0].images || []).slice().reverse().find((image) => typeof image === 'string' && (/^data:image\//i.test(image) || /^https:\/\//i.test(image) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(image)))
-          : undefined)
-        || ((shows[0].hasImage === true || (shows[0].hasImage === undefined && shows[0].imageSource))
-          ? getShowImageUrl(shows[0].num, shows[0].imageSource || '0')
-          : undefined))
+    ? ((shows[0].coverImageReference && (/^data:image\\//i.test(shows[0].coverImageReference) || /^https:\\/\\//i.test(shows[0].coverImageReference) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(shows[0].coverImageReference))) ? shows[0].coverImageReference : undefined)
+        || (shows[0].programImages || []).find((image) => typeof image === 'string' && (/^data:image\\//i.test(image) || /^https:\\/\\//i.test(image) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(image)))
+        || (shows[0].images || []).find((image) => typeof image === 'string' && (/^data:image\\//i.test(image) || /^https:\\/\\//i.test(image) || /^\\/api\\/media\\/[0-9a-f-]{36}$/i.test(image)))
     : undefined;
   const directImageUrl = directImageReference ? resolveMediaReference(directImageReference) : undefined;
   const directVideoReference = shows.length === 1
@@ -9708,7 +9715,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     ];
     return options.filter((item, index) => options.findIndex(candidate => candidate.reference === item.reference) === index);
   }, [shows]);
-  const defaultProgramCoverReference = programCoverOptions.find(item => item.label.startsWith('تصویر برنامه'))?.reference || '';
+  const savedPrimaryCoverReference = String((shows[0] as any)?.coverImageReference || '');
+  const defaultProgramCoverReference = programCoverOptions.some(item => item.reference === savedPrimaryCoverReference)
+    ? savedPrimaryCoverReference
+    : programCoverOptions.find(item => item.label.startsWith('تصویر برنامه'))?.reference || programCoverOptions[0]?.reference || '';
   const effectiveCoverImageReference = programCoverOptions.some(item => item.reference === selectedCoverImageReference)
     ? selectedCoverImageReference
     : defaultProgramCoverReference;
@@ -9899,11 +9909,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       try { const parsed = JSON.parse(rawProgramImages); imageList = Array.isArray(parsed) ? parsed : [rawProgramImages]; }
       catch { imageList = [rawProgramImages]; }
     }
-    const legacyImageList = firstShow?.decorIncluded !== true && firstShow?.decor_included !== 1 && Array.isArray(firstShow?.images) ? firstShow.images : [];
+    const legacyImageList = Array.isArray(firstShow?.images) ? firstShow.images : [];
     const isCoverImageReference = (value: unknown): value is string => typeof value === 'string'
       && (/^data:image\//i.test(value) || /^https:\/\//i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value));
-    const coverSource = imageList.find(isCoverImageReference)
-      || (effectiveCoverImageReference && isCoverImageReference(effectiveCoverImageReference) ? effectiveCoverImageReference : undefined)
+    const coverSource = (effectiveCoverImageReference && isCoverImageReference(effectiveCoverImageReference) ? effectiveCoverImageReference : undefined)
+      || imageList.find(isCoverImageReference)
       || legacyImageList.find(isCoverImageReference) || undefined;
     if (typeof coverSource === 'string') {
       try {
