@@ -8527,8 +8527,8 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
               </span>
               {/* Controls overlay */}
               <div
-                className="absolute inset-0 flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity"
-                style={{ background: 'rgba(0,0,0,0.5)' }}
+                className="absolute inset-x-1 bottom-1 flex items-center justify-center gap-1 opacity-100 transition-opacity flex-wrap rounded-lg p-1"
+                style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(5px)' }}
               >
                 <button
                   onClick={() => moveImage(idx, 'left')}
