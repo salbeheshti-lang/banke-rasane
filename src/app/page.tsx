@@ -5330,7 +5330,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     if (provider === 'web') return base;
     const keywords = decorTextKeywordsByProvider[provider] || [];
     const custom = String(decorTextQueryByProvider[provider] || '').trim();
-    return [...new Set([base, ...keywords, custom].map(value => String(value || '').trim()).filter(Boolean))].join(' ');
+    const selectedQuery = [...new Set([base, ...keywords, custom].map(value => String(value || '').trim()).filter(Boolean))].join(' ');
+    return provider === 'firecrawl'
+      ? (selectedQuery + ' ("set design" OR "set decoration" OR "production design" OR "studio set" OR "stage design" OR "behind the scenes" OR "lighting design")').slice(0, 1200)
+      : selectedQuery;
   };
   const decorTextQueryPreview = buildDecorTextQueryPreview(decorTextActiveProvider);
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; engineLabel?: string; extractionStatus?: string; extractedCharacters?: number; pageNumber?: number; decorImages?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string }> }>>([]);
@@ -6228,6 +6231,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // This action is text-only. Image discovery has its own separate button and endpoint.
       const diagnostics = payload.info?.decorResearch?.diagnostics || {};
       const failedTranslationCount = Number(diagnostics.translationSkipped || 0);
+      const engineRunsStatus = Array.isArray(diagnostics.engineRuns) && diagnostics.engineRuns.length
+        ? '؛ پاسخ موتور: ' + diagnostics.engineRuns.map((run: any) =>
+            String(run.engine || '').toUpperCase() + ' ' +
+            (run.responseReceived ? 'HTTP ' + String(run.httpStatus ?? '؟') : 'بدون پاسخ HTTP') +
+            ' / ' + String(run.parserStatus || 'نامشخص') + ' / ' + Number(run.resultCount || 0).toLocaleString('fa-IR') + ' نتیجه'
+          ).join('؛ ')
+        : '';
+      const providerRuntimeStatus = provider !== 'web'
+        ? '؛ پیکربندی: ' + (Array.isArray(diagnostics.configured) ? diagnostics.configured.join('، ') : 'نامشخص') +
+          '؛ پاسخ سرویس: ' + Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' از ' +
+          Number(diagnostics.pagesRequested || 0).toLocaleString('fa-IR')
+        : '';
       const textStatus = provider === 'web'
         ? ('Google/Bing: ' + Number(diagnostics.pagesFetched || 0).toLocaleString('fa-IR') + ' موتور پاسخ‌گو از ' + Number(diagnostics.pagesRequested || 0).toLocaleString('fa-IR') + '؛ ' +
           Number(diagnostics.displayedSearchResults || 0).toLocaleString('fa-IR') + ' نتیجه از ' +
@@ -6247,8 +6262,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             (Array.isArray(diagnostics.errors) && diagnostics.errors.length ? '؛ وضعیت سرویس: ' + diagnostics.errors.join('، ') : ''); 
       const reviewStatus = reviewCandidates.length ? '؛ ' + reviewCandidates.length.toLocaleString('fa-IR') + ' نتیجه با متن اصلی در بخش نیازمند بررسی قابل مشاهده است' : '';
       const selectedProviderLabel = provider === 'web' ? ('جستجوی رایگان ' + (decorTextWebEngine === 'both' ? 'Google + Bing' : decorTextWebEngine === 'google' ? 'Google' : 'Bing')) : provider === 'tavily' ? 'Tavily مستقل' : provider === 'serper' ? 'Serper مستقل' : 'Firecrawl مستقل';
-      setDecorTextStatus('مسیر انتخاب‌شده: ' + selectedProviderLabel + '؛ ' + exactQuery + '؛ ' + textStatus + reviewStatus + '؛ تصاویر همان صفحه مستقل از افزودن متن نیز به صف انتخاب مقصد گالری قابل انتقال‌اند.');
-      showToast('مسیر ' + selectedProviderLabel + '؛ ' + textStatus + reviewStatus);
+      setDecorTextStatus('مسیر انتخاب‌شده: ' + selectedProviderLabel + '؛ ' + exactQuery + '؛ ' + textStatus + engineRunsStatus + providerRuntimeStatus + reviewStatus + '؛ تصاویر همان صفحه مستقل از افزودن متن نیز به صف انتخاب مقصد گالری قابل انتقال‌اند.');
+      showToast('مسیر ' + selectedProviderLabel + '؛ ' + textStatus + engineRunsStatus + providerRuntimeStatus + reviewStatus);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'دریافت توضیحات دکور ناموفق بود.';
       setDecorTextStatus(message);
