@@ -142,25 +142,28 @@ async function callSerperImages(apiKey: string, query: string, page = 1): Promis
 async function callFirecrawlDecorText(query: string, apiKey = ''): Promise<ResearchSearchItem[]> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
   if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+  console.info('[decor-firecrawl] request_started', { queryLength: query.length, authenticated: !!apiKey, source: 'web' });
   const response = await fetch('https://api.firecrawl.dev/v2/search', {
     method: 'POST',
     headers,
     body: JSON.stringify({
       query,
-      limit: 20,
+      limit: 12,
       sources: ['web'],
+      excludeDomains: ['etsy.com', 'amazon.com', 'ebay.com', 'walmart.com', 'target.com', 'temu.com', 'aliexpress.com'],
       scrapeOptions: { formats: ['markdown'] },
     }),
     signal: AbortSignal.timeout(25000),
     cache: 'no-store',
   });
+  console.info('[decor-firecrawl] response_received', { status: response.status, ok: response.ok });
   if (!response.ok) throw new Error('FIRECRAWL_HTTP_' + response.status);
   const payload = await response.json() as any;
   const data = payload?.data;
   const rows = Array.isArray(data?.web) ? data.web
     : Array.isArray(payload?.web) ? payload.web
       : Array.isArray(data) ? data : [];
-  return rows.flatMap((item: any) => {
+  const items = rows.flatMap((item: any) => {
     const url = String(item?.url || '').trim();
     const title = String(item?.title || item?.metadata?.title || '').trim();
     if (!url.startsWith('https://') || !title) return [];
@@ -173,7 +176,9 @@ async function callFirecrawlDecorText(query: string, apiKey = ''): Promise<Resea
       content,
       provider: 'firecrawl',
     }];
-  }).slice(0, 20);
+  }).slice(0, 12);
+  console.info('[decor-firecrawl] results_parsed', { count: items.length, withMarkdown: items.filter(item => !!item.content).length });
+  return items;
 }
 
 async function callFirecrawlDecorImages(query: string, apiKey = ''): Promise<DecorImageSearchItem[]> {
@@ -698,7 +703,8 @@ export async function searchDecorResearchSources(
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const env = getResearchEnv();
-  const cacheKey = await hashQuery('decor-text-exact-two-pages-v8-' + selectedProvider + '::' + cleanGeneral);
+  const cacheVersion = selectedProvider === 'firecrawl' ? 'v9' : 'v8';
+  const cacheKey = await hashQuery('decor-text-exact-two-pages-' + cacheVersion + '-' + selectedProvider + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -733,9 +739,9 @@ export async function searchDecorResearchSources(
       }
     }
     const result: ResearchSearchResult = {
-      items: items.slice(0, 20), provider: 'firecrawl-decor', cached: false, fallbackUsed: false,
+      items: items.slice(0, 12), provider: 'firecrawl-decor', cached: false, fallbackUsed: false,
       quotaBlocked, configuredProviders: [apiKey ? 'firecrawl-api-key' : 'firecrawl-keyless'],
-      providerErrors, pagesRequested: 1, pagesFetched: items.length ? 1 : 0, resultWindow: 20,
+      providerErrors, pagesRequested: 1, pagesFetched: (!quotaBlocked.length && !providerErrors.length) ? 1 : 0, resultWindow: 12,
     };
     if (db) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
       .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
