@@ -5254,7 +5254,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const historyFieldLabels: Record<string, string> = {
-    name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
+    name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', format: 'ساختار برنامه',
     topicTags: 'موضوع‌ها',
     size: 'اندازهٔ استودیو', viewers: 'وضعیت حضور تماشاگر', spaceType: 'نوع فضای اجرا',
     style: 'سبک دکور', colorMood: 'حال‌وهوای بصری و رنگ غالب', effects: 'جلوه‌های صحنه',
