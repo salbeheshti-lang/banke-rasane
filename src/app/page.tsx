@@ -19,6 +19,7 @@ import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from 
 import type { JalaliDate } from '@/lib/jalali-date';
 import { fixZwnj, normalizePersianDisplay, faDigits } from '@/lib/persian-text';
 import { cleanReportCategory } from '@/lib/report-category';
+import { inferArchiveCategory, inferProgramStructure } from '@/lib/program-structure';
 import { normalizeArchiveSearchText } from '@/lib/search-normalization';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
@@ -5736,6 +5737,40 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // The reference URL identifies the programme; independently researched international sources
       // enrich the remaining fields. Never overwrite user-entered values.
       const researchFacts = (info.research as any)?.facts || {};
+      // Re-run evidence-based format inference at the form boundary if a provider
+      // supplied evidence but the API did not return a precomputed structure.
+      const structureSources = Array.isArray((info.research as any)?.sources) ? (info.research as any).sources : [];
+      const structureEvidence = structureSources
+        .filter((source: any) => ['imdb_title_metadata', 'omdb_title_metadata', 'tv_catalogue', 'wikipedia', 'wikidata', 'international_page_metadata'].includes(String(source?.type || '')))
+        .map((source: any) => [source?.title, source?.text].filter(Boolean).join(' '))
+        .join(' ').slice(0, 18000);
+      const inferredStructure = info.format ? null : inferProgramStructure({
+        imdbContentType: info.imdbContentType,
+        imdbGenres: info.imdbGenres || info.genres,
+        imdbDescription: info.description,
+        tvmazeType: researchFacts.tvmazeType,
+        tvmazeGenres: researchFacts.tvmazeGenres,
+        wikipediaType: researchFacts.wikipediaType,
+        wikipediaFormat: researchFacts.wikipediaFormat,
+        wikidataDescription: researchFacts.wikidataDescription,
+        researchEvidence: structureEvidence,
+      });
+      if (!updated.format && (info.format || inferredStructure?.label)) {
+        updated.format = normalizePersianDisplay(String(info.format || inferredStructure?.label));
+        updated.isFilm = Boolean(info.isFilm ?? inferredStructure?.isFilm);
+      }
+      // Fill the archive category only when a unique configured category is
+      // supported by imported genre/topic evidence; never use the title alone.
+      if (!String(updated.category || '').trim()) {
+        const categoryTopics = splitImportedTags(info.topicTags || info.imdbGenres || info.genres ||
+          researchFacts.tvmazeGenres || researchFacts.wikidataGenres);
+        const categoryEvidence = [
+          info.description, info.summary, researchFacts.wikidataDescription, researchFacts.wikipediaExtract,
+          ...structureSources.map((source: any) => source?.text || ''),
+        ].filter(Boolean).join(' ');
+        const inferredCategory = inferArchiveCategory(categoryTopics, categoryEvidence, genres || []);
+        if (inferredCategory) updated.category = inferredCategory;
+      }
       if (!updated.source && researchFacts.tvmazeNetwork) updated.source = normalizePersianDisplay(String(researchFacts.tvmazeNetwork));
       if (!updated.country && (researchFacts.tvmazeCountry || researchFacts.wikidataCountry)) updated.country = normalizePersianDisplay(String(researchFacts.tvmazeCountry || researchFacts.wikidataCountry));
       if (!updated.summary && (researchFacts.wikipediaExtract || researchFacts.wikidataDescription)) updated.summary = normalizePersianDisplay(String(researchFacts.wikipediaExtract || researchFacts.wikidataDescription));
@@ -5761,8 +5796,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (!String(updated.source || '').trim() && String(info.source || researchFacts.tvmazeNetwork || '').trim()) {
         updated.source = String(info.source || researchFacts.tvmazeNetwork).trim();
       }
-      if (info.format && !String(updated.format || '').trim()) updated.isFilm = Boolean(info.isFilm);
-      // Link-derived programme form is authoritative here; the archive category remains untouched.\n      if (info.format && !String(updated.format || '').trim()) updated.format = normalizePersianDisplay(info.format);
+      if (info.format && !updated.isFilm && !updated.format) updated.isFilm = Boolean(info.isFilm);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && sourceUrl && updated.imdb === sourceUrl) updated.imdb = '';
       if (info.wikiUrl && !updated.wikipedia) updated.wikipedia = info.wikiUrl;
