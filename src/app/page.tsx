@@ -2722,7 +2722,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
   // one card at a time. Respect reduced-motion and pause while users interact.
   useEffect(() => {
     if (featuredShows.length < 2 || carouselHovered || showPicker) return;
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotion) return;
     const timer = window.setInterval(() => {
       const el = trackRef.current;
@@ -3503,7 +3503,7 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
                 </div>
                 {group.items.length ? (
                   <div className="space-y-1.5">
-                    {group.items.slice(0, 5).map((item, index) => (
+                    {group.items.slice(0, 5).map(item => (
                       <button key={item.show.num + '-' + group.kind} type="button" onClick={() => onEditShow?.(item.show)}
                         className="w-full text-right rounded-lg px-2.5 py-2 transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2"
                         style={{ color: '#f0fdf4', background: 'rgba(255,255,255,0.035)' }}>
