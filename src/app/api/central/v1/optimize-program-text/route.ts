@@ -206,6 +206,17 @@ export async function POST(request: Request) {
         usage = result.usage;
         actualModel = result.model;
       }
+      // Meter provider usage as soon as a billable response arrives, even if its
+      // generated JSON later fails validation and we must fall back to another model.
+      try {
+        if (provider === 'workers-ai') {
+          await recordCentralWorkersAiUsage(db, actor, actualModel, usage, 'program-text-optimization');
+        } else {
+          await recordCentralProviderUsage(db, actor, provider as 'gemini' | 'openai', actualModel, usage, 'program-text-optimization');
+        }
+      } catch (usageError) {
+        console.warn('[program-text-optimization] usage recording failed', provider, usageError instanceof Error ? usageError.message : 'unknown');
+      }
       if (!raw.trim()) throw new Error('AI_EMPTY_RESPONSE');
       const parsed = parseJson(raw);
       const descriptionFa = fixZwnj(cleanText(parsed.descriptionFa, MAX_DESCRIPTION_CHARS));
@@ -228,15 +239,6 @@ export async function POST(request: Request) {
         ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
       warnings.unshift('این خروجی فقط ویرایش متن‌های واردشده است و پیش از ذخیره باید توسط شما بازبینی شود.');
 
-      try {
-        if (provider === 'workers-ai') {
-          await recordCentralWorkersAiUsage(db, actor, actualModel, usage, 'program-text-optimization');
-        } else {
-          await recordCentralProviderUsage(db, actor, provider as 'gemini' | 'openai', actualModel, usage, 'program-text-optimization');
-        }
-      } catch (usageError) {
-        console.warn('[program-text-optimization] usage recording failed', provider, usageError instanceof Error ? usageError.message : 'unknown');
-      }
       try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, actualModel, 'program-text-optimization', 'success'); }
       catch (telemetryError) { console.warn('[program-text-optimization] success telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
 
