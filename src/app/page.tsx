@@ -8227,11 +8227,17 @@ function ImageGalleryEditor({ images, onChange, programLogo, onProgramLogoChange
       }
       if (!move(imageReference)) return;
       const nextImages = images.filter((_, imageIndex) => imageIndex !== idx);
+      const selectedLogoMoved = programLogo === imageReference;
+      const primaryCoverMoved = imageKind === 'program' && idx === 0;
       onChange(nextImages);
-      if (programLogo === imageReference) onProgramLogoChange('');
-      showToast(imageKind === 'decor'
-        ? 'تصویر به گالری کاور برنامه منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.'
-        : 'تصویر پس از تأیید بصری به گالری دکور منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.');
+      if (selectedLogoMoved) onProgramLogoChange('');
+      showToast(selectedLogoMoved
+        ? 'تصویر لوگوی انتخاب‌شده منتقل شد؛ انتخاب لوگو پاک شد. لطفاً لوگوی درست را از تصاویر باقی‌مانده دوباره انتخاب کنید.'
+        : primaryCoverMoved
+          ? 'کاور اصلی پس از تأیید بصری به گالری دکور منتقل شد؛ اولین تصویر باقی‌مانده در گالری کاور به‌طور خودکار کاور اصلی شد.'
+          : imageKind === 'decor'
+            ? 'تصویر به گالری کاور برنامه منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.'
+            : 'تصویر پس از تأیید بصری به گالری دکور منتقل شد؛ فایل اصلی در B2 جابه‌جا یا حذف نشد.');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'انتقال تصویر ناموفق بود؛ تصویر در گالری مبدأ باقی ماند.');
     } finally {
