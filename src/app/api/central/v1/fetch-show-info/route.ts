@@ -425,6 +425,61 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
   result.imdbUrl = pageUrl; return result;
 }
 
+
+async function fetchImdbGalleryImages(imdbId: string, title: string): Promise<Array<{
+  url: string; sourceUrl: string; description: string; licenseStatus: 'unknown'; license: string; candidateType: 'poster'
+}>> {
+  if (!/^tt\d+$/i.test(imdbId)) return [];
+  const galleryUrl = 'https://www.imdb.com/title/' + encodeURIComponent(imdbId) + '/mediaindex/';
+  try {
+    const response = await fetchRetry(galleryUrl, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(9000),
+    }, 1);
+    if (!response?.ok) return [];
+    const html = (await response.text()).slice(0, 6_000_000)
+      .replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+    const candidates = new Set<string>();
+    const add = (raw: string) => {
+      const decoded = decodeHtml(String(raw || '').replace(/\\u0026/g, '&')).trim();
+      if (!decoded || decoded.startsWith('data:')) return;
+      try {
+        const url = new URL(decoded, galleryUrl);
+        if (url.protocol !== 'https:' || !(url.hostname === 'm.media-amazon.com' || url.hostname.endsWith('.media-amazon.com'))) return;
+        if (!/\/images\//i.test(url.pathname)) return;
+        url.hash = '';
+        candidates.add(url.href);
+      } catch { /* ignore malformed gallery asset */ }
+    };
+    for (const tagMatch of html.matchAll(/<(?:img|source)\\b[^>]*>/gi)) {
+      const tag = tagMatch[0];
+      for (const attr of ['src', 'data-src', 'data-image', 'data-srcset', 'srcset']) {
+        const value = tag.match(new RegExp('\\\\b' + attr + '=["\\']([^"\\']+)["\\']', 'i'))?.[1];
+        if (!value) continue;
+        for (const entry of value.split(',')) add(entry.trim().split(/\\s+/)[0]);
+      }
+    }
+    const rawUrls = html.match(/https?:\\\\?\/\\\\?\/m\\.media-amazon\\.com\/images\/[^"'\\s<>\\\\]+/gi) || [];
+    for (const raw of rawUrls) add(raw.replace(/\\\\\//g, '/').replace(/\\\\u002F/gi, '/'));
+    return [...candidates].slice(0, 20).map((url, index) => ({
+      url, sourceUrl: galleryUrl,
+      description: 'تصویر ' + (index + 1) + ' از گالری IMDb برای ' + title,
+      licenseStatus: 'unknown' as const,
+      license: 'مجوز بازنشر تصویر از IMDb تأیید نشده است',
+      candidateType: 'poster' as const,
+    }));
+  } catch (error) {
+    console.warn('[fetch-show-info] imdb_gallery_unavailable', {
+      imdbId, errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
+    return [];
+  }
+}
+
 async function fetchImdbPoster(imdbId: string): Promise<string | null> {
   // IMDb pages are behind AWS WAF bot protection — datacenter IPs (Workers,
   // Render, CI) receive a 202 challenge instead of HTML, so og:image scraping
@@ -3228,23 +3283,29 @@ export async function POST(request: NextRequest) {
       const posterTitle = cleanQuery(String(showName || ''));
       if (!posterTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی کاور لازم است' }, { status: 400 });
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-      const posterResult = await fetchDecorImage(posterTitle, imdbId, {
-        posterMode: true,
-        fastMode: true,
-        maxCandidates: 20,
-        manualSearchQuery: posterTitle + ' official programme poster key art cover',
-        titleAliases: [posterTitle],
-      });
-      const posterCandidates = (posterResult?.images || [])
-        .filter((item) => item.candidateType === 'poster' && /^https:\/\//i.test(item.url))
-        .slice(0, 20);
+      const [posterResult, imdbGalleryCandidates] = await Promise.all([
+        fetchDecorImage(posterTitle, imdbId, {
+          posterMode: true,
+          fastMode: true,
+          maxCandidates: 20,
+          manualSearchQuery: posterTitle + ' official programme poster key art cover',
+          titleAliases: [posterTitle],
+        }),
+        fetchImdbGalleryImages(imdbId, posterTitle),
+      ]);
+      const posterCandidates = [...new Map([
+        ...imdbGalleryCandidates,
+        ...(posterResult?.images || []).filter((item) => item.candidateType === 'poster'),
+      ].filter((item: any) => /^https:\/\//i.test(item.url)).map((item: any) => [item.url, item])).values()].slice(0, 20);
       return NextResponse.json({
         info: {
           title: posterTitle,
           posterCandidates,
           posterCandidateLimit: 20,
           posterSelectionLimit: 8,
-          posterResearchProvider: 'bing-images',
+          posterResearchProvider: 'imdb-mediaindex+bing-images',
+          imdbGalleryCandidates: imdbGalleryCandidates.length,
+          imdbGallerySource: imdbGalleryCandidates.length ? imdbGalleryCandidates[0].sourceUrl : 'https://www.imdb.com/title/' + imdbId + '/mediaindex/',
         },
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     }
