@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
-import { recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { recordCentralAiAttempt, recordCentralProviderUsage, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { getAiProviderKey, requestExternalAiJson } from '@/lib/ai-provider-secrets';
 import { fixZwnj } from '@/lib/persian-text';
 
 export const runtime = 'nodejs';
@@ -135,81 +136,156 @@ export async function POST(request: Request) {
     'فقط یک شیء JSON معتبر با کلیدهای descriptionFa، summary، changes و warnings برگردان. متن بیرون JSON، Markdown یا کدبلاک ننویس.',
   ].join('\n');
 
-  try {
-    const result = await ai.run(MODEL, {
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: 'اطلاعات زمینه‌ای فقط برای تشخیص درست نام‌ها و اصطلاحات است؛ چیزی از این بخش به متن اضافه نکن مگر در متن ورودی هم آمده باشد.\n' +
-          JSON.stringify({ programmeName: context.programmeName, category: context.category, format: context.format, network: context.network, country: context.country, productionYear: context.productionYear, credits: context.credits }) +
-          '\n\nمتن‌های اصلی که باید جداگانه ویرایش شوند:\n' + JSON.stringify({ descriptionFa: rawDescription, summary: rawSummary }) },
-      ],
-      max_tokens: 7000,
-      temperature: 0.15,
-      response_format: { type: 'json_object' },
-    });
-    if (result?.success === false) {
-      const detail = JSON.stringify(result.errors || []);
-      if (/3036|4006|free allocation|quota|neuron/i.test(detail)) {
-        return NextResponse.json({ error: 'سهمیهٔ روزانهٔ Cloudflare Workers AI در دسترس نیست یا به سقف رسیده است.', code: 'AI_WORKERS_AI_QUOTA_EXCEEDED' }, { status: 429 });
-      }
-      throw new Error('AI_WORKERS_AI_UNAVAILABLE');
-    }
-    const actor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
-    // Usage telemetry must never turn a successful model response into a failed
-    // user operation. Keep the failure visible in logs, but continue to preview.
-    try {
-      await recordCentralWorkersAiUsage(db, actor, MODEL, result?.usage, 'program-text-optimization');
-    } catch (usageError) {
-      console.warn('[program-text-optimization] usage recording failed', usageError instanceof Error ? usageError.message : 'unknown');
-    }
-    const raw = typeof result?.response === 'string' ? result.response
-      : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
-    if (!raw.trim()) throw new Error('AI_EMPTY_RESPONSE');
-    const parsed = parseJson(raw);
-    const descriptionFa = fixZwnj(cleanText(parsed.descriptionFa, MAX_DESCRIPTION_CHARS));
-    const summary = fixZwnj(cleanText(parsed.summary, MAX_SUMMARY_CHARS));
-    if ((rawDescription && !descriptionFa) || (rawSummary && !summary) ||
-        (!rawDescription && descriptionFa) || (!rawSummary && summary)) {
-      throw new Error('AI_OUTPUT_FIELD_MISMATCH');
-    }
-    const combinedOriginal = rawDescription + '\n' + rawSummary;
-    const combinedOptimized = descriptionFa + '\n' + summary;
-    if (!preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
-      throw new Error('AI_FACT_PRESERVATION_FAILED');
-    }
-    if (normalized(descriptionFa) && normalized(descriptionFa) === normalized(summary)) {
-      throw new Error('AI_FIELDS_NOT_INDEPENDENT');
-    }
-    const changes = Array.isArray(parsed.changes)
-      ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
-    const warnings = Array.isArray(parsed.warnings)
-      ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
-    warnings.unshift('این خروجی فقط ویرایش متن‌های واردشده است و پیش از ذخیره باید توسط شما بازبینی شود.');
-    return NextResponse.json({
-      success: true,
-      provider: 'cloudflare-workers-ai',
-      model: MODEL,
-      descriptionFa,
-      summary,
-      changes,
-      warnings,
-    }, { headers: { 'Cache-Control': 'no-store, private' } });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '';
-    const quotaFailure = /quota|neuron|3036|4006|free allocation|daily limit|429/i.test(message);
-    const code = message === 'AI_FACT_PRESERVATION_FAILED' ? message
-      : message === 'AI_FIELDS_NOT_INDEPENDENT' ? message
-      : message === 'AI_OUTPUT_FIELD_MISMATCH' ? message
-      : quotaFailure ? 'AI_WORKERS_AI_QUOTA_EXCEEDED'
-      : 'AI_PROGRAM_TEXT_OPTIMIZATION_FAILED';
-    console.error('[program-text-optimization] failed', code);
-    const detail = code === 'AI_FACT_PRESERVATION_FAILED'
-      ? 'مدل نتوانست همهٔ اعداد و نام‌های محافظت‌شده را بدون تغییر حفظ کند؛ متن اصلی دست‌نخورده ماند.'
-      : code === 'AI_FIELDS_NOT_INDEPENDENT'
-        ? 'مدل دو فیلد را بیش از حد شبیه تولید کرد؛ متن اصلی دست‌نخورده ماند.'
-        : code === 'AI_OUTPUT_FIELD_MISMATCH'
-          ? 'خروجی مدل با فیلدهای ورودی سازگار نبود؛ متن اصلی دست‌نخورده ماند.'
-          : 'بهینه‌سازی متن انجام نشد؛ متن اصلی حفظ شد. لطفاً بعداً دوباره تلاش کنید.';
-    return NextResponse.json({ error: detail, code }, { status: quotaFailure ? 429 : 503, headers: { 'Cache-Control': 'no-store, private' } });
+  const actor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
+  const settingsRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
+  let aiSettings: Record<string, unknown> = {};
+  try { aiSettings = settingsRow?.setting_json ? JSON.parse(settingsRow.setting_json) : {}; } catch { aiSettings = {}; }
+  const selectedProvider = ['auto', 'gemini', 'openai', 'workers-ai'].includes(String(aiSettings.optimizationProvider || 'auto'))
+    ? String(aiSettings.optimizationProvider || 'auto') : 'auto';
+  const geminiModel = ['gemini-2.5-flash', 'gemini-2.5-pro'].includes(String(aiSettings.geminiModel || ''))
+    ? String(aiSettings.geminiModel) : 'gemini-2.5-flash';
+  const openaiModel = ['gpt-4.1-mini', 'gpt-4.1'].includes(String(aiSettings.openaiModel || ''))
+    ? String(aiSettings.openaiModel) : 'gpt-4.1-mini';
+  let geminiKey = '';
+  let openaiKey = '';
+  try { geminiKey = await getAiProviderKey(db, 'gemini'); } catch (error) {
+    console.warn('[program-text-optimization] Gemini credential unavailable', error instanceof Error ? error.message : 'unknown');
   }
+  try { openaiKey = await getAiProviderKey(db, 'openai'); } catch (error) {
+    console.warn('[program-text-optimization] OpenAI credential unavailable', error instanceof Error ? error.message : 'unknown');
+  }
+  const providerOrder = selectedProvider === 'auto'
+    ? ['gemini', 'openai', 'workers-ai']
+    : [selectedProvider, ...['gemini', 'openai', 'workers-ai'].filter(provider => provider !== selectedProvider)];
+  const messages = [
+    { role: 'system' as const, content: system },
+    { role: 'user' as const, content: 'اطلاعات زمینه‌ای فقط برای تشخیص درست نام‌ها و اصطلاحات است؛ چیزی از این بخش به متن اضافه نکن مگر در متن ورودی هم آمده باشد.\\n' +
+      JSON.stringify({ programmeName: context.programmeName, category: context.category, format: context.format, network: context.network, country: context.country, productionYear: context.productionYear, credits: context.credits }) +
+      '\\n\\nمتن‌های اصلی که باید جداگانه ویرایش شوند:\\n' + JSON.stringify({ descriptionFa: rawDescription, summary: rawSummary }) },
+  ];
+  const failures: Array<{ provider: string; code: string }> = [];
+  let workersAiQuotaBlocked = false;
+
+  for (const provider of providerOrder) {
+    const model = provider === 'gemini' ? geminiModel : provider === 'openai' ? openaiModel : MODEL;
+    const apiKey = provider === 'gemini' ? geminiKey : provider === 'openai' ? openaiKey : '';
+    if ((provider === 'gemini' || provider === 'openai') && !apiKey) {
+      failures.push({ provider, code: provider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING' });
+      continue;
+    }
+    if (provider === 'workers-ai' && (!ai || typeof ai.run !== 'function')) {
+      failures.push({ provider, code: 'AI_WORKERS_BINDING_MISSING' });
+      continue;
+    }
+    if (provider === 'workers-ai' && workersAiQuotaBlocked) {
+      failures.push({ provider, code: 'AI_WORKERS_AI_QUOTA_EXCEEDED' });
+      continue;
+    }
+
+    try {
+      let raw = '';
+      let usage: unknown = null;
+      let actualModel = model;
+      if (provider === 'workers-ai') {
+        const result = await ai.run(MODEL, {
+          messages,
+          max_tokens: 7000,
+          temperature: 0.15,
+          response_format: { type: 'json_object' },
+        });
+        if (result?.success === false) {
+          const detail = JSON.stringify(result.errors || result || {});
+          if (/3036|4006|free allocation|quota|neuron/i.test(detail)) {
+            workersAiQuotaBlocked = true;
+            throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+          }
+          throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        }
+        raw = typeof result?.response === 'string' ? result.response
+          : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
+        usage = result?.usage ?? null;
+      } else {
+        const result = await requestExternalAiJson(provider as 'gemini' | 'openai', apiKey, model, messages, 7000);
+        raw = result.content;
+        usage = result.usage;
+        actualModel = result.model;
+      }
+      if (!raw.trim()) throw new Error('AI_EMPTY_RESPONSE');
+      const parsed = parseJson(raw);
+      const descriptionFa = fixZwnj(cleanText(parsed.descriptionFa, MAX_DESCRIPTION_CHARS));
+      const summary = fixZwnj(cleanText(parsed.summary, MAX_SUMMARY_CHARS));
+      if ((rawDescription && !descriptionFa) || (rawSummary && !summary) ||
+          (!rawDescription && descriptionFa) || (!rawSummary && summary)) {
+        throw new Error('AI_OUTPUT_FIELD_MISMATCH');
+      }
+      const combinedOriginal = rawDescription + '\\n' + rawSummary;
+      const combinedOptimized = descriptionFa + '\\n' + summary;
+      if (!preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
+        throw new Error('AI_FACT_PRESERVATION_FAILED');
+      }
+      if (normalized(descriptionFa) && normalized(descriptionFa) === normalized(summary)) {
+        throw new Error('AI_FIELDS_NOT_INDEPENDENT');
+      }
+      const changes = Array.isArray(parsed.changes)
+        ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
+      const warnings = Array.isArray(parsed.warnings)
+        ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
+      warnings.unshift('این خروجی فقط ویرایش متن‌های واردشده است و پیش از ذخیره باید توسط شما بازبینی شود.');
+
+      try {
+        if (provider === 'workers-ai') {
+          await recordCentralWorkersAiUsage(db, actor, actualModel, usage, 'program-text-optimization');
+        } else {
+          await recordCentralProviderUsage(db, actor, provider as 'gemini' | 'openai', actualModel, usage, 'program-text-optimization');
+        }
+      } catch (usageError) {
+        console.warn('[program-text-optimization] usage recording failed', provider, usageError instanceof Error ? usageError.message : 'unknown');
+      }
+      try { await recordCentralAiAttempt(db, actor, provider, actualModel, 'program-text-optimization', 'success'); }
+      catch (telemetryError) { console.warn('[program-text-optimization] success telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
+
+      return NextResponse.json({
+        success: true,
+        provider,
+        model: actualModel,
+        descriptionFa,
+        summary,
+        changes,
+        warnings,
+        fallbackUsed: failures.length > 0,
+        providerAttempts: failures,
+      }, { headers: { 'Cache-Control': 'no-store, private' } });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const detail = error && typeof error === 'object' ? error as Record<string, unknown> : {};
+      const status = Number(detail.status ?? detail.statusCode ?? detail.httpStatus);
+      const combined = message + ' ' + JSON.stringify(detail.errors || detail.result || '');
+      const code = /AI_[A-Z0-9_]+/.test(message) ? message.match(/AI_[A-Z0-9_]+/)![0]
+        : /3036|4006|free allocation|quota|neuron/i.test(combined) && provider === 'workers-ai' ? 'AI_WORKERS_AI_QUOTA_EXCEEDED'
+        : /quota|billing|insufficient/i.test(combined) ? (provider === 'gemini' ? 'AI_GEMINI_QUOTA_EXCEEDED' : provider === 'openai' ? 'AI_OPENAI_QUOTA_EXCEEDED' : 'AI_WORKERS_AI_QUOTA_EXCEEDED')
+        : /401|403|unauthorized|forbidden/i.test(combined) ? (provider === 'gemini' ? 'AI_GEMINI_AUTH_FAILED' : provider === 'openai' ? 'AI_OPENAI_AUTH_FAILED' : 'AI_WORKERS_AI_AUTH_FAILED')
+        : message === 'AI_FACT_PRESERVATION_FAILED' ? message
+        : message === 'AI_FIELDS_NOT_INDEPENDENT' ? message
+        : message === 'AI_OUTPUT_FIELD_MISMATCH' ? message
+        : provider === 'gemini' ? 'AI_GEMINI_UNAVAILABLE'
+        : provider === 'openai' ? 'AI_OPENAI_UNAVAILABLE'
+        : 'AI_WORKERS_AI_UNAVAILABLE';
+      if (provider === 'workers-ai' && code === 'AI_WORKERS_AI_QUOTA_EXCEEDED') workersAiQuotaBlocked = true;
+      failures.push({ provider, code });
+      try { await recordCentralAiAttempt(db, actor, provider, model, 'program-text-optimization', 'failed', code, status); }
+      catch (telemetryError) { console.warn('[program-text-optimization] failure telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
+      console.warn('[program-text-optimization] provider failed', provider, code);
+    }
+  }
+
+  const quotaOnly = failures.some(item => /QUOTA_EXCEEDED/.test(item.code)) &&
+    failures.every(item => /QUOTA_EXCEEDED|KEY_MISSING|BINDING_MISSING|AUTH_FAILED/.test(item.code));
+  const errorCode = quotaOnly ? 'AI_OPTIMIZATION_QUOTA_EXHAUSTED' : 'AI_OPTIMIZATION_PROVIDERS_EXHAUSTED';
+  return NextResponse.json({
+    error: quotaOnly
+      ? 'سهمیهٔ ارائه‌دهندگان در دسترس تمام شده است؛ هیچ متنی تغییر نکرد. کلید Gemini یا OpenAI را در تنظیمات ثبت/بررسی کنید.'
+      : 'هیچ‌یک از ارائه‌دهندگان تنظیم‌شده نتوانستند متن معتبر تولید کنند؛ متن اصلی حفظ شد.',
+    code: errorCode,
+    providerAttempts: failures,
+  }, { status: quotaOnly ? 429 : 503, headers: { 'Cache-Control': 'no-store, private' } });
 }
