@@ -458,7 +458,7 @@ async function fetchImdbGalleryImages(imdbId: string, title: string): Promise<Ar
     for (const tagMatch of html.matchAll(/<(?:img|source)\b[^>]*>/gi)) {
       const tag = tagMatch[0];
       for (const attr of ['src', 'data-src', 'data-image', 'data-srcset', 'srcset']) {
-        const value = tag.match(new RegExp(`\\\\b${attr}=["']([^"']+)["']`, 'i'))?.[1];
+        const value = tag.match(new RegExp(`\\b${attr}=["']([^"']+)["']`, 'i'))?.[1];
         if (!value) continue;
         for (const entry of value.split(',')) add(entry.trim().split(/\s+/)[0]);
       }
