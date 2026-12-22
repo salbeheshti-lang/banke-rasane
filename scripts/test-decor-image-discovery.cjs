@@ -7,48 +7,38 @@ const route = readFileSync('src/app/api/central/v1/fetch-show-info/route.ts', 'u
 const page = readFileSync('src/app/page.tsx', 'utf8');
 const providers = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
 
-const textStart = route.indexOf("if (mode === 'decorTextOnly')");
-const textEnd = route.indexOf("if (mode === 'decorOnly' || mode === 'decorResearch')", textStart);
-assert.ok(textStart >= 0 && textEnd > textStart, 'dedicated text-only decor route exists');
-const text = route.slice(textStart, textEnd);
-assert.ok(text.includes("const baseDecorQuery = [quoteSearchPhrase(decorTitle), '\"TV show\"', 'decor'].join(' ')"),
-  'Google All query is the exact quoted title + TV show + decor');
-assert.ok(text.includes("const requestedTextProvider = requestBody?.decorTextProvider === 'serper' || requestBody?.decorTextProvider === 'tavily'"),
-  'text route accepts independent Google, Tavily and Serper selections');
-assert.ok(text.includes("searchDecorResearchSources(db, [apiDecorQuery], decorTextProvider)"),
-  'selected API text provider is called directly without chaining another provider');
-assert.ok(text.includes("provider: 'google-all-free'") && text.includes('encodeURIComponent(baseDecorQuery)'),
-  'free web text path is Google All only and uses the exact base query');
-assert.ok(text.includes('const freeWebQueries = [baseDecorQuery]'),
-  'Google All receives no category, genre, keyword or custom suffix');
-assert.ok(!text.includes('hasExactProgrammeTitle') && !text.includes('isProgrammeSpecificDecorSource'),
-  'manual text results are not filtered because the programme title is absent from a result page');
-assert.ok(text.includes('scrapeGenericPage(parsed, 12000, 0)') && text.includes('translationStatus: isPersian'),
-  'Tavily and Serper results are opened, extracted, translated when possible and retained in original form otherwise');
+assert.ok(route.includes('function searchFreeWebEngine'), 'direct free-web search connector exists');
+assert.ok(route.includes('https://www.google.com/search?q='), 'Google web results are fetched directly');
+assert.ok(route.includes('https://www.bing.com/search?q='), 'Bing web results are fetched directly');
+assert.ok(route.includes("requestedEngine === 'both'"), 'Google and Bing can be queried together');
+assert.ok(route.includes('GOOGLE_CHALLENGE_OR_CONSENT') || route.includes('_CHALLENGE_OR_CONSENT'), 'blocked search pages are diagnosed instead of silently substituted');
+assert.ok(route.includes("decorTextProvider: 'web'") || route.includes("decorTextProvider: 'firecrawl'") || route.includes("decorTextProvider === 'web'"), 'free-web text route remains distinct from API providers');
 
-const imageStart = route.indexOf("const requestedImageProvider = requestBody?.decorImageProvider");
-const imageEnd = route.indexOf("if (decor) {", imageStart);
-assert.ok(imageStart >= 0 && imageEnd > imageStart, 'image route has provider-specific selection');
-const image = route.slice(imageStart, imageEnd);
-assert.ok(image.includes("requestedImageProvider === 'web'") && image.includes('googleImagesOnly: true'),
-  'free image path uses Google Images only');
-assert.ok(image.includes('searchDecorImagesWithTavily(db, apiImageQuery, requestedImageProvider)'),
-  'Tavily Images and Serper Images are invoked directly as separate providers');
-assert.ok(!image.includes('runImageProvider') && !image.includes('fallbackUsed: true'),
-  'image provider paths do not auto-fallback into each other');
-assert.ok(providers.includes("readKey(env, ['TAVILY_DECOR_API_KEY'])") &&
-  providers.includes("readKey(env, ['SERPER_API_KEY'])") &&
-  providers.includes("readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])"),
-  'Tavily text, Serper, and Tavily image credentials remain separately scoped');
+assert.ok(route.includes("requestBody?.decorTextProvider || ''") && route.includes("'firecrawl'"), 'text route accepts Firecrawl as an independent provider');
+assert.ok(route.includes('searchDecorResearchSources(db, [apiDecorQuery], decorTextProvider)'), 'Tavily, Serper and Firecrawl text routes call only the selected provider');
+assert.ok(route.includes('firecrawlContent.length >= 240'), 'Firecrawl markdown is reused as extracted page content');
 
-assert.ok(page.includes("type DecorSearchProvider = 'web' | 'tavily' | 'serper'") &&
-  page.includes("type DecorImageProvider = 'web' | 'tavily' | 'serper'"),
-  'UI exposes three separate providers for both text and image search');
-assert.ok(page.includes("handleDecorTextSearch(decorTextActiveProvider)") &&
-  page.includes("searchDecorImages(decorImageActiveProvider)"),
-  'the selected provider is sent to the matching independent API route');
-assert.ok(page.includes('Google All · رایگان') && page.includes('Tavily · API مستقل') && page.includes('Serper · API مستقل') &&
-  page.includes('Tavily Images · API مستقل') && page.includes('Serper Images · API مستقل'),
-  'UI exposes Google, Tavily and Serper as separate choices');
+assert.ok(route.includes("requestBody?.decorImageProvider || ''") && route.includes("'firecrawl'"), 'image route accepts Firecrawl independently');
+assert.ok(route.includes("searchDecorImagesWithTavily(db, apiImageQuery, requestedImageProvider)"), 'API image providers are called through the selected independent route');
+assert.ok(route.includes('googleImagesOnly: engine === \'google\''), 'Google Images can be selected independently');
+assert.ok(route.includes('exactBingImagesOnly: engine === \'bing\''), 'Bing Images can be selected independently');
+assert.ok(route.includes('searchContext.exactBingImagesOnly !== true'), 'Bing-only image search does not also run Google');
+assert.ok(!route.includes('searchContext.googleImagesOnly !== true && (!matchesProgrammeTitle(evidence)'), 'Google Images no longer bypasses programme/decor relevance checks');
 
-process.stdout.write('PASS: Google All/Images remain isolated free paths; Tavily and Serper text/image paths are restored independently.\n');
+assert.ok(providers.includes("readKey(env, ['TAVILY_DECOR_API_KEY'])"), 'Tavily text key remains independent');
+assert.ok(providers.includes("readKey(env, ['SERPER_API_KEY'])"), 'Serper key remains independent');
+assert.ok(providers.includes("readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])"), 'Tavily image key remains independent');
+assert.ok(providers.includes("readKey(env, ['FIRECRAWL_API_KEY'])"), 'Firecrawl accepts its own optional API key');
+assert.ok(providers.includes('https://api.firecrawl.dev/v2/search'), 'Firecrawl uses its official v2 search endpoint');
+assert.ok(providers.includes("sources: ['web']") && providers.includes("sources: ['images']"), 'Firecrawl text and image search use separate source types');
+assert.ok(providers.includes("selectedProvider: 'serper' | 'tavily' | 'firecrawl'"), 'Firecrawl image search is an independent provider choice');
+
+assert.ok(page.includes("type DecorSearchProvider = 'web' | 'tavily' | 'serper' | 'firecrawl'"), 'text UI exposes Firecrawl without removing existing providers');
+assert.ok(page.includes("type DecorImageProvider = 'web' | 'tavily' | 'serper' | 'firecrawl'"), 'image UI exposes Firecrawl without removing existing providers');
+assert.ok(page.includes("useState<'google' | 'bing' | 'both'>('both')"), 'Google/Bing/both selection is available in the UI');
+assert.ok(page.includes('Google / Bing · رایگان') && page.includes('Firecrawl · مستقل'), 'free web and Firecrawl controls are visible');
+assert.ok(page.includes('Tavily · API مستقل') && page.includes('Serper · API مستقل'), 'Tavily and Serper controls remain visible');
+assert.ok(page.includes('decorWebEngine: provider === \'web\' ? decorTextWebEngine : undefined'), 'text engine choice is sent to the backend');
+assert.ok(page.includes('decorWebEngine: provider === \'web\' ? decorImageWebEngine : undefined'), 'image engine choice is sent to the backend');
+
+process.stdout.write('PASS: internal Google/Bing web search, Firecrawl text/images, and isolated Tavily/Serper routes are wired.\\n');
