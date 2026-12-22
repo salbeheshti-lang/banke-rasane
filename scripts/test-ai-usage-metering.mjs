@@ -61,6 +61,8 @@ assert.equal(writes[4].args[8], 429);
 assert.equal(writes[4].args[9], 'AI_WORKERS_AI_QUOTA_EXCEEDED');
 
 assert.match(route, /recordCentralWorkersAiUsage/);
+assert.match(route, /recordCentralProviderUsage/, 'Gemini, OpenAI, Qwen and DeepSeek décor analysis calls must be counted separately');
+assert.match(providerTestRoute, /recordCentralProviderUsage/, 'external provider connection tests are counted as app usage');
 assert.match(route, /'decor-image-review'/);
 assert.match(route, /'decor-image-classification'/);
 assert.match(route, /'decor-report-synthesis'/);
