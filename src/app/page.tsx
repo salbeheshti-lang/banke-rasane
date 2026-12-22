@@ -5328,6 +5328,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const buildDecorTextQueryPreview = (provider: DecorSearchProvider) => {
     const name = String(form.name || '').trim();
     if (!name) return '';
+    if (provider === 'web') return '"' + name.replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
     const genres = [...new Set([...(Array.isArray(form.topicTags) ? form.topicTags : []), ...(Array.isArray(form.tags) ? form.tags : [])]
       .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
     const programmeType = [String(form.format || '').trim(), String(form.category || '').trim(), ...genres].filter(Boolean);
