@@ -515,7 +515,7 @@ function parseResponse(result: any) {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'] as const;
+const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary', 'decorDescription'] as const;
 const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
   size: 'اندازهٔ استودیو',
   viewers: 'وضعیت حضور تماشاگر',
@@ -527,6 +527,7 @@ const DECOR_FIELD_LABELS: Record<(typeof DECOR_FIELDS)[number], string> = {
   elements: 'عناصر دکور',
   colors: 'رنگ‌ها',
   decorSummary: 'خلاصه دکور',
+  decorDescription: 'توضیحات تفصیلی دکور',
 };
 
 function normalizedAnalysisText(value: unknown): string {
@@ -574,6 +575,7 @@ function removeContradictedDecorAbsenceClaims(value: string, current: Record<str
     elements: /عناصر(?: دکور)?|اجزای دکور|elements/i,
     colors: /رنگ(?:‌ها)?|رنگ‌آمیزی|colors?/i,
     decorSummary: /خلاصه(?:ٔ|‌)? دکور|decor summary/i,
+    decorDescription: /توضیحات تفصیلی دکور|شرح کامل دکور|detailed decor description|full set description/i,
   };
   return value.split(/(?<=[.!؟؛])\s+|\n+/).map((sentence) => {
     if (!absenceClaim.test(sentence)) return sentence;
