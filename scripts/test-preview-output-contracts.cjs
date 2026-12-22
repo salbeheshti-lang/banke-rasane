@@ -301,6 +301,10 @@ const galleryRemoveBlock = page.slice(galleryRemoveStart, galleryRemoveEnd);
 assert.ok(galleryRemoveBlock.includes('window.confirm') && galleryRemoveBlock.includes('فایل اصلی در فضای B2 باقی می‌ماند') && galleryRemoveBlock.includes("onProgramLogoChange('')") && galleryRemoveBlock.includes('لطفاً لوگوی درست را از تصاویر باقی‌مانده دوباره انتخاب کنید'), 'Both gallery deletions require confirmation, preserve B2 objects and repair the selected logo when its image is removed');
 assert.ok(!galleryRemoveBlock.includes('deleteB2Object') && !galleryRemoveBlock.includes('/api/central/v1/media'), 'Removing a gallery reference never issues a physical B2 object deletion');
 assert.ok(page.includes('onMoveToProgramGallery={(imageReference) =>') && page.includes('onMoveToDecorGallery={(imageReference) =>') && page.includes('moveImageToOtherGallery(idx)'), 'A saved image can move in both directions between the programme-cover and decor galleries');
+const galleryTransferStart = page.indexOf('const moveImageToOtherGallery = async (idx: number) => {');
+const galleryTransferEnd = page.indexOf('const moveImage =', galleryTransferStart);
+const galleryTransferBlock = page.slice(galleryTransferStart, galleryTransferEnd);
+assert.ok(galleryTransferBlock.includes("body: JSON.stringify({ action: 'classify-image', imageReference })") && galleryTransferBlock.includes("payload.classification !== 'decor'") && galleryTransferBlock.includes('مدل نتوانست دکور بودن تصویر را تأیید کند'), 'A programme-cover image must pass visual decor classification before it can enter the decor gallery');
 assert.ok(page.includes('normalizeGalleryReference') && page.includes('current.some(item => normalizeGalleryReference(item) === key)') && page.includes('current.length >= 8') && page.includes('next.length >= 8'), 'Gallery transfers normalize references to prevent duplicates and enforce the eight-image destination limit');
 assert.ok(page.includes('کاور اصلی حذف شد؛ اولین تصویر باقی‌مانده به‌طور خودکار کاور اصلی شد') && page.includes("onProgramLogoChange('')"), 'Deleting or moving the selected cover/logo promotes a valid remaining image or clears the selection when none remains');
 
