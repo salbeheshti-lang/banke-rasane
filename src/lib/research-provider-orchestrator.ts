@@ -1,7 +1,7 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 type ResearchDatabase = { prepare: (sql: string) => any };
-export type ResearchSearchItem = { title: string; url: string; snippet: string; provider: string; lane?: number };
+export type ResearchSearchItem = { title: string; url: string; snippet: string; provider: string; lane?: number; content?: string };
 export type ResearchSearchResult = {
   items: ResearchSearchItem[];
   provider: string;
@@ -16,7 +16,7 @@ export type ResearchSearchResult = {
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
-const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, tavily_decor_images: 30 };
+const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, tavily_decor_images: 30, firecrawl_decor: 30, firecrawl_decor_images: 30 };
 
 function getResearchEnv(): Record<string, unknown> {
   let cloudflareEnv: Record<string, unknown> = {};
@@ -137,6 +137,71 @@ async function callSerperImages(apiKey: string, query: string, page = 1): Promis
     const sourceUrl = String(item?.link || '').trim();
     return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
   });
+}
+
+async function callFirecrawlDecorText(query: string, apiKey = ''): Promise<ResearchSearchItem[]> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+  const response = await fetch('https://api.firecrawl.dev/v2/search', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      query,
+      limit: 20,
+      sources: ['web'],
+      scrapeOptions: { formats: ['markdown'] },
+    }),
+    signal: AbortSignal.timeout(25000),
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('FIRECRAWL_HTTP_' + response.status);
+  const payload = await response.json() as any;
+  const data = payload?.data;
+  const rows = Array.isArray(data?.web) ? data.web
+    : Array.isArray(payload?.web) ? payload.web
+      : Array.isArray(data) ? data : [];
+  return rows.flatMap((item: any) => {
+    const url = String(item?.url || '').trim();
+    const title = String(item?.title || item?.metadata?.title || '').trim();
+    if (!url.startsWith('https://') || !title) return [];
+    const content = String(item?.markdown || item?.content || item?.rawContent || '').trim().slice(0, 12000);
+    const description = String(item?.description || item?.snippet || item?.highlights?.map?.((part: any) => part?.text || part).join('\n') || '').trim();
+    return [{
+      title,
+      url,
+      snippet: (content || description).slice(0, 6500),
+      content,
+      provider: 'firecrawl',
+    }];
+  }).slice(0, 20);
+}
+
+async function callFirecrawlDecorImages(query: string, apiKey = ''): Promise<DecorImageSearchItem[]> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+  const response = await fetch('https://api.firecrawl.dev/v2/search', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ query, limit: 20, sources: ['images'] }),
+    signal: AbortSignal.timeout(20000),
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('FIRECRAWL_IMAGE_HTTP_' + response.status);
+  const payload = await response.json() as any;
+  const data = payload?.data;
+  const rows = Array.isArray(data?.images) ? data.images
+    : Array.isArray(payload?.images) ? payload.images : [];
+  return rows.flatMap((item: any) => {
+    const url = String(item?.imageUrl || item?.url || '').trim();
+    if (!url.startsWith('https://')) return [];
+    const sourceUrl = String(item?.url || item?.sourceUrl || item?.source_url || '').trim();
+    return [{
+      url,
+      sourceUrl: sourceUrl.startsWith('https://') && sourceUrl !== url ? sourceUrl : '',
+      description: String(item?.title || item?.description || '').slice(0, 1200),
+      provider: 'firecrawl-images',
+    }];
+  }).slice(0, 20);
 }
 
 export async function searchResearchSources(db: ResearchDatabase, query: string): Promise<ResearchSearchResult> {
@@ -335,7 +400,7 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
 export async function searchDecorImagesWithTavily(
   db: ResearchDatabase | undefined,
   query: string,
-  selectedProvider: 'serper' | 'tavily' = 'tavily',
+  selectedProvider: 'serper' | 'tavily' | 'firecrawl' = 'tavily',
 ): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string; provider?: string; fallbackUsed?: boolean; pagesRequested?: number; pagesFetched?: number }> {
   const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
   if (!clean) return { items: [], configured: false, cached: false };
@@ -343,10 +408,11 @@ export async function searchDecorImagesWithTavily(
   const env = getResearchEnv();
   const now = Math.floor(Date.now() / 1000);
   const isTavily = selectedProvider === 'tavily';
+  const isFirecrawl = selectedProvider === 'firecrawl';
   const apiKey = isTavily
     ? readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])
-    : readKey(env, ['SERPER_API_KEY']);
-  const usageKey = isTavily ? 'tavily_decor_images' : 'serper_images';
+    : isFirecrawl ? readKey(env, ['FIRECRAWL_API_KEY']) : readKey(env, ['SERPER_API_KEY']);
+  const usageKey = isTavily ? 'tavily_decor_images' : isFirecrawl ? 'firecrawl_decor_images' : 'serper_images';
   const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v3::' + clean);
   const cached = db
     ? await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null
@@ -355,17 +421,17 @@ export async function searchDecorImagesWithTavily(
     try { return { ...(JSON.parse(cached.response_json) as any), cached: true }; }
     catch { /* refresh malformed provider-specific cache */ }
   }
-  if (!apiKey) {
+  if (!apiKey && !isFirecrawl) {
     return {
       items: [], configured: false, cached: false,
       error: isTavily ? 'TAVILY_DECOR_IMAGE_NOT_CONFIGURED' : 'SERPER_NOT_CONFIGURED',
       provider: selectedProvider,
     };
   }
-  if (isTavily && db && !(await reserveDailyCall(db, usageKey, now))) {
-    return { items: [], configured: true, cached: false, error: 'TAVILY_DECOR_IMAGE_DAILY_LIMIT', provider: 'tavily-images' };
+  if ((isTavily || isFirecrawl) && db && !(await reserveDailyCall(db, usageKey, now))) {
+    return { items: [], configured: true, cached: false, error: isTavily ? 'TAVILY_DECOR_IMAGE_DAILY_LIMIT' : 'FIRECRAWL_IMAGE_DAILY_LIMIT', provider: selectedProvider + '-images' };
   }
-  if (!isTavily && db) await recordProviderCall(db, usageKey, now);
+  if (!isTavily && !isFirecrawl && db) await recordProviderCall(db, usageKey, now);
   try {
     let items: DecorImageSearchItem[] = [];
     let pagesFetched = 0;
@@ -373,6 +439,9 @@ export async function searchDecorImagesWithTavily(
       // Tavily exposes a ranked result set rather than page-number pagination;
       // max_results=20 returns the first two conventional 10-result pages in one call.
       items = await callTavilyDecorImages(apiKey, clean);
+      pagesFetched = items.length ? 1 : 0;
+    } else if (isFirecrawl) {
+      items = await callFirecrawlDecorImages(clean, apiKey);
       pagesFetched = items.length ? 1 : 0;
     } else {
       const pages = await Promise.allSettled([1, 2].map(page => callSerperImages(apiKey, clean, page)));
@@ -389,7 +458,7 @@ export async function searchDecorImagesWithTavily(
       items,
       configured: true,
       cached: false,
-      provider: isTavily ? 'tavily-images' : 'serper-images',
+      provider: isTavily ? 'tavily-images' : isFirecrawl ? 'firecrawl-images' : 'serper-images',
       fallbackUsed: false,
       pagesRequested: 2,
       pagesFetched,
@@ -404,7 +473,9 @@ export async function searchDecorImagesWithTavily(
     const message = error instanceof Error ? error.message : String(error);
     const code = isTavily
       ? message.match(/TAVILY_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_IMAGE_TIMEOUT' : 'TAVILY_IMAGE_REQUEST_FAILED')
-      : message.match(/SERPER_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGE_TIMEOUT' : 'SERPER_IMAGE_REQUEST_FAILED');
+      : isFirecrawl
+        ? message.match(/FIRECRAWL_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_IMAGE_TIMEOUT' : 'FIRECRAWL_IMAGE_REQUEST_FAILED')
+        : message.match(/SERPER_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGE_TIMEOUT' : 'SERPER_IMAGE_REQUEST_FAILED');
     console.warn('[decor-images] selected provider unavailable', selectedProvider, code);
     return { items: [], configured: true, cached: false, error: code, provider: selectedProvider + '-images', fallbackUsed: false };
   }
@@ -616,7 +687,7 @@ export async function searchSearxngDecorFallbackSources(db: ResearchDatabase, qu
 export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string | string[],
-  selectedProvider: 'web' | 'serper' | 'tavily' = 'web',
+  selectedProvider: 'web' | 'serper' | 'tavily' | 'firecrawl' = 'web',
 ): Promise<ResearchSearchResult> {
   // The six lanes are preserved, but the selected provider is the only one called.
   const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 1000)).filter(Boolean))].slice(0, 1);
@@ -640,9 +711,35 @@ export async function searchDecorResearchSources(
   if (selectedProvider === 'web') {
     return {
       items: [], provider: 'web', cached: false, fallbackUsed: false,
-      quotaBlocked: [], configuredProviders: ['bing-rss', 'duckduckgo-html', 'google-news-rss', 'searxng-public'],
+      quotaBlocked: [], configuredProviders: ['google-direct-html', 'bing-direct-html'],
       providerErrors: [],
     };
+  }
+
+  if (selectedProvider === 'firecrawl') {
+    const apiKey = readKey(env, ['FIRECRAWL_API_KEY']);
+    const quotaBlocked: string[] = [];
+    const providerErrors: string[] = [];
+    if (db && !(await reserveDailyCall(db, 'firecrawl_decor', now))) {
+      quotaBlocked.push('firecrawl_decor_daily_limit');
+    }
+    let items: ResearchSearchItem[] = [];
+    if (!quotaBlocked.length) {
+      try {
+        items = await callFirecrawlDecorText(cleanGeneral, apiKey);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        providerErrors.push(message.match(/FIRECRAWL_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_TIMEOUT' : 'FIRECRAWL_REQUEST_FAILED'));
+      }
+    }
+    const result: ResearchSearchResult = {
+      items: items.slice(0, 20), provider: 'firecrawl-decor', cached: false, fallbackUsed: false,
+      quotaBlocked, configuredProviders: [apiKey ? 'firecrawl-api-key' : 'firecrawl-keyless'],
+      providerErrors, pagesRequested: 1, pagesFetched: items.length ? 1 : 0, resultWindow: 20,
+    };
+    if (db) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+      .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
+    return result;
   }
 
   const isSerper = selectedProvider === 'serper';
