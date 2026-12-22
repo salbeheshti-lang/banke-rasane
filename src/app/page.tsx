@@ -12437,10 +12437,19 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
               {item.accountAnalytics?.available ? <div className="mt-2 text-xs" style={{ color: '#6ee7b7' }}>مصرف واقعی کل حساب Cloudflare: {fmt(item.accountAnalytics.totalNeurons)} نورون · ماندهٔ رایگان: {fmt(item.accountAnalytics.remainingFreeNeurons)} نورون</div> : null}
               {item.id === 'tavily' && item.accountUsage ? <div className="mt-2 space-y-1">
                 {Object.entries(item.accountUsage).map(([scope, value]: [string, any]) => (
-                  <div key={scope} className="text-[11px]" style={{ color: 'rgba(240,253,244,0.72)' }}>
-                    Tavily {scope === 'general' ? 'عمومی' : scope === 'decor' ? 'متن دکور' : 'تصویر دکور'}: {value?.ok && value?.account?.usage != null ? `${fmt(value.account.usage)} از ${value.account.limit == null ? 'سقف نامشخص' : fmt(value.account.limit)}${value.account.remaining == null ? '' : ` · مانده ${fmt(value.account.remaining)}`}` : value?.configured ? 'گزارش حساب فعلاً در دسترس نیست' : 'کلید ثبت نشده'}
+                  <div key={scope} className="text-[11px]" style={{ color: 'rgba(240,253,244,0.78)' }}>
+                    Tavily {scope === 'general' ? 'کلید جست‌وجوی عمومی' : scope === 'decor' ? 'کلید متن دکور' : 'کلید تصویر دکور'}: {value?.ok ? `مصرف کلید ${value.key?.usage == null ? 'نامشخص' : fmt(value.key.usage)}${value.key?.limit == null ? ' · سقف اختصاصی ندارد/گزارش نشده' : ` از ${fmt(value.key.limit)}`}${value.key?.remaining == null ? '' : ` · مانده کلید ${fmt(value.key.remaining)}`}` : value?.configured ? 'استعلام موجودی این کلید ناموفق بود' : 'کلید این مسیر تنظیم نشده'}
                   </div>
                 ))}
+                {(() => {
+                  const accountScope = item.accountUsage.general?.ok ? item.accountUsage.general
+                    : item.accountUsage.decor?.ok ? item.accountUsage.decor : item.accountUsage.decorImages;
+                  return accountScope?.ok && accountScope?.account?.usage != null ? (
+                    <div className="text-[11px] font-semibold" style={{ color: '#6ee7b7' }}>
+                      سهمیه حساب Tavily: {accountScope.account.plan} · مصرف {fmt(accountScope.account.usage)} از {accountScope.account.limit == null ? 'سقف نامشخص' : fmt(accountScope.account.limit)}{accountScope.account.remaining == null ? '' : ` · مانده حساب ${fmt(accountScope.account.remaining)}`}
+                    </div>
+                  ) : null;
+                })()}
               </div> : null}
               {item.keySources ? <div className="mt-2 text-[10px] leading-5" style={{ color: 'rgba(240,253,244,0.58)' }}>منبع کلیدها — متن عمومی: {item.keySources.general} · متن دکور: {item.keySources.decor} · تصویر دکور: {item.keySources.decorImages}</div> : null}
               {item.id === 'firecrawl' && item.accountUsage?.available ? <div className="mt-2 space-y-1 text-[11px]" style={{ color: '#6ee7b7' }}>
