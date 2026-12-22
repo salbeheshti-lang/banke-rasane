@@ -6848,7 +6848,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         <div className="mt-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
           <div className="text-sm font-bold" style={{ color: '#a5f3fc' }}>جست‌وجوی مستقل متن دکور</div>
-          <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>نام کامل برنامه در تمام Queryها اجباری است. هر مسیر مستقل اجرا می‌شود؛ نتایج ترجمه‌شده با Google نمایش داده می‌شوند و هیچ نتیجه‌ای بدون انتخاب شما وارد فیلدها نمی‌شود.</p>
+          <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>نام کامل برنامه در تمام Queryها اجباری است. هر مسیر مستقل اجرا می‌شود؛ نتایج این جست‌وجوی دستی با Google ترجمه می‌شوند و فقط با انتخاب شما به فیلدها افزوده خواهند شد.</p>
           <div className="flex flex-wrap gap-2">
             {([
               ['web', 'Google / Bing · وب آزاد'],
