@@ -3154,9 +3154,14 @@ export async function POST(request: NextRequest) {
       const programmeTypeTerms = [...new Set([
         decorSearchContext.format, decorSearchContext.category, decorSearchContext.genres,
       ].flatMap(value => String(value || '').split(/[,،;؛|]+/)).map(value => cleanQuery(value)).filter(Boolean))].slice(0, 12);
-      const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor', ...programmeTypeTerms].join(' ').slice(0, 1000);
-      const freeWebQuery = [...new Set([baseDecorQuery, ...selectedTextKeywords, manualTextQuery]
-        .map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
+      const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ').slice(0, 1000);
+      const apiDecorQuery = [baseDecorQuery, ...programmeTypeTerms].join(' ').slice(0, 1000);
+      // The free-web primary query is immutable: exact full title + TV show + decor.
+      // Selected filters remain available to the independent Tavily/Serper API lane.
+      const freeWebQuery = decorTextProvider === 'web'
+        ? baseDecorQuery
+        : [...new Set([apiDecorQuery, ...selectedTextKeywords, manualTextQuery]
+          .map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
       const freeWebQueries = [...new Set([
         freeWebQuery,
         [baseDecorQuery, ...selectedTextKeywords].join(' '),
