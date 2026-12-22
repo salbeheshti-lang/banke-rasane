@@ -127,6 +127,15 @@ function extractImages(html: string, pageUrl: string, title: string): DecorImage
 function extractEvidenceFields(text: string) {
   const fields: Record<string, string> = {};
   const rules: Array<[string, RegExp, string]> = [
+    ['spaceType', /\b(?:broadcast studio|television studio|tv studio|news studio|studio set)\b/i, 'استودیویی'],
+    ['spaceType', /\b(?:theatre stage|theater stage|arena stage|live stage|concert stage)\b/i, 'صحنه‌ای'],
+    ['spaceType', /\b(?:on location|real-world location|outdoor location)\b/i, 'محیط واقعی'],
+    ['colorMood', /\b(?:warm palette|warm tones|amber palette)\b/i, 'گرم'],
+    ['colorMood', /\b(?:cool palette|cool tones|blue palette)\b/i, 'سرد'],
+    ['colorMood', /\b(?:neutral palette|neutral tones|monochrome palette)\b/i, 'خنثی'],
+    ['colorMood', /\b(?:vibrant palette|colorful palette|multicolou?r palette)\b/i, 'رنگارنگ'],
+    ['colorMood', /\b(?:dark palette|dark tones)\b/i, 'تیره'],
+    ['colorMood', /\b(?:light palette|bright tones)\b/i, 'روشن'],
     ['viewers', /\b(?:live studio audience|studio audience|audience seating|with an audience|audience present)\b/i, 'با تماشاگر'],
     ['viewers', /\b(?:without an audience|no studio audience|without audience)\b/i, 'بدون تماشاگر'],
     ['size', /\b(?:large|spacious|expansive) studio\b/i, 'بزرگ'],
