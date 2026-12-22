@@ -1,4 +1,4 @@
--- ai_usage_events.provider is part of the fresh-install schema (0016) and is
+-- ai_usage_events.provider is added by the restored 0021 migration and is
 -- already present in the live QA D1. The attempt table may pre-exist from an
 -- earlier additive rollout, so create it without provider then add that column.
 CREATE TABLE IF NOT EXISTS ai_usage_attempts (
