@@ -3184,7 +3184,7 @@ export async function POST(request: NextRequest) {
         ? rawDecorSearchContext.textKeywords.map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10)
         : [];
       const manualTextQuery = cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420);
-      const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/"/g, ' ').replace(/\\s+/g, ' ').trim() + '"';
+      const quoteSearchPhrase = (value: string) => '"' + String(value || '').replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '"';
       const baseDecorQuery = [quoteSearchPhrase(decorTitle), '"TV show"', 'decor'].join(' ');
       const apiDecorQuery = [...new Set([baseDecorQuery, ...selectedTextKeywords, manualTextQuery].map(value => String(value || '').trim()).filter(Boolean))].join(' ').slice(0, 1000);
       const freeWebQueries = [baseDecorQuery];
@@ -3490,14 +3490,14 @@ export async function POST(request: NextRequest) {
       } else {
         const requestedImageProvider = ['serper', 'tavily', 'firecrawl'].includes(String(requestBody?.decorImageProvider || ''))
           ? requestBody.decorImageProvider as 'serper' | 'tavily' | 'firecrawl' : 'web';
-        const titlePhrase = '"' + String(decorTitle).replace(/"/g, ' ').replace(/\\s+/g, ' ').trim() + '" "TV show" decor';
+        const titlePhrase = '"' + String(decorTitle).replace(/"/g, ' ').replace(/\s+/g, ' ').trim() + '" "TV show" decor';
         const requestedWebEngine = ['google', 'bing', 'both'].includes(String(requestBody?.decorWebEngine || ''))
           ? String(requestBody.decorWebEngine) as 'google' | 'bing' | 'both' : 'google';
         const apiImageQuery = requestedImageProvider === 'web' ? titlePhrase
-          : String(decorSearchContext.manualSearchQuery || '').replace(/\\s+/g, ' ').trim().slice(0, 1000) || [...new Set([
+          : String(decorSearchContext.manualSearchQuery || '').replace(/\s+/g, ' ').trim().slice(0, 1000) || [...new Set([
               titlePhrase,
               ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
-            ].map(value => String(value || '').replace(/\\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
+            ].map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].join(' ').slice(0, 1000);
         if (requestedImageProvider === 'web') {
           const engines: Array<'google' | 'bing'> = requestedWebEngine === 'both' ? ['google', 'bing'] : [requestedWebEngine];
           const engineResults = await Promise.all(engines.map(async engine => {
