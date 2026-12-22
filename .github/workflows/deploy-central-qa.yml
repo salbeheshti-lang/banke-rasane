@@ -52,6 +52,18 @@ jobs:
         env:
           DATABASE_URL: file:./db/custom.db
 
+      - name: Test provider-separated AI usage and attempt metering
+        run: bun run test:ai-usage-metering
+
+      - name: Test Gemini/OpenAI key integration contracts
+        run: bun run test:ai-provider-integrations
+
+      - name: Verify text optimization fallback and settings UI contracts
+        run: bun run test:preview-output-contracts
+
+      - name: Type-check QA Worker before touching D1 migrations
+        run: bun run typecheck
+
       - name: Create social encryption secret once if absent
         shell: bash
         run: |
