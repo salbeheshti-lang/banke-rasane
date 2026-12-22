@@ -3340,8 +3340,9 @@ export async function POST(request: NextRequest) {
               } else diagnostics.errors.push('GOOGLE_SPECIALIST_HTTP_' + details.status);
             },
           }, 0);
-          if (!response && !diagnostics.rateLimited) diagnostics.errors.push('GOOGLE_SPECIALIST_ALL_UNAVAILABLE');
-          else {
+          if (!response) {
+            if (!diagnostics.rateLimited) diagnostics.errors.push('GOOGLE_SPECIALIST_ALL_UNAVAILABLE');
+          } else {
             diagnostics.googleAllPagesFetched += 1;
             const html = (await response.text()).slice(0, 2200000);
             const anchors = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>[\s\S]{0,2200}?<h3\b[^>]*>([\s\S]*?)<\/h3>[\s\S]{0,1200}?<\/a>/gi)];
