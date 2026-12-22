@@ -26,6 +26,7 @@ try {
     '0022_decor_form_dimensions.sql',
     '0023_decor_qwen_rate_limits.sql',
     '0024_primary_cover_image.sql',
+    '0025_program_text_optimization_rate_limits.sql',
   ]) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
   }
@@ -66,7 +67,7 @@ try {
     'central_migration_runs', 'central_migration_chunks', 'login_challenges',
     'social_discovery_rate_limits', 'smart_assistant_rate_limits',
     'fetch_show_info_rate_limits', 'program_analysis_rate_limits',
-    'media_upload_reservations',
+    'program_text_optimization_rate_limits', 'media_upload_reservations',
     'media_attributions',
   ]) assert.ok(tables.has(name), name + ' must exist');
 
@@ -108,6 +109,15 @@ try {
   for (const name of ['migration_id', 'table_name', 'chunk_number', 'row_count', 'sha256', 'applied_at']) {
     assert.ok(chunkColumns.has(name), `central_migration_chunks.${name} must exist`);
   }
+
+  const textRateColumns = columns('program_text_optimization_rate_limits');
+  for (const name of ['user_id', 'window_start', 'window_count']) {
+    assert.ok(textRateColumns.has(name), `program_text_optimization_rate_limits.${name} must exist`);
+  }
+  db.prepare('INSERT INTO program_analysis_rate_limits (user_id, window_start, window_count) VALUES (1, 100, 5)').run();
+  db.prepare('INSERT INTO program_text_optimization_rate_limits (user_id, window_start, window_count) VALUES (1, 100, 1)').run();
+  assert.equal(db.prepare('SELECT window_count FROM program_text_optimization_rate_limits WHERE user_id = 1').get().window_count, 1,
+    'programme analysis rate limits must not consume text optimization attempts');
 
   const rows = db.prepare('SELECT COUNT(*) AS count FROM shows').get().count;
   assert.equal(rows, 3, 'the test fixture should contain only its three explicitly inserted programme rows');
