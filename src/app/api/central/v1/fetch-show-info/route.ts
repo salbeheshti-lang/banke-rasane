@@ -1581,13 +1581,13 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
             if (image.protocol !== 'https:' || isPrivateOrReservedHost(image.hostname) ||
                 !source || source.protocol !== 'https:' || isPrivateOrReservedHost(source.hostname)) continue;
             let evidence = [alt, source.href].join(' ');
-            if (!matchesProgrammeTitle(evidence) || !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\b|دکور|صحنه|استودیو/i.test(evidence)) && inspectedImageSourcePages < 20) {
+            if ((!matchesProgrammeTitle(evidence) || !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture)\b|دکور|صحنه|استودیو/i.test(evidence)) && inspectedImageSourcePages < 20) {
               inspectedImageSourcePages += 1;
               const page = await scrapeGenericPage(source, 6000, 0);
               if (!page.blocked) evidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
             }
             if (!matchesProgrammeTitle(evidence) ||
-                !/\\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\\b|دکور|صحنه|استودیو/i.test(evidence))) continue;
+                !/\b(?:studio|stage|set|decor|interior|production design|set decoration|filming|lighting|furniture|behind the scenes|art department)\b|دکور|صحنه|استودیو/i.test(evidence)) continue;
             if (/\b(?:logo|favicon|avatar|icon|sprite|tracking)\b/i.test(alt + ' ' + image.pathname)) continue;
             addCandidate({
               url: image.href, candidateType: 'decor', sourceUrl: source.href,
