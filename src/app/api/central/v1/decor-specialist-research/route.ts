@@ -42,25 +42,60 @@ function decodeXml(value: string): string {
     .replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 }
 
-async function findOnDomain(domain: string, showName: string): Promise<Candidate[]> {
-  const query = 'site:' + domain + ' "' + showName.replace(/["<>]/g, ' ').slice(0, 180) + '" ("set design" OR "production design" OR studio OR television)';
-  const url = 'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query);
-  const response = await fetch(url, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BankResanehResearch/1.0)', Accept: 'application/rss+xml, application/xml, text/xml' },
-    signal: AbortSignal.timeout(5000), cache: 'no-store',
-  });
-  if (!response.ok) throw new Error('SOURCE_SEARCH_HTTP_' + response.status);
-  const xml = await response.text();
-  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 2).flatMap(match => {
-    const block = match[1];
-    const title = decodeXml(block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').trim();
-    const link = decodeXml(block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || '').trim();
-    const snippet = cleanText(decodeXml(block.match(/<description>([\s\S]*?)<\/description>/i)?.[1] || ''));
-    try {
-      const parsed = new URL(link);
-      if (parsed.protocol !== 'https:' || !(parsed.hostname === domain || parsed.hostname.endsWith('.' + domain))) return [];
-      return title ? [{ title, url: link, snippet }] : [];
-    } catch { return []; }
+async function findOnDomain(domain: string, titleVariants: string[]): Promise<Candidate[]> {
+  const collected: Candidate[] = [];
+  const seen = new Set<string>();
+  for (const variant of titleVariants.slice(0, 3)) {
+    const query = 'site:' + domain + ' ' + variant.replace(/["<>]/g, ' ').slice(0, 180) + ' ("set design" OR "production design" OR studio OR television)';
+    const url = 'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query);
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BankResanehResearch/1.0)', Accept: 'application/rss+xml, application/xml, text/xml' },
+      signal: AbortSignal.timeout(5000), cache: 'no-store',
+    });
+    if (!response.ok) throw new Error('SOURCE_SEARCH_HTTP_' + response.status);
+    const xml = await response.text();
+    for (const match of [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 3)) {
+      const block = match[1];
+      const title = decodeXml(block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').trim();
+      const link = decodeXml(block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || '').trim();
+      const snippet = cleanText(decodeXml(block.match(/<description>([\s\S]*?)<\/description>/i)?.[1] || ''));
+      try {
+        const parsed = new URL(link);
+        if (parsed.protocol !== 'https:' || !(parsed.hostname === domain || parsed.hostname.endsWith('.' + domain)) || seen.has(parsed.href)) continue;
+        if (title) { seen.add(parsed.href); collected.push({ title, url: parsed.href, snippet }); }
+      } catch { /* ignore malformed search result */ }
+    }
+    if (collected.length >= 5) break;
+  }
+  return collected.slice(0, 6);
+}
+
+async function resolveImdbTitleAliases(imdbUrl: string, primaryTitle: string): Promise<string[]> {
+  const aliases = [primaryTitle];
+  const id = String(imdbUrl || '').match(/\btt\d+\b/i)?.[0];
+  if (!id) return aliases;
+  try {
+    const response = await fetch('https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(id) + '.json', {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BankResanehResearch/1.0)', Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000), cache: 'no-store',
+    });
+    if (response.ok) {
+      const data: any = await response.json();
+      const entry = Array.isArray(data?.d) ? data.d.find((item: any) => String(item?.id || '').toLowerCase() === id.toLowerCase()) : null;
+      if (typeof entry?.l === 'string' && entry.l.trim()) aliases.push(entry.l.trim());
+    }
+  } catch { /* the form title remains the authoritative fallback */ }
+  return [...new Set(aliases.map(value => value.replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 3);
+}
+
+function matchesProgramIdentity(evidence: string, variants: string[]): boolean {
+  const normalizedEvidence = normalize(evidence);
+  return variants.some(variant => {
+    const tokens = [...new Set(normalize(variant).split(' ').filter(token => token.length > 1 && !/^\d{4}$/.test(token)))];
+    if (!tokens.length) return false;
+    const matched = tokens.filter(token => normalizedEvidence.includes(token)).length;
+    const required = tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6));
+    return matched >= required;
   });
 }
 
@@ -129,10 +164,11 @@ export async function POST(request: NextRequest) {
   const showName = String(body?.showName || '').trim().slice(0, 180);
   if (showName.length < 2) return NextResponse.json({ error: 'نام کامل برنامه در فرم وارد نشده است.' }, { status: 400 });
 
+  const titleVariants = await resolveImdbTitleAliases(String(body?.imdbUrl || ''), showName);
   const failures: string[] = [];
   for (const source of SOURCES) {
     let candidates: Candidate[] = [];
-    try { candidates = await findOnDomain(source.domain, showName); }
+    try { candidates = await findOnDomain(source.domain, titleVariants); }
     catch (error) { failures.push(source.name + ': ' + (error instanceof Error ? error.message : 'SEARCH_FAILED')); continue; }
 
     for (const candidate of candidates) {
@@ -149,9 +185,8 @@ export async function POST(request: NextRequest) {
       const html = (await page.text()).slice(0, 1_500_000);
       const pageTitle = cleanText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || candidate.title).slice(0, 300);
       const text = cleanText(html).slice(0, 18000);
-      const normalizedName = normalize(showName);
-      const identity = normalize(pageTitle + ' ' + candidate.snippet + ' ' + text.slice(0, 10000));
-      if (!identity.includes(normalizedName)) continue;
+      const identity = pageTitle + ' ' + candidate.snippet + ' ' + text.slice(0, 10000);
+      if (!matchesProgramIdentity(identity, titleVariants)) continue;
       if (!/(set design|production design|set decoration|studio|stage|lighting|scenography|television|broadcast|طراحی صحنه|دکور)/i.test(text + ' ' + candidate.snippet)) continue;
       const images = extractImages(html, finalUrl.href, pageTitle);
       const excerpt = text.slice(0, 6500);
