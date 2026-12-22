@@ -189,7 +189,8 @@ assert(publishRouteSource.includes('catch { artwork = null; }') &&
   publishRouteSource.includes("const title = String(show.name || 'برنامه منتخب')") &&
   publishRouteSource.includes('programme_artwork_unavailable') &&
   publishRouteSource.includes('const decorCandidates = parseImageList(show.images)') &&
-  publishRouteSource.includes('const preferred = preferredArtworkReference || persistedCoverReference') &&
+  publishRouteSource.includes('const galleryReferenceSet = new Set([...programCandidates, ...decorCandidates])') &&
+  publishRouteSource.includes('const preferred = galleryReferenceSet.has(requestedOrSavedCover) ? requestedOrSavedCover : \'\'') &&
   publishRouteSource.includes('for (const candidate of decorCandidates)'),
   'a truly image-less programme gets the branded title fallback, broken stored artwork fails closed, and a selected or fallback decor-gallery image may serve as the primary cover');
 assert(publishRouteSource.includes("detail=' + errorDetail") &&
