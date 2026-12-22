@@ -12340,6 +12340,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
   const percent = budget > 0 ? Math.min(100, Math.max(0, used / budget * 100)) : 0;
   const fmt = (value: number) => Number(value || 0).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
   const models = Array.isArray(app?.models) ? app.models : [];
+  const services = Array.isArray(quota?.services) ? quota.services : [];
   const analysisEstimate = app?.analysisEstimate;
   const analysisAssumptionLabel = analysisEstimate?.imageReviewSamples > 0 && analysisEstimate?.synthesisSamples > 0
     ? 'فرض محاسبه: ۳ بررسی تصویر + ۱ جمع‌بندی Workers AI'
@@ -12406,6 +12407,41 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
             </div>)}
           </div> : null}
         </> : null}
+      </div>
+      <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(56,169,177,0.24)' }}>
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <div>
+            <div className="text-base font-bold" style={{ color: '#f0fdf4' }}>پوشش مصرف و سهمیهٔ همهٔ سرویس‌ها</div>
+            <p className="text-xs mt-1" style={{ color: 'rgba(240,253,244,0.65)' }}>مصرف ثبت‌شدهٔ بانک‌رسانه از گزارش سهمیهٔ واقعی حساب جداست. فقط جایی مانده یا سقف نشان داده می‌شود که خود سرویس آن را گزارش کند.</p>
+          </div>
+          <span className="text-[10px]" style={{ color: '#a7f3d0' }}>{services.length} سرویس</span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {services.map((item: any) => (
+            <div key={item.id} className="rounded-xl p-3" style={{ background: 'rgba(0,0,0,0.17)', border: '1px solid rgba(255,255,255,0.1)' }}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>{item.name}</div>
+                <span className="text-[10px] rounded-full px-2 py-1" style={{ background: item.configured ? 'rgba(16,185,129,0.14)' : 'rgba(251,191,36,0.12)', color: item.configured ? '#6ee7b7' : '#fcd34d' }}>{item.configured ? 'کلید/اتصال موجود' : 'تنظیم نشده'}</span>
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs" style={{ color: 'rgba(240,253,244,0.8)' }}>
+                <span>درخواست امروز: {item.todayRequests == null ? 'ناموجود' : fmt(item.todayRequests)}</span>
+                {item.todayTokens != null ? <span>توکن امروز: {fmt(item.todayTokens)}</span> : null}
+                {item.lifetimeRequests != null ? <span>درخواست کل ثبت‌شده: {fmt(item.lifetimeRequests)}</span> : null}
+                {item.failedAttempts != null ? <span>خطاهای ثبت‌شده: {fmt(item.failedAttempts)}</span> : null}
+              </div>
+              {item.accountAnalytics?.available ? <div className="mt-2 text-xs" style={{ color: '#6ee7b7' }}>مصرف واقعی کل حساب Cloudflare: {fmt(item.accountAnalytics.totalNeurons)} نورون · ماندهٔ رایگان: {fmt(item.accountAnalytics.remainingFreeNeurons)} نورون</div> : null}
+              {item.accountUsage ? <div className="mt-2 space-y-1">
+                {Object.entries(item.accountUsage).map(([scope, value]: [string, any]) => (
+                  <div key={scope} className="text-[11px]" style={{ color: 'rgba(240,253,244,0.72)' }}>
+                    Tavily {scope === 'general' ? 'عمومی' : scope === 'decor' ? 'متن دکور' : 'تصویر دکور'}: {value?.ok && value?.account?.usage != null ? `${fmt(value.account.usage)} از ${value.account.limit == null ? 'سقف نامشخص' : fmt(value.account.limit)}${value.account.remaining == null ? '' : ` · مانده ${fmt(value.account.remaining)}`}` : value?.configured ? 'گزارش حساب فعلاً در دسترس نیست' : 'کلید ثبت نشده'}
+                  </div>
+                ))}
+              </div> : null}
+              <div className="text-[10px] mt-2 leading-5" style={{ color: 'rgba(240,253,244,0.55)' }}>{item.quotaSource}</div>
+            </div>
+          ))}
+        </div>
+        <div className="text-[10px] mt-3 leading-5" style={{ color: 'rgba(240,253,244,0.52)' }}>Gemini، OpenAI و Qwen خارجی: تعداد توکن/درخواست فقط از پاسخ‌های ثبت‌شدهٔ برنامه محاسبه می‌شود؛ سهمیهٔ کل حساب از API Key قابل استعلام نیست. Serper و Firecrawl: شمارش محلی درخواست‌های برنامه است، نه موجودی حساب. Tavily: اعداد چرخهٔ حساب از API رسمی و شمار روزانهٔ برنامه جداگانه‌اند.</div>
       </div>
       <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.09)', border: '1px solid rgba(56,169,177,0.18)', color: 'rgba(240,253,244,0.78)' }}>
         این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. فعالیت سایر Workerها یا برنامه‌های همان حساب در این جمع نیست و می‌تواند سهمیه واقعی حساب را زودتر مصرف کند. نورون از تعداد توکن‌های گزارش‌شده برای هر مدل و نرخ رسمی همان مدل محاسبه می‌شود؛ اگر Cloudflare برای فراخوانی‌ای آمار توکن ندهد، آن مورد جداگانه مشخص می‌شود. تعداد تحلیل باقی‌مانده تخمینی است؛ نوع اجزای محاسبه‌شده در دادهٔ سهمیه مشخص شده است. سهمیه رایگان Cloudflare برابر ۱۰٬۰۰۰ نورون در روز است و در ۰۰:۰۰ UTC بازنشانی می‌شود. مصرف مدل‌های بیرونی مانند DeepSeek، Gemini یا OpenAI در این پنل و سهمیه نورونی Cloudflare محاسبه نمی‌شود و حساب جداگانه دارد. این پنل فقط پایش می‌کند و به‌تنهایی درخواست‌ها را در سقف ۱۰٬۰۰۰ متوقف نمی‌کند؛ در پلن پولی، مصرف بالاتر از سهمیه رایگان هزینه دارد.
