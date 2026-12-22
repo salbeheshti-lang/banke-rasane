@@ -12435,7 +12435,7 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
                 {item.failedAttempts != null ? <span>خطاهای ثبت‌شده: {fmt(item.failedAttempts)}</span> : null}
               </div>
               {item.accountAnalytics?.available ? <div className="mt-2 text-xs" style={{ color: '#6ee7b7' }}>مصرف واقعی کل حساب Cloudflare: {fmt(item.accountAnalytics.totalNeurons)} نورون · ماندهٔ رایگان: {fmt(item.accountAnalytics.remainingFreeNeurons)} نورون</div> : null}
-              {item.accountUsage ? <div className="mt-2 space-y-1">
+              {item.id === 'tavily' && item.accountUsage ? <div className="mt-2 space-y-1">
                 {Object.entries(item.accountUsage).map(([scope, value]: [string, any]) => (
                   <div key={scope} className="text-[11px]" style={{ color: 'rgba(240,253,244,0.72)' }}>
                     Tavily {scope === 'general' ? 'عمومی' : scope === 'decor' ? 'متن دکور' : 'تصویر دکور'}: {value?.ok && value?.account?.usage != null ? `${fmt(value.account.usage)} از ${value.account.limit == null ? 'سقف نامشخص' : fmt(value.account.limit)}${value.account.remaining == null ? '' : ` · مانده ${fmt(value.account.remaining)}`}` : value?.configured ? 'گزارش حساب فعلاً در دسترس نیست' : 'کلید ثبت نشده'}
