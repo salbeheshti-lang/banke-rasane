@@ -3532,7 +3532,7 @@ export async function POST(request: NextRequest) {
             items: [], configured: false, cached: false,
             error: String(error instanceof Error ? error.message : error).slice(0, 160),
             provider: requestedImageProvider + '-images', fallbackUsed: false,
-            pagesRequested: 2, pagesFetched: 0,
+            pagesRequested: requestedImageProvider === 'firecrawl' ? 1 : 2, pagesFetched: 0,
           }));
           const apiImages = (selectedResults.items || []).filter((item: any) => /^https:\/\//i.test(String(item.url || '')))
             .slice(0, 20).map((item: any) => ({
