@@ -464,7 +464,7 @@ async function fetchImdbGalleryImages(imdbId: string, title: string): Promise<Ar
       }
     }
     const rawUrls = html.match(/https?:\/\/m\.media-amazon\.com\/images\/[^"'\s<>\\]+/gi) || [];
-    for (const raw of rawUrls) add(raw.replace(/\\\\\//g, '/').replace(/\\\\u002F/gi, '/'));
+    for (const raw of rawUrls) add(raw);
     return [...candidates].slice(0, 20).map((url, index) => ({
       url, sourceUrl: galleryUrl,
       description: 'تصویر ' + (index + 1) + ' از گالری IMDb برای ' + title,
