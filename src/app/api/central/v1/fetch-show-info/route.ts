@@ -3010,23 +3010,23 @@ type FreeWebResult = { title: string; url: string; snippet: string; engine: Free
 
 function stripSearchMarkup(value: string): string {
   return decodeHtml(String(value || '')
-    .replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
-    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ')
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim());
 }
 
 function safeFreeWebResultUrl(value: string, engine: FreeWebEngine): string {
   try {
     let parsed = new URL(decodeHtml(value), engine === 'google' ? 'https://www.google.com' : 'https://www.bing.com');
-    if (engine === 'google' && /(^|\\.)google\\.com$/i.test(parsed.hostname)) {
+    if (engine === 'google' && /(^|\.)google\.com$/i.test(parsed.hostname)) {
       const destination = parsed.searchParams.get('q') || parsed.searchParams.get('url') || parsed.searchParams.get('uddg') || '';
       if (destination) parsed = new URL(destination, 'https://www.google.com');
     }
     if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return '';
-    if (/(^|\\.)(?:google|bing|microsoft)\\.com$/i.test(parsed.hostname)) return '';
+    if (/(^|\.)(?:google|bing|microsoft)\.com$/i.test(parsed.hostname)) return '';
     return parsed.href;
   } catch { return ''; }
 }
@@ -3046,7 +3046,7 @@ async function searchFreeWebEngine(engine: FreeWebEngine, query: string): Promis
   });
   if (!response.ok) throw new Error(engine.toUpperCase() + '_HTTP_' + response.status);
   const html = (await response.text()).slice(0, 3000000);
-  if (/(unusual traffic|our systems have detected|captcha|verify you are human|robot check|consent\\.google)/i.test(html.slice(0, 180000))) {
+  if (/(unusual traffic|our systems have detected|captcha|verify you are human|robot check|consent\.google)/i.test(html.slice(0, 180000))) {
     throw new Error(engine.toUpperCase() + '_CHALLENGE_OR_CONSENT');
   }
   const results: FreeWebResult[] = [];
@@ -3060,24 +3060,24 @@ async function searchFreeWebEngine(engine: FreeWebEngine, query: string): Promis
   };
 
   if (engine === 'google') {
-    const anchors = [...html.matchAll(/<a\\b([^>]*)>([\\s\\S]{0,18000}?)<\\/a>/gi)];
+    const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]{0,18000}?)<\/a>/gi)];
     for (const match of anchors) {
       const inner = match[2] || '';
-      const heading = inner.match(/<h3\\b[^>]*>([\\s\\S]*?)<\\/h3>/i);
+      const heading = inner.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i);
       if (!heading) continue;
-      const href = match[1].match(/\\bhref=[\"']([^\"']+)[\"']/i)?.[1] || '';
+      const href = match[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
       const cardStart = Math.max(0, (match.index || 0) - 1800);
       const cardEnd = Math.min(html.length, (match.index || 0) + match[0].length + 2200);
       add(href, heading[1], html.slice(cardStart, cardEnd));
       if (results.length >= 20) break;
     }
   } else {
-    const cards = [...html.matchAll(/<li\\b[^>]*class=[\"'][^\"']*\\bb_algo\\b[^\"']*[\"'][^>]*>([\\s\\S]{0,22000}?)<\\/li>/gi)];
+    const cards = [...html.matchAll(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>([\s\S]{0,22000}?)<\/li>/gi)];
     for (const match of cards) {
-      const anchor = match[1].match(/<h2\\b[^>]*>[\\s\\S]*?<a\\b([^>]*)>([\\s\\S]*?)<\\/a>[\\s\\S]*?<\\/h2>/i);
+      const anchor = match[1].match(/<h2\b[^>]*>[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>[\s\S]*?<\/h2>/i);
       if (!anchor) continue;
-      const href = anchor[1].match(/\\bhref=[\"']([^\"']+)[\"']/i)?.[1] || '';
-      const snippet = match[1].match(/<p\\b[^>]*>([\\s\\S]*?)<\\/p>/i)?.[1] || match[1];
+      const href = anchor[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
+      const snippet = match[1].match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || match[1];
       add(href, anchor[2], snippet);
       if (results.length >= 20) break;
     }
