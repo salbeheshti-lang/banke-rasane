@@ -6,6 +6,8 @@ const { readFileSync } = require('node:fs');
 const route = readFileSync('src/app/api/central/v1/fetch-show-info/route.ts', 'utf8');
 const page = readFileSync('src/app/page.tsx', 'utf8');
 const providers = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
+const workflow = readFileSync('.github/workflows/deploy-central-qa.yml', 'utf8');
+const envExample = readFileSync('.env.example', 'utf8');
 
 assert.ok(route.includes('function searchFreeWebEngine'), 'direct free-web search connector exists');
 assert.ok(route.includes('https://www.google.com/search?q='), 'Google web results are fetched directly');
@@ -31,6 +33,10 @@ assert.ok(providers.includes("readKey(env, ['TAVILY_DECOR_API_KEY'])"), 'Tavily 
 assert.ok(providers.includes("readKey(env, ['SERPER_API_KEY'])"), 'Serper key remains independent');
 assert.ok(providers.includes("readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])"), 'Tavily image key remains independent');
 assert.ok(providers.includes("readKey(env, ['FIRECRAWL_API_KEY'])"), 'Firecrawl accepts its own optional API key');
+assert.ok(providers.includes("if (apiKey) headers.Authorization = 'Bearer ' + apiKey"), 'Firecrawl supports keyless Search without sending an empty Authorization header');
+assert.ok(providers.includes("firecrawl_decor_images: 30") && providers.includes("firecrawl_decor: 30"), 'Firecrawl text and image calls have independent local quota buckets');
+assert.ok(envExample.includes('FIRECRAWL_API_KEY=') && !/FIRECRAWL_API_KEY=[^"\\s]/.test(envExample), 'Firecrawl key is documented as an empty optional server-side variable');
+assert.ok(workflow.includes('feat/firecrawl-independent-decor-research-2026-12-22') && workflow.includes("if: github.ref == 'refs/heads/feat/firecrawl-independent-decor-research-2026-12-22'"), 'only the isolated Firecrawl feature branch is enabled for QA Worker deployment');
 assert.ok(providers.includes('https://api.firecrawl.dev/v2/search'), 'Firecrawl uses its official v2 search endpoint');
 assert.ok(providers.includes("sources: ['web']") && providers.includes("sources: ['images']"), 'Firecrawl text and image search use separate source types');
 assert.ok(providers.includes("selectedProvider: 'serper' | 'tavily' | 'firecrawl'"), 'Firecrawl image search is an independent provider choice');
