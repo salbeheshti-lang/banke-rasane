@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { recordCentralWorkersAiUsage } from '../src/lib/central-ai-usage.ts';
+import { recordCentralAiAttempt, recordCentralProviderUsage, recordCentralWorkersAiUsage } from '../src/lib/central-ai-usage.ts';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
 const quotaRoute = readFileSync(new URL('../src/app/api/central/v1/ai-usage/route.ts', import.meta.url), 'utf8');
@@ -40,6 +40,25 @@ await recordCentralWorkersAiUsage(db, actor, '@cf/qwen/qwen3.8-27b', {
 }, 'partial-token-usage');
 assert.equal(writes[2].args[9], null, 'a total-token-only response must not be presented as a zero-neuron inference');
 assert.equal(writes[2].args[10], 0);
+
+await recordCentralProviderUsage(db, actor, 'gemini', 'gemini-2.5-flash', {
+  promptTokenCount: 120, candidatesTokenCount: 80, totalTokenCount: 200,
+}, 'program-text-optimization');
+assert.equal(writes[3].args[0], 'gemini');
+assert.equal(writes[3].args[6], 'gemini-2.5-flash');
+assert.equal(writes[3].args[7], 120);
+assert.equal(writes[3].args[8], 80);
+assert.equal(writes[3].args[9], 200);
+assert.equal(writes[3].args[10], null, 'external provider usage must never be converted to Cloudflare neurons');
+assert.equal(writes[3].args[11], 1);
+
+await recordCentralAiAttempt(db, actor, 'cloudflare-workers-ai', '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  'program-text-optimization', 'failed', 'AI_WORKERS_AI_QUOTA_EXCEEDED', 429);
+assert.match(writes[4].sql, /INSERT INTO ai_usage_attempts/);
+assert.equal(writes[4].args[4], 'cloudflare-workers-ai');
+assert.equal(writes[4].args[7], 'failed');
+assert.equal(writes[4].args[8], 429);
+assert.equal(writes[4].args[9], 'AI_WORKERS_AI_QUOTA_EXCEEDED');
 
 assert.match(route, /recordCentralWorkersAiUsage/);
 assert.match(route, /'decor-image-review'/);
