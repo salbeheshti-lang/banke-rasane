@@ -6329,6 +6329,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const discoveryFingerprint = 'decor-web-research-v2|' + JSON.stringify({
         name: analysisCurrent.name.normalize('NFKC').toLocaleLowerCase().trim(),
         category: decorSearchContext.category, format: decorSearchContext.format, genres: decorSearchContext.genres,
+        textProvider: decorTextActiveProvider,
         topics: decorSearchContext.topics, description: decorSearchContext.description, decorDetails: decorSearchContext.decorDetails,
         network: decorSearchContext.network, country: decorSearchContext.country, year: decorSearchContext.year,
       });
