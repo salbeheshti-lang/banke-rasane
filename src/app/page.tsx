@@ -7252,7 +7252,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           images={form.images || []}
           onChange={(imgs) => setForm((prev) => ({ ...prev, images: imgs }))}
           programLogo={form.programLogo || ''}
-          onProgramLogoChange={(logo) => setForm({ ...form, programLogo: logo })}
+          onProgramLogoChange={(logo) => setForm((prev) => ({ ...prev, programLogo: logo }))}
           showToast={showToast}
           showName={form.name || ''}
           category={form.category || ''}
