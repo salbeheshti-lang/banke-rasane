@@ -15,8 +15,10 @@ assert.ok(route.includes('GOOGLE_CHALLENGE_OR_CONSENT') || route.includes('_CHAL
 assert.ok(route.includes("decorTextProvider: 'web'") || route.includes("decorTextProvider: 'firecrawl'") || route.includes("decorTextProvider === 'web'"), 'free-web text route remains distinct from API providers');
 
 assert.ok(route.includes("requestBody?.decorTextProvider || ''") && route.includes("'firecrawl'"), 'text route accepts Firecrawl as an independent provider');
-assert.ok(route.includes('searchDecorResearchSources(db, [apiDecorQuery], decorTextProvider)'), 'Tavily, Serper and Firecrawl text routes call only the selected provider');
+assert.ok(route.includes('searchDecorResearchSources(db, [providerQuery], decorTextProvider)'), 'Tavily, Serper and Firecrawl text routes call only the selected provider');
 assert.ok(route.includes('firecrawlContent.length >= 240'), 'Firecrawl markdown is reused as extracted page content');
+assert.ok(route.includes('isProgrammeSpecificDecorSource') && route.includes('rejectedIrrelevantCandidates'), 'Firecrawl/Tavily/Serper candidates are checked against programme identity and set-design evidence');
+assert.ok(providers.includes('excludeDomains') && providers.includes("'etsy.com'"), 'Firecrawl excludes unrelated retail marketplace results');
 
 assert.ok(route.includes("requestBody?.decorImageProvider || ''") && route.includes("'firecrawl'"), 'image route accepts Firecrawl independently');
 assert.ok(route.includes("searchDecorImagesWithTavily(db, apiImageQuery, requestedImageProvider)"), 'API image providers are called through the selected independent route');
