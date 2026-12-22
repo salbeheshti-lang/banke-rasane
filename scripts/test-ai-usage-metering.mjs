@@ -50,8 +50,8 @@ assert.equal(writes[3].args[6], 'gemini-2.5-flash');
 assert.equal(writes[3].args[7], 120);
 assert.equal(writes[3].args[8], 80);
 assert.equal(writes[3].args[9], 200);
-assert.equal(writes[3].args[10], null, 'external provider usage must never be converted to Cloudflare neurons');
-assert.equal(writes[3].args[11], 1);
+assert.match(writes[3].sql, /estimated_neurons, usage_available, created_at\)\s*VALUES \(\?, \?, \?, \?, \?, \?, \?, \?, \?, \?, NULL, \?, \?\)/, 'external provider rows must store NULL for Cloudflare neurons');
+assert.equal(writes[3].args[10], 1);
 
 await recordCentralAiAttempt(db, actor, 'cloudflare-workers-ai', '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   'program-text-optimization', 'failed', 'AI_WORKERS_AI_QUOTA_EXCEEDED', 429);
