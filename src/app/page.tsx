@@ -5313,6 +5313,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [decorTextLoading, setDecorTextLoading] = useState(false);
+  const [specialistDecorLoading, setSpecialistDecorLoading] = useState(false);
+  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null>(null);
   type DecorSearchProvider = 'web' | 'tavily' | 'serper' | 'firecrawl';
   const decorTextKeywordOptions = ['Set Design', 'Production Design', 'Set Decoration', 'Studio Interior', 'Art Direction', 'Lighting Design', 'Behind the Scenes', 'Stage Design', 'Studio Layout'];
   const defaultDecorTextKeywords = ['Set Decoration'];
@@ -6186,6 +6188,84 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
+  const handleSpecialistDecorResearch = async () => {
+    const showName = String(form.name || '').trim();
+    if (!showName) { showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
+    setSpecialistDecorLoading(true);
+    setSpecialistDecorResult(null);
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/decor-specialist-research', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ showName }),
+        signal: AbortSignal.timeout(150000),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'جست‌وجوی تخصصی دکور ناموفق بود.');
+      if (!payload.found) {
+        showToast(payload.error || 'در منابع تخصصی فهرست‌شده اطلاعات مرتبطی پیدا نشد.');
+        return;
+      }
+      const fields = payload.fields && typeof payload.fields === 'object' ? payload.fields : {};
+      const applied: string[] = [];
+      const labels: Record<string, string> = {
+        size: 'اندازهٔ استودیو', viewers: 'وضعیت تماشاگر', spaceType: 'نوع فضای اجرا',
+        style: 'سبک دکور', colorMood: 'حال‌وهوای بصری', lighting: 'نورپردازی',
+        effects: 'جلوه‌های صحنه', decorSummary: 'خلاصه دکور', decorDescription: 'توضیحات دکور',
+      };
+      setForm(current => {
+        const next = { ...current } as TalkShow;
+        for (const [field, value] of Object.entries(fields)) {
+          if (!labels[field] || typeof value !== 'string' || !value.trim()) continue;
+          if (!String((current as any)[field] || '').trim()) {
+            (next as any)[field] = value.trim();
+            applied.push(labels[field]);
+          }
+        }
+        return next;
+      });
+      const images = (Array.isArray(payload.images) ? payload.images : [])
+        .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        .slice(0, 12)
+        .map((item: any) => ({
+          url: item.url,
+          sourceUrl: typeof item.sourceUrl === 'string' && /^https:\/\//i.test(item.sourceUrl) ? item.sourceUrl : payload.url,
+          description: String(item.description || payload.title || 'تصویر پروژهٔ دکور').slice(0, 500),
+        }));
+      setSpecialistDecorResult({
+        source: String(payload.source || ''),
+        title: String(payload.title || ''),
+        url: String(payload.url || ''),
+        excerpt: String(payload.excerpt || ''),
+        images,
+      });
+      if (images.length) {
+        const scope = String(editingShow?.num ?? 'new') + ':' + showName;
+        setDiscoveredDecorCandidates(current => {
+          const existing = current?.scope === scope ? current.items : [];
+          const known = new Set(existing.map(item => item.url));
+          return {
+            scope,
+            items: [...existing, ...images.filter((item: any) => !known.has(item.url)).map((item: any) => ({
+              ...item, licenseStatus: 'unknown' as const,
+              license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
+              candidateType: 'decor' as const,
+            }))].slice(0, 20),
+          };
+        });
+      }
+      showToast('نخستین منبع تخصصی مرتبط: ' + String(payload.source || '') +
+        (applied.length ? '؛ فیلدهای خالی تکمیل شدند: ' + applied.join('، ') : '؛ فیلدهای دارای مقدار قبلی دست‌نخورده ماندند.') +
+        (images.length ? '؛ ' + images.length + ' تصویر به صف بررسی دکور اضافه شد.' : '؛ تصویر قابل استخراجی در صفحه نبود.') +
+        ' برای ذخیرهٔ دائمی، ذخیرهٔ برنامه را بزنید.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'جست‌وجوی تخصصی دکور ناموفق بود.');
+    } finally {
+      setSpecialistDecorLoading(false);
+    }
+  };
+
   const handleDecorTextSearch = async (provider: DecorSearchProvider = 'web') => {
     const showName = String(form.name || '').trim();
     if (!showName) { showToast('ابتدا نام برنامه را وارد کنید.'); return; }
@@ -6665,6 +6745,23 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             >
               {fetching ? '⏳ در حال دریافت...' : '⚡ دریافت'}
             </button>
+          </div>
+          <div className="mt-3 rounded-xl p-3 space-y-2" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
+            <div className="text-sm font-bold" style={{ color: '#a5f3fc' }}>جست‌وجوی تخصصی دکور از آرشیو طراحان صحنه</div>
+            <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>با نام برنامهٔ واردشده، منابع تخصصی معرفی‌شده به‌ترتیب بررسی می‌شوند. به‌محض یافتن نخستین صفحهٔ مرتبط، جست‌وجو متوقف می‌شود؛ فیلدهای دارای مقدار قبلی تغییر نمی‌کنند.</p>
+            <button type="button" onClick={handleSpecialistDecorResearch} disabled={specialistDecorLoading || fetching || !String(form.name || '').trim()} className="rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.2)', border: '1px solid rgba(56,169,177,0.5)', color: '#a5f3fc' }}>
+              {specialistDecorLoading ? '⏳ بررسی منابع تخصصی به‌ترتیب…' : '⌕ جست‌وجوی خودکار اطلاعات و تصاویر دکور'}
+            </button>
+            {specialistDecorResult ? <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)' }}>
+              <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>نخستین منبع پیدا‌شده: {specialistDecorResult.source}</div>
+              <div className="text-xs" style={{ color: '#f0fdf4' }}>{specialistDecorResult.title}</div>
+              <a href={specialistDecorResult.url} target="_blank" rel="noreferrer" className="text-xs underline break-all" style={{ color: '#7dd3fc' }}>مشاهدهٔ صفحهٔ اصلی</a>
+              <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: 'rgba(244,255,255,0.78)' }}>{specialistDecorResult.excerpt.slice(0, 2600)}</p>
+              {specialistDecorResult.images.length ? <div className="flex flex-wrap gap-2">
+                {specialistDecorResult.images.slice(0, 8).map(image => <img key={image.url} src={image.url} alt={image.description} className="h-16 w-20 rounded-md object-cover" />)}
+              </div> : <p className="text-[11px]" style={{ color: '#fcd34d' }}>تصویر قابل استخراجی در این صفحه پیدا نشد.</p>}
+              {specialistDecorResult.images.length ? <p className="text-[11px]" style={{ color: '#fcd34d' }}>تصاویر به‌عنوان نامزد دکور در صف بررسی قرار گرفتند؛ مجوز بازنشر آن‌ها هنوز تأیید نشده است.</p> : null}
+            </div> : null}
           </div>
           {(canManageCapacity || canApproveInternalDecor) && (
           <div>
