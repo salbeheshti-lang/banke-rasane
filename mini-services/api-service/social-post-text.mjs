@@ -14,18 +14,6 @@ export function normalizeSocialProse(value) {
   return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-function mergeDistinctSocialText(values) {
-  const unique = [];
-  for (const raw of values) {
-    const value = normalizeSocialProse(raw);
-    if (!value || value === '—') continue;
-    const match = unique.findIndex(existing => existing === value || existing.includes(value) || value.includes(existing));
-    if (match >= 0) {
-      if (value.length > unique[match].length) unique[match] = value;
-    } else unique.push(value);
-  }
-  return unique.join('\n\n');
-}
 
 function categoryHashtags(raw) {
   const category = normalizeSocialProse(String(raw || '').replace(/^[۰-۹٠-٩0-9]+[.．٫]\s*/, '').split('|')[0]);
@@ -53,7 +41,6 @@ function audienceLabel(raw) {
   return '';
 }
 
-/** Build only the approved archive fields for a single-programme social post. */
 /** Build the approved programme and decor fields for a single-programme Bale post. */
 export function buildArchiveSocialCaption(show, options = {}) {
   const maxLength = Number.isFinite(options.maxLength) ? Math.max(256, options.maxLength) : 3900;
