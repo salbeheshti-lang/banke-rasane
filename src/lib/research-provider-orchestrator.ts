@@ -695,7 +695,7 @@ export async function searchDecorResearchSources(
   selectedProvider: 'web' | 'serper' | 'tavily' | 'firecrawl' = 'web',
 ): Promise<ResearchSearchResult> {
   // The six lanes are preserved, but the selected provider is the only one called.
-  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 1000)).filter(Boolean))].slice(0, 1);
+  const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 1000)).filter(Boolean))].slice(0, 3);
   const cleanGeneral = queries.join(' || ');
   if (!cleanGeneral) {
     return { items: [], provider: 'none', cached: false, fallbackUsed: false, quotaBlocked: [], configuredProviders: [], providerErrors: [] };
@@ -732,7 +732,18 @@ export async function searchDecorResearchSources(
     let items: ResearchSearchItem[] = [];
     if (!quotaBlocked.length) {
       try {
-        items = await callFirecrawlDecorText(cleanGeneral, apiKey);
+        const firecrawlJobs = await Promise.allSettled(queries.map(query => callFirecrawlDecorText(query, apiKey)));
+        for (const outcome of firecrawlJobs) {
+          if (outcome.status === 'fulfilled') {
+            for (const item of outcome.value) {
+              if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
+            }
+          } else {
+            const error = outcome.reason;
+            const message = error instanceof Error ? error.message : String(error);
+            providerErrors.push(message.match(/FIRECRAWL_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_TIMEOUT' : 'FIRECRAWL_REQUEST_FAILED'));
+          }
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         providerErrors.push(message.match(/FIRECRAWL_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_TIMEOUT' : 'FIRECRAWL_REQUEST_FAILED'));
