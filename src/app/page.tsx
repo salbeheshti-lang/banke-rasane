@@ -5781,7 +5781,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown',
           license: item.license, candidateType: 'poster' as const,
         })) });
-        showToast(candidates.length.toLocaleString('fa-IR') + ' پیشنهاد تصویر کاور هنگام دریافت خودکار پیدا شد؛ کاور اصلی حفظ شده است.');
+        showToast(candidates.length.toLocaleString('fa-IR') + ' تصویر برنامه از گالری/منابع تصویری پیدا شد؛ برای انتخاب در صف بازبینی قرار گرفت و کاور اصلی حفظ شده است.');
       });
       // Programme-wide research assistant was removed; metadata import remains independent.
       // Restore the established import behavior: fill missing descriptive fields
