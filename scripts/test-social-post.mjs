@@ -22,6 +22,19 @@ for (const forbidden of ['دسته‌بندی','توضیح تکمیلی انتش
   'نادیده گرفته شود','IMDb','ویکی‌پدیا','https://','#نامرتبط','وضعیت دکور:'])
   assert(!caption.includes(forbidden), 'caption must omit: '+forbidden);
 assert(caption.includes('\n\n') && !caption.includes('\\n'));
+const approvedOrder = [
+  '🎬 برنامه آزمایشی',
+  '📝 توضیحات برنامه:',
+  '📺 اطلاعات تولید:',
+  '🏢 ظرفیت بهره‌برداری:',
+  '🎨 خلاصه دکور:',
+  '✨ ویژگی‌های خاص دکور:',
+];
+const orderedPositions = approvedOrder.map(section => caption.indexOf(section));
+assert(orderedPositions.every(position => position >= 0), 'all approved Bale sections must be present');
+assert(orderedPositions.every((position, index) => index === 0 || position > orderedPositions[index - 1]),
+  'Bale caption sections must keep the approved order: title, programme description, production, capacity, decor summary, decor characteristics');
+
 const noAudience=buildArchiveSocialCaption({name:'برنامه دیگر',descriptionFa:'شرح برنامه.',summary:'خلاصه دکور.'});
 assert(!noAudience.includes('تماشاگر') && !noAudience.includes('ویژگی‌های خاص دکور'));
 const longCaption=buildArchiveSocialCaption({name:'برنامه طولانی',descriptionFa:'توضیح کامل برنامه '.repeat(450),
