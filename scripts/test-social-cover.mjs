@@ -188,8 +188,10 @@ assert(publishRouteSource.includes('catch { artwork = null; }') &&
   publishRouteSource.includes("!hasArtwork ? <div") &&
   publishRouteSource.includes("const title = String(show.name || 'برنامه منتخب')") &&
   publishRouteSource.includes('programme_artwork_unavailable') &&
-  publishRouteSource.includes('if (!artwork && !decorIncluded)'),
-  'a truly image-less programme gets the branded title fallback, but broken stored programme artwork fails closed and decor images never replace the programme cover');
+  publishRouteSource.includes('const decorCandidates = parseImageList(show.images)') &&
+  publishRouteSource.includes('const preferred = preferredArtworkReference || persistedCoverReference') &&
+  publishRouteSource.includes('for (const candidate of decorCandidates)'),
+  'a truly image-less programme gets the branded title fallback, broken stored artwork fails closed, and a selected or fallback decor-gallery image may serve as the primary cover');
 assert(publishRouteSource.includes("detail=' + errorDetail") &&
   publishRouteSource.includes("replace(/https?:\\/\\/\\S+/gi, '[url]')"),
   'cover failures must record a sanitized technical reason without leaking signed URLs or bot tokens');
