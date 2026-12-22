@@ -12585,6 +12585,23 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         </div>
         <p className="text-[11px] mt-3" style={{ color: 'rgba(240,253,244,0.58)' }}>کلیدها با AES-GCM در D1 رمزنگاری می‌شوند؛ در پاسخ API، گزارش‌ها یا کد مرورگر نمایش داده نمی‌شوند. اگر کلید هیچ سرویس بیرونی ثبت نشده باشد و سهمیهٔ Workers AI تمام شده باشد، بهینه‌سازی با پیام روشن متوقف می‌شود.</p>
       </div>
+      <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(56,169,177,0.22)' }}>
+        <div className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>Qwen خارجی برای تحلیل تصویر دکور</div>
+        <p className="text-xs mb-3" style={{ color: 'rgba(240,253,244,0.66)' }}>این کلید مستقل از Qwen روی Cloudflare است و برای مسیر تحلیل تصویر دکور استفاده می‌شود؛ در بهینه‌سازی متن برنامه به‌عنوان ارائه‌دهندهٔ متنی انتخاب نمی‌شود.</p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API Qwen خارجی</label>
+            <input type="password" autoComplete="new-password" value={qwenApiKey} onChange={(event) => setQwenApiKey(event.target.value)} placeholder={providers.qwen ? 'کلید قبلی ذخیره است؛ برای جایگزینی وارد کنید' : 'کلید Qwen را وارد کنید'} disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
+            <div className="text-xs" style={{ color: providers.qwen ? '#6ee7b7' : '#fcd34d' }}>{providers.qwen ? 'کلید Qwen خارجی ذخیره شده است' : 'کلید Qwen خارجی ثبت نشده است'}</div>
+            <button type="button" onClick={() => void testProvider('qwen')} disabled={loading || saving || !providers.qwen} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', opacity: !providers.qwen ? 0.5 : 1 }}>تست اتصال Qwen خارجی</button>
+          </div>
+          <div className="space-y-2">
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>Endpoint سفارشی (اختیاری)</label>
+            <input type="text" value={qwenEndpoint} onChange={(event) => setQwenEndpoint(event.target.value)} placeholder="در صورت استفاده از endpoint اختصاصی" disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
+            <p className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>برای ذخیرهٔ کلید و endpoint از دکمهٔ «ذخیره تنظیمات مشترک» پایین همین صفحه استفاده کن.</p>
+          </div>
+        </div>
+      </div>
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
         <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مدل اصلی تحلیل دکور</div>
         <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>مدل انتخاب‌شده فقط برای بررسی تصاویر دکور و پیشنهاد مقادیر مستند برای فیلدهای خالی دکور استفاده می‌شود؛ اطلاعات محتوایی برنامه و ظرفیت بهره‌برداری در این مسیر تحلیل یا پیشنهاد نمی‌شوند. Qwen 3.8 روی Cloudflare کلید جداگانه نمی‌خواهد و سهمیه روزانه Workers AI محدود است. کلیدهای Gemini و OpenAI به‌صورت رمزنگاری‌شده در سرور ذخیره می‌شوند. تمام مراحل تحلیل دکور با یک مدل انجام می‌شود.</p>
