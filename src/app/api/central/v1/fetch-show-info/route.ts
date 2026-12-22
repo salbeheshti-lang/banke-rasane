@@ -3432,8 +3432,11 @@ export async function POST(request: NextRequest) {
           })
         : null;
       const rawCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items.slice(0, 20) : [];
-      // Limit publisher fetches to keep one Worker invocation below the subrequest ceiling.
-      const inspected = await Promise.all(rawCandidates.slice(0, 8).map(async item => {
+      // Firecrawl already returns publisher markdown with Search results. Inspect all
+      // twelve returned items when that content is present, while keeping fallback
+      // publisher fetches capped at eight to respect the Worker subrequest budget.
+      const inspectionLimit = decorTextProvider === 'firecrawl' ? 12 : 8;
+      const inspected = await Promise.all(rawCandidates.slice(0, inspectionLimit).map(async (item, index) => {
         const url = String(item.url || '');
         try {
           const parsed = new URL(url);
@@ -3441,14 +3444,19 @@ export async function POST(request: NextRequest) {
             return { item, url: '', pageText: String(item.snippet || '').slice(0, 5000), pageTitle: String(item.title || ''), images: [], status: 'unsafe' };
           }
           const firecrawlContent = String((item as any).content || '').trim();
-          const page = firecrawlContent.length >= 240 ? {} : await scrapeGenericPage(parsed, 12000, 0);
+          const canUseProviderContent = firecrawlContent.length >= 240;
+          const mayFetchPublisher = index < 8;
+          const page = canUseProviderContent || !mayFetchPublisher ? {} : await scrapeGenericPage(parsed, 12000, 0);
           const publisherText = firecrawlContent || [page.description, page.text].filter(Boolean).join('\n').trim();
           const providerText = String(item.snippet || '').trim();
           const pageText = (publisherText.length >= 160 ? publisherText : providerText || publisherText).slice(0, 6500);
+          const status = publisherText.length >= 240 ? 'full_text'
+            : !mayFetchPublisher && decorTextProvider === 'firecrawl' ? 'not_inspected'
+              : providerText.length >= 160 ? 'provider_excerpt' : 'needs_review';
           return {
             item, url: parsed.href, pageText, pageTitle: String(page.title || item.title || ''),
             images: Array.isArray(page.images) ? page.images.slice(0, 12) : [],
-            status: publisherText.length >= 240 ? 'full_text' : providerText.length >= 160 ? 'provider_excerpt' : 'needs_review',
+            status,
           };
         } catch {
           return { item, url: /^https:\/\//i.test(url) ? url : '', pageText: String(item.snippet || '').slice(0, 5000), pageTitle: String(item.title || ''), images: [], status: 'page_unavailable' };
@@ -3479,8 +3487,10 @@ export async function POST(request: NextRequest) {
           title: String(entry.pageTitle || entry.item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
           url: String(entry.url || entry.item.url || ''),
           snippet: String(entry.pageText || entry.item.snippet || '').slice(0, 1800),
-          reason: 'نتیجه از سرویس جست‌وجو دریافت شد، اما شواهد کافی برای ارتباط هم‌زمان با همین برنامهٔ تلویزیونی و طراحی دکور/صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
-          status: 'needs_relevance_review',
+          reason: entry.status === 'not_inspected'
+            ? 'متن کامل این نتیجه در پاسخ جست‌وجوی Firecrawl موجود نبود و به‌دلیل سقف واکشی صفحهٔ ناشر در این نوبت خوانده نشد؛ برای بررسی دستی حفظ شده است.'
+            : 'نتیجه از سرویس جست‌وجو دریافت شد، اما شواهد کافی برای ارتباط هم‌زمان با همین برنامهٔ تلویزیونی و طراحی دکور/صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
+          status: entry.status === 'not_inspected' ? 'not_inspected' : 'needs_relevance_review',
         })),
         ...rawCandidates.slice(inspected.length).map(item => ({
           title: String(item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
@@ -3537,8 +3547,8 @@ export async function POST(request: NextRequest) {
           pagesFetched: providerSearch?.pagesFetched || 0,
           searchResults: rawCandidates.length,
           rawCandidates: rawCandidates.length,
-          inspectedCandidates: inspected.length,
-          notInspectedCandidates: Math.max(0, rawCandidates.length - inspected.length),
+          inspectedCandidates: inspected.filter(entry => entry.status !== 'not_inspected').length,
+          notInspectedCandidates: inspected.filter(entry => entry.status === 'not_inspected').length + Math.max(0, rawCandidates.length - inspected.length),
           rejectedIrrelevantCandidates: rejectedInspected.length,
           fullTextPages: relevantInspected.filter(item => item.status === 'full_text').length,
           needsReview: reviewCandidates.length,
