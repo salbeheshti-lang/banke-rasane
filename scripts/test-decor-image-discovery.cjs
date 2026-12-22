@@ -21,6 +21,7 @@ assert.ok(route.includes('searchDecorResearchSources(db, [providerQuery], decorT
 assert.ok(route.includes('firecrawlContent.length >= 240'), 'Firecrawl markdown is reused as extracted page content');
 assert.ok(route.includes("decorTextProvider === 'firecrawl' ? 12 : 8"), 'Firecrawl inspects all returned markdown results while other providers retain the bounded publisher-fetch limit');
 assert.ok(route.includes("status === 'not_inspected'"), 'Firecrawl results without embedded markdown remain explicitly marked when publisher fetches are capped');
+assert.ok(route.includes("entry.status !== 'not_inspected' && entry.url && isProgrammeSpecificDecorSource"), 'uninspected pages cannot be promoted into accepted evidence sources');
 assert.ok(route.includes("notInspectedCandidates: inspected.filter(entry => entry.status === 'not_inspected').length"), 'diagnostics count uninspected Firecrawl pages separately');
 assert.ok(route.includes('isProgrammeSpecificDecorSource') && route.includes('rejectedIrrelevantCandidates'), 'Firecrawl/Tavily/Serper candidates are checked against programme identity and set-design evidence');
 assert.ok(providers.includes('excludeDomains') && providers.includes("'etsy.com'"), 'Firecrawl excludes unrelated retail marketplace results');
