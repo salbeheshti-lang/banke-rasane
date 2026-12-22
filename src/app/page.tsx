@@ -5026,16 +5026,12 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
               <DetailField label="دسته‌بندی" value={cleanReportCategory(show.category)} />
               <DetailField label="سبک دکور" value={show.style} />
               <DetailField label="اندازهٔ استودیو" value={show.size} />
-              <DetailField label="تماشاگر" value={show.viewers} />
+              <DetailField label="وضعیت حضور تماشاگر" value={show.viewers} />
+              <DetailField label="نوع فضای اجرا" value={show.spaceType} />
               <DetailField label="سبک دکور" value={show.style} />
-              <DetailField label="جلوه‌ها" value={show.effects} />
-              <DetailField label="چیدمان" value={show.layout} />
-              <DetailField label="نورپردازی" value={show.lighting} />
-              <DetailField label="عناصر دکور" value={show.elements} />
-              
-              <div className="sm:col-span-2">
-                <DetailField label="رنگ‌آمیزی" value={show.colors} />
-              </div>
+              <DetailField label="حال‌وهوای بصری و رنگ غالب" value={show.colorMood} />
+              <DetailField label="سبک نورپردازی" value={show.lighting} />
+              <DetailField label="جلوه‌های ویژهٔ صحنه" value={show.effects} />
             </div>
           </div>
 
@@ -5051,6 +5047,12 @@ function ShowDetailsModal({ show, onClose, onEdit, onDelete, onPublish, onExport
             <div className="mt-4 p-4 rounded-xl" style={{ background: `${thumb.accent}08`, border: `1px solid ${thumb.accent}20` }}>
               <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>خلاصه دکور</h4>
               <p dir="rtl" style={{ color: 'rgba(255,255,255,0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{normalizePersianDisplay(show.decorSummary)}</p>
+            </div>
+          )}
+          {show.decorDescription?.trim() && (
+            <div className="mt-4 p-4 rounded-xl" style={{ background: `${thumb.accent}06`, border: `1px solid ${thumb.accent}18` }}>
+              <h4 className="font-bold mb-2" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</h4>
+              <p dir="rtl" style={{ color: 'rgba(255,255,255,0.9)', lineHeight: 1.9, whiteSpace: 'pre-wrap' }}>{normalizePersianDisplay(show.decorDescription)}</p>
             </div>
           )}
 
@@ -5252,18 +5254,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const historyFieldLabels: Record<string, string> = {
-    name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', size: 'ابعاد', viewers: 'تماشاگر', format: 'ساختار برنامه',
+    name: 'نام برنامه', category: 'دسته‌بندی', source: 'شبکه پخش', size: 'اندازهٔ استودیو', viewers: 'وضعیت حضور تماشاگر', spaceType: 'نوع فضای اجرا', colorMood: 'حال‌وهوای بصری و رنگ غالب', format: 'ساختار برنامه',
     topicTags: 'موضوع‌ها',
-    style: 'سبک', effects: 'افکت‌ها', layout: 'چیدمان', elements: 'عناصر دکور',
-    colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه دکور',
+    style: 'سبک دکور', effects: 'جلوه‌های ویژهٔ صحنه', layout: 'چیدمان', elements: 'عناصر دکور',
+    colors: 'رنگ‌آمیزی', lighting: 'نورپردازی', summary: 'خلاصه محتوایی برنامه', decorSummary: 'خلاصه دکور', decorDescription: 'توضیحات تفصیلی دکور',
     descriptionFa: 'توضیحات فارسی', operationalCapacity: 'ظرفیت بهره‌برداری', youtube: 'یوتیوب',
     imdb: 'IMDb', wikipedia: 'ویکی‌پدیا', socialPost: 'متن انتشار', images: 'تصاویر',
     programImages: 'تصاویر برنامه', videos: 'ویدئوها', tags: 'برچسب‌ها', isFilm: 'نوع اثر',
     country: 'کشور', decorIncluded: 'دارای دکور',
   };
   const completenessFields: Array<[keyof TalkShow, string]> = [
-    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه محتوایی برنامه'], ['decorSummary', 'خلاصه دکور'], ['descriptionFa', 'درباره برنامه'],
-    ['style', 'سبک'], ['colors', 'رنگ‌آمیزی'], ['layout', 'چیدمان'], ['source', 'منبع اطلاعات'],
+    ['name', 'نام برنامه'], ['category', 'دسته‌بندی'], ['summary', 'خلاصه محتوایی برنامه'], ['decorSummary', 'خلاصه دکور'], ['decorDescription', 'توضیحات تفصیلی دکور'], ['descriptionFa', 'درباره برنامه'],
+    ['spaceType', 'نوع فضای اجرا'], ['style', 'سبک دکور'], ['colorMood', 'حال‌وهوای بصری و رنگ غالب'], ['lighting', 'نورپردازی'], ['effects', 'جلوه‌های ویژهٔ صحنه'], ['source', 'منبع اطلاعات'],
   ];
   const missingCompletenessFields = completenessFields.filter(([key]) => !String(form[key] ?? '').trim());
   const completenessPercent = Math.round(((completenessFields.length - missingCompletenessFields.length) / completenessFields.length) * 100);
@@ -6624,15 +6626,28 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               { value: 'بزرگ/لوکس', label: 'بزرگ/لوکس' },
               { value: 'متوسط/استاندارد', label: 'متوسط/استاندارد' },
               { value: 'کوچک/اقتصادی', label: 'کوچک/اقتصادی' },
+              { value: 'نامشخص', label: 'نامشخص' },
             ]}
           />
           <FormSelect
-            label="تماشاگر"
+            label="وضعیت حضور تماشاگر"
             value={form.viewers || ''}
             onChange={v => setForm({ ...form, viewers: v })}
             options={[
               { value: 'با تماشاگر', label: 'با تماشاگر' },
               { value: 'بدون تماشاگر', label: 'بدون تماشاگر' },
+              { value: 'نامشخص', label: 'نامشخص' },
+            ]}
+          />
+          <FormSelect
+            label="نوع فضای اجرا"
+            value={form.spaceType || ''}
+            onChange={v => setForm({ ...form, spaceType: v })}
+            options={[
+              { value: 'استودیویی', label: 'استودیویی' },
+              { value: 'صحنه‌ای', label: 'صحنه‌ای' },
+              { value: 'محیط واقعی', label: 'محیط واقعی' },
+              { value: 'ترکیبی', label: 'ترکیبی' },
               { value: 'نامشخص', label: 'نامشخص' },
             ]}
           />
@@ -6646,10 +6661,25 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               { value: 'مینیمال', label: 'مینیمال' },
               { value: 'کلاسیک/سنتی', label: 'کلاسیک/سنتی' },
               { value: 'فاخر/تزئینی', label: 'فاخر/تزئینی' },
+              { value: 'نامشخص', label: 'نامشخص' },
             ]}
           />
           <FormSelect
-            label="نورپردازی"
+            label="حال‌وهوای بصری و رنگ غالب"
+            value={form.colorMood || ''}
+            onChange={v => setForm({ ...form, colorMood: v })}
+            options={[
+              { value: 'گرم', label: 'گرم' },
+              { value: 'سرد', label: 'سرد' },
+              { value: 'خنثی', label: 'خنثی' },
+              { value: 'رنگارنگ', label: 'رنگارنگ' },
+              { value: 'تیره', label: 'تیره' },
+              { value: 'روشن', label: 'روشن' },
+              { value: 'نامشخص', label: 'نامشخص' },
+            ]}
+          />
+          <FormSelect
+            label="سبک نورپردازی"
             value={form.lighting || ''}
             onChange={v => setForm({ ...form, lighting: v })}
             options={[
@@ -6658,19 +6688,31 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               { value: 'سرد', label: 'سرد' },
               { value: 'ترکیبی', label: 'ترکیبی' },
               { value: 'دراماتیک', label: 'دراماتیک' },
+              { value: 'نامشخص', label: 'نامشخص' },
+            ]}
+          />
+          <FormSelect
+            label="جلوه‌های ویژهٔ صحنه"
+            value={form.effects || ''}
+            onChange={v => setForm({ ...form, effects: v })}
+            options={[
+              { value: 'فیزیکی/واقعی', label: 'فیزیکی/واقعی' },
+              { value: 'دیجیتال/پروژکشن', label: 'دیجیتال/پروژکشن' },
+              { value: 'حرکتی/مکانیکی', label: 'حرکتی/مکانیکی' },
+              { value: 'نور و لیزر', label: 'نور و لیزر' },
+              { value: 'مه و دود', label: 'مه و دود' },
+              { value: 'ترکیبی', label: 'ترکیبی' },
+              { value: 'نامشخص', label: 'نامشخص' },
             ]}
           />
         </div>
 
         <div>
           <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>خلاصه دکور</label>
-          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="توصیف مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
+          <textarea value={form.decorSummary || ''} onChange={(e) => setForm({ ...form, decorSummary: e.target.value })} placeholder="خلاصهٔ مستند محیط، چیدمان و طراحی صحنه..." rows={4} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255, 255, 255, 0.12)', color: '#f0fdf4', fontFamily: 'inherit', resize: 'vertical' }} />
+          <label className="text-sm font-bold mb-2 block pt-3" style={{ color: '#f0fdf4' }}>توضیحات تفصیلی دکور</label>
+          <textarea value={form.decorDescription || ''} onChange={(e) => setForm({ ...form, decorDescription: e.target.value })} placeholder="گزارش مستند طراحی صحنه، ویژگی‌های دکور، روند تغییرات و جزئیات منابع..." rows={7} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(13, 124, 74, 0.15)', background: 'rgba(255,255,255,0.96)', color: '#17352c', direction: 'rtl', lineHeight: 1.9, resize: 'vertical' }} />
         </div>
-        <FormField label="عناصر دکور" value={form.elements || ''} onChange={v => setForm({ ...form, elements: v })} placeholder="مثلاً: plants, screens/monitors" />
-        <FormField label="مواد و مصالح دکور" value={form.materials || ''} onChange={v => setForm({ ...form, materials: v })} placeholder="مثلاً: چوب، سنگ، فلز، مخمل" />
-        <FormField label="جلوه‌های صحنه" value={form.effects || ''} onChange={v => setForm({ ...form, effects: v })} placeholder="مثلاً: مه، نمایشگر، جلوه‌های نوری" />
-        
-        <FormField label="رنگ‌آمیزی" value={form.colors || ''} onChange={v => setForm({ ...form, colors: v })} placeholder="مثلاً: red, blue, white" />
 
         {/* Admin-maintained operational capacity — intentionally separate from imported show descriptions. */}
         <div className="p-4 rounded-xl" style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.24)' }}>

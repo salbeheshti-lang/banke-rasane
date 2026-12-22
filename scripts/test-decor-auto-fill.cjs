@@ -1,0 +1,14 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const page = fs.readFileSync('src/app/page.tsx', 'utf8');
+const specialist = fs.readFileSync('src/app/api/central/v1/decor-specialist-research/route.ts', 'utf8');
+const translation = fs.readFileSync('src/app/api/central/v1/translate/route.ts', 'utf8');
+assert.match(page, /value=\{form\.spaceType \|\| ''\}/, 'execution-space control is present');
+assert.match(page, /value=\{form\.colorMood \|\| ''\}/, 'visual-mood control is present');
+assert.match(page, /value=\{form\.decorDescription \|\| ''\}/, 'detailed decor description control is present');
+assert.match(page, /handleSpecialistDecorResearch\(\{ showName: String\(updated\.name \|\| lookupName\)/, 'automatic import starts specialist research using the resolved title');
+assert.match(specialist, /\['spaceType'/, 'specialist source parser extracts execution-space evidence');
+assert.match(specialist, /\['colorMood'/, 'specialist source parser extracts visual-mood evidence');
+assert.match(translation, /MAX_FIELD_CHARS = 50000/, 'server accepts long fields for chunked Google translation');
+assert.doesNotMatch(page, /value\.length > 5000/, 'client has no 5000-character per-field rejection');
+console.log('Automatic décor research and long-translation guardrails passed.');

@@ -50,10 +50,6 @@ const INPUT_TO_COLUMN: Record<string, string> = {
   decorSources: 'decor_sources',
   spaceType: 'space_type',
   colorMood: 'color_mood',
-  decorDescription: 'decor_description',
-  decorSources: 'decor_sources',
-  spaceType: 'space_type',
-  colorMood: 'color_mood',
 };
 
 function normalizeValue(column: string, value: unknown): unknown {
@@ -145,6 +141,10 @@ const REVISION_FIELD_COLUMNS: Record<string, string> = {
   broadcastStatus: 'broadcast_status',
   keyCredits: 'key_credits',
   decorSummary: 'decor_summary',
+  decorDescription: 'decor_description',
+  decorSources: 'decor_sources',
+  spaceType: 'space_type',
+  colorMood: 'color_mood',
 };
 
 export function centralShowRevisionColumn(field: string): string | null {
