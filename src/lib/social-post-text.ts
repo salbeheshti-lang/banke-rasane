@@ -172,21 +172,6 @@ function fitProseToBudget(prose: string, budget: number): { text: string; trimme
 // ---------------------------------------------------------------------------
 
 /** The complete programme description: the longer of description/summary, de-duplicated. */
-function pickAboutText(show: ProgramPostShow): string {
-  const description = normalizePersianProse(show.descriptionFa || '');
-  const summary = normalizePersianProse(show.summary || '');
-  if (!description) return summary;
-  if (!summary) return description;
-  // The archive stores a truncated copy of the same text in both fields —
-  // detect the prefix relationship and publish the text once, complete.
-  const probeLength = Math.min(80, Math.min(description.length, summary.length));
-  if (probeLength > 0) {
-    if (summary.slice(0, probeLength) === description.slice(0, probeLength)) {
-      return summary.length >= description.length ? summary : description;
-    }
-  }
-  return `${description} ${summary}`.trim();
-}
 
 /**
  * Build the full single-programme publication caption. The result always
@@ -219,7 +204,7 @@ function audienceLabel(raw: unknown): string {
   return '';
 }
 
-/** Build only the approved archive fields for a single-programme social post. */
+/** Build the approved programme and decor fields for a single-programme social post. */
 export function buildProgramPostText(show: ProgramPostShow, limit: number = TELEGRAM_MESSAGE_LIMIT): ProgramPostResult {
   const droppedSections: string[] = [];
   const title = normalizePersianProse(show.name || '');
