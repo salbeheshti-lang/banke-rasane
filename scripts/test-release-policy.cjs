@@ -60,10 +60,11 @@ assert(page.includes('const selectedDecorImage = decorImages.find(isRenderableIm
   page.includes('const posterFallback = programmeImages.find(isRenderableImage)') &&
   page.includes("getShowThumbnail(show, genre?.id === 'decor')"),
   'the Decor genre must use its decor gallery first and fall back to programme posters only when no decor photo exists');
-assert(page.includes('انتخاب این تصویر به‌عنوان کاور ژانر دکور') &&
-  page.includes('انتخاب این تصویر به‌عنوان کاور جایگزین') &&
-  page.includes('onClick={() => selectAsCover(idx)}'),
-  'both decor and poster galleries must let the user choose an image as the genre cover');
+assert(page.includes('انتخاب این تصویر به‌عنوان کاور اصلی برنامه') &&
+  page.includes('onClick={() => selectAsCover(idx)}') &&
+  page.includes('onCoverSelect?.(selected)') &&
+  page.split("selectedCoverImage={form.coverImageReference || ''}").length - 1 === 2,
+  'both decor and poster galleries must persist the same primary-cover selection for cards and publishing');
 assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
