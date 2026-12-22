@@ -4,7 +4,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { getAiProviderKey, requestExternalAiJson, requestExternalAiVisionJson } from '@/lib/ai-provider-secrets';
 import { presignB2 } from '@/lib/central-b2';
-import { recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { recordCentralProviderUsage, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
 
 export const runtime = 'nodejs';
 
@@ -284,11 +284,15 @@ async function analyzeDecorImages(
         const payload = await response.json();
         modelCalls += 1;
         usage = mergeAIUsage(usage, payload?.usage);
+        try { await recordCentralProviderUsage(db, actor, 'deepseek', String(payload?.model || 'deepseek-flash'), payload?.usage, 'decor-image-review'); }
+        catch (meterError) { console.warn('[program-analysis] DeepSeek vision metering failed', meterError instanceof Error ? meterError.message : 'unknown'); }
         parsed = parseResponse(payload);
       } else if (visionProvider === 'gemini' || visionProvider === 'openai' || visionProvider === 'qwen') {
         const external = await requestExternalAiVisionJson(visionProvider, apiKey, visionModel, prompt, batch.map(item => item.dataUrl), 4200, String(savedVisionSettings.qwenEndpoint || ''));
         modelCalls += 1;
         usage = mergeAIUsage(usage, external.usage);
+        try { await recordCentralProviderUsage(db, actor, visionProvider, external.model, external.usage, 'decor-image-review'); }
+        catch (meterError) { console.warn('[program-analysis] external vision metering failed', visionProvider, meterError instanceof Error ? meterError.message : 'unknown'); }
         parsed = parseResponse(external.content);
       }
       const records = Array.isArray(parsed?.images) ? parsed.images : [];
@@ -543,6 +547,8 @@ async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string,
     }
     const result = await response.json();
     if (!result?.choices?.[0]?.message?.content) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
+    try { await recordCentralProviderUsage(db, actor, 'deepseek', String(result.model || selectedModel), result.usage, 'decor-report-synthesis'); }
+    catch (meterError) { console.warn('[program-analysis] DeepSeek text metering failed', meterError instanceof Error ? meterError.message : 'unknown'); }
     return { result, provider: 'deepseek', model: String(result.model || selectedModel) };
   } catch (error) {
     primaryFailure = error instanceof Error && /^AI_DEEPSEEK_/.test(error.message) ? error.message : 'AI_DEEPSEEK_UNAVAILABLE';
@@ -916,6 +922,8 @@ export async function POST(request: NextRequest) {
       const external = await requestExternalAiJson(selectedTextProvider, providerKey,
         selectedTextProvider === 'gemini' ? selectedGeminiModel : selectedOpenAiModel,
         input.messages as Array<{ role: 'system' | 'user' | 'assistant'; content: string }>, 10000);
+      try { await recordCentralProviderUsage(db, usageActor, selectedTextProvider, external.model, external.usage, 'decor-report-synthesis'); }
+      catch (meterError) { console.warn('[program-analysis] external text metering failed', selectedTextProvider, meterError instanceof Error ? meterError.message : 'unknown'); }
       modelExecution = {
         result: { choices: [{ message: { content: external.content } }], model: external.model, usage: external.usage || null },
         provider: selectedTextProvider,
