@@ -220,32 +220,36 @@ function audienceLabel(raw: unknown): string {
 }
 
 /** Build only the approved archive fields for a single-programme social post. */
-export function buildProgramPostText(
-  show: ProgramPostShow,
-  limit: number = TELEGRAM_MESSAGE_LIMIT
-): ProgramPostResult {
+export function buildProgramPostText(show: ProgramPostShow, limit: number = TELEGRAM_MESSAGE_LIMIT): ProgramPostResult {
   const droppedSections: string[] = [];
   const title = normalizePersianProse(show.name || '');
-  const about = pickAboutText(show);
+  const about = normalizePersianProse(show.descriptionFa || '');
+  const decorSummary = normalizePersianProse(show.summary || '');
   const capacity = normalizePersianProse(show.operationalCapacity || '');
   const year = normalizePersianProse(show.releaseYear || '');
   const network = normalizePersianProse(show.source || '');
   const audience = audienceLabel(show.viewers);
+  const characteristics = [
+    ['اندازه استودیو', show.size], ['سبک دکور', show.style],
+    ['نورپردازی', show.lighting], ['چیدمان صحنه', show.layout],
+    ['جلوه‌های صحنه', show.effects],
+  ].flatMap(([label, raw]) => {
+    const value = normalizePersianProse(String(raw || ''));
+    return value ? [label + ': ' + value] : [];
+  });
+  if (audience) characteristics.unshift('حضور تماشاگر: ' + audience);
   const hashtags = [...new Set([...categoryHashtags(show.category), '#بانک_رسانه', '#برنامه_تلویزیونی'])];
   const blocks: string[] = [];
   let aboutBlockIndex = -1;
+  let decorBlockIndex = -1;
   if (title) blocks.push('🎬 ' + title);
-  if (about) {
-    aboutBlockIndex = blocks.length;
-    blocks.push('📝 توضیحات برنامه:\n' + about);
-  }
-  if (capacity) blocks.push('📊 ظرفیت بهره‌برداری: ' + capacity);
-  if (year) blocks.push('📅 سال ساخت: ' + year);
-  if (network) blocks.push('📡 شبکه: ' + network);
-  if (audience) blocks.push('🎨 وضعیت دکور: ' + audience);
-  blocks.push(hashtags.join(' '));
+  if (about) { aboutBlockIndex = blocks.length; blocks.push('📝 توضیحات برنامه:\n' + about); }
+  if (year || network) blocks.push('📺 اطلاعات تولید: ' + [year ? 'سال تولید: ' + year : '', network ? 'شبکه: ' + network : ''].filter(Boolean).join(' | '));
+  if (capacity) blocks.push('🏢 ظرفیت بهره‌برداری: ' + capacity);
+  if (decorSummary) { decorBlockIndex = blocks.length; blocks.push('🎨 خلاصه دکور: ' + decorSummary); }
+  if (characteristics.length) blocks.push('✨ ویژگی‌های خاص دکور:\n' + characteristics.map(value => '• ' + value).join('\n'));
+  if (hashtags.length) blocks.push(hashtags.join(' '));
   blocks.push('📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید.');
-
   let text = blocks.join('\n\n').trim();
   let aboutTruncated = false;
   if (text.length > limit && aboutBlockIndex >= 0) {
@@ -253,6 +257,12 @@ export function buildProgramPostText(
     const fitted = fitProseToBudget(about, Math.max(0, limit - fixedLength - 1));
     blocks[aboutBlockIndex] = '📝 توضیحات برنامه:\n' + fitted.text;
     aboutTruncated = fitted.trimmed;
+    text = blocks.join('\n\n').trim();
+  }
+  if (text.length > limit && decorBlockIndex >= 0) {
+    const fixedLength = text.length - decorSummary.length;
+    const fitted = fitProseToBudget(decorSummary, Math.max(0, limit - fixedLength - 1));
+    blocks[decorBlockIndex] = '🎨 خلاصه دکور: ' + fitted.text;
     text = blocks.join('\n\n').trim();
   }
   return { text, aboutTruncated, droppedSections };
