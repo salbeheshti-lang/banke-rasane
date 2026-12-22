@@ -10,10 +10,10 @@ const legacyLocalAssistant = readFileSync(new URL('../src/app/api/smart-assistan
 const legacyLocalAnalysis = readFileSync(new URL('../src/app/api/program-analysis/route.ts', import.meta.url), 'utf8');
 const sourceReviewRoute = readFileSync(new URL('../src/app/api/central/v1/decor-source-reviews/route.ts', import.meta.url), 'utf8');
 const sourceReviewMigration = readFileSync(new URL('../migrations/0020_decor_source_reviews.sql', import.meta.url), 'utf8');
-const decorFields = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary'];
+const decorFields = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary', 'decorDescription'];
 
 assert.ok(route.includes('authenticateCentralRequest') && route.includes("user.role !== 'manager'") && route.includes('program_analysis_rate_limits'), 'Central decor analysis remains authenticated, permission-gated and rate-limited');
-assert.ok(route.includes("const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']"), 'Only the approved decor fields are editable by the analysis');
+assert.ok(route.includes("const DECOR_FIELDS = ['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary', 'decorDescription']"), 'Only the approved decor fields are editable by the analysis');
 assert.ok(route.includes('analyzeDecorImages(db, webImageRefs') && route.includes('decorImageAssessments'), 'Temporary web-discovered decor images are inspected before any field proposal');
 assert.ok(route.includes("visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL") && route.includes("WORKERS_AI_QWEN_MODEL = '@cf/qwen/qwen3.8-27b'"), 'The configured Qwen vision model is used for decor images');
 assert.ok(aiSettings.includes('ALLOWED_DECOR_PROVIDERS') && aiSettings.includes('decorProvider') && aiSettings.includes('textProvider = decorProvider') && aiSettings.includes('visionProvider = decorProvider'), 'One manager-selected provider is synchronized across all decor analysis stages');
