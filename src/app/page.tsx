@@ -6609,7 +6609,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const applyProgramAnalysisSection = (section: 'decor') => {
-    const allowed = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary']);
+    const allowed = new Set(['size', 'viewers', 'style', 'effects', 'layout', 'lighting', 'elements', 'materials', 'colors', 'decorSummary', 'decorDescription']);
     const selectedItems = (programAnalysisPreview?.proposedFields || [])
       .filter(item => allowed.has(item.field) && typeof item.proposedValue === 'string' && item.proposedValue.trim());
     if (selectedItems.length === 0) {
