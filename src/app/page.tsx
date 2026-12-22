@@ -5377,6 +5377,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [optimizingDescription, setOptimizingDescription] = useState(false);
   const [optimizePreview, setOptimizePreview] = useState<{ original: string; optimized: string } | null>(null);
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
+  const [qwenDecorLoading, setQwenDecorLoading] = useState(false);
   const [programAnalysisPreview, setProgramAnalysisPreview] = useState<{
     providerLabel: string;
     modelLabel: string;
@@ -6562,7 +6563,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const handleIndependentQwenDecorAnalysis = async () => {
-    setProgramAnalysisLoading(true);
+    setQwenDecorLoading(true);
     setProgramAnalysisPreview(null);
     setProgramAnalysisNotice('');
     try {
@@ -6641,7 +6642,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setProgramAnalysisNotice(notice);
       showToast(notice);
     } finally {
-      setProgramAnalysisLoading(false);
+      setQwenDecorLoading(false);
     }
   };
 
@@ -6655,7 +6656,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const selectedItems = (programAnalysisPreview?.proposedFields || [])
       .filter(item => allowed.has(item.field) && typeof item.proposedValue === 'string' && item.proposedValue.trim());
     if (selectedItems.length === 0) {
-      showToast('برای این بخش پیشنهاد مستقلِ دارای منبع و مقدار قابل اعمال وجود ندارد؛ هیچ فیلدی تغییر نکرد.');
+      showToast('برای این بخش پیشنهاد دارای شاهد و مقدار قابل اعمال وجود ندارد؛ هیچ فیلدی تغییر نکرد.');
       return;
     }
     const updates: Record<string, string> = {};
@@ -6967,11 +6968,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <button
               type="button"
               onClick={handleIndependentQwenDecorAnalysis}
-              disabled={programAnalysisLoading || fetching || !String(form.name || '').trim()}
+              disabled={qwenDecorLoading || programAnalysisLoading || fetching || !String(form.name || '').trim()}
               className="px-4 py-2 rounded-xl text-sm font-bold"
-              style={{ background: 'rgba(56,169,177,0.16)', color: '#a5f3fc', border: '1px solid rgba(56,169,177,0.42)', opacity: programAnalysisLoading ? 0.6 : 1 }}
+              style={{ background: 'rgba(56,169,177,0.16)', color: '#a5f3fc', border: '1px solid rgba(56,169,177,0.42)', opacity: qwenDecorLoading ? 0.6 : 1 }}
             >
-              {programAnalysisLoading ? '⏳ در حال تحلیل…' : '✧ تحلیل مستقل Qwen'}
+              {qwenDecorLoading ? '⏳ تحلیل مستقل Qwen…' : '✧ تحلیل مستقل Qwen'}
             </button>
             <span className="text-[11px]" style={{ color: 'rgba(244,255,255,0.68)' }}>پژوهش وب‌محور از منابع وب استفاده می‌کند؛ Qwen مستقل فقط متن همین فرم را می‌خواند و هیچ جست‌وجوی خارجی اجرا نمی‌کند.</span>
           </div>
@@ -7002,7 +7003,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               )}
               {(programAnalysisPreview.productionAssessment || programAnalysisPreview.proposedFields.some(item => ['size','viewers','spaceType','style','colorMood','effects','lighting','decorSummary','decorDescription'].includes(item.field))) && (
                 <div className="space-y-2">
-                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>تحلیل دکور و روند فصل‌ها</h6>
+                  <h6 className="text-sm font-bold" style={{ color: '#a7f3d0' }}>{programAnalysisPreview.providerLabel.includes('Qwen مستقل') ? 'پیشنهادهای ساختاری دکور' : 'تحلیل دکور و روند فصل‌ها'}</h6>
                   {programAnalysisPreview.productionAssessment && <p className="text-sm leading-8 whitespace-pre-wrap" style={{ color: '#f0fdf4' }}>{programAnalysisPreview.productionAssessment}</p>}
                   <button type="button" onClick={() => goToProgramAnalysisSection('decor')} className="px-3 py-1.5 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,0.1)', color: '#a7f3d0' }}>رفتن به فیلدهای دکور</button>
                   {programAnalysisPreview.proposedFields.some(item => ['size','viewers','spaceType','style','colorMood','effects','lighting','decorSummary','decorDescription'].includes(item.field)) && (
