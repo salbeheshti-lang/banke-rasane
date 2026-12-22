@@ -5,6 +5,9 @@ import { applyTelevisionGlossary } from '../src/lib/translation-fallback.ts';
 
 assert.equal(applyTelevisionGlossary('Running', 'در حال دویدن'), 'در حال پخش', 'standalone TV status Running means currently airing');
 
+const translationFallbackSource = readFileSync(new URL('../src/lib/translation-fallback.ts', import.meta.url), 'utf8');
+assert.ok(translationFallbackSource.includes('function splitForGoogle(value: string, maxLength = 850)'), 'Google translation splits long fields into bounded chunks');
+
 const fields = { summary: 'A new way of living', descriptionFa: 'Satirical newscaster Stephen Colbert', category: 'A talk show', mixed: 'برنامه The Talk airs on weekdays' };
 let fallbackCalls = 0;
 let forbiddenMyMemoryCalls = 0;
@@ -104,6 +107,8 @@ const legacyRoute = readFileSync(new URL('../src/app/api/translate/route.ts', im
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 assert.ok(centralRoute.includes('authenticateCentralRequest') && centralRoute.includes("hasCentralPermission(user, 'edit_shows')"));
 assert.ok(centralRoute.includes('translation_rate_buckets') && centralRoute.includes('RETURNING count, reset_at'));
+assert.ok(centralRoute.includes('const MAX_FIELD_CHARS = 50000') && legacyRoute.includes('const MAX_FIELD_CHARS = 50000'), 'both translation endpoints accept long descriptions that are chunked by the Google translator');
+assert.ok(!page.includes('value.length > 5000') && !page.includes('بیش از ۵۰۰۰ نویسه'), 'the editor does not block a long field before chunked translation');
 assert.ok(centralRoute.indexOf('if (body.authorizeOnly === true)') < centralRoute.indexOf('INSERT INTO translation_rate_buckets'), 'authorizeOnly must not consume translation quota');
 assert.ok(centralRoute.includes("'name', 'source', 'releaseYear'") && !centralRoute.includes("'country', 'category', 'format'") && !centralRoute.includes("'keyCredits'") && centralRoute.includes('const MAX_FIELDS = 32'), 'only programme name, network and production year are preserved from translation');
 assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('translateFieldsWithFallback') && !centralRoute.includes('translateWithWorkersAi') && !centralRoute.includes('translateFieldsWithM2M100') && !centralRoute.includes('getCloudflareContext'), 'central translation uses the free Google path only and cannot consume Workers AI Neurons');
