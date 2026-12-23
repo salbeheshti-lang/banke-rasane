@@ -3156,7 +3156,7 @@ if (mode === 'decorTextOnly') {
       const decor = await fetchDecorImage(decorTitle, imdbId, {
         ...decorSearchContext,
         fastMode: mode === 'decorResearch',
-        maxCandidates: mode === 'decorResearch' ? (decorResearch?.strategy === 'long_running_timeline' ? 3 : 2) : 12,
+        maxCandidates: mode === 'decorResearch' ? (decorResearch?.strategy === 'long_running_timeline' ? 3 : 2) : 20,
         searchTerms,
         titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
         webResearchSources: decorResearch?.sources || [],
