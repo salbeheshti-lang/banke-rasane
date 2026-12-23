@@ -76,8 +76,9 @@ jobs:
 
       - name: Upload test report
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: security-test-report
           path: security-test-report.txt
-          retention-days: 30
+          retention-days: 7
