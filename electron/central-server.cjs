@@ -155,6 +155,7 @@ function writeCentralServerConfig(userDataDir, rawUrl, options = {}) {
       url: null,
       lastCentralUrl: before.lastCentralUrl || before.url,
       storageRoot: before.storageRoot || null,
+      mode: 'local',
       updatedAt: new Date().toISOString(),
     };
   } else {
