@@ -31,7 +31,21 @@ const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
   'upgrade',
 ]);
 
+function isCloudflareRuntime(): boolean {
+  try { getCloudflareContext(); return true; }
+  catch { return false; }
+}
+
 async function proxy(request: NextRequest, context: RouteContext): Promise<Response> {
+  // Cloudflare is the canonical API host: unknown/legacy paths must fail
+  // closed even if an obsolete BANKRESANEH_API_BASE binding is still present.
+  // Local Node/Electron development retains the explicitly configured API proxy.
+  if (isCloudflareRuntime()) {
+    return NextResponse.json(
+      { error: 'این مسیر API در سرویس مرکزی Cloudflare پیاده‌سازی نشده است' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
   // Wrangler vars are runtime Worker bindings. Read them from the active
   // Cloudflare request context instead of relying on build-time process.env.
   let apiBase: string | undefined;
