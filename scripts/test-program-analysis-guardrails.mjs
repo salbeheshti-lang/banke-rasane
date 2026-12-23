@@ -38,6 +38,9 @@ assert.ok(route.indexOf("if (quota) {") < route.indexOf("if (fallbackMode === 'm
   'DeepSeek is always attempted after shared Cloudflare quota exhaustion, even when technical fallbacks are set to manual');
 assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Cloudflare quota exhaustion is detected before any Cloudflare fallback can run');
 assert.ok(route.includes('mergeAIUsage') && route.includes('visionCalls') && route.includes('synthesisCalls') && route.includes('totalCalls'), 'Per-analysis usage includes vision and synthesis calls rather than undercounting the final stage');
+assert.ok(route.includes('recordAiAttemptSafe') && route.includes('recordCentralAiAttempt') &&
+  route.includes("'decor-image-review'") && route.includes("'decor-report-synthesis'"),
+  'Decor analysis records successful and failed provider attempts for manager/admin usage reporting');
 assert.ok(route.includes('requestDecorClassificationText(db, image, classificationPrompt, usageActor)'), 'The separate gallery-image classification action uses the same selected provider and fallback order');
 assert.ok(legacyAssistant.includes('status: 410') && legacyAssistant.includes('این مسیر قدیمی غیرفعال است') && legacyLocalAssistant.includes('status: 410') && legacyLocalAnalysis.includes('status: 410'), 'All legacy programme-wide and text-only AI routes are disabled');
 assert.ok(!legacyAssistant.includes('operationalCapacity') && !legacyAssistant.includes('descriptionFa') && !legacyLocalAssistant.includes('operationalCapacity') && !legacyLocalAssistant.includes('descriptionFa') && !legacyLocalAnalysis.includes('operationalCapacity') && !legacyLocalAnalysis.includes('descriptionFa'), 'Legacy AI endpoints contain no executable programme-wide or capacity analysis');
