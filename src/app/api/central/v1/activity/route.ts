@@ -36,17 +36,17 @@ export async function GET(request: Request) {
   if (from !== null) { clauses.push('a.created_at >= ?'); values.push(from); }
   if (to !== null) { clauses.push('a.created_at <= ?'); values.push(to); }
   if (query) {
-    clauses.push("(a.username LIKE ? OR a.action LIKE ? OR a.target_type LIKE ? OR a.target_id LIKE ? OR a.details LIKE ? OR u.name LIKE ?)");
+    clauses.push("(a.username LIKE ? OR a.action LIKE ? OR a.target_type LIKE ? OR a.target_id LIKE ? OR a.details LIKE ? OR u.name LIKE ? OR s.name LIKE ?)");
     const pattern = '%' + query.replace(/[\\%_]/g, '\\$&') + '%';
-    values.push(pattern, pattern, pattern, pattern, pattern, pattern);
+    values.push(pattern, pattern, pattern, pattern, pattern, pattern, pattern);
   }
   const where = clauses.length ? ' WHERE ' + clauses.join(' AND ') : '';
 
   const [count, result, usersResult, actionsResult] = await Promise.all([
-    db.prepare('SELECT COUNT(*) AS total FROM activity_log a LEFT JOIN users u ON u.id = a.user_id' + where)
+    db.prepare('SELECT COUNT(*) AS total FROM activity_log a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN shows s ON a.target_type = \'show\' AND CAST(s.num AS TEXT) = a.target_id' + where)
       .bind(...values).first<{ total: number }>(),
     db.prepare(
-      'SELECT a.id, a.user_id AS userId, a.username, a.action, a.target_type AS targetType, a.target_id AS targetId, a.details, a.created_at AS createdAt, u.name AS userName, u.avatar AS userAvatar, u.role AS userRole FROM activity_log a LEFT JOIN users u ON u.id = a.user_id' +
+      'SELECT a.id, a.user_id AS userId, a.username, a.action, a.target_type AS targetType, a.target_id AS targetId, a.details, a.created_at AS createdAt, u.name AS userName, u.avatar AS userAvatar, u.role AS userRole, s.name AS targetName FROM activity_log a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN shows s ON a.target_type = \'show\' AND CAST(s.num AS TEXT) = a.target_id' +
       where + ' ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?',
     ).bind(...values, pageSize, offset).all<Record<string, unknown>>(),
     db.prepare(
