@@ -188,4 +188,32 @@ assert(configGet.includes('WHERE user_id = ? ORDER BY platform') && configGet.in
 assert(configGet.includes('canDesignatePrimary') && configGet.includes('eligibleAdmins') && configGet.includes('officialPublishers'), 'manager bot settings must receive primary designation and official-publisher management metadata');
 assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv') && !configGet.includes('token_auth_tag'), 'configuration GET must never return encrypted bot credentials');
 
+
+const activityRoute = read('src/app/api/central/v1/activity/route.ts');
+const analyticsRoute = read('src/app/api/central/v1/analytics/report/route.ts');
+const activityExport = read('src/lib/activity-report-export.ts');
+assert(!pdfFile.includes('متن انتشار') && !pdfClient.includes('متن انتشار') &&
+  !pdfFile.includes('show.socialPost') && !pdfClient.includes('show.socialPost'),
+  'archive PDF must never include the social-media publication caption or a publication-text section');
+assert(socialPost.includes('buildProgramPostText') && api.includes('socialPost'),
+  'removing publication captions from archive PDFs must not remove the actual social publishing pipeline');
+assert(activityRoute.includes('pageSize') && activityRoute.includes('totalPages') &&
+  activityRoute.includes('a.created_at >= ?') && activityRoute.includes('a.action = ?') &&
+  activityRoute.includes('a.user_id = ?') && activityRoute.includes('a.details LIKE ?'),
+  'activity log API must support server-side pagination, date, action, user and text filters');
+assert(analyticsRoute.includes('activeUsers') && analyticsRoute.includes('excelExports') &&
+  analyticsRoute.includes('actionsByType') && analyticsRoute.includes('categoryDistribution') &&
+  analyticsRoute.includes('decorStats') && analyticsRoute.includes('dailyEvents'),
+  'management analytics must expose active users, export formats, action mix, categories, decor health and daily events');
+assert(page.includes('function SettingsReportTab') && page.includes('handleAnalyticsExport') &&
+  page.includes('گزارش-فعالیت-و-تحلیل.xlsx') && page.includes('گزارش-فعالیت-و-تحلیل.pdf'),
+  'analytics dashboard must provide independent PDF and Excel exports');
+assert(page.includes('function SettingsActivityTab') && page.includes('api.getActivityPage') &&
+  page.includes('actionFilter') && page.includes('userFilter') && page.includes('fromDate') &&
+  page.includes('toDate') && page.includes('صفحه بعد') && page.includes('handleExport'),
+  'activity log UI must provide server-side filters, date range, pagination and exports');
+assert(activityExport.includes('exportRowsToExcel') && activityExport.includes('exportRowsToPdf') &&
+  activityExport.includes('@digicole/pdfmake-rtl') && activityExport.includes('exceljs'),
+  'activity and analytics exports must use real XLSX and Persian RTL PDF generation');
+
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
