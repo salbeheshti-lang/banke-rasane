@@ -221,10 +221,11 @@ assert(mediaRoute.includes('upload_failed') && mediaRoute.includes('upload_cance
   'failed and cancelled B2 upload/import operations and failed media deletions must be written to the audit log');
 assert(socialPublishRoute.includes('publish_social_post_failed') &&
   socialPublishRoute.includes('publish_social_post_attempt') &&
+  socialPublishRoute.includes('publish_social_post_cancelled') &&
   socialPublishRoute.includes('publish_social_post'),
   'social publishing audit must preserve attempt, success and failure outcomes');
 assert(page.includes('const statusFor = (log: any)') && page.includes('status: statusFor(log)') &&
-  page.includes('upload_cancelled') && page.includes('publish_social_post_failed'),
+  page.includes('upload_cancelled') && page.includes('publish_social_post_failed') && page.includes('publish_social_post_cancelled'),
   'activity log must display and export recorded operation outcomes without inventing statuses');
 
 assert(activityExport.includes('exportRowsToExcel') && activityExport.includes('exportRowsToPdf') &&
