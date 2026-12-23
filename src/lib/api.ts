@@ -438,8 +438,11 @@ export const api = {
       method: 'POST', body: JSON.stringify({ action, targetType, targetId, details }),
     });
   },
-  async getAnalyticsReportCentral(days = 30) {
-    return centralRequest<any>('/analytics/report?days=' + encodeURIComponent(String(days)));
+  async getAnalyticsReportCentral(days = 30, range: { from?: string; to?: string } = {}) {
+    const params = new URLSearchParams({ days: String(days) });
+    if (range.from) params.set('from', range.from);
+    if (range.to) params.set('to', range.to);
+    return centralRequest<any>('/analytics/report?' + params.toString());
   },
   async translateFieldsCentral(fields: Record<string, string>) {
     return centralRequest<any>('/translate', { method: 'POST', body: JSON.stringify({ fields }) });
@@ -769,8 +772,12 @@ export const api = {
       });
     } catch { /* non-critical — analytics should never block UX */ }
   },
-  async getAnalyticsReport(days = 30) {
-    return usesCentralApi() ? api.getAnalyticsReportCentral(days) : request<any>(getApiUrl('api/analytics/report?days=' + days));
+  async getAnalyticsReport(days = 30, range: { from?: string; to?: string } = {}) {
+    if (usesCentralApi()) return api.getAnalyticsReportCentral(days, range);
+    const params = new URLSearchParams({ days: String(days) });
+    if (range.from) params.set('from', range.from);
+    if (range.to) params.set('to', range.to);
+    return request<any>(getApiUrl('api/analytics/report?' + params.toString()));
   },
   async uploadCentralMedia(file: File, category: 'social-videos' | 'videos' | 'images' = 'social-videos') {
     if (!usesCentralApi()) throw new Error('بارگذاری مرکزی رسانه در این سرور فعال نیست');
