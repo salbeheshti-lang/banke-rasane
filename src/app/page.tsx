@@ -14487,6 +14487,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
         target: [log.targetType || log.target_type, log.targetId || log.target_id].filter(Boolean).join(' · ') || '—',
         details: log.details || '—',
       }));
+      const pdfRows = rows.slice(0, 2000);
       const columns = [
         { header: 'زمان', key: 'time', width: 22 },
         { header: 'نام کاربر', key: 'user', width: 22 },
@@ -14500,11 +14501,13 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
       if (format === 'excel') {
         await exportRowsToExcel('گزارش-سوابق-فعالیت.xlsx', 'سوابق فعالیت', columns, rows);
       } else {
-        await exportRowsToPdf('گزارش-سوابق-فعالیت.pdf', 'گزارش سوابق فعالیت کاربران', 'تعداد رکوردهای خروجی: ' + rows.length.toLocaleString('fa-IR'), columns, rows);
+        await exportRowsToPdf('گزارش-سوابق-فعالیت.pdf', 'گزارش سوابق فعالیت کاربران', 'تعداد رکوردهای خروجی: ' + pdfRows.length.toLocaleString('fa-IR'), columns, pdfRows);
       }
       showToast(result.truncated
         ? 'خروجی آماده شد؛ به دلیل محدودیت حجم، فقط ۱۰٬۰۰۰ رویداد اخیرِ منطبق صادر شد.'
-        : 'خروجی سوابق فعالیت آماده شد');
+        : format === 'pdf' && rows.length > 2000
+          ? 'PDF آماده شد؛ برای خوانایی، فقط ۲٬۰۰۰ رویداد اخیر صادر شد. خروجی Excel شامل همه نتایج تا سقف ۱۰٬۰۰۰ رویداد است.'
+          : 'خروجی سوابق فعالیت آماده شد');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'ساخت خروجی سوابق فعالیت ناموفق بود');
     } finally {
