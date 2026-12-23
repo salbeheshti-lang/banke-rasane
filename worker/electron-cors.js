@@ -12,7 +12,7 @@ const ELECTRON_ORIGINS = new Set([
 
 const ALLOWED_METHODS = 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS';
 const ALLOWED_HEADERS = 'Authorization, Content-Type, X-BankResaneh-Api-Base, Range, If-Range';
-const EXPOSED_HEADERS = 'Accept-Ranges, Content-Length, Content-Range, ETag, Last-Modified';
+const EXPOSED_HEADERS = 'Accept-Ranges, Content-Disposition, Content-Length, Content-Range, ETag, Last-Modified';
 
 function corsHeaders(origin) {
   return {
