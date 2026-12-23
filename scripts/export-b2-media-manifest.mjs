@@ -4,10 +4,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 function parseArgs(argv) {
-  const args = { database:'bankresaneh-central', output:'tool-results/b2-media-manifest.json', env:null, objectId:null };
+  const args = { database:'bankresaneh-central', output:'tool-results/b2-media-manifest.json', env:null, objectId:null, showNums:[] };
   for (let i=0;i<argv.length;i++) {
     const flag = argv[i];
-    if (['--database','--env','--output','--object-id'].includes(flag)) {
+    if (['--database','--env','--output','--object-id','--show-nums'].includes(flag)) {
       const value = argv[i + 1];
       if (!value || value.startsWith('--')) throw new Error(flag + ' requires a value');
       i += 1;
@@ -15,6 +15,7 @@ function parseArgs(argv) {
       else if (flag === '--env') args.env = value;
       else if (flag === '--output') args.output = value;
       else if (flag === '--object-id') args.objectId = value;
+      else if (flag === '--show-nums') args.showNums = value.split(',').map(part => part.trim());
     }
     else if (flag === '--help') args.help = true;
     else throw new Error('Unknown argument: ' + flag);
@@ -24,19 +25,36 @@ function parseArgs(argv) {
   if (args.objectId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(args.objectId)) {
     throw new Error('Invalid media object UUID');
   }
+  if (args.showNums.length) {
+    if (args.showNums.length > 50 || args.showNums.some(value => !/^\\d{1,10}$/.test(value) || Number(value) < 1 || !Number.isSafeInteger(Number(value)))) {
+      throw new Error('Invalid --show-nums list; use 1–50 comma-separated positive show numbers');
+    }
+    args.showNums = [...new Set(args.showNums.map(Number))];
+  }
+  if (args.objectId && args.showNums.length) throw new Error('Use either --object-id or --show-nums, not both');
   return args;
 }
 
 const args = parseArgs(process.argv.slice(2));
 if (args.help) {
-  process.stdout.write('Usage: node scripts/export-b2-media-manifest.mjs [--database NAME] [--env NAME] [--object-id UUID] [--output FILE]\n');
+  process.stdout.write('Usage: node scripts/export-b2-media-manifest.mjs [--database NAME] [--env NAME] [--object-id UUID | --show-nums 1303,1304] [--output FILE]\n');
   process.exit(0);
 }
 const root = process.cwd();
 const output = resolve(root,args.output);
 const cli = resolve(root,'node_modules','wrangler','bin','wrangler.js');
-const filter = args.objectId ? " AND id = '" + args.objectId + "'" : '';
-const sql = 'SELECT object_key, size_bytes, checksum_sha256, mime_type, media_type FROM media_objects WHERE deleted_at IS NULL' + filter + ' ORDER BY object_key;';
+let filter = args.objectId ? " AND id = '" + args.objectId + "'" : '';
+if (args.showNums.length) {
+  const nums = args.showNums.join(',');
+  filter += ` AND id IN (
+    SELECT substr(j.value,12) FROM shows s JOIN json_each(s.images) j
+      WHERE s.num IN (${nums}) AND j.value LIKE '/api/media/%'
+    UNION
+    SELECT substr(j.value,12) FROM shows s JOIN json_each(s.program_images) j
+      WHERE s.num IN (${nums}) AND j.value LIKE '/api/media/%'
+  )`;
+}
+const sql = 'SELECT DISTINCT object_key, size_bytes, checksum_sha256, mime_type, media_type FROM media_objects WHERE deleted_at IS NULL' + filter + ' ORDER BY object_key;';
 const command = [
   'd1','execute',args.database,'--remote','--json',
   '--config',resolve(root,'wrangler.jsonc'),
