@@ -56,6 +56,7 @@ async function migrateVerifierToPeppered(
 }
 
 export async function POST(request: Request) {
+  try {
   const db = await getCentralDatabase();
   if (!db) return json({ error: 'Central D1 database is not configured' }, 503);
   const pepper = getCentralAuthPepper();
@@ -97,4 +98,9 @@ export async function POST(request: Request) {
   ).bind(challengeId, username, ipHash, nonce, now, now + LOGIN_CHALLENGE_SECONDS).run();
 
   return json({ challengeId, expiresIn: LOGIN_CHALLENGE_SECONDS, ...safeDescriptor });
+  } catch (error) {
+    console.error('[central-auth] challenge request failed', error);
+    return json({ error: 'سرویس احراز هویت مرکزی موقتاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کنید.', code: 'CENTRAL_AUTH_UNAVAILABLE' }, 503);
+  }
+
 }
