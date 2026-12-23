@@ -200,3 +200,39 @@ Backup رمزگذاری‌شده و خارج از VPS
 ---
 
 **قاعدهٔ تغییر سند:** هر تصمیم جدید، تغییر وضعیت یا نتیجهٔ تست باید در همین فایل ثبت شود. این فایل مرجع واحد برنامهٔ مهاجرت VPS است؛ مسیر اجرایی Cloudflare فعلی جداگانه ادامه پیدا می‌کند.
+
+
+## ۱۱. پیش‌ممیزی مسیر فعلی و نتایج تا ۱۴۰۵/۱۰/۰۲
+
+### وضعیت شاخه و CI
+- اصلاح B2 در PR شمارهٔ 303 با عنوان Fix B2 media migration manifest overlap and fail-fast checks به main ادغام شده است.
+- SHA مرجع main در زمان این بررسی: 4e4a6232cdfdd570cfb5d025d392e4f09feee610.
+- اجرای Quality checks روی شاخهٔ اصلاح B2 با SHA 6b42f8897db69c8d38eb2afbdb34ccde7b65f34b موفق بوده است.
+- Cloudflare Preview و Audit program decor images روی همان SHA موفق بوده‌اند.
+- تست‌های CI شامل build و smoke test Worker، browser/PWA login، typecheck، lint، تست API، تست ذخیره‌سازی محلی 100 GiB، B2 adapter، B2 migration، schema D1، migration manifest، احراز هویت مرکزی و تست‌های AI/ترجمه بوده‌اند.
+- این نتایج تست خودکار و Preview هستند؛ به معنی تأیید live D1 یا اثبات انتقال کامل داده نیستند.
+
+### شکاف مهمی که ممیزی ایستا پیدا کرد
+مخزن ۲۶ فایل SQL migration دارد. در مقابل، allowlist فعلی در migration-manifest.mjs و mini-services/d1-migration-worker/index.js فقط ۱۱ جدول را برای انتقال ردیفی پوشش می‌دهد:
+users، shows، custom_genres، genre_files، user_suggestions، activity_log، show_revisions، social_bot_credentials، social_official_publishers، app_migrations و seeded_shows.
+
+مهاجرت‌نامه‌ها جداول دیگری نیز تعریف می‌کنند. بعضی از آن‌ها موقت یا کنترلی‌اند و نباید دادهٔ قبلی‌شان منتقل شود؛ اما چند مورد ماندگار باید تعیین تکلیف شوند، از جمله:
+- app_settings
+- user_favorites
+- media_attributions
+- ai_usage_events و ai_usage_meta
+- ai_usage_attempts
+- decor_source_reviews
+
+media_objects در Worker از mediaFiles manifest به‌صورت جداگانه ساخته می‌شود؛ این مسیر باید از نظر حفظ show_num، created_by، زمان‌ها، checksum و ارتباط با media attribution بازبینی شود. بنابراین نباید آن را معادل انتقال کامل metadata رسانه فرض کرد.
+
+### اقدام باز تا رفع محدودیت D1
+1. ساخت ماتریس همهٔ جداول D1 در برابر منبع SQLite و مقصد؛ با طبقه‌بندی «دادهٔ ماندگار»، «موقت/قابل بازسازی» و «کنترلی».
+2. گسترش manifest/export/import برای همهٔ داده‌های ماندگارِ لازم یا مستندسازی دلیل حذف هر مورد.
+3. بازبینی کامل metadata رسانه و روابط media_objects.
+4. اجرای تست‌های محلی/CI برای import مجدد، checkpoint، rollback و digest.
+5. پس از بازگشت سهمیه، خواندن زندهٔ schema و شمارش D1 و تطبیق آن با ماتریس؛ تا آن زمان هیچ live read یا write انجام نمی‌شود.
+
+### تفکیک نتیجه از فرض
+- تأییدشده: ۲۶ migration در مخزن موجود است؛ importer ردیفی فعلی ۱۱ جدول را فهرست می‌کند؛ CI و Previewهای فوق موفق‌اند.
+- هنوز تأییدنشده: تعداد زندهٔ رکوردها و schema فعلی D1، کامل بودن metadata رسانه، و برابری واقعی D1 با منبع SQLite.
