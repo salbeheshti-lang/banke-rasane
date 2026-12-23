@@ -279,6 +279,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
           ['ویکی‌پدیا', text(show.wikipedia, '')],
         ] as Array<[string, string]>).filter(([, value]) => value.trim() !== '');
         const summary = normalizePersianDisplay(show.summary || '').trim();
+        // Keep the archive's décor summary distinct from the programme-content summary.
         const decorSummary = normalizePersianDisplay(show.decorSummary || '').trim();
         const description = normalizePersianDisplay(show.descriptionFa || '').trim();
         const socialPost = normalizePersianDisplay(show.socialPost || '').trim();
