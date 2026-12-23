@@ -26,7 +26,7 @@ function parseArgs(argv) {
     throw new Error('Invalid media object UUID');
   }
   if (args.showNums.length) {
-    if (args.showNums.length > 50 || args.showNums.some(value => !/^\\d{1,10}$/.test(value) || Number(value) < 1 || !Number.isSafeInteger(Number(value)))) {
+    if (args.showNums.length > 50 || args.showNums.some(value => !/^\d{1,10}$/.test(value) || Number(value) < 1 || !Number.isSafeInteger(Number(value)))) {
       throw new Error('Invalid --show-nums list; use 1–50 comma-separated positive show numbers');
     }
     args.showNums = [...new Set(args.showNums.map(Number))];
