@@ -13160,6 +13160,10 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
   const { t } = useLang();
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
+  const [analyticsTitle, setAnalyticsTitle] = useState('گزارش فعالیت و تحلیل');
+  const [analyticsSubtitle, setAnalyticsSubtitle] = useState('خلاصه مدیریتی فعالیت کاربران و وضعیت آرشیو');
+  const [activityTitle, setActivityTitle] = useState('گزارش سوابق فعالیت کاربران');
+  const [activitySubtitle, setActivitySubtitle] = useState('ثبت عملیات کاربران سامانه بانک رسانه');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [report, setReport] = useState<any>(null);
@@ -13179,11 +13183,19 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
         if (!cancelled) {
           setTitle(settings.title || 'گزارش جامع آرشیو برنامه‌های تلویزیونی');
           setSubtitle(settings.subtitle || 'بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی');
+          setAnalyticsTitle(settings.analyticsTitle || 'گزارش فعالیت و تحلیل');
+          setAnalyticsSubtitle(settings.analyticsSubtitle || 'خلاصه مدیریتی فعالیت کاربران و وضعیت آرشیو');
+          setActivityTitle(settings.activityTitle || 'گزارش سوابق فعالیت کاربران');
+          setActivitySubtitle(settings.activitySubtitle || 'ثبت عملیات کاربران سامانه بانک رسانه');
         }
       } catch {
         if (!cancelled) {
           setTitle('گزارش جامع آرشیو برنامه‌های تلویزیونی');
           setSubtitle('بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی');
+          setAnalyticsTitle('گزارش فعالیت و تحلیل');
+          setAnalyticsSubtitle('خلاصه مدیریتی فعالیت کاربران و وضعیت آرشیو');
+          setActivityTitle('گزارش سوابق فعالیت کاربران');
+          setActivitySubtitle('ثبت عملیات کاربران سامانه بانک رسانه');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -13209,7 +13221,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
       const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ title, subtitle }),
+        body: JSON.stringify({ title, subtitle, analyticsTitle, analyticsSubtitle, activityTitle, activitySubtitle }),
       });
       if (!response.ok) throw new Error('Unable to save report defaults');
       showToast(t('reports.settingsSaved'));
@@ -13271,7 +13283,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
       if (format === 'excel') {
         await exportRowsToExcel('گزارش-فعالیت-و-تحلیل.xlsx', 'تحلیل مدیریتی', columns, rows);
       } else {
-        await exportRowsToPdf('گزارش-فعالیت-و-تحلیل.pdf', 'گزارش فعالیت و تحلیل', 'خلاصه مدیریتی · ' + (fromDate || toDate ? ((fromDate || 'ابتدای بازه') + ' تا ' + (toDate || 'امروز')) : (days.toLocaleString('fa-IR') + ' روز اخیر')), columns, rows);
+        await exportRowsToPdf('گزارش-فعالیت-و-تحلیل.pdf', analyticsTitle, analyticsSubtitle + ' · ' + (fromDate || toDate ? ((fromDate || 'ابتدای بازه') + ' تا ' + (toDate || 'امروز')) : (days.toLocaleString('fa-IR') + ' روز اخیر')), columns, rows);
       }
       showToast(format === 'excel' ? 'فایل Excel گزارش تحلیلی آماده شد' : 'فایل PDF گزارش تحلیلی آماده شد');
     } catch (error) {
@@ -13601,8 +13613,22 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
             }}
           />
         </div>
+        <div className="mt-5 rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.1)' }}>
+          <div className="text-sm font-bold mb-3" style={{ color: '#a7f3d0' }}>تنظیمات اختصاصی گزارش فعالیت و تحلیل</div>
+          <label className="block text-xs mb-1" style={{ color: 'rgba(255,255,255,0.8)' }}>عنوان PDF تحلیل</label>
+          <input value={analyticsTitle} onChange={(e) => setAnalyticsTitle(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '9px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', marginBottom: '10px' }} />
+          <label className="block text-xs mb-1" style={{ color: 'rgba(255,255,255,0.8)' }}>زیرعنوان PDF تحلیل</label>
+          <input value={analyticsSubtitle} onChange={(e) => setAnalyticsSubtitle(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '9px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', marginBottom: '10px' }} />
+        </div>
+        <div className="mt-3 rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.1)' }}>
+          <div className="text-sm font-bold mb-3" style={{ color: '#a7f3d0' }}>تنظیمات اختصاصی گزارش سوابق فعالیت</div>
+          <label className="block text-xs mb-1" style={{ color: 'rgba(255,255,255,0.8)' }}>عنوان PDF سوابق فعالیت</label>
+          <input value={activityTitle} onChange={(e) => setActivityTitle(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '9px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', marginBottom: '10px' }} />
+          <label className="block text-xs mb-1" style={{ color: 'rgba(255,255,255,0.8)' }}>زیرعنوان PDF سوابق فعالیت</label>
+          <input value={activitySubtitle} onChange={(e) => setActivitySubtitle(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '9px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4' }} />
+        </div>
         <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)', marginTop: '8px' }}>
-          این عنوان‌ها به‌صورت مشترک و پیش‌فرض در خروجی PDF استفاده می‌شوند.
+          عنوان و زیرعنوان هر مدل گزارش مستقل ذخیره می‌شود؛ تنظیمات قالب PDF آرشیو برنامه‌ها نیز جداگانه باقی می‌ماند.
         </p>
         <button
           onClick={handleSave}
