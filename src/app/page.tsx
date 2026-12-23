@@ -7797,8 +7797,8 @@ function ProgramAIEngineStatus() {
           <p className="text-[11px]" style={{ color: '#f0fdf4' }}>مدل اصلی تمام مراحل تحلیل دکور: <strong>{decorModel}</strong></p>
           <p className="text-[11px]" style={{ color: settings.fallbackMode === 'workers-ai' ? '#fcdba5' : 'rgba(240,253,244,0.65)' }}>
             جایگزینی خودکار در خطای فنی: {settings.fallbackMode === 'workers-ai' ? (selectedDecorProvider === 'qwen-workers-ai' ? 'Moondream 3.1 سپس Mistral Small 3.1' : 'Qwen 3.8 سپس Moondream 3.1 و Mistral Small 3.1') : 'خاموش — فقط پیام خطا نمایش داده می‌شود'}
-          </p>
           {selectedDecorProvider === 'qwen-workers-ai' ? <p className="text-[11px]" style={{ color: '#fcdba5' }}>پس از اتمام سهمیهٔ مشترک Cloudflare Workers AI: DeepSeek Flash Vision برای تصاویر باقی‌مانده و DeepSeek Flash برای گزارش متنی؛ بدون اجرای مدل Cloudflare دیگر.</p> : null}
+          </p>
         </>
       )}
     </div>
@@ -13161,11 +13161,18 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
   const { t } = useLang();
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
+  const [analyticsTitle, setAnalyticsTitle] = useState('گزارش فعالیت و تحلیل');
+  const [analyticsSubtitle, setAnalyticsSubtitle] = useState('خلاصه مدیریتی فعالیت کاربران و وضعیت آرشیو');
+  const [activityTitle, setActivityTitle] = useState('گزارش سوابق فعالیت کاربران');
+  const [activitySubtitle, setActivitySubtitle] = useState('ثبت عملیات کاربران سامانه بانک رسانه');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [report, setReport] = useState<any>(null);
   const [reportLoading, setReportLoading] = useState(true);
   const [days, setDays] = useState(30);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -13177,11 +13184,19 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
         if (!cancelled) {
           setTitle(settings.title || 'گزارش جامع آرشیو برنامه‌های تلویزیونی');
           setSubtitle(settings.subtitle || 'بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی');
+          setAnalyticsTitle(settings.analyticsTitle || 'گزارش فعالیت و تحلیل');
+          setAnalyticsSubtitle(settings.analyticsSubtitle || 'خلاصه مدیریتی فعالیت کاربران و وضعیت آرشیو');
+          setActivityTitle(settings.activityTitle || 'گزارش سوابق فعالیت کاربران');
+          setActivitySubtitle(settings.activitySubtitle || 'ثبت عملیات کاربران سامانه بانک رسانه');
         }
       } catch {
         if (!cancelled) {
           setTitle('گزارش جامع آرشیو برنامه‌های تلویزیونی');
           setSubtitle('بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی');
+          setAnalyticsTitle('گزارش فعالیت و تحلیل');
+          setAnalyticsSubtitle('خلاصه مدیریتی فعالیت کاربران و وضعیت آرشیو');
+          setActivityTitle('گزارش سوابق فعالیت کاربران');
+          setActivitySubtitle('ثبت عملیات کاربران سامانه بانک رسانه');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -13194,12 +13209,12 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setReportLoading(true);
-    api.getAnalyticsReport(days)
+    api.getAnalyticsReport(days, { from: fromDate || undefined, to: toDate || undefined })
       .then(data => { if (!cancelled) setReport(data); })
       .catch(() => { if (!cancelled) setReport(null); })
       .finally(() => { if (!cancelled) setReportLoading(false); });
     return () => { cancelled = true; };
-  }, [days]);
+  }, [days, fromDate, toDate]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -13207,7 +13222,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
       const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ title, subtitle }),
+        body: JSON.stringify({ title, subtitle, analyticsTitle, analyticsSubtitle, activityTitle, activitySubtitle }),
       });
       if (!response.ok) throw new Error('Unable to save report defaults');
       showToast(t('reports.settingsSaved'));
@@ -13215,6 +13230,75 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
       showToast(t('reports.settingsError'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const analyticsActionLabels: Record<string, string> = {
+    view_show: 'مشاهده برنامه', open_show_details: 'مشاهده جزئیات برنامه',
+    export_pdf: 'دریافت PDF', export_excel: 'دریافت Excel',
+    publish_show: 'انتشار برنامه', publish_social_post: 'انتشار موفق پست',
+    publish_social_post_failed: 'انتشار ناموفق پست', publish_social_post_cancelled: 'لغو انتشار پست', publish_social_post_attempt: 'تلاش برای انتشار پست',
+    upload: 'بارگذاری رسانه', upload_failed: 'بارگذاری ناموفق', upload_cancelled: 'لغو بارگذاری',
+    delete_failed: 'حذف ناموفق', create: 'ثبت برنامه', update: 'ویرایش برنامه',
+    delete: 'حذف برنامه', login: 'ورود', logout: 'خروج',
+    create_user: 'ساخت کاربر', update_user: 'ویرایش کاربر', delete_user: 'حذف کاربر',
+  };
+
+  const analyticsFieldLabels: Record<string, string> = {
+    name: 'نام برنامه', summary: 'خلاصه دکور', descriptionFa: 'توضیحات فارسی',
+    materials: 'متریال', style: 'سبک دکور', colors: 'رنگ‌بندی',
+    layout: 'چیدمان', lighting: 'نورپردازی', elements: 'عناصر صحنه',
+  };
+
+  const buildAnalyticsRows = () => {
+    if (!report) return [];
+    const rows: Array<Record<string, unknown>> = [];
+    const add = (section: string, metric: string, value: unknown, detail = '') => rows.push({ section, metric, value, detail });
+    add('شاخص‌های کلی', 'کل رویدادهای ثبت‌شده', report.totals?.events || 0);
+    add('شاخص‌های کلی', 'کاربران فعال در بازه', report.activeUsers || 0);
+    add('شاخص‌های کلی', 'کاربران آنلاین اکنون', report.onlineCount || 0);
+    add('شاخص‌های کلی', 'مشاهده برنامه', report.totals?.views || 0);
+    add('شاخص‌های کلی', 'خروجی PDF', report.totals?.pdfExports || 0);
+    add('شاخص‌های کلی', 'خروجی Excel', report.totals?.excelExports || 0);
+    add('شاخص‌های کلی', 'انتشار ثبت‌شده', report.totals?.publishes || 0);
+    add('شاخص‌های کلی', 'عملیات ناموفق', report.totals?.failedEvents || 0);
+    add('شاخص‌های کلی', 'عملیات لغوشده', report.totals?.cancelledEvents || 0);
+    add('آرشیو', 'کل برنامه‌ها', report.totalShows || 0);
+    add('آرشیو', 'برنامه‌های ناقص', report.incompleteCount || 0);
+    Object.entries(report.decorStats || {}).forEach(([key, value]) => add('وضعیت دکور', key, value));
+    (report.actionsByType || []).forEach((item: any) => add('نوع فعالیت', analyticsActionLabels[item.action] || item.action, item.count));
+    (report.activityByRole || []).forEach((item: any) => add('فعالیت بر اساس نقش', item.role, item.count));
+    (report.categoryDistribution || []).forEach((item: any) => add('توزیع دسته‌بندی', item.category, item.count));
+    (report.dailyActive || []).forEach((item: any) => add('فعالیت روزانه', item.day, item.users, 'کاربران فعال'));
+    (report.dailyEvents || []).forEach((item: any) => add('رویدادهای روزانه', item.day, item.events));
+    (report.topShows || []).forEach((item: any, index: number) => add('برنامه‌های پربازدید', 'رتبه ' + (index + 1) + ' · ' + (item.name || ('شماره ' + item.num)), item.views, 'بازدید'));
+    (report.topExports || []).forEach((item: any, index: number) => add('بیشترین خروجی', 'رتبه ' + (index + 1) + ' · ' + (item.name || ('شماره ' + item.num)), item.exports, 'خروجی'));
+    (report.incompletePrograms || []).forEach((item: any) => add('برنامه‌های نیازمند تکمیل', item.name || ('برنامه ' + item.num), (item.missing || []).map((field: string) => analyticsFieldLabels[field] || field).join('، '), 'شماره ' + item.num));
+    return rows;
+  };
+
+  const handleAnalyticsExport = async (format: 'pdf' | 'excel') => {
+    if (!report || exporting) return;
+    setExporting(true);
+    try {
+      const { exportRowsToExcel, exportRowsToPdf } = await import('@/lib/activity-report-export');
+      const columns = [
+        { header: 'بخش', key: 'section', width: 24 },
+        { header: 'شاخص / عنوان', key: 'metric', width: 34 },
+        { header: 'مقدار', key: 'value', width: 30 },
+        { header: 'توضیحات', key: 'detail', width: 28 },
+      ];
+      const rows = buildAnalyticsRows();
+      if (format === 'excel') {
+        await exportRowsToExcel('گزارش-فعالیت-و-تحلیل.xlsx', 'تحلیل مدیریتی', columns, rows);
+      } else {
+        await exportRowsToPdf('گزارش-فعالیت-و-تحلیل.pdf', analyticsTitle, analyticsSubtitle + ' · ' + (fromDate || toDate ? ((fromDate || 'ابتدای بازه') + ' تا ' + (toDate || 'امروز')) : (days.toLocaleString('fa-IR') + ' روز اخیر')), columns, rows);
+      }
+      showToast(format === 'excel' ? 'فایل Excel گزارش تحلیلی آماده شد' : 'فایل PDF گزارش تحلیلی آماده شد');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ساخت خروجی گزارش ناموفق بود');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -13244,12 +13328,12 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
         {/* Days selector */}
         <div className="flex items-center gap-2 mb-4" style={{ flexWrap: 'wrap' }}>
           <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)' }}>بازه زمانی:</span>
-          {[7, 30, 90, 365].map(d => (
+          {[1, 7, 30, 90, 365].map(d => (
             <button
               key={d}
-              onClick={() => setDays(d)}
+              onClick={() => { setDays(d); setFromDate(''); setToDate(''); }}
               className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
-              style={days === d ? {
+              style={days === d && !fromDate && !toDate ? {
                 background: 'linear-gradient(135deg, #006B50 0%, #22B99A 100%)',
                 color: '#fff', border: '1px solid rgba(255,255,255,0.3)',
               } : {
@@ -13257,9 +13341,21 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                 border: '1px solid rgba(255,255,255,0.15)',
               }}
             >
-              {d === 365 ? 'یک سال' : d === 90 ? 'سه ماه' : d === 30 ? 'یک ماه' : 'یک هفته'}
+              {d === 365 ? 'یک سال' : d === 90 ? 'سه ماه' : d === 30 ? 'یک ماه'  : d === 7 ? 'یک هفته' : '۲۴ ساعت اخیر'}
             </button>
           ))}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
+          <label className="text-[11px] flex flex-col gap-1" style={{ color: 'rgba(255,255,255,0.65)' }}>از تاریخ دلخواه<input type="date" value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)} style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: '#f0fdf4', colorScheme: 'dark' }} /></label>
+          <label className="text-[11px] flex flex-col gap-1" style={{ color: 'rgba(255,255,255,0.65)' }}>تا تاریخ دلخواه<input type="date" value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)} style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: '#f0fdf4', colorScheme: 'dark' }} /></label>
+        </div>
+        <div className="flex flex-wrap gap-2 mb-4">
+          <button type="button" onClick={() => void handleAnalyticsExport('pdf')} disabled={!report || reportLoading || exporting} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'rgba(220,38,38,0.16)', border: '1px solid rgba(248,113,113,0.35)', color: '#fecaca' }}>
+            {exporting ? 'در حال آماده‌سازی…' : 'دانلود PDF تحلیل'}
+          </button>
+          <button type="button" onClick={() => void handleAnalyticsExport('excel')} disabled={!report || reportLoading || exporting} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(52,211,153,0.35)', color: '#a7f3d0' }}>
+            {exporting ? 'در حال آماده‌سازی…' : 'دانلود Excel تحلیل'}
+          </button>
         </div>
 
         {reportLoading ? (
@@ -13275,22 +13371,23 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
           <>
             {/* Top stats row */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-              <div style={cardStyle}>
-                <div style={statStyle}>{(report.totals?.views || 0).toLocaleString('fa-IR')}</div>
-                <div style={labelStyle}>👁 مشاهده برنامه</div>
-              </div>
-              <div style={cardStyle}>
-                <div style={statStyle}>{(report.totals?.pdfExports || 0).toLocaleString('fa-IR')}</div>
-                <div style={labelStyle}>📄 خروجی PDF</div>
-              </div>
-              <div style={cardStyle}>
-                <div style={statStyle}>{(report.totals?.publishes || 0).toLocaleString('fa-IR')}</div>
-                <div style={labelStyle}>📤 منتشر شده</div>
-              </div>
-              <div style={cardStyle}>
-                <div style={statStyle}>{(report.onlineCount || 0).toLocaleString('fa-IR')}</div>
-                <div style={labelStyle}>🟢 آنلاین اکنون</div>
-              </div>
+              {[
+                { value: report.totals?.events || 0, label: 'کل رویدادها', icon: '📊' },
+                { value: report.activeUsers || 0, label: 'کاربران فعال در بازه', icon: '👥' },
+                { value: report.onlineCount || 0, label: 'آنلاین اکنون', icon: '🟢' },
+                { value: report.totals?.views || 0, label: 'مشاهده برنامه', icon: '👁' },
+                { value: report.totals?.pdfExports || 0, label: 'خروجی PDF', icon: '📄' },
+                { value: report.totals?.excelExports || 0, label: 'خروجی Excel', icon: '📊' },
+                { value: report.totals?.publishes || 0, label: 'انتشار موفق', icon: '📤' },
+                { value: report.totals?.failedEvents || 0, label: 'عملیات ناموفق', icon: '⚠️' },
+                { value: report.totals?.cancelledEvents || 0, label: 'عملیات لغوشده', icon: '↩️' },
+                { value: report.incompleteCount || 0, label: 'برنامه ناقص', icon: '🧩' },
+              ].map((item) => (
+                <div key={item.label} style={cardStyle}>
+                  <div style={statStyle}>{Number(item.value || 0).toLocaleString('fa-IR')}</div>
+                  <div style={labelStyle}>{item.icon} {item.label}</div>
+                </div>
+              ))}
             </div>
 
             {/* Online users list */}
@@ -13365,6 +13462,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                             {m === 'name' ? 'نام' :
                              m === 'summary' ? 'خلاصه' :
                              m === 'descriptionFa' ? 'توضیح فارسی' :
+                             m === 'materials' ? 'متریال' :
                              m === 'style' ? 'سبک' :
                              m === 'colors' ? 'رنگ‌ها' :
                              m === 'layout' ? 'چیدمان' : m}
@@ -13382,6 +13480,65 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
               </div>
             )}
 
+            {/* Decor archive health */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+              <div style={cardStyle}>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: '#5eead4', marginBottom: '10px' }}>🛋 وضعیت اطلاعات دکور</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    ['خلاصه دکور', report.decorStats?.withSummary],
+                    ['سبک دکور', report.decorStats?.withStyle],
+                    ['ویژگی‌های دکور', report.decorStats?.withFeatures],
+                    ['دارای تصویر', report.decorStats?.withImages],
+                    ['در ژانر دکور', report.decorStats?.markedAsDecor],
+                  ].map(([label, value]) => (
+                    <div key={String(label)} className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.05)' }}>
+                      <div className="text-lg font-extrabold" style={{ color: '#a7f3d0' }}>{Number(value || 0).toLocaleString('fa-IR')}</div>
+                      <div className="text-[10px]" style={{ color: 'rgba(255,255,255,0.62)' }}>{label}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div style={cardStyle}>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: '#5eead4', marginBottom: '10px' }}>🏷 توزیع دسته‌بندی برنامه‌ها</div>
+                <div className="space-y-2" style={{ maxHeight: '190px', overflowY: 'auto' }}>
+                  {(report.categoryDistribution || []).slice(0, 12).map((item: any) => (
+                    <div key={item.category} className="flex items-center justify-between gap-2 text-xs">
+                      <span style={{ color: '#f0fdf4' }}>{item.category}</span>
+                      <strong style={{ color: '#a7f3d0' }}>{Number(item.count || 0).toLocaleString('fa-IR')}</strong>
+                    </div>
+                  ))}
+                  {(!report.categoryDistribution || report.categoryDistribution.length === 0) && <div className="text-xs" style={{ color: 'rgba(255,255,255,0.5)' }}>داده‌ای موجود نیست.</div>}
+                </div>
+              </div>
+            </div>
+
+            {/* Activity breakdown */}
+            <div style={{ ...cardStyle, marginBottom: '12px' }}>
+              <div style={{ fontSize: '13px', fontWeight: 700, color: '#5eead4', marginBottom: '8px' }}>🧭 تفکیک نوع فعالیت</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+                {(report.actionsByType || []).slice(0, 12).map((item: any) => (
+                  <div key={item.action} className="flex items-center justify-between py-1.5 text-xs" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                    <span style={{ color: '#f0fdf4' }}>{analyticsActionLabels[item.action] || item.action}</span>
+                    <strong style={{ color: '#5eead4' }}>{Number(item.count || 0).toLocaleString('fa-IR')}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {report.activityByRole && report.activityByRole.length > 0 && (
+              <div style={{ ...cardStyle, marginBottom: '12px' }}>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: '#5eead4', marginBottom: '8px' }}>👤 تفکیک فعالیت بر اساس نقش</div>
+                <div className="flex flex-wrap gap-2">
+                  {report.activityByRole.map((item: any) => (
+                    <div key={item.role} className="rounded-lg px-3 py-2" style={{ background: 'rgba(255,255,255,0.05)', minWidth: '100px' }}>
+                      <div className="text-sm font-bold" style={{ color: '#a7f3d0' }}>{Number(item.count || 0).toLocaleString('fa-IR')}</div>
+                      <div className="text-[10px]" style={{ color: 'rgba(255,255,255,0.62)' }}>{item.role === 'manager' ? 'مدیر' : item.role === 'admin' ? 'ادمین' : item.role === 'viewer' ? 'بیننده' : item.role}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Top viewed shows */}
             {report.topShows && report.topShows.length > 0 && (
               <div style={{ ...cardStyle, marginBottom: '12px' }}>
@@ -13395,7 +13552,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                         <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', minWidth: '18px' }}>
                           {(i + 1).toLocaleString('fa-IR')}.
                         </span>
-                        <span style={{ color: '#f0fdf4', fontSize: '13px' }}>#{s.num.toLocaleString('fa-IR')}</span>
+                        <span style={{ color: '#f0fdf4', fontSize: '13px' }}>{s.name || ('برنامه شماره ' + s.num.toLocaleString('fa-IR'))}</span>
                       </div>
                       <span style={{ color: '#5eead4', fontWeight: 700, fontSize: '13px' }}>
                         {s.views.toLocaleString('fa-IR')} بازدید
@@ -13419,7 +13576,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                         <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', minWidth: '18px' }}>
                           {(i + 1).toLocaleString('fa-IR')}.
                         </span>
-                        <span style={{ color: '#f0fdf4', fontSize: '13px' }}>#{s.num.toLocaleString('fa-IR')}</span>
+                        <span style={{ color: '#f0fdf4', fontSize: '13px' }}>{s.name || ('برنامه شماره ' + s.num.toLocaleString('fa-IR'))}</span>
                       </div>
                       <span style={{ color: '#5eead4', fontWeight: 700, fontSize: '13px' }}>
                         {s.exports.toLocaleString('fa-IR')} خروجی
@@ -13468,8 +13625,22 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
             }}
           />
         </div>
+        <div className="mt-5 rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.1)' }}>
+          <div className="text-sm font-bold mb-3" style={{ color: '#a7f3d0' }}>تنظیمات اختصاصی گزارش فعالیت و تحلیل</div>
+          <label className="block text-xs mb-1" style={{ color: 'rgba(255,255,255,0.8)' }}>عنوان PDF تحلیل</label>
+          <input value={analyticsTitle} onChange={(e) => setAnalyticsTitle(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '9px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', marginBottom: '10px' }} />
+          <label className="block text-xs mb-1" style={{ color: 'rgba(255,255,255,0.8)' }}>زیرعنوان PDF تحلیل</label>
+          <input value={analyticsSubtitle} onChange={(e) => setAnalyticsSubtitle(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '9px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', marginBottom: '10px' }} />
+        </div>
+        <div className="mt-3 rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.1)' }}>
+          <div className="text-sm font-bold mb-3" style={{ color: '#a7f3d0' }}>تنظیمات اختصاصی گزارش سوابق فعالیت</div>
+          <label className="block text-xs mb-1" style={{ color: 'rgba(255,255,255,0.8)' }}>عنوان PDF سوابق فعالیت</label>
+          <input value={activityTitle} onChange={(e) => setActivityTitle(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '9px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', marginBottom: '10px' }} />
+          <label className="block text-xs mb-1" style={{ color: 'rgba(255,255,255,0.8)' }}>زیرعنوان PDF سوابق فعالیت</label>
+          <input value={activitySubtitle} onChange={(e) => setActivitySubtitle(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '9px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4' }} />
+        </div>
         <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)', marginTop: '8px' }}>
-          این عنوان‌ها به‌صورت مشترک و پیش‌فرض در خروجی PDF استفاده می‌شوند.
+          عنوان و زیرعنوان هر مدل گزارش مستقل ذخیره می‌شود؛ تنظیمات قالب PDF آرشیو برنامه‌ها نیز جداگانه باقی می‌ماند.
         </p>
         <button
           onClick={handleSave}
@@ -14250,55 +14421,207 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
 
 // --- Tab: Activity Log ---
 function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }) {
-  const { t } = useLang();
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activityQuery, setActivityQuery] = useState('');
+  const [actionFilter, setActionFilter] = useState('');
+  const [userFilter, setUserFilter] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [users, setUsers] = useState<any[]>([]);
+  const [actions, setActions] = useState<string[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [activityTitle, setActivityTitle] = useState('گزارش سوابق فعالیت کاربران');
+  const [activitySubtitle, setActivitySubtitle] = useState('ثبت عملیات کاربران سامانه بانک رسانه');
+
+  const actionLabels: Record<string, string> = {
+    create_user: 'ساخت کاربر', update_user: 'ویرایش کاربر', delete_user: 'حذف کاربر',
+    suspend_user: 'تعلیق کاربر', activate_user: 'فعال‌سازی کاربر',
+    login: 'ورود موفق', logout: 'خروج از سامانه', profile_updated: 'به‌روزرسانی پروفایل',
+    change_password: 'تغییر رمز عبور', reset_user_password: 'بازنشانی رمز کاربر',
+    restore_show_field: 'بازیابی یک فیلد برنامه', view_show: 'مشاهده برنامه',
+    open_show_details: 'مشاهده جزئیات برنامه', export_pdf: 'دریافت گزارش PDF',
+    export_excel: 'دریافت گزارش Excel', publish_show: 'انتشار برنامه',
+    create: 'ثبت برنامه', update: 'ویرایش برنامه', delete: 'حذف برنامه',
+    upload: 'بارگذاری رسانه', upload_failed: 'بارگذاری ناموفق', upload_cancelled: 'لغو بارگذاری',
+    upload_genre_file: 'بارگذاری فایل دسته‌بندی', profile_avatar_upload: 'بارگذاری تصویر پروفایل',
+    delete_failed: 'حذف ناموفق',
+    publish_social_post_attempt: 'تلاش برای انتشار پست', publish_social_post: 'انتشار موفق پست',
+    publish_social_post_failed: 'انتشار ناموفق پست', publish_social_post_cancelled: 'لغو انتشار پست',
+    submit_suggestion: 'ثبت پیشنهاد', program_analysis: 'تحلیل برنامه',
+    create_genre: 'ایجاد دسته‌بندی', update_genre: 'ویرایش دسته‌بندی',
+    designate_official_publishers: 'تعیین ادمین‌های مجاز انتشار در کانال رسمی',
+    set_official_social_bot: 'تنظیم ربات شبکه اجتماعی کانال رسمی',
+    save_personal_social_bot: 'ذخیره تنظیمات ربات شخصی شبکه اجتماعی',
+    update_ai_model_settings: 'به‌روزرسانی تنظیمات مدل هوش مصنوعی',
+    update_report_logo: 'به‌روزرسانی نشان گزارش‌ها',
+    update_report_settings: 'به‌روزرسانی تنظیمات گزارش‌ها',
+    update_settings: 'به‌روزرسانی تنظیمات سامانه',
+    developer_contact_sent: 'ارسال پیام محرمانه به توسعه‌دهنده',
+  };
+  const actionWordLabels: Record<string, string> = {
+    create: 'ایجاد', created: 'ایجاد', update: 'ویرایش', updated: 'ویرایش',
+    delete: 'حذف', deleted: 'حذف', upload: 'بارگذاری', uploaded: 'بارگذاری',
+    download: 'دریافت', export: 'خروجی', import: 'درون‌ریزی', login: 'ورود',
+    logout: 'خروج', user: 'کاربر', users: 'کاربران', profile: 'پروفایل',
+    avatar: 'تصویر پروفایل', password: 'رمز عبور', reset: 'بازنشانی',
+    change: 'تغییر', restore: 'بازیابی', show: 'برنامه', shows: 'برنامه‌ها',
+    field: 'فیلد', view: 'مشاهده', open: 'بازکردن', details: 'جزئیات',
+    pdf: 'پی‌دی‌اف', excel: 'اکسل', report: 'گزارش', media: 'رسانه',
+    failed: 'ناموفق', failure: 'ناموفق', cancelled: 'لغوشده', cancel: 'لغو',
+    attempt: 'تلاش', publish: 'انتشار', published: 'منتشرشده', social: 'شبکه اجتماعی',
+    post: 'پست', suggestion: 'پیشنهاد', submit: 'ثبت', analysis: 'تحلیل',
+    program: 'برنامه', genre: 'دسته‌بندی', file: 'فایل', official: 'رسمی',
+    designate: 'تعیین', designated: 'تعیین‌شده', publishers: 'منتشرکنندگان',
+    bot: 'ربات', personal: 'شخصی', save: 'ذخیره', settings: 'تنظیمات',
+    ai: 'هوش مصنوعی', model: 'مدل', logo: 'نشان', contact: 'ارتباط',
+    developer: 'توسعه‌دهنده', sent: 'ارسال‌شده', send: 'ارسال',
+    request: 'درخواست', status: 'وضعیت', activity: 'فعالیت', track: 'ثبت',
+    success: 'موفق', successfull: 'موفق',
+  };
+  const actionLabel = (value: unknown) => {
+    const key = String(value || '').trim();
+    if (!key) return 'فعالیت ثبت‌شده';
+    if (actionLabels[key]) return actionLabels[key];
+    // Older and newly-added event codes are rendered with Persian words too;
+    // unknown technical fragments are intentionally not exposed in the UI.
+    return key.split(/[_-]+/).filter(Boolean).map((part) => actionWordLabels[part] || 'سایر').join(' ');
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', { headers: { ...authHeaders() } })
+      .then((response) => response.ok ? response.json() : null)
+      .then((settings) => {
+        if (!cancelled && settings) {
+          setActivityTitle(settings.activityTitle || 'گزارش سوابق فعالیت کاربران');
+          setActivitySubtitle(settings.activitySubtitle || 'ثبت عملیات کاربران سامانه بانک رسانه');
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  const currentFilters = () => ({
+    q: activityQuery.trim(),
+    action: actionFilter,
+    userId: userFilter,
+    from: fromDate,
+    to: toDate,
+  });
 
   const load = async () => {
     setLoading(true);
+    setLoadError('');
     try {
-      const data = await api.getActivity(200);
-      setLogs(data);
-    } catch {
-      // Non-admin users may not have access to the activity log.
+      const data = await api.getActivityPage({ ...currentFilters(), page, pageSize });
+      setLogs(data.logs || []);
+      setTotal(Number(data.total || 0));
+      setTotalPages(Number(data.totalPages || 1));
+      setUsers(data.users || []);
+      setActions(data.actions || []);
+    } catch (error) {
       setLogs([]);
+      setTotal(0);
+      setTotalPages(1);
+      setLoadError(error instanceof Error ? error.message : 'دریافت سوابق فعالیت ناموفق بود');
     } finally {
       setLoading(false);
     }
   };
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize the activity panel from the API.
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(); }, 250);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, pageSize, activityQuery, actionFilter, userFilter, fromDate, toDate]);
 
-  const actionLabels: Record<string, string> = {
-    create_user: 'ساخت کاربر',
-    update_user: 'ویرایش کاربر',
-    delete_user: 'حذف کاربر',
-    suspend_user: 'تعلیق کاربر',
-    activate_user: 'فعال‌سازی کاربر',
-    login: 'ورود موفق',
-    logout: 'خروج از سامانه',
-    profile_updated: 'به‌روزرسانی پروفایل',
-    change_password: 'تغییر رمز عبور',
-    restore_show_field: 'بازیابی یک فیلد برنامه',
-    view_show: 'مشاهده برنامه',
-    open_show_details: 'مشاهده جزئیات برنامه',
-    export_pdf: 'دریافت گزارش PDF',
-    export_excel: 'دریافت گزارش Excel',
-    publish_show: 'انتشار برنامه',
+  const formatTime = (value: number | string) => {
+    const timestamp = Number(value || 0);
+    if (!timestamp) return '—';
+    const date = new Date(timestamp * 1000);
+    return date.toLocaleDateString('fa-IR') + ' ' + date.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
   };
 
-  const filteredLogs = logs.filter((log) => {
-    const haystack = [log.user_name, log.username, log.user_role, log.action, log.details, log.target_type, log.target_id]
-      .map(value => String(value ?? '')).join(' ').toLocaleLowerCase();
-    return haystack.includes(activityQuery.trim().toLocaleLowerCase());
-  });
+  const roleLabel = (role: string) => role === 'manager' ? 'مدیر' : role === 'admin' ? 'ادمین' : role === 'viewer' ? 'بیننده' : 'نامشخص';
+  const statusFor = (log: any) => {
+    const action = String(log.action || '');
+    const details = String(log.details || '');
+    if (action.endsWith('_failed') || /status=failed/.test(details)) return 'ناموفق';
+    if (action.endsWith('_cancelled') || /status=cancelled/.test(details)) return 'لغوشده';
+    if (action.endsWith('_attempt') || /status=attempt/.test(details)) return 'در حال انجام';
+    return 'موفق';
+  };
 
-  const formatTime = (ts: number) => {
-    if (!ts) return '';
-    const d = new Date(ts * 1000);
-    return d.toLocaleDateString('fa-IR') + ' ' + d.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+  const fetchAllFilteredLogs = async () => {
+    const filters = currentFilters();
+    const first = await api.getActivityPage({ ...filters, page: 1, pageSize: 200 });
+    const all = [...(first.logs || [])];
+    const pagesToFetch = Math.min(Number(first.totalPages || 1), 50);
+    for (let currentPage = 2; currentPage <= pagesToFetch; currentPage += 1) {
+      const next = await api.getActivityPage({ ...filters, page: currentPage, pageSize: 200 });
+      all.push(...(next.logs || []));
+    }
+    return { rows: all, total: Number(first.total || all.length), truncated: Number(first.total || all.length) > 10000 };
+  };
+
+  const handleExport = async (format: 'pdf' | 'excel') => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const result = await fetchAllFilteredLogs();
+      if (result.rows.length === 0) {
+        showToast('برای فیلترهای انتخاب‌شده سابقه‌ای وجود ندارد');
+        return;
+      }
+      const { exportRowsToExcel, exportRowsToPdf } = await import('@/lib/activity-report-export');
+      const rows = result.rows.map((log: any) => ({
+        time: formatTime(log.createdAt ?? log.created_at),
+        user: log.userName || log.user_name || log.username || '—',
+        username: log.username || '—',
+        role: roleLabel(log.userRole || log.user_role || ''),
+        status: statusFor(log),
+        action: actionLabel(log.action),
+        target: [log.targetType || log.target_type, log.targetName || log.targetId || log.target_id].filter(Boolean).join(' · ') || '—',
+        details: log.details || '—',
+      }));
+      const pdfRows = rows.slice(0, 2000);
+      const columns = [
+        { header: 'زمان', key: 'time', width: 22 },
+        { header: 'نام کاربر', key: 'user', width: 22 },
+        { header: 'نام کاربری', key: 'username', width: 18 },
+        { header: 'نقش', key: 'role', width: 14 },
+        { header: 'وضعیت', key: 'status', width: 14 },
+        { header: 'عملیات', key: 'action', width: 22 },
+        { header: 'موضوع / شناسه', key: 'target', width: 24 },
+        { header: 'جزئیات', key: 'details', width: 42 },
+      ];
+      if (format === 'excel') {
+        await exportRowsToExcel('گزارش-سوابق-فعالیت.xlsx', 'سوابق فعالیت', columns, rows);
+      } else {
+        await exportRowsToPdf('گزارش-سوابق-فعالیت.pdf', activityTitle, activitySubtitle + ' · تعداد رکوردهای خروجی: ' + pdfRows.length.toLocaleString('fa-IR'), columns, pdfRows);
+      }
+      showToast(result.truncated
+        ? 'خروجی آماده شد؛ به دلیل محدودیت حجم، فقط ۱۰٬۰۰۰ رویداد اخیرِ منطبق صادر شد.'
+        : format === 'pdf' && rows.length > 2000
+          ? 'PDF آماده شد؛ برای خوانایی، فقط ۲٬۰۰۰ رویداد اخیر صادر شد. خروجی Excel شامل همه نتایج تا سقف ۱۰٬۰۰۰ رویداد است.'
+          : 'خروجی سوابق فعالیت آماده شد');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ساخت خروجی سوابق فعالیت ناموفق بود');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: '100%', minWidth: 0, padding: '10px 11px', borderRadius: '10px',
+    background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)',
+    color: '#f0fdf4', outline: 'none', fontSize: '12px', fontFamily: 'inherit',
   };
 
   return (
@@ -14306,84 +14629,93 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
       <div>
         <div className="flex items-center justify-between gap-3 mb-1">
           <h3 className="text-base font-bold" style={{ color: '#f0fdf4' }}>📋 گزارش فعالیت</h3>
-          <button
-            type="button"
-            onClick={load}
-            disabled={loading}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold"
-            style={{ background: 'rgba(16,185,129,0.14)', color: '#6ee7b7', border: '1px solid rgba(16,185,129,0.3)', opacity: loading ? 0.55 : 1 }}
-          >
+          <button type="button" onClick={() => void load()} disabled={loading} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.14)', color: '#6ee7b7', border: '1px solid rgba(16,185,129,0.3)', opacity: loading ? 0.55 : 1 }}>
             {loading ? 'در حال دریافت…' : '↻ به‌روزرسانی'}
           </button>
         </div>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          تاریخچه ورود و خروج، مشاهده برنامه‌ها، دریافت گزارش، انتشار و تغییر اطلاعات کاربران؛ حداکثر ۲۰۰ رویداد اخیر.
+          سوابق ثبت‌شدهٔ ورود و خروج، عملیات کاربران، تغییر برنامه‌ها، بارگذاری رسانه، دریافت گزارش و انتشار؛ همراه با فیلتر و خروجی مستقل.
         </p>
-        <input
-          type="search"
-          value={activityQuery}
-          onChange={(e) => setActivityQuery(e.target.value)}
-          placeholder="جست‌وجو در نام کاربر، عملیات، جزئیات یا شناسه هدف…"
-          className="mt-3 w-full rounded-xl px-3 py-2 text-sm"
-          style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', outline: 'none' }}
-        />
       </div>
 
-      {loading && (
-        <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری...</div>
-      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <input type="search" value={activityQuery} onChange={(e) => { setActivityQuery(e.target.value); setPage(1); }} placeholder="جست‌وجو در نام کاربر، عملیات، جزئیات یا شناسه…" style={inputStyle} />
+        <select value={actionFilter} onChange={(e) => { setActionFilter(e.target.value); setPage(1); }} style={inputStyle}>
+          <option value="" style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>همهٔ عملیات</option>
+          {actions.map((action) => <option key={action} value={action} style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>{actionLabel(action)}</option>)}
+        </select>
+        <select value={userFilter} onChange={(e) => { setUserFilter(e.target.value); setPage(1); }} style={inputStyle}>
+          <option value="" style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>همهٔ کاربران</option>
+          {users.map((item) => <option key={item.userId} value={String(item.userId)} style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>{item.userName || item.username || ('کاربر ' + item.userId)} (@{item.username})</option>)}
+        </select>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-[10px] flex flex-col gap-1" style={{ color: 'rgba(244,255,255,0.65)' }}>از تاریخ<input type="date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setPage(1); }} style={inputStyle} /></label>
+          <label className="text-[10px] flex flex-col gap-1" style={{ color: 'rgba(244,255,255,0.65)' }}>تا تاریخ<input type="date" value={toDate} min={fromDate || undefined} onChange={(e) => { setToDate(e.target.value); setPage(1); }} style={inputStyle} /></label>
+        </div>
+      </div>
 
-      {!loading && filteredLogs.length === 0 && (
-        <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
-          {logs.length === 0 ? 'هیچ فعالیتی ثبت نشده است.' : 'فعالیتی با این عبارت پیدا نشد.'}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>
+          {total.toLocaleString('fa-IR')} رویداد منطبق · صفحه {page.toLocaleString('fa-IR')} از {totalPages.toLocaleString('fa-IR')}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void handleExport('pdf')} disabled={exporting || loading || total === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(220,38,38,0.16)', border: '1px solid rgba(248,113,113,0.35)', color: '#fecaca' }}>
+            {exporting ? 'در حال ساخت…' : 'خروجی PDF'}
+          </button>
+          <button type="button" onClick={() => void handleExport('excel')} disabled={exporting || loading || total === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(52,211,153,0.35)', color: '#a7f3d0' }}>
+            {exporting ? 'در حال ساخت…' : 'خروجی Excel'}
+          </button>
+          <select aria-label="تعداد ردیف در صفحه" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} style={{ ...inputStyle, width: 'auto', minWidth: '92px', colorScheme: 'dark' }}>
+            {[25, 50, 100, 200].map((size) => <option key={size} value={size} style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>{size} ردیف</option>)}
+          </select>
+        </div>
+      </div>
+
+      {loading && <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری سوابق…</div>}
+      {!loading && loadError && <div className="p-4 rounded-xl text-sm" style={{ color: '#fecaca', background: 'rgba(220,38,38,0.1)', border: '1px solid rgba(248,113,113,0.25)' }}>{loadError}</div>}
+      {!loading && !loadError && logs.length === 0 && <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>برای فیلترهای انتخاب‌شده سابقه‌ای ثبت نشده است.</div>}
+
+      {!loading && logs.length > 0 && (
+        <div className="space-y-2 max-h-[520px] overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
+          {logs.map((log) => {
+            const action = String(log.action || '');
+            const role = log.userRole || log.user_role || '';
+            return (
+              <div key={log.id} className="p-3 rounded-xl flex items-start gap-3" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)' }}>
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-sm" style={{
+                  background: action.includes('delete') ? 'rgba(220,38,38,0.15)' : action.includes('create') ? 'rgba(16,185,129,0.15)' : action.includes('suspend') ? 'rgba(245,158,11,0.15)' : 'rgba(13,124,74,0.15)',
+                  color: action.includes('delete') ? '#dc2626' : action.includes('create') ? '#10b981' : action.includes('suspend') ? '#f59e0b' : '#54D9C0',
+                }}>
+                  {action.includes('delete') ? '🗑' : action.includes('create') ? '➕' : action.includes('upload') ? '⬆' : action.includes('publish') ? '📤' : action.includes('login') ? '🔐' : '✏'}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{actionLabel(action)}</div>
+                    <span className="text-[10px] rounded-full px-2 py-0.5" style={{
+                      color: statusFor(log) === 'ناموفق' ? '#fecaca' : statusFor(log) === 'لغوشده' ? '#fde68a' : statusFor(log) === 'در حال انجام' ? '#bfdbfe' : '#a7f3d0',
+                      background: statusFor(log) === 'ناموفق' ? 'rgba(220,38,38,0.14)' : statusFor(log) === 'لغوشده' ? 'rgba(245,158,11,0.14)' : statusFor(log) === 'در حال انجام' ? 'rgba(59,130,246,0.14)' : 'rgba(16,185,129,0.12)',
+                    }}>{statusFor(log)}</span>
+                  </div>
+                  <div className="text-xs break-words mt-1" style={{ color: 'rgba(244, 255, 255, 0.68)' }}>{log.details || '—'}</div>
+                  <div className="text-[10px] mt-2 flex flex-wrap items-center gap-x-2 gap-y-1" style={{ color: 'rgba(244, 255, 255, 0.45)' }}>
+                    {log.userAvatar || log.user_avatar ? <img src={log.userAvatar || log.user_avatar} alt="" className="w-5 h-5 rounded-full object-cover" /> : null}
+                    <span>{log.userName || log.user_name || log.username || 'کاربر نامشخص'} · {roleLabel(role)}</span>
+                    <span>• {formatTime(log.createdAt ?? log.created_at)}</span>
+                    {(log.targetType || log.target_type || log.targetId || log.target_id) ? <span>• {[log.targetType || log.target_type, log.targetName || log.targetId || log.target_id].filter(Boolean).join(' / ')}</span> : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {!loading && filteredLogs.length > 0 && (
-        <div className="space-y-2 max-h-96 overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
-          {filteredLogs.map((log) => (
-            <div
-              key={log.id}
-              className="p-3 rounded-xl flex items-start gap-3"
-              style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.12)' }}
-            >
-              <div
-                className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-sm"
-                style={{
-                  background: log.action?.includes('delete') ? 'rgba(220, 38, 38, 0.15)' :
-                              log.action?.includes('create') ? 'rgba(16, 185, 129, 0.15)' :
-                              log.action?.includes('suspend') ? 'rgba(245, 158, 11, 0.15)' :
-                              'rgba(13, 124, 74, 0.15)',
-                  color: log.action?.includes('delete') ? '#dc2626' :
-                         log.action?.includes('create') ? '#10b981' :
-                         log.action?.includes('suspend') ? '#f59e0b' :
-                         '#54D9C0',
-                }}
-              >
-                {log.action?.includes('delete') ? '🗑' :
-                 log.action?.includes('create') ? '➕' :
-                 log.action?.includes('suspend') ? '⏸' :
-                 log.action?.includes('activate') ? '▶' : '✏'}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>
-                  {actionLabels[log.action] || log.action}
-                </div>
-                <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.6)' }}>
-                  {log.details}
-                </div>
-                <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.4)' }}>
-                  <span className="inline-flex items-center gap-2">
-                    {log.user_avatar ? <img src={log.user_avatar} alt="" className="w-5 h-5 rounded-full object-cover" /> : null}
-                    <span>{log.user_name || log.username}{log.user_role ? ' · ' + (log.user_role === 'manager' ? 'مدیر' : log.user_role === 'admin' ? 'ادمین' : 'بیننده') : ''}</span>
-                    <span>• {formatTime(log.created_at)}</span>
-                  </span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="flex items-center justify-center gap-3">
+        <button type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-35" style={{ background: 'rgba(255,255,255,0.08)', color: '#d1fae5', border: '1px solid rgba(255,255,255,0.12)' }}>صفحه قبل</button>
+        <span className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>{page.toLocaleString('fa-IR')} / {totalPages.toLocaleString('fa-IR')}</span>
+        <button type="button" disabled={loading || page >= totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))} className="rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-35" style={{ background: 'rgba(255,255,255,0.08)', color: '#d1fae5', border: '1px solid rgba(255,255,255,0.12)' }}>صفحه بعد</button>
+      </div>
+      <p className="text-[10px]" style={{ color: 'rgba(244,255,255,0.42)' }}>خروجی‌ها حداکثر ۱۰٬۰۰۰ رویداد منطبق با فیلترهای انتخاب‌شده را شامل می‌شوند. سوابق قدیمی‌تر از سقف نمایش نیز در جست‌وجوی سمت سرور قابل فیلتر هستند.</p>
     </div>
   );
 }

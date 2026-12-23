@@ -72,29 +72,29 @@ jobs:
               config.env?.qa?.vars?.B2_BUCKET !== 'bankresaneh-media-test') {
             throw new Error('Refusing migration: fixed QA/Main D1 and B2 targets do not match the approved BankResaneh resources.');
           }
-          console.log('Verified fixed QA source and production destination. Only show numbers 1303–1309 are in scope.');
+          console.log('Verified fixed QA source and production destination. Scope is all active Main D1 media references plus one audited QA supplement.');
           NODE
 
-      - name: Export exact QA media manifest for programs 1303–1309
+      - name: Export complete Main D1 media manifest
         run: |
           mkdir -p tool-results
           node scripts/export-b2-media-manifest.mjs \
+            --database bankresaneh-central \
+            --output tool-results/b2-media-manifest-main.json
+
+      - name: Export the one approved QA-only supplement (read-only)
+        run: |
+          node scripts/export-b2-media-manifest.mjs \
             --database bankresaneh-central-qa \
             --env qa \
-            --show-nums 1303,1304,1305,1306,1307,1308,1309 \
-            --output tool-results/b2-media-manifest-1303-1309.json
-          node <<'NODE'
-          const fs = require('node:fs');
-          const file = 'tool-results/b2-media-manifest-1303-1309.json';
-          const rows = JSON.parse(fs.readFileSync(file, 'utf8'));
-          if (rows.length !== 73) throw new Error('Expected exactly 73 referenced media objects; got ' + rows.length + '. Stop and re-audit before copying.');
-          console.log('Manifest scope verified: ' + rows.length + ' objects.');
-          NODE
+            --object-id 61153a46-2af6-460c-ae85-1c376cc86e82 \
+            --output tool-results/b2-media-manifest-qa-show-1.json
 
       - name: Complete source and destination preflight (no writes)
         run: |
           node scripts/b2-media-migration.mjs \
-            --manifest tool-results/b2-media-manifest-1303-1309.json \
+            --manifest tool-results/b2-media-manifest-main.json \
+            --supplement-manifest tool-results/b2-media-manifest-qa-show-1.json \
             | tee tool-results/b2-media-dry-run.json
 
       - name: Copy missing objects only and verify destination SHA-256
@@ -104,14 +104,15 @@ jobs:
           B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE: YES
         run: |
           node scripts/b2-media-migration.mjs \
-            --manifest tool-results/b2-media-manifest-1303-1309.json \
+            --manifest tool-results/b2-media-manifest-main.json \
+            --supplement-manifest tool-results/b2-media-manifest-qa-show-1.json \
             --apply \
             | tee tool-results/b2-media-apply-report.json
 
       - name: Upload manifest and verification reports
         uses: actions/upload-artifact@v4
         with:
-          name: bankresaneh-b2-media-1303-1309-${{ github.run_id }}
+          name: bankresaneh-b2-media-main-plus-qa-show-1-${{ github.run_id }}
           path: tool-results/b2-media-*.json
           if-no-files-found: error
           retention-days: 30

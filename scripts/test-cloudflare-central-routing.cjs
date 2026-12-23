@@ -13,16 +13,20 @@ const page = read('src/app/page.tsx');
 const genreFile = read('src/app/api/central/v1/genres/[id]/file/route.ts');
 const mediaRoute = read('src/app/api/media/[id]/route.ts');
 const pdfRoute = read('src/app/api/export-pdf/route.ts');
+const legacySocialPublish = read('src/app/api/publish-social/route.ts');
 const catchAll = read('src/app/api/[...path]/route.ts');
 const wrangler = read('wrangler.jsonc');
 const docs = read('docs/BACKBLAZE-B2-SETUP.md');
 const cloudflareWorkflow = read('.github/workflows/cloudflare-preview.yml');
+const qaDeployWorkflow = read('.github/workflows/deploy-central-qa.yml');
 
 assert.match(api, /const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source'/,
   'Cloudflare server overrides must have an explicit provenance marker');
 const storedBase = api.slice(api.indexOf('function getStoredApiBase()'), api.indexOf('export function getApiBase()'));
 assert.match(storedBase, /if \(isHostedPreview\(\)\)[\s\S]*SERVER_URL_SOURCE_KEY[\s\S]*!== 'manual'[\s\S]*return null/,
   'legacy localStorage server_url values must not bypass the Cloudflare central D1/B2 API');
+assert.match(storedBase, /isRenderHost[\s\S]*if \(isRenderHost \|\|/,
+  'Cloudflare must ignore previously saved Render URLs even when they were manually selected in an older build');
 const setter = api.slice(api.indexOf('export function setApiBase'), api.indexOf('/** Last authenticated identity'));
 assert.match(setter, /localStorage\.setItem\(SERVER_URL_SOURCE_KEY, 'manual'\)/,
   'an explicit server selection in Settings must remain supported');
@@ -52,14 +56,38 @@ assert.match(api, /async updateProfile\(data: Partial<User>\)\s*\{\s*if \(usesCe
   'profile edits must save directly to the central D1 profile route');
 assert.match(pdfRoute, /SELECT setting_json FROM app_settings[\s\S]*presignB2/,
   'PDF report settings and logo must be read from D1/B2 without a Render round trip');
+assert.match(pdfRoute, /if \(!apiBase\)[\s\S]*status: 503/,
+  'PDF export must fail closed when neither central D1 nor an explicitly selected custom backend is available');
+assert.match(legacySocialPublish, /if \(!apiBase\)[\s\S]*status: 503/,
+  'legacy social publishing must fail closed instead of constructing a relative or Render-backed request');
+
 
 const mainWrangler = wrangler.split(/"env"\s*:/)[0];
 assert.ok(!mainWrangler.includes('BANKRESANEH_API_BASE') && !wrangler.includes('BANKRESANEH_API_BASE') && !wrangler.includes('onrender.com'),
   'Main and QA Workers must not be configured with a Render API origin');
 assert.ok(!cloudflareWorkflow.includes('onrender.com') && !cloudflareWorkflow.includes('API_ALLOWLIST'),
   'Cloudflare deployment and live verification must not depend on a Render API service');
-assert.match(catchAll, /if \(!apiBase\)[\s\S]*status: 503/,
-  'unimplemented Worker API routes must fail closed instead of proxying to Render');
+assert.match(catchAll, /function isCloudflareRuntime\(\)[\s\S]*if \(isCloudflareRuntime\(\)\)[\s\S]*status: 503/,
+  'Cloudflare catch-all must fail closed before reading any stale API_BASE binding');
+assert.ok(catchAll.indexOf('if (isCloudflareRuntime())') < catchAll.indexOf('const apiBase = process.env.BANKRESANEH_API_BASE') &&
+  !catchAll.includes('cloudflareEnv.BANKRESANEH_API_BASE'),
+  'Cloudflare must fail closed before the local-only proxy and never read a stale Worker API binding');
+assert.match(serverAuth, /function isCloudflareRuntime\(\)[\s\S]*if \(isCloudflareRuntime\(\)\) return ''/,
+  'Cloudflare server auth must default to central D1 and ignore stale BANKRESANEH_API_BASE bindings');
+assert.match(serverAuth, /if \(isCloudflareRuntime\(\) && !explicitCustomBackend && !centralDb\)[\s\S]*central-d1-not-configured/,
+  'Cloudflare auth must fail with an unavailable status when D1 is missing, never fall back to a remote API');
+
+assert.match(serverAuth, /isRenderHost[\s\S]*if \(cloudflare && isRenderHost\) return null/,
+  'Cloudflare must reject explicitly selected Render origins even if they remain in the allowlist');
+assert.ok(qaDeployWorkflow.includes("q?.name!=='bankresaneh-visual-preview-qa'") &&
+  qaDeployWorkflow.includes("q?.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733'") &&
+  qaDeployWorkflow.includes("q?.vars?.B2_BUCKET!=='bankresaneh-media-test'"),
+  'QA deployment must verify the exact QA Worker, D1 database and test B2 bucket from env.qa');
+assert.ok((qaDeployWorkflow.match(/--env qa/g) || []).length >= 5,
+  'QA migrations, secret operations and Worker deployment must all explicitly target env.qa');
+assert.ok(qaDeployWorkflow.includes('wrangler deploy --env qa --config wrangler.jsonc') &&
+  qaDeployWorkflow.includes('wrangler d1 migrations apply bankresaneh-central-qa --env qa --remote --config wrangler.jsonc'),
+  'QA deployment commands must never fall back to the top-level Main Worker or Main D1 configuration');
 assert.match(docs, /Main Worker must not proxy normal application requests to Render/,
   'storage architecture documentation must describe the D1/B2 Worker as the Main data plane');
 

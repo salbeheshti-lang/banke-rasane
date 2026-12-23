@@ -50,7 +50,8 @@ function getStoredApiBase(): string | null {
     if (localStorage.getItem(SERVER_URL_SOURCE_KEY) !== 'manual') return null;
     try {
       const saved = new URL(custom);
-      if (saved.origin === window.location.origin ||
+      const isRenderHost = saved.hostname === 'onrender.com' || saved.hostname.endsWith('.onrender.com');
+      if (isRenderHost || saved.origin === window.location.origin ||
           (saved.hostname.endsWith('.workers.dev') && /bankresaneh-(?:visual-)?preview/i.test(saved.hostname))) {
         return null;
       }
@@ -426,13 +427,23 @@ export const api = {
   async getActivityCentral(limit = 100) {
     return centralRequest<{ logs: any[] }>('/activity?limit=' + limit);
   },
+  async getActivityPageCentral(filters: { page?: number; pageSize?: number; q?: string; action?: string; userId?: string; from?: string; to?: string } = {}) {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value).trim() !== '') params.set(key, String(value));
+    });
+    return centralRequest<{ logs: any[]; page: number; pageSize: number; total: number; totalPages: number; users: any[]; actions: string[] }>('/activity?' + params.toString());
+  },
   async trackAnalyticsCentral(action: string, targetType = 'show', targetId = '', details = '') {
     return centralRequest('/analytics/track', {
       method: 'POST', body: JSON.stringify({ action, targetType, targetId, details }),
     });
   },
-  async getAnalyticsReportCentral(days = 30) {
-    return centralRequest<any>('/analytics/report?days=' + encodeURIComponent(String(days)));
+  async getAnalyticsReportCentral(days = 30, range: { from?: string; to?: string } = {}) {
+    const params = new URLSearchParams({ days: String(days) });
+    if (range.from) params.set('from', range.from);
+    if (range.to) params.set('to', range.to);
+    return centralRequest<any>('/analytics/report?' + params.toString());
   },
   async translateFieldsCentral(fields: Record<string, string>) {
     return centralRequest<any>('/translate', { method: 'POST', body: JSON.stringify({ fields }) });
@@ -748,6 +759,22 @@ export const api = {
     const data = await request<{ logs: any[] }>(url, { cache: 'no-store' });
     return data.logs || [];
   },
+  async getActivityPage(filters: { page?: number; pageSize?: number; q?: string; action?: string; userId?: string; from?: string; to?: string } = {}) {
+    if (!usesCentralApi()) {
+      const data = await api.getActivity(filters.pageSize || 200);
+      const q = (filters.q || '').toLocaleLowerCase();
+      const filtered = data.filter((log: any) => {
+        const matchesQuery = !q || [log.userName, log.user_name, log.username, log.action, log.details, log.targetType, log.target_type, log.targetId, log.target_id].some(value => String(value ?? '').toLocaleLowerCase().includes(q));
+        const matchesAction = !filters.action || log.action === filters.action;
+        const matchesUser = !filters.userId || String(log.userId ?? log.user_id ?? '') === filters.userId;
+        return matchesQuery && matchesAction && matchesUser;
+      });
+      const page = filters.page || 1;
+      const pageSize = filters.pageSize || 50;
+      return { logs: filtered.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: filtered.length, totalPages: Math.max(1, Math.ceil(filtered.length / pageSize)), users: [], actions: [...new Set(filtered.map((log: any) => String(log.action || '')))].filter(Boolean) };
+    }
+    return api.getActivityPageCentral(filters);
+  },
   async trackAnalytics(action: string, targetType = 'show', targetId = '', details = '') {
     if (usesCentralApi()) { try { await api.trackAnalyticsCentral(action, targetType, targetId, details); } catch {} return; }
     try {
@@ -756,8 +783,12 @@ export const api = {
       });
     } catch { /* non-critical — analytics should never block UX */ }
   },
-  async getAnalyticsReport(days = 30) {
-    return usesCentralApi() ? api.getAnalyticsReportCentral(days) : request<any>(getApiUrl('api/analytics/report?days=' + days));
+  async getAnalyticsReport(days = 30, range: { from?: string; to?: string } = {}) {
+    if (usesCentralApi()) return api.getAnalyticsReportCentral(days, range);
+    const params = new URLSearchParams({ days: String(days) });
+    if (range.from) params.set('from', range.from);
+    if (range.to) params.set('to', range.to);
+    return request<any>(getApiUrl('api/analytics/report?' + params.toString()));
   },
   async uploadCentralMedia(file: File, category: 'social-videos' | 'videos' | 'images' = 'social-videos') {
     if (!usesCentralApi()) throw new Error('بارگذاری مرکزی رسانه در این سرور فعال نیست');
