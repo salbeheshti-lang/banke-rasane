@@ -7,6 +7,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const api = read('mini-services/api-service/index.js');
 const pdfFile = read('src/app/api/export-pdf-file/route.ts');
 const pdfClient = read('src/lib/pdf-client.ts');
+const reportPublication = read('src/lib/report-publication-text.ts');
 const pdfHtml = read('src/app/api/export-pdf/route.ts');
 const page = read('src/app/page.tsx');
 const cover = read('src/lib/social-cover.ts');
@@ -70,6 +71,11 @@ assert(page.includes('انتخاب این تصویر به‌عنوان کاور 
 assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
+assert(pdfClient.includes('buildPersianReportPublicationText(show)') && pdfFile.includes('buildPersianReportPublicationText(show)'), 'both browser and server PDF renderers must use the same report-only Persian publication text builder');
+assert(reportPublication.includes('if (savedCaption && /[\\\\u0600-\\\\u06FF]/u.test(savedCaption)) return savedCaption;') &&
+  reportPublication.includes('معرفی برنامه:') && reportPublication.includes('اطلاعات تولید:') &&
+  reportPublication.includes('ظرفیت بهره‌برداری:') && reportPublication.includes('خلاصه دکور:'),
+  'PDF must preserve Persian captions and reconstruct English-only captions from Persian archive fields without changing the stored social post');
 const clientComposer = cover.slice(cover.indexOf('export async function composeSocialCover16x9'), cover.indexOf('/** Convenience', cover.indexOf('export async function composeSocialCover16x9')));
 assert(clientComposer.includes('drawFloatingGlassFrame') && clientComposer.includes('drawOfficialPublishLockup'), 'client cover must retain the approved gold frame and the shared official-publisher logo lockup');
 assert(clientComposer.includes('drawFloatingGlassFrame') && clientComposer.includes("throw new Error('قاب رسمی انتشار بارگذاری نشد؛ خروجی بدون قاب مجاز نیست.')") &&
