@@ -72,12 +72,12 @@ export async function GET(request: Request) {
     console.error('[central-d1] list/search shows failed', error);
     return jsonError('Central archive is temporarily unavailable', 503);
   }
-}
-
   } catch (error) {
     console.error('[central-d1] list shows request failed', error);
-    return jsonError({ error: 'آرشیو مرکزی موقتاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کنید.', code: 'CENTRAL_ARCHIVE_UNAVAILABLE' }, 503);
+    return NextResponse.json({ error: 'آرشیو مرکزی موقتاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کنید.', code: 'CENTRAL_ARCHIVE_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
   }
+
+}
 
 export async function POST(request: Request) {
   const db = await getCentralDatabase();
