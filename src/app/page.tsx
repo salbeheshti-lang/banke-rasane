@@ -12902,7 +12902,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           </div>;
         })}
       </div>
-      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>برای جداسازی واقعی کلیدها، در Secrets مربوط به Worker کلیدهای مستقل DEEPSEEK_TEXT_API_KEY و DEEPSEEK_VISION_API_KEY را تعریف کنید؛ اگر کلید اختصاصی هر مسیر موجود نباشد، سامانه از DEEPSEEK_API_KEY مشترک استفاده می‌کند. پس از اتمام سهمیه Qwen، DeepSeek Flash Vision تصاویر باقی‌مانده و DeepSeek Flash گزارش متنی را انجام می‌دهد؛ در این وضعیت هیچ مدل Cloudflare دیگری فراخوانی نمی‌شود. Llama فقط برای خطای فنی Qwen در زمانی که سهمیه Cloudflare هنوز باقی است مجاز است. Workers AI کلید جداگانه ندارد و از Binding با نام AI استفاده می‌کند. کلیدهای Gemini و OpenAI از همین صفحه دریافت، با AES-GCM رمزنگاری و در پایگاه مرکزی نگهداری می‌شوند؛ کلید خام هرگز در پاسخ API یا کد مرورگر ذخیره نمی‌شود.</p>
+      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>برای جداسازی واقعی کلیدها، در Secrets مربوط به Worker کلیدهای مستقل برای تحلیل متنی و تصویری DeepSeek تعریف کنید؛ اگر کلید اختصاصی هر مسیر موجود نباشد، سامانه از کلید مشترک قبلی استفاده می‌کند. پس از اتمام سهمیه Qwen، DeepSeek Flash Vision تصاویر باقی‌مانده و DeepSeek Flash گزارش متنی را انجام می‌دهد؛ در این وضعیت هیچ مدل Cloudflare دیگری فراخوانی نمی‌شود. Llama فقط برای خطای فنی Qwen در زمانی که سهمیه Cloudflare هنوز باقی است مجاز است. Workers AI کلید جداگانه ندارد و از Binding با نام AI استفاده می‌کند. کلیدهای Gemini و OpenAI از همین صفحه دریافت، با AES-GCM رمزنگاری و در پایگاه مرکزی نگهداری می‌شوند؛ کلید خام هرگز در پاسخ API یا کد مرورگر ذخیره نمی‌شود.</p>
     </div>
   );
 }
