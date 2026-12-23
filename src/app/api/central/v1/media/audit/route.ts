@@ -29,11 +29,15 @@ export async function GET(request: Request) {
   const limit = Math.max(1, Math.min(verify ? 1 : 10, Number.isFinite(requestedLimit) ? requestedLimit : (verify ? 1 : 10)));
   const requestedOffset = Number.parseInt(url.searchParams.get('offset') || '0', 10);
   const offset = Number.isSafeInteger(requestedOffset) ? Math.max(0, requestedOffset) : 0;
+  const requestedId = (url.searchParams.get('id') || '').trim();
 
   const [countRow, result] = await Promise.all([
     db.prepare('SELECT COUNT(*) AS total FROM media_objects WHERE deleted_at IS NULL').first<{ total: number }>(),
-    db.prepare('SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num, created_at FROM media_objects WHERE deleted_at IS NULL ORDER BY created_at, id LIMIT ? OFFSET ?')
-      .bind(limit, offset).all<MediaAuditRow>(),
+    requestedId
+      ? db.prepare('SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num, created_at FROM media_objects WHERE deleted_at IS NULL AND id = ? LIMIT 1')
+          .bind(requestedId).all<MediaAuditRow>()
+      : db.prepare('SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num, created_at FROM media_objects WHERE deleted_at IS NULL ORDER BY created_at, id LIMIT ? OFFSET ?')
+          .bind(limit, offset).all<MediaAuditRow>(),
   ]);
   const rows = result.results || [];
   const checks = await Promise.all(rows.map(async (row) => {
@@ -48,12 +52,16 @@ export async function GET(request: Request) {
         head.mime === row.mime_type && head.checksum === row.checksum_sha256;
       let sha256Verified: boolean | null = null;
       let status: string;
-      if (verify && Number(row.size_bytes) <= 10 * 1024 * 1024) {
+      // The verifier streams the response into SHA-256; it does not buffer the
+      // whole object. Permit an explicitly selected object up to the 50 MiB
+      // image limit so large images can be checked without browser-side CORS.
+      const canVerifySha256 = Number(row.size_bytes) <= (requestedId ? 50 : 10) * 1024 * 1024;
+      if (verify && canVerifySha256) {
         sha256Verified = /^[a-f0-9]{64}$/i.test(row.checksum_sha256 || '') &&
           await verifyB2ObjectSha256(row.object_key, Number(row.size_bytes), row.checksum_sha256);
         status = sha256Verified ? 'verified' : 'checksum_mismatch';
       } else if (verify) {
-        status = 'too_large_for_inline_sha256';
+        status = 'too_large_for_streamed_sha256';
       } else {
         status = metadataMatches ? 'metadata_match' : 'metadata_mismatch';
       }
@@ -74,8 +82,9 @@ export async function GET(request: Request) {
   const total = Number(countRow?.total || 0);
   return NextResponse.json({
     total,
-    offset,
-    limit,
+    offset: requestedId ? null : offset,
+    requestedId: requestedId || null,
+    limit: requestedId ? 1 : limit,
     verifyActualSha256: verify,
     checked: checks.length,
     nextOffset: offset + checks.length < total ? offset + checks.length : null,
