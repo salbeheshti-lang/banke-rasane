@@ -49,7 +49,12 @@ export default {
     if (!origin || origin === requestOrigin) return response;
 
     const headers = new Headers(response.headers);
-    for (const [key, value] of Object.entries(corsHeaders(origin))) headers.set(key, value);
+    const additions = corsHeaders(origin);
+    for (const [key, value] of Object.entries(additions)) {
+      if (key.toLowerCase() !== 'vary') headers.set(key, value);
+    }
+    const existingVary = headers.get('Vary');
+    headers.set('Vary', existingVary ? existingVary + ', Origin' : 'Origin');
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
