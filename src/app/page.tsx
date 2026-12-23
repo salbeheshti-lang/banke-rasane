@@ -5407,7 +5407,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextLoading, setDecorTextLoading] = useState(false);
   const [decorTextStatus, setDecorTextStatus] = useState('');
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; provider?: string; seasonLabel?: string }>>([]);
-  const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; snippet: string; reason: string; status?: string }>>([]);
+  const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; domain?: string; snippet: string; reason: string; status?: string; decision?: 'approved_for_recheck' | 'rejected' }>>([]);
   const [translating, setTranslating] = useState(false);
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
@@ -6830,6 +6830,38 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.' + (existingFieldSkipped ? ' فیلدهایی که پس از تحلیل تکمیل شده بودند دست‌نخورده ماندند.' : ''));
   };
 
+  const reviewDecorSourceCandidate = async (
+    candidate: { title: string; url: string; domain?: string; reason: string },
+    decision: 'approved_for_recheck' | 'rejected',
+  ) => {
+    if (!candidate.url || !String(form.name || '').trim()) return;
+    try {
+      const response = await fetchWithSessionRecovery('/api/central/v1/decor-source-reviews', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          showName: String(form.name || '').trim(),
+          title: candidate.title,
+          url: candidate.url,
+          domain: candidate.domain || '',
+          reason: candidate.reason,
+          decision,
+        }),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ثبت تصمیم منبع ناموفق بود.');
+      setDecorTextReviewCandidates(current => current.map(item =>
+        item.url === candidate.url ? { ...item, decision } : item));
+      showToast(decision === 'approved_for_recheck'
+        ? 'تأیید مدیر برای بررسی مجدد منبع در D1 ثبت شد؛ این تأیید به‌تنهایی منبع را شاهد معتبر نمی‌کند.'
+        : 'رد منبع در D1 ثبت شد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ثبت تصمیم منبع ناموفق بود.');
+    }
+  };
+
   const approveProgramAnalysis = () => {
     if (!programAnalysisPreview?.fullText.trim()) return;
     setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }));
@@ -7284,6 +7316,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 <div key={item.url + '-' + index} className="rounded-lg p-2" style={{ background: 'rgba(120,80,0,0.12)' }}>
                   <a href={item.url} target="_blank" rel="noreferrer" className="text-xs underline break-all" style={{ color: '#fde68a' }}>{item.title || item.url}</a>
                   <p className="text-[11px] leading-5" style={{ color: '#fef3c7' }}>{item.reason || item.snippet || 'نیازمند بررسی مدیر'}</p>
+                  {(canManageCapacity || canApproveInternalDecor) ? (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button type="button" disabled={item.decision === 'approved_for_recheck'} onClick={() => reviewDecorSourceCandidate(item, 'approved_for_recheck')} className="rounded-lg px-2 py-1 text-[11px] disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید برای بررسی مجدد</button>
+                      <button type="button" disabled={item.decision === 'rejected'} onClick={() => reviewDecorSourceCandidate(item, 'rejected')} className="rounded-lg px-2 py-1 text-[11px] disabled:opacity-50" style={{ background: 'rgba(239,68,68,0.14)', color: '#fecaca' }}>رد منبع</button>
+                      {item.decision ? <span className="text-[10px]" style={{ color: item.decision === 'approved_for_recheck' ? '#86efac' : '#fca5a5' }}>{item.decision === 'approved_for_recheck' ? 'تأیید شده برای بررسی مجدد' : 'رد شده'}</span> : null}
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>
