@@ -119,7 +119,7 @@ try {
     'programme ordering must use idx_activity_log_show_creation instead of scanning activity_log for every programme'
   );
 
-  const activityUserFilterPlan = db.prepare('EXPLAIN QUERY PLAN SELECT u.id AS userId, u.username, u.name AS userName FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id AND a.action <> ''developer_contact_sent'') ORDER BY userName, u.username').all();
+  const activityUserFilterPlan = db.prepare(`EXPLAIN QUERY PLAN SELECT u.id AS userId, u.username, u.name AS userName FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id AND a.action <> 'developer_contact_sent') ORDER BY userName, u.username`).all();
   assert.ok(activityUserFilterPlan.some((row) => String(row.detail || '').includes('idx_activity_log_user_action')), 'activity user dropdown must use the user/action index instead of scanning all activity rows');
   const ordered = db.prepare(orderingSql).all(100, 0).map((row) => row.num);
   assert.deepEqual(ordered, [2, 1, 3], 'programme ordering must preserve latest-created-first behavior');
