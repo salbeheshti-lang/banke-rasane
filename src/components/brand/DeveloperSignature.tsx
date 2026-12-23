@@ -6,6 +6,7 @@ export function DeveloperSignature() {
   const [hovered, setHovered] = useState(false);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
+  const [topic, setTopic] = useState('پیشنهاد');
 
   const handleHover = (value: boolean) => setHovered(value);
 
@@ -68,8 +69,8 @@ export function DeveloperSignature() {
 
       {open && (
         <div
-          className="fixed inset-0 z-[80] flex items-center justify-center p-4"
-          style={{ background: 'rgba(0,0,0,.64)', backdropFilter: 'blur(8px)' }}
+          className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-5"
+          style={{ background: 'rgba(1,16,14,.34)', backdropFilter: 'blur(3px)', animation: 'developer-scrim-in .22s ease both' }}
           onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}
           onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}
         >
@@ -78,45 +79,94 @@ export function DeveloperSignature() {
             aria-modal="true"
             aria-labelledby="developer-contact-title"
             dir="rtl"
-            className="w-full max-w-md overflow-hidden rounded-2xl p-5"
-            style={{ background: 'linear-gradient(145deg, #073F3B, #052b28)', border: '1px solid rgba(56,169,177,.35)', boxShadow: '0 24px 80px rgba(0,0,0,.42)' }}
+            className="relative w-full max-w-[430px] overflow-hidden rounded-t-[28px] p-5 sm:rounded-[26px]"
+            style={{
+              background: 'radial-gradient(ellipse at 88% 0%, rgba(56,169,177,.16), transparent 42%), linear-gradient(150deg, #0a3934 0%, #052b28 72%)',
+              border: '1px solid rgba(139,232,216,.22)',
+              boxShadow: '0 26px 90px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.06)',
+              animation: 'developer-letter-in .38s cubic-bezier(.2,.85,.25,1) both',
+              paddingBottom: 'max(20px, env(safe-area-inset-bottom))'
+            }}
           >
-            <div className="mb-4 flex items-center justify-between gap-3">
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full sm:hidden" style={{ background: 'rgba(207,244,231,.28)' }} />
+            <div className="mb-5 flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl" style={{ background: 'rgba(56,169,177,.13)', border: '1px solid rgba(56,169,177,.28)' }}>
-                  <svg viewBox="0 0 48 36" className="h-7 w-8" fill="none" aria-hidden="true">
-                    <rect x="2.5" y="3.5" width="43" height="29" rx="4.5" stroke="white" strokeWidth="2.2"/>
-                    <path d="M4 6L24 21L44 6" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
+                <span className="relative flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: 'linear-gradient(145deg,rgba(56,169,177,.22),rgba(56,169,177,.06))', border: '1px solid rgba(139,232,216,.24)', boxShadow: '0 8px 24px rgba(0,0,0,.15)' }}>
+                  <svg viewBox="0 0 48 36" className="h-7 w-9" fill="none" aria-hidden="true">
+                    <rect x="2.5" y="3.5" width="43" height="29" rx="4.5" stroke="#d9fff2" strokeWidth="1.8"/>
+                    <path d="M4 6L24 21L44 6" stroke="#d9fff2" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+                    <path d="M4 30L16 20M44 30L32 20" stroke="#8be8d8" strokeWidth="1.2" strokeLinecap="round"/>
                   </svg>
+                  <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full" style={{ background: '#8be8d8', boxShadow: '0 0 10px rgba(139,232,216,.8)' }} />
                 </span>
                 <div>
-                  <h2 id="developer-contact-title" className="text-base font-extrabold" style={{ color: '#f0fdfa' }}>ارتباط با توسعه‌دهنده</h2>
-                  <p className="mt-1 text-[11px]" style={{ color: 'rgba(220,255,246,.65)' }}>ارسال پیام و پیشنهاد</p>
+                  <p className="mb-1 text-[10px] font-bold tracking-[.16em]" style={{ color: '#8bd4c4' }}>A NOTE TO THE CREATOR</p>
+                  <h2 id="developer-contact-title" className="text-[17px] font-extrabold" style={{ color: '#f0fdfa' }}>یک پیام برای سازنده</h2>
+                  <p className="mt-1 text-xs" style={{ color: 'rgba(220,255,246,.65)' }}>ایده‌ات را به دستم برسان</p>
                 </div>
               </div>
-              <button type="button" onClick={() => setOpen(false)} className="rounded-lg px-2 py-1 text-xl" style={{ color: '#c7e9df' }} aria-label="بستن">×</button>
+              <button type="button" onClick={() => setOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-full text-xl transition-colors" style={{ color: '#c7e9df', background: 'rgba(255,255,255,.055)', border: '1px solid rgba(255,255,255,.08)' }} aria-label="بستن">×</button>
             </div>
-            <label htmlFor="developer-contact-message" className="mb-2 block text-xs font-semibold" style={{ color: '#d8f5eb' }}>پیام شما</label>
-            <textarea
-              id="developer-contact-message"
-              value={message}
-              onChange={(event) => setMessage(event.target.value)}
-              rows={4}
-              maxLength={2000}
-              placeholder="پیام یا پیشنهادتان را بنویسید…"
-              className="w-full resize-y rounded-xl p-3 text-sm outline-none"
-              style={{ color: '#f0fdfa', background: 'rgba(0,0,0,.2)', border: '1px solid rgba(167,243,208,.2)' }}
-            />
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <span className="text-[10px]" style={{ color: 'rgba(220,255,246,.55)' }}>{message.length.toLocaleString('fa-IR')} / ۲۰۰۰</span>
-              <span className="text-[10px]" style={{ color: '#fcd38d' }}>اتصال امن ارسال پیام در مرحلهٔ بعد فعال می‌شود.</span>
+
+            <div className="mb-4">
+              <p className="mb-2.5 text-xs font-semibold" style={{ color: '#d8f5eb' }}>موضوع پیام</p>
+              <div className="flex flex-wrap gap-2">
+                {['پیشنهاد', 'گزارش مشکل', 'همکاری', 'سایر'].map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setTopic(item)}
+                    className="rounded-full px-3.5 py-2 text-[11px] font-semibold transition-all"
+                    style={{
+                      color: topic === item ? '#073F3B' : 'rgba(224,248,240,.78)',
+                      background: topic === item ? 'linear-gradient(135deg,#b9f0df,#77cfc2)' : 'rgba(255,255,255,.045)',
+                      border: topic === item ? '1px solid rgba(185,240,223,.9)' : '1px solid rgba(185,240,223,.13)',
+                      boxShadow: topic === item ? '0 4px 16px rgba(56,169,177,.16)' : 'none'
+                    }}
+                  >{item}</button>
+                ))}
+              </div>
             </div>
-            <button type="button" disabled className="mt-4 w-full rounded-xl px-4 py-3 text-sm font-bold opacity-55" style={{ color: '#06352d', background: 'linear-gradient(135deg,#8be8d6,#38a9b1)' }}>
-              ارسال پیام
+
+            <div className="rounded-2xl p-3.5" style={{ background: 'rgba(0,15,13,.23)', border: '1px solid rgba(185,240,223,.14)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,.025)' }}>
+              <div className="mb-2 flex items-center justify-between">
+                <label htmlFor="developer-contact-message" className="text-xs font-semibold" style={{ color: '#d8f5eb' }}>متن نامه</label>
+                <span className="text-[10px]" style={{ color: 'rgba(220,255,246,.42)' }}>حداکثر ۲۰۰۰ نویسه</span>
+              </div>
+              <textarea
+                id="developer-contact-message"
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                rows={4}
+                maxLength={2000}
+                placeholder="هر چیزی که فکر می‌کنی بهترش می‌کند، اینجا بنویس…"
+                className="w-full resize-y bg-transparent text-sm leading-7 outline-none placeholder:opacity-50"
+                style={{ minHeight: '112px', color: '#f0fdfa', caretColor: '#8be8d8' }}
+              />
+              <div className="mt-1 flex items-center justify-between border-t pt-2" style={{ borderColor: 'rgba(185,240,223,.1)' }}>
+                <span className="text-[10px]" style={{ color: 'rgba(220,255,246,.48)' }}>{message.length.toLocaleString('fa-IR')} / ۲۰۰۰</span>
+                <span className="flex items-center gap-1.5 text-[10px]" style={{ color: '#8bd4c4' }}>
+                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true"><path d="M8 1.5L13 3.5V7.4C13 10.4 10.9 12.8 8 14.5C5.1 12.8 3 10.4 3 7.4V3.5L8 1.5Z" stroke="currentColor" strokeWidth="1.2"/><path d="M5.7 7.8L7.3 9.3L10.5 6.1" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                  ارتباط خصوصی
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-extrabold"
+              style={{ color: '#073F3B', background: 'linear-gradient(110deg,#b9f0df,#70cfc1)', boxShadow: '0 8px 22px rgba(56,169,177,.16)', opacity: .58, cursor: 'not-allowed' }}
+              title="ارسال پیام پس از اتصال امن به سرویس فعال می‌شود"
+            >
+              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" aria-hidden="true"><path d="M18 2L9 11M18 2L12.2 18L9 11L2 7.8L18 2Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              ارسال نامه
             </button>
+            <p className="mt-3 text-center text-[10px]" style={{ color: 'rgba(220,255,246,.42)' }}>راه ارتباطی خصوصی؛ شناسه تلگرام شما نمایش داده نمی‌شود.</p>
           </section>
         </div>
       )}
+      <style>{'@keyframes developer-scrim-in { from { opacity: 0; } to { opacity: 1; } } @keyframes developer-letter-in { from { opacity: 0; transform: translateY(24px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } } @media (prefers-reduced-motion: reduce) { [style*="developer-letter-in"], [style*="developer-scrim-in"] { animation: none !important; } }'}</style>
     </>
   );
 }
