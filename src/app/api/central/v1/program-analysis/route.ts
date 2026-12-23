@@ -190,6 +190,7 @@ async function analyzeDecorImages(
     : visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' || visionProvider === 'moondream-workers-ai' || visionProvider === 'mistral-workers-ai' ? ''
       : await getAiProviderKey(db, visionProvider);
   if (visionProvider === 'deepseek' && !apiKey) {
+    await recordAiAttemptSafe(db, actor, 'deepseek', 'deepseek-flash', 'decor-image-review', 'failed', 'AI_DEEPSEEK_VISION_KEY_MISSING');
     return { analyses, warnings: ['کلید DeepSeek Vision برای ادامهٔ تصاویر پس از اتمام سهمیهٔ Qwen در Worker تنظیم نشده است.'], provider: 'deepseek', usage, modelCalls };
   }
   if (!['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !apiKey) {
@@ -248,6 +249,12 @@ async function analyzeDecorImages(
       'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
     ].join('\n\n');
     const content: any[] = [{ type: 'text', text: prompt }];
+    const attemptProvider = visionProvider === 'deepseek' ? 'deepseek'
+      : ['gemini', 'openai', 'qwen'].includes(visionProvider) ? visionProvider : 'cloudflare-workers-ai';
+    const attemptModel = visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL
+      : visionProvider === 'moondream-workers-ai' ? VISION_MODEL
+        : visionProvider === 'deepseek' ? 'deepseek-flash'
+          : visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? WORKERS_AI_VISION_MODEL : visionModel;
     for (const item of batch) {
       content.push({ type: 'text', text: 'تصویر وب شماره ' + item.imageNumber + '؛ صفحه ناشر: ' + item.sourceUrl + '؛ فصل منسوب‌شده: ' + (item.seasonLabel || 'نامشخص') + '. اطلاعات متنی فقط برای بررسی انتساب و فصل است، نه استنباط ویژگی بصری.' });
       content.push({ type: 'image_url', image_url: { url: item.dataUrl, detail: 'high' } });
@@ -270,7 +277,8 @@ async function analyzeDecorImages(
         await recordCentralWorkersAiUsage(db, actor, selectedVisionModel, result?.usage, 'decor-image-review');
         usage = mergeAIUsage(usage, result?.usage);
         parsed = parseResponse(result);
-      } else if (visionProvider === 'moondream-workers-ai') {
+        await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'success');
+      } else if (visionProvider === 'moondream-workers-ai')
         if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
         const imageResults: any[] = [];
         for (const item of batch) {
@@ -305,6 +313,7 @@ async function analyzeDecorImages(
           else if (response.status === 401 || response.status === 403) warnings.push('کلید یا مجوز DeepSeek برای تحلیل تصویر پذیرفته نشد (HTTP ' + response.status + ')؛ موتور تصویری جایگزین به‌صورت خودکار فعال نشد.');
           else warnings.push('سرویس بینایی DeepSeek پاسخ‌گو نبود (HTTP ' + response.status + ')؛ تحلیل تصویر انجام نشد.');
           console.error('[program-analysis] DeepSeek vision request failed', ('HTTP ' + response.status + ' ' + detail).slice(0, 240));
+          await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'failed', new Error('HTTP ' + response.status));
           break;
         }
         const payload = await response.json();
@@ -313,6 +322,7 @@ async function analyzeDecorImages(
         try { await recordCentralProviderUsage(db, actor, 'deepseek', String(payload?.model || 'deepseek-flash'), payload?.usage, 'decor-image-review'); }
         catch (meterError) { console.warn('[program-analysis] DeepSeek vision metering failed', meterError instanceof Error ? meterError.message : 'unknown'); }
         parsed = parseResponse(payload);
+        await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'success');
       } else if (visionProvider === 'gemini' || visionProvider === 'openai' || visionProvider === 'qwen') {
         const external = await requestExternalAiVisionJson(visionProvider, apiKey, visionModel, prompt, batch.map(item => item.dataUrl), 4200, String(savedVisionSettings.qwenEndpoint || ''));
         modelCalls += 1;
@@ -342,6 +352,7 @@ async function analyzeDecorImages(
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'unknown';
+      await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'failed', error);
       console.error('[program-analysis] Vision request failed', visionProvider, detail.slice(0, 240));
       const sharedCloudflareQuotaExhausted =
         ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) &&
