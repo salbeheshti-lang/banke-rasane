@@ -190,9 +190,9 @@ Backup رمزگذاری‌شده و خارج از VPS
 | شناسه | کار | وضعیت |
 |---|---|---|
 | VPS-01 | تهیهٔ این سند و ثبت مسیر پایدار | انجام‌شده |
-| VPS-02 | ممیزی کامل D1 در برابر مقصد SQLite | ممیزی ایستا تکمیل‌تر شد؛ جدول‌های ماندگار جاافتاده و تفاوت جهت مهاجرت ثبت شد؛ تأیید زنده پس از رفع محدودیت |
+| VPS-02 | ممیزی کامل D1 در برابر مقصد SQLite | ممیزی ایستا تکمیل‌تر شد؛ جداول ماندگار جاافتاده و نیاز به adapter مستقل D1 ثبت شد؛ تأیید زنده پس از رفع محدودیت |
 | VPS-03 | بررسی provider ذخیره‌سازی Production روی دیسک VPS | مانع کد تأیید شد: Production فقط B2 را می‌پذیرد؛ provider دیسک پایدار VPS و quota قابل‌تنظیم لازم است |
-| VPS-04 | ممیزی routeهای Next.js و Bun برای برابری | شروع‌شده؛ inventory اولیه ۶۹ route فایل Next.js و ۳۳ مسیر صریح Bun |
+| VPS-04 | ممیزی routeهای Next.js و Bun برای برابری | مانع معماری تأیید شد: central-d1.ts خارج Cloudflare دیتابیس نمی‌دهد؛ adapter مستقل لازم است؛ inventory اولیه ۶۹/۳۳ مسیر |
 | VPS-05 | طراحی انتقال B2 به دیسک VPS | مسیر فعلی B2→B2 است و انتقال B2→filesystem VPS را انجام نمی‌دهد؛ ابزار مستقل لازم است |
 | VPS-06 | تست و runbook استقرار/بازیابی | تست‌های خودکار فعلی سبز؛ تست Restore واقعی VPS هنوز انجام نشده |
 | VPS-07 | تهیه VPS و اجرای محیط آزمایشی | وابسته به تصمیم و تهیه سرور |
@@ -286,3 +286,56 @@ media_objects در Worker از mediaFiles manifest به‌صورت جداگان�
 - [ ] اجرای تست‌ها و CI روی شاخهٔ مستقل؛ بدون انتشار روی main یا تغییر Worker فعال.
 
 **محدودیت دسترسی:** هیچ query زنده‌ای به D1 یا B2 در این ممیزی اجرا نشده است. موارد بالا فقط از روی کد و مستندات مخزن تأیید شده‌اند.
+
+
+## ۱۳. وابستگی مستقیم API مرکزی به Cloudflare D1 — یافتهٔ معماری
+
+بررسی `src/lib/central-d1.ts` و routeهای مرکزی نشان داد:
+- تابع `getCentralDatabase()` فقط از `getCloudflareContext().env.BANKRESANEH_DB` دیتابیس می‌گیرد و در runtime غیر Cloudflare مقدار `null` برمی‌گرداند.
+- مسیر `src/app/api/[...path]/route.ts` در Cloudflare عمداً fail-closed است و فقط در Node/Electron محلی، با `BANKRESANEH_API_BASE` به Bun proxy می‌کند.
+- بنابراین استقرار مستقیم Next.js فعلی روی VPS، بدون تغییر معماری دسترسی داده، معادل استقرار کامل برنامه نیست؛ مسیرهای مرکزی که `getCentralDatabase()` را صدا می‌زنند در Node/VPS دیتابیس ندارند.
+- این مانع با تنظیم یک env ساده حل نمی‌شود؛ قرارداد فعلی D1-specific است و باید adapter واقعی برای مقصد ایجاد شود.
+
+### راه‌حل لازم پیش از VPS
+1. تعریف interface مشترک برای query/statement/transaction و عملیات موردنیاز routeهای مرکزی.
+2. پیاده‌سازی adapter D1 برای مسیر Cloudflare فعلی، بدون تغییر رفتار آن.
+3. پیاده‌سازی adapter SQLite برای VPS بر اساس Bun SQLite یا Node driver مورد تأیید؛ اگر آزمون بار SQLite را رد کرد، adapter PostgreSQL جداگانه.
+4. حذف وابستگی routeها به نوع binding D1 و انتقال تفاوت dialectها به adapter/migration layer.
+5. تبدیل عملیات batch/transaction، binding، first/all/run، schema introspection و FTS به قرارداد روشن و آزمون‌شده.
+6. اجرای route contract tests روی هر دو adapter و اثبات یکسانی status code، JSON response، authorization و اثر داده‌ای.
+7. حفظ Cloudflare به‌عنوان مسیر فعال تا زمانی که adapter و تمام routeهای لازم در محیط آزمایشی VPS قبول شوند.
+
+### ماتریس اولیهٔ داده برای مهاجرت
+این ماتریس از ۲۶ migration موجود در مخزن استخراج شده است؛ تعیین وضعیت زنده و شمارش واقعی هر جدول هنوز به live D1 وابسته است.
+
+| گروه | جداول/ساختارها | تصمیم اولیه |
+|---|---|---|
+| دادهٔ اصلی و حساب‌ها | users، shows، custom_genres، genre_files، user_suggestions، activity_log، show_revisions | انتقال با حفظ کلیدها و روابط |
+| تنظیمات و اسرار | app_settings، social_bot_credentials، social_official_publishers | انتقال؛ حفظ ciphertext و کلیدهای رمزنگاری متناظر یا decrypt/re-encrypt کنترل‌شده |
+| رسانه و مجوز منبع | media_objects، media_attributions | انتقال metadata و attribution؛ تطبیق جداگانهٔ فایل‌ها با SHA-256 |
+| علاقه‌مندی‌ها | user_favorites | انتقال |
+| سوابق مصرف و ممیزی AI | ai_usage_events، ai_usage_meta، ai_usage_attempts | انتقال به‌عنوان سابقه و مبنای گزارش/سهمیه؛ سیاست reset جداگانه مستند شود |
+| تصمیم‌های پژوهش دکور | decor_source_reviews | انتقال؛ سوابق رد/تأیید منابع نباید گم شوند |
+| وضعیت seed/schema | seeded_shows، app_migrations | انتقال یا reconcile با migrationهای مقصد؛ بدون دوباره‌کاری |
+| جست‌وجوی مشتق‌شده | shows_fts و triggerهای آن | بازسازی از shows؛ انتقال محتوای FTS به‌عنوان منبع اصلی لازم نیست |
+| نشست و challenge موقت | sessions، login_challenges | باطل‌سازی کنترل‌شده؛ ورود مجدد کاربران |
+| محدودیت‌های موقت | login_rate_limits، translation_rate_buckets، social_publish_rate_limits، social_discovery_rate_limits، smart_assistant_rate_limits، fetch_show_info_rate_limits، program_analysis_rate_limits، decor_qwen_rate_limits، program_text_optimization_rate_limits | بازسازی/شروع مجدد طبق سیاست امنیتی و quota؛ نه انتقال کورکورانه |
+| رزروهای موقت | media_upload_reservations | فقط رزروهای معتبر در زمان cutover تعیین تکلیف شوند؛ رزرو منقضی منتقل نشود |
+| کنترل اجرای مهاجرت | central_migration_runs، central_migration_chunks | دادهٔ عملیاتی مهاجرت قبلی محسوب می‌شوند؛ برای اجرای جدید شناسه و گزارش مستقل بسازیم، نه کپی کورکورانه |
+| ایندکس‌ها و triggerها | indexes، triggers و constraints | از migrationهای نسخه‌دار مقصد ساخته و پس از انتقال با schema introspection تطبیق داده شوند |
+
+### کلیدهای رمزنگاری که باید حفظ شوند
+- `BANKRESANEH_AI_ENCRYPTION_KEY`: برای decrypt کردن کلیدهای AI ذخیره‌شده در `app_settings.ai_provider_credentials` استفاده می‌شود.
+- `BANKRESANEH_SOCIAL_ENCRYPTION_KEY`: برای decrypt کردن توکن‌های رمزگذاری‌شدهٔ `social_bot_credentials` استفاده می‌شود.
+- این مقادیر نباید در Git، گزارش عمومی، فایل manifest یا پیام‌های چت قرار گیرند. انتقال آن‌ها فقط از مسیر secret manager/کانال امن انجام می‌شود.
+- اگر کلید رمزنگاری مقصد عوض شود، باید قبل از cutover یک فرایند re-encryption کنترل‌شده و قابل بازگشت طراحی و آزمایش شود؛ کپی ciphertext به‌تنهایی کافی نیست.
+
+### وضعیت کارهای قابل انجام بدون live D1
+- [x] تأیید اینکه `getCentralDatabase()` خارج Cloudflare مقدار null می‌دهد.
+- [x] تأیید اینکه catch-all API route فعلی در Cloudflare به‌صورت عمدی 503 می‌دهد و proxy قدیمی فقط برای Node/Electron محلی است.
+- [x] استخراج ماتریس اولیهٔ داده‌های ماندگار، موقت، مشتق‌شده و کنترلی از migrationهای مخزن.
+- [x] شناسایی دو کلید رمزنگاری محیطی که برای بازیابی اسرار ذخیره‌شده لازم‌اند.
+- [ ] شمارش و دسته‌بندی همهٔ routeهایی که مستقیم یا غیرمستقیم D1 می‌خواهند.
+- [ ] طراحی و پیاده‌سازی database adapter بدون تغییر مسیر Cloudflare فعال.
+- [ ] تست تطبیق رفتار D1 و SQLite برای routeهای مرکزی.
+- [ ] تهیهٔ برنامهٔ امن انتقال کلیدهای رمزنگاری و آزمون decrypt در محیط staging.
