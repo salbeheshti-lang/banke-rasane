@@ -209,7 +209,7 @@ assert(!pdfFile.includes('متن انتشار') && !pdfClient.includes('متن �
   'archive PDF must never include the social-media publication caption or a publication-text section');
 assert(centralPublish.includes("import { buildProgramPostText } from '@/lib/social-post-text'") &&
   centralPublish.includes('buildProgramPostText({') && centralPublish.includes('socialPost: row.socialPost') &&
-  page.includes("'/api/central/v1/social-bot/publish'"),
+  page.includes("getCentralApiUrl('social-bot/publish')"),
   'removing publication captions from archive PDFs must not remove the Cloudflare D1 social publishing pipeline');
 assert(activityRoute.includes('FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id') &&
   activityRoute.includes('activityVisibility') && !activityRoute.includes('SELECT DISTINCT a.user_id AS userId'),
