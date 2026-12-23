@@ -269,15 +269,7 @@ const GENRES: Genre[] = [
     presetTags: ['صبحگاهی', 'روزانه', 'پویا', 'با تماشاگر', 'موسیقی زنده'],
     searchFields: ['name', 'summary', 'category', 'viewers'],
   },
-  {
-    id: 'reality', key: 'reality', nameFa: 'ریلیتی شو / مسابقه', name: 'Legacy Reality/Competition',
-    legacyOnly: true,
-    color: '#94a3b8', description: 'سوابق قدیمی؛ برای برنامه‌های جدید از «رئالیتی‌شو» یا «مسابقه» استفاده کنید.',
-    filterFn: s => cleanReportCategory(s.category) === 'ریلیتی شو / مسابقه',
-    tags: [TAG_LIBRARY.effects, TAG_LIBRARY.style],
-    presetTags: ['رئالیتی‌شو', 'مسابقه'],
-    searchFields: ['name', 'summary', 'style', 'effects'],
-  },
+
   {
     id: 'reality-show', key: 'reality-show', nameFa: 'رئالیتی‌شو', name: 'Reality TV',
     aliases: ['Reality TV', 'Reality Show', 'Reality Television', 'Reality Series', 'رئالیتی شو', 'ریلیتی شو'],
