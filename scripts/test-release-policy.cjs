@@ -9,6 +9,9 @@ const pdfFile = read('src/app/api/export-pdf-file/route.ts');
 const pdfClient = read('src/lib/pdf-client.ts');
 const pdfHtml = read('src/app/api/export-pdf/route.ts');
 const page = read('src/app/page.tsx');
+const profileTabStart = page.indexOf('function ProfileTab(');
+const profileTabEnd = page.indexOf('\n// --- Tab:', profileTabStart + 1);
+const profileTab = page.slice(profileTabStart, profileTabEnd > profileTabStart ? profileTabEnd : undefined);
 const cover = read('src/lib/social-cover.ts');
 const serverCover = read('mini-services/api-service/social-cover.mjs');
 const centralPublish = read('src/app/api/central/v1/social-bot/publish/route.tsx');
@@ -113,6 +116,28 @@ assert(afterPack.includes('socialCoverModule') && afterPack.includes('socialPost
 assert(api.includes("import { buildArchiveSocialCaption } from './social-post-text.mjs'"), 'API must use the tested shared caption builder');
 assert(socialPost.includes('operational_capacity') && socialPost.includes('🏢 ظرفیت بهره‌برداری:') && socialPost.includes('📺 اطلاعات تولید:') && socialPost.includes('🎨 خلاصه دکور:') && socialPost.includes('✨ ویژگی‌های خاص دکور:') && socialPost.includes('#مسابقه') && socialPost.includes('#تاک_شو') && !socialPost.includes('🗂 دسته‌بندی') && !socialPost.includes('توضیح تکمیلی انتشار') && !socialPost.includes('مواد و مصالح') && !socialPost.includes('رنگ‌آمیزی'), 'shared caption builder must include only approved archive fields and category-specific hashtags');
 assert(socialPost.includes("blocks.join('\\n\\n')") && socialPost.includes('maxLength') && !socialPost.includes('slice(0, 4096)'), 'caption builder must keep real paragraph breaks and fit long descriptions without dropping required sections');
+// Profile images must follow the same compressed, verified B2 upload path from the actual Profile tab.
+assert(profileTabStart >= 0 && profileTabEnd > profileTabStart, 'the main Profile tab must remain independently testable');
+assert(profileTab.includes('const [avatarFile, setAvatarFile] = useState<File | null>(null)') &&
+  profileTab.includes('prepareProfileAvatar(file)') &&
+  profileTab.includes("'/api/central/v1/profile/avatar'") &&
+  profileTab.includes("avatarToSave = String(uploadResult.avatar || '').trim()") &&
+  profileTab.includes('reader.readAsDataURL(preparedFile)'),
+  'Profile tab avatar saves must use compressed B2 media on Cloudflare and preserve the local/offline data-URL path');
+assert(profileTab.includes("accept=\"image/jpeg,image/png,image/webp\"") && profileTab.includes('setAvatarFile(null)'),
+  'Profile tab must restrict supported image formats and clear pending avatar uploads when cancelled');
+assert(page.includes('reader.readAsDataURL(avatarFile)') &&
+  !page.includes('if (!usesCentralApi()) throw new Error(\'بارگذاری تصویر پروفایل به فضای مرکزی Cloudflare + B2 نیاز دارد.\')'),
+  'the quick profile modal must keep local/offline avatar saving available while using B2 in central mode');
+
+// Official destination must never be auto-selected for a viewer or non-designated admin.
+assert(page.includes('const effectiveDestination = canPublishOfficial') &&
+  page.includes(": 'personal';") && page.includes('destination: effectiveDestination'),
+  'the publish UI must not fall through to the official bot for an account without official-publisher permission');
+assert(centralPublish.includes("user.role === 'admin' ? await db.prepare('SELECT 1 FROM social_official_publishers") &&
+  centralPublish.includes("if (user.role !== 'manager' && !designated)"),
+  'the central publish API must allow managers and only manager-designated admins to publish to the official channel');
+
 // Social publishing security regression checks for the manager-controlled channel model.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
 // credential decryption, destination selection, caption construction and audit.
@@ -143,7 +168,7 @@ assert(api.includes('SELECT num, name, category, country, source, release_year, 
   && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from saved archive fields, including production year and canonical media key');
 assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity') && api.includes('captionLimit'), 'caption must include archive fields and use a platform-aware readable length');
 assert(api.includes('if (!imageBytes && show.image_data?.length > 0)') && api.includes("coverSource = 'legacy-image-data'") && api.includes('saved programme artwork could not be loaded; no-image fallback refused'), 'legacy binary artwork remains a fallback, but broken saved programme images stop publication rather than silently using the no-image cover');
-assert(page.includes('const effectiveDestination = !hasPersonalBot && hasPrimaryBot') && page.includes('destination: effectiveDestination') && page.includes('disabled={!hasPersonalBot}'), 'direct publishing must automatically use the configured primary bot when no personal bot exists');
+assert(page.includes('const effectiveDestination = canPublishOfficial') && page.includes('destination: effectiveDestination') && page.includes('disabled={!hasPersonalBot}'), 'direct publishing must automatically use the configured primary bot only for authorised official publishers when no personal bot exists');
 assert(api.includes("if (rows.length === 1 && !hasImage)") &&
   api.includes('single-program branded cover missing; text-only fallback refused') &&
   api.includes("method=' + methodName + '; image=' + hasImage + '; coverSource=' + coverSource + '; video=' + hasVideo"),
