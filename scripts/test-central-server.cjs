@@ -31,6 +31,7 @@ async function main() {
     assert.equal(saved.ok, true);
     assert.equal(saved.requiresRestart, true);
     assert.equal(readCentralServerConfig(temp).url, 'https://api.example.com');
+    assert.equal(readCentralServerConfig(temp).mode, 'cloudflare-worker');
 
     const unchanged = writeCentralServerConfig(temp, 'https://api.example.com');
     assert.equal(unchanged.ok, true);
@@ -40,6 +41,7 @@ async function main() {
     assert.equal(reverted.ok, true);
     assert.equal(reverted.requiresRestart, true);
     assert.equal(reverted.config.url, null);
+    assert.equal(reverted.config.mode, 'local');
     assert.equal(reverted.config.lastCentralUrl, 'https://api.example.com');
 
     const selectedStorage = path.join(temp, 'custom-media-root');
@@ -52,7 +54,7 @@ async function main() {
     assert.equal(storageReset.ok, true);
     assert.equal(storageReset.config.storageRoot, null);
 
-    global.fetch = async () => new Response(JSON.stringify({ status: 'ok', showsCount: 1302, mediaStorage: { ready: true, limitBytes: 107374182400 } }), {
+    global.fetch = async () => new Response(JSON.stringify({ status: 'ok', provider: 'cloudflare-d1', showsCount: 1302 }), {
       status: 200, headers: { 'content-type': 'application/json' },
     });
     const healthy = await testCentralServer('https://api.example.com');
@@ -66,7 +68,7 @@ async function main() {
     assert.equal(unavailable.ok, false);
 
     fs.writeFileSync(configPath(temp), '{broken json', 'utf8');
-    assert.deepEqual(readCentralServerConfig(temp), { url: null, lastCentralUrl: null, storageRoot: null, updatedAt: null });
+    assert.deepEqual(readCentralServerConfig(temp), { url: null, lastCentralUrl: null, storageRoot: null, mode: 'local', updatedAt: null });
 
     console.log('PASS central-server URL validation, persistence, local revert, health-check and corrupt-config recovery (29 assertions).');
   } finally {
