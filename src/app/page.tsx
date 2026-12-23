@@ -13243,6 +13243,12 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     create_user: 'ساخت کاربر', update_user: 'ویرایش کاربر', delete_user: 'حذف کاربر',
   };
 
+  const analyticsFieldLabels: Record<string, string> = {
+    name: 'نام برنامه', summary: 'خلاصه دکور', descriptionFa: 'توضیحات فارسی',
+    materials: 'متریال', style: 'سبک دکور', colors: 'رنگ‌بندی',
+    layout: 'چیدمان', lighting: 'نورپردازی', elements: 'عناصر صحنه',
+  };
+
   const buildAnalyticsRows = () => {
     if (!report) return [];
     const rows: Array<Record<string, unknown>> = [];
@@ -13265,8 +13271,8 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     (report.dailyActive || []).forEach((item: any) => add('فعالیت روزانه', item.day, item.users, 'کاربران فعال'));
     (report.dailyEvents || []).forEach((item: any) => add('رویدادهای روزانه', item.day, item.events));
     (report.topShows || []).forEach((item: any, index: number) => add('برنامه‌های پربازدید', 'رتبه ' + (index + 1) + ' · ' + (item.name || ('شماره ' + item.num)), item.views, 'بازدید'));
-    (report.topExports || []).forEach((item: any, index: number) => add('بیشترین خروجی', 'رتبه ' + (index + 1) + ' · شماره ' + item.num, item.exports, 'خروجی'));
-    (report.incompletePrograms || []).forEach((item: any) => add('برنامه‌های نیازمند تکمیل', item.name || ('برنامه ' + item.num), (item.missing || []).join('، '), 'شماره ' + item.num));
+    (report.topExports || []).forEach((item: any, index: number) => add('بیشترین خروجی', 'رتبه ' + (index + 1) + ' · ' + (item.name || ('شماره ' + item.num)), item.exports, 'خروجی'));
+    (report.incompletePrograms || []).forEach((item: any) => add('برنامه‌های نیازمند تکمیل', item.name || ('برنامه ' + item.num), (item.missing || []).map((field: string) => analyticsFieldLabels[field] || field).join('، '), 'شماره ' + item.num));
     return rows;
   };
 
@@ -13455,6 +13461,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                             {m === 'name' ? 'نام' :
                              m === 'summary' ? 'خلاصه' :
                              m === 'descriptionFa' ? 'توضیح فارسی' :
+                             m === 'materials' ? 'متریال' :
                              m === 'style' ? 'سبک' :
                              m === 'colors' ? 'رنگ‌ها' :
                              m === 'layout' ? 'چیدمان' : m}
