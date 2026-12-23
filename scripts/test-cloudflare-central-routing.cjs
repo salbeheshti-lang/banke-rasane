@@ -42,6 +42,10 @@ assert.match(page, /getCentralApiUrl\('profile\/avatar'\)/);
 assert.match(page, /getCentralApiUrl\('decor-specialist-research'\)/);
 assert.match(page, /getCentralApiUrl\('social-bot\/publish'\)/);
 assert.match(page, /getCentralApiUrl\('settings\/ai\/balance'\)/);
+assert.match(page, /getApiUrl\('api\/export-pdf-file'\)/,
+  'PDF export must execute on the Worker so its route receives the D1 and B2 runtime bindings');
+assert.match(page, /usesCentralApi\(\) \? '\/api\/central\/v1\/health' : '\/api\/health'/,
+  'the desktop server connection test must verify the active central D1 Worker endpoint');
 assert.doesNotMatch(page, /fetch\(['"]\/api\/central\/v1\//,
   'direct feature requests in the SPA must not stay pinned to the local Electron origin');
 assert.match(centralApiUrl, /parsed\.protocol !== 'https:'/);
