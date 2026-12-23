@@ -926,14 +926,14 @@ export async function POST(request: NextRequest) {
         const detail = error instanceof Error ? error.message : String(error || '');
         const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
-        if (fallbackMode === 'manual') {
-          throw new Error(quota ? 'AI_WORKERS_AI_QUOTA_EXCEEDED' : /timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
-        }
         if (quota) {
           qwenQuotaFallbackUsed = true;
           modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, selectedDeepSeekModel, 'manual');
           modelExecution.providerWarning = 'سهمیهٔ مشترک Qwen در Cloudflare به پایان رسید؛ ادامهٔ تحلیل فقط با DeepSeek انجام شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
         } else {
+          if (fallbackMode === 'manual') {
+            throw new Error(/timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
+          }
           modelExecution = await requestAI(input, '', String(user.id), db, usageActor, selectedDeepSeekModel, 'workers-ai');
           modelExecution.providerWarning = 'Qwen با خطای فنی روبه‌رو شد؛ به‌دلیل باقی‌بودن سهمیه، این نوبت با Llama 3.3 70B جایگزین شد.';
         }
