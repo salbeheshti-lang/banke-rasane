@@ -183,7 +183,7 @@ assert.doesNotMatch(page, /جست‌وجوی تصاویر دکور در پس‌�
 assert.match(route, /manualSearchQuery: cleanQuery\(String\(rawDecorSearchContext\.manualSearchQuery \|\| ''\)\)/, 'the manual query must be validated and passed to the image search');
 assert.match(route, /skipDecorSearch = true/, 'web decor search must be opt-in and never run automatically during metadata import');
 assert.match(route, /Array\.isArray\(rawDecorSearchContext\.searchTerms\)/, 'operator-selected English search terms must reach the image discovery service');
-assert.match(route, /const rawManualSearchQuery = cleanQuery\\(String\\(searchContext\\.manualSearchQuery \\|\\| ''\\)\\)/, 'the exact operator-edited query must be validated before title scoping');
+assert.match(route, /const rawManualSearchQuery = cleanQuery\(String\(searchContext\.manualSearchQuery \|\| ''\)\)/, 'the exact operator-edited query must be validated before title scoping');
 assert.ok(discovery.includes('queryVariants[0]') && discovery.includes('titleAlreadyIncluded') && discovery.includes('effectiveManualSearchQuery'), 'every generated image query must retain the complete programme title');
 assert.ok(discovery.includes('[[1, 1], [2, 36]]') && discovery.includes("'&form=HDRSC3&first=' + first"), 'Bing Images must scan the first and second result pages');
 assert.ok(discovery.includes('site:instagram.com') && discovery.includes('site:facebook.com'), 'Bing Images must include separate public Instagram and Facebook discovery queries');
