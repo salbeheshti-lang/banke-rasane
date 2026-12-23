@@ -12582,6 +12582,76 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
       <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(56,169,177,0.09)', border: '1px solid rgba(56,169,177,0.18)', color: 'rgba(240,253,244,0.78)' }}>
         این عدد، مصرف Workers AI ثبت‌شده توسط خود بانک رسانه است؛ نه گزارش کل حساب Cloudflare. فعالیت سایر Workerها یا برنامه‌های همان حساب در این جمع نیست و می‌تواند سهمیه واقعی حساب را زودتر مصرف کند. نورون از تعداد توکن‌های گزارش‌شده برای هر مدل و نرخ رسمی همان مدل محاسبه می‌شود؛ اگر Cloudflare برای فراخوانی‌ای آمار توکن ندهد، آن مورد جداگانه مشخص می‌شود. تعداد تحلیل باقی‌مانده تخمینی است؛ نوع اجزای محاسبه‌شده در دادهٔ سهمیه مشخص شده است. سهمیه رایگان Cloudflare برابر ۱۰٬۰۰۰ نورون در روز است و در ۰۰:۰۰ UTC بازنشانی می‌شود. مصرف مدل‌های بیرونی مانند DeepSeek، Gemini یا OpenAI در این پنل و سهمیه نورونی Cloudflare محاسبه نمی‌شود و حساب جداگانه دارد. این پنل فقط پایش می‌کند و به‌تنهایی درخواست‌ها را در سقف ۱۰٬۰۰۰ متوقف نمی‌کند؛ در پلن پولی، مصرف بالاتر از سهمیه رایگان هزینه دارد.
       </div>
+      <SettingsResearchProviderUsage />
+    </div>
+  );
+}
+
+function SettingsResearchProviderUsage() {
+  const [snapshot, setSnapshot] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/central/v1/research-usage', {
+        headers: authHeaders(),
+        cache: 'no-store',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'دریافت سهمیهٔ پژوهش وب ناموفق بود.');
+      setSnapshot(data);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'دریافت سهمیهٔ پژوهش وب ناموفق بود.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
+  const number = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? 'نامشخص' : Number(value).toLocaleString('fa-IR');
+  const scopes = snapshot ? [
+    { id: 'general', label: 'Tavily · پژوهش متنی عمومی', source: snapshot.keySources?.general, scope: snapshot.general },
+    { id: 'decor', label: 'Tavily · پژوهش متنی دکور', source: snapshot.keySources?.decor, scope: snapshot.decor },
+    { id: 'decorImages', label: 'Tavily · جست‌وجوی تصویر', source: snapshot.keySources?.decorImages, scope: snapshot.decorImages },
+  ] : [];
+  return (
+    <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(211,142,175,0.32)' }}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-sm font-bold" style={{ color: '#f5d0e5' }}>سهمیهٔ مستقل پژوهش وب و تصاویر</div>
+          <p className="text-[10px] mt-1" style={{ color: 'rgba(240,253,244,0.62)' }}>کلیدهای Tavily جداگانه سنجیده می‌شوند؛ این مصرف با سهمیهٔ Workers AI یکی نیست.</p>
+        </div>
+        <button type="button" onClick={() => void refresh()} disabled={loading} className="rounded-lg px-3 py-1.5 text-[11px] disabled:opacity-50" style={{ background: 'rgba(211,142,175,0.16)', color: '#fbcfe8', border: '1px solid rgba(211,142,175,0.35)' }}>{loading ? 'در حال دریافت…' : 'به‌روزرسانی'}</button>
+      </div>
+      {error ? <div className="text-xs" style={{ color: '#fca5a5' }}>{error}</div> : null}
+      {snapshot ? (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            {scopes.map(item => (
+              <div key={item.id} className="rounded-lg p-3 space-y-1" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(211,142,175,0.16)' }}>
+                <div className="text-xs font-bold" style={{ color: '#fbcfe8' }}>{item.label}</div>
+                <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.58)' }}>منبع کلید: {item.source || 'تنظیم نشده'}</div>
+                <div className="text-[11px]" style={{ color: item.scope?.ok ? '#86efac' : item.scope?.configured ? '#fcd34d' : '#cbd5e1' }}>{!item.scope?.configured ? 'کلید پیکربندی نشده' : item.scope?.ok ? 'اتصال موفق' : item.scope?.error || 'وضعیت نامشخص'}</div>
+                <div className="text-[11px]" style={{ color: '#eafff6' }}>مصرف کلید: {number(item.scope?.key?.usage)} / {number(item.scope?.key?.limit)}</div>
+                <div className="text-[11px]" style={{ color: '#a7f3d0' }}>باقی‌ماندهٔ کلید: {number(item.scope?.key?.remaining)}</div>
+                {item.scope?.account ? <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.62)' }}>حساب {item.scope.account.plan || ''}: {number(item.scope.account.usage)} / {number(item.scope.account.limit)}</div> : null}
+              </div>
+            ))}
+          </div>
+          <div className="rounded-lg p-3" style={{ background: 'rgba(255,255,255,0.04)' }}>
+            <div className="text-xs font-bold mb-2" style={{ color: '#fbcfe8' }}>Serper · شمارش محلی درخواست‌ها</div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]" style={{ color: '#eafff6' }}>
+              <div>امروز: {number(snapshot.serper?.today?.total)}</div>
+              <div>متن عمومی: {number(snapshot.serper?.today?.general)}</div>
+              <div>دکور: {number(snapshot.serper?.today?.decor)}</div>
+              <div>تصاویر: {number(snapshot.serper?.today?.images)}</div>
+            </div>
+            <div className="text-[10px] mt-2" style={{ color: 'rgba(240,253,244,0.55)' }}>شمارش محلی مادام‌العمر: {number(snapshot.serper?.lifetime?.total)} درخواست · این عدد موجودی حساب Serper نیست.</div>
+          </div>
+          <div className="text-[10px]" style={{ color: 'rgba(240,253,244,0.5)' }}>آخرین بررسی: {snapshot.checkedAt || 'نامشخص'} · استعلام Tavily فقط‌خواندنی است و اعتبار جست‌وجو مصرف نمی‌کند.</div>
+        </>
+      ) : null}
     </div>
   );
 }
