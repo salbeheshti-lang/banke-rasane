@@ -855,11 +855,12 @@ export async function POST(request: NextRequest) {
       if (['gpt-4.1-mini', 'gpt-4.1'].includes(saved?.openaiModel)) selectedOpenAiModel = saved.openaiModel;
       if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
     } catch { /* stable defaults */ }
-    // Reuse the vision provider for synthesis only when it produced accepted decor evidence.
-    // A failed/empty image pass must not route a text-only request through Moondream,
-    // which requires an image input; keep the configured text-capable provider instead.
-    if (decorImageEvidence && decorImageResult.provider && decorImageResult.provider !== 'none') selectedTextProvider = decorImageResult.provider;
-    if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && fallbackMode !== 'workers-ai') throw new Error('AI_DEEPSEEK_KEY_MISSING');
+    // Qwen quota exhaustion hands the remaining image work and text synthesis to DeepSeek.
+    // Do not fall back to another Cloudflare model after the shared Workers AI quota is exhausted.
+    let qwenQuotaFallbackUsed = decorImageResult.provider === 'deepseek';
+    if (decorImageResult.provider === 'deepseek') selectedTextProvider = 'deepseek';
+    else if (decorImageEvidence && decorImageResult.provider && decorImageResult.provider !== 'none') selectedTextProvider = decorImageResult.provider;
+    if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && (qwenQuotaFallbackUsed || fallbackMode !== 'workers-ai')) throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
       'تو پژوهشگر و تحلیلگر تخصصی دکور و طراحی صحنه برنامه‌های تلویزیونی هستی؛ فقط دکور را بررسی کن و درباره محتوا، ژانر، فرمت یا ساختار برنامه تحلیل نده.',
@@ -896,11 +897,54 @@ export async function POST(request: NextRequest) {
       max_tokens: 3500,
     };
     let modelExecution: { result: any; provider: string; model: string; providerWarning?: string };
-    if (selectedTextProvider === 'qwen-workers-ai' || selectedTextProvider === 'workers-ai' || selectedTextProvider === 'mistral-workers-ai') {
+    let synthesisCalls = 0;
+    let synthesisUsage: any = null;
+    if (selectedTextProvider === 'qwen-workers-ai') {
+      const selectedWorkersModel = WORKERS_AI_QWEN_MODEL;
+      try {
+        const workersAI = getWorkersAI();
+        if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+        const result = await workersAI.binding.run(selectedWorkersModel, {
+          messages: input.messages,
+          max_tokens: 4500,
+          reasoning_effort: 'medium',
+          temperature: 0.1,
+          response_format: { type: 'json_object' },
+        });
+        if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
+        await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
+        const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+        if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        synthesisCalls = 1;
+        synthesisUsage = result?.usage || null;
+        modelExecution = {
+          result: { choices: [{ message: { content } }], model: selectedWorkersModel, usage: result?.usage || null },
+          provider: 'cloudflare-workers-ai-qwen',
+          model: selectedWorkersModel,
+        };
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error || '');
+        const quota = /HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
+        console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
+        if (fallbackMode === 'manual') {
+          throw new Error(quota ? 'AI_WORKERS_AI_QUOTA_EXCEEDED' : /timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
+        }
+        if (quota) {
+          qwenQuotaFallbackUsed = true;
+          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, selectedDeepSeekModel, 'manual');
+          modelExecution.providerWarning = 'سهمیهٔ مشترک Qwen در Cloudflare به پایان رسید؛ ادامهٔ تحلیل فقط با DeepSeek انجام شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
+        } else {
+          modelExecution = await requestAI(input, '', String(user.id), db, usageActor, selectedDeepSeekModel, 'workers-ai');
+          modelExecution.providerWarning = 'Qwen با خطای فنی روبه‌رو شد؛ به‌دلیل باقی‌بودن سهمیه، این نوبت با Llama 3.3 70B جایگزین شد.';
+        }
+        synthesisCalls = 2;
+        synthesisUsage = modelExecution.result?.usage || null;
+      }
+    } else if (selectedTextProvider === 'workers-ai' || selectedTextProvider === 'mistral-workers-ai') {
       const workersAI = getWorkersAI();
       if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
       let result: any;
-      const selectedWorkersModel = selectedTextProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
+      const selectedWorkersModel = WORKERS_AI_VISION_MODEL;
       try {
         result = await workersAI.binding.run(selectedWorkersModel, {
           messages: input.messages,
@@ -911,19 +955,19 @@ export async function POST(request: NextRequest) {
         });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
-        console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
-        if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
-          throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
-        }
+        console.error('[program-analysis] Workers AI synthesis request failed', detail.slice(0, 240));
+        if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       }
       await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
       const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+      synthesisCalls = 1;
+      synthesisUsage = result?.usage || null;
       modelExecution = {
         result: { choices: [{ message: { content } }], model: selectedWorkersModel, usage: result?.usage || null },
-        provider: selectedTextProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : 'cloudflare-workers-ai-mistral',
+        provider: 'cloudflare-workers-ai-mistral',
         model: selectedWorkersModel,
       };
     } else if (selectedTextProvider === 'moondream-workers-ai') {
@@ -954,13 +998,19 @@ export async function POST(request: NextRequest) {
         model: external.model,
       };
     } else {
-      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, selectedDeepSeekModel, fallbackMode);
+      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, selectedDeepSeekModel,
+        qwenQuotaFallbackUsed ? 'manual' : fallbackMode);
+    }
+    if (synthesisCalls === 0) {
+      synthesisCalls = 1;
+      synthesisUsage = modelExecution.result?.usage || null;
     }
     let parsed: any;
     try {
       parsed = parseResponse(modelExecution.result);
     } catch (error) {
-      const canFallbackToLlama = fallbackMode === 'workers-ai' &&
+      const canFallbackToLlama = !qwenQuotaFallbackUsed && fallbackMode === 'workers-ai' &&
+        modelExecution.provider !== 'cloudflare-workers-ai' &&
         ['qwen-workers-ai', 'mistral-workers-ai', 'moondream-workers-ai'].includes(selectedTextProvider);
       if (!canFallbackToLlama) throw error;
 
@@ -981,6 +1031,8 @@ export async function POST(request: NextRequest) {
           response_format: { type: 'json_object' },
         });
         await recordCentralWorkersAiUsage(db, usageActor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
+        synthesisCalls += 1;
+        synthesisUsage = mergeAIUsage(synthesisUsage, fallbackResult?.usage);
         const fallbackContent = typeof fallbackResult?.response === 'string'
           ? fallbackResult.response
           : fallbackResult?.choices?.[0]?.message?.content;
@@ -1127,8 +1179,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'مدل نتوانست از اطلاعات فعلی تحلیل مستدل و قابل استفاده‌ای ارائه کند؛ اطلاعات برنامه تغییر نکرد.' }, { status: 422 });
     }
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
-    const totalUsage = mergeAIUsage(decorImageResult.usage, modelExecution.result?.usage);
-    const totalModelCalls = (decorImageResult.modelCalls || 0) + 1;
+    const totalUsage = mergeAIUsage(decorImageResult.usage, synthesisUsage || modelExecution.result?.usage);
+    const totalModelCalls = (decorImageResult.modelCalls || 0) + synthesisCalls;
     return NextResponse.json({
       analysisAvailable: true,
       sources: sourceCatalog.map((item: any) => ({ title: item.title, url: item.url, sourceType: item.sourceType, seasonLabel: item.seasonLabel })),
