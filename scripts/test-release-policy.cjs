@@ -199,8 +199,10 @@ const reportSettingsRoute = read('src/app/api/central/v1/settings/report/route.t
 assert(!pdfFile.includes('متن انتشار') && !pdfClient.includes('متن انتشار') &&
   !pdfFile.includes('show.socialPost') && !pdfClient.includes('show.socialPost'),
   'archive PDF must never include the social-media publication caption or a publication-text section');
-assert(socialPost.includes('buildProgramPostText') && api.includes('socialPost'),
-  'removing publication captions from archive PDFs must not remove the actual social publishing pipeline');
+assert(centralPublish.includes("import { buildProgramPostText } from '@/lib/social-post-text'") &&
+  centralPublish.includes('buildProgramPostText({') && centralPublish.includes('socialPost: row.socialPost') &&
+  page.includes("'/api/central/v1/social-bot/publish'"),
+  'removing publication captions from archive PDFs must not remove the Cloudflare D1 social publishing pipeline');
 assert(activityRoute.includes('pageSize') && activityRoute.includes('totalPages') &&
   activityRoute.includes('a.created_at >= ?') && activityRoute.includes('a.action = ?') &&
   activityRoute.includes('a.user_id = ?') && activityRoute.includes('a.details LIKE ?'),
