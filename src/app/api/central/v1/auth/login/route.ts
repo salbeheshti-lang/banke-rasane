@@ -27,6 +27,7 @@ function userRole(row: { role: string; is_super_admin: number }): 'manager' | 'a
 
 
 export async function POST(request: Request) {
+  try {
   const db = await getCentralDatabase();
   if (!db) return json({ error: 'Central D1 database is not configured' }, 503);
 
@@ -114,4 +115,9 @@ export async function POST(request: Request) {
       permissions: parseCentralPermissions(user!.permissions, role),
     },
   });
+  } catch (error) {
+    console.error('[central-auth] login request failed', error);
+    return json({ error: 'سرویس احراز هویت مرکزی موقتاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کنید.', code: 'CENTRAL_AUTH_UNAVAILABLE' }, 503);
+  }
+
 }
