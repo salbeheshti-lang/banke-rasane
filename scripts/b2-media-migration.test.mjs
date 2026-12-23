@@ -88,11 +88,23 @@ test('dry-run merges a QA-only supplement manifest and never writes', async t =>
   assert.equal(fixture.calls.some(call => call.method === 'PUT' || call.method === 'DELETE'),false);
 });
 
-test('rejects duplicate object keys across main and supplement manifests', async t => {
+test('deduplicates an identical object referenced by Main and QA supplement manifests', async t => {
   const fixture = await withFixture(t);
   const supplementPath = path.join(path.dirname(fixture.manifestPath),'duplicate.json');
   await writeFile(supplementPath,JSON.stringify([row]));
-  await assert.rejects(() => run({manifestPath:fixture.manifestPath,supplementManifestPaths:[supplementPath]}),/Duplicate object_key/);
+  const report = await run({manifestPath:fixture.manifestPath,supplementManifestPaths:[supplementPath]});
+  assert.equal(report.objects,1);
+  assert.equal(report.deduplicatedManifestEntries,1);
+  assert.equal(report.wouldCopy,1);
+  assert.equal(report.copied,0);
+  assert.equal(fixture.calls.some(call => call.method === 'PUT' || call.method === 'DELETE'),false);
+});
+
+test('rejects conflicting duplicate object keys across Main and QA manifests before B2 access', async t => {
+  const fixture = await withFixture(t);
+  const supplementPath = path.join(path.dirname(fixture.manifestPath),'conflict.json');
+  await writeFile(supplementPath,JSON.stringify([{...row,size_bytes:row.size_bytes + 1}]));
+  await assert.rejects(() => run({manifestPath:fixture.manifestPath,supplementManifestPaths:[supplementPath]}),/Conflicting duplicate object_key/);
   assert.equal(fixture.calls.length,0);
 });
 
