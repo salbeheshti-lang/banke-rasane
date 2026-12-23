@@ -23,10 +23,14 @@ try {
     '0016_ai_usage_events.sql',
     '0017_add_decor_description.sql',
     '0018_add_decor_sources.sql',
+    '0019_ai_usage_attempts.sql',
+    '0020_decor_source_reviews.sql',
+    '0021_ai_provider_usage.sql',
     '0022_decor_form_dimensions.sql',
     '0023_decor_qwen_rate_limits.sql',
     '0024_primary_cover_image.sql',
     '0025_program_text_optimization_rate_limits.sql',
+    '0026_ai_provider_usage_and_attempts.sql',
   ]) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
   }
@@ -53,8 +57,16 @@ try {
   for (const name of ['day_utc', 'user_id', 'username', 'role', 'operation', 'model', 'prompt_tokens', 'completion_tokens', 'total_tokens', 'estimated_neurons', 'usage_available', 'created_at']) {
     assert.ok(aiUsageColumns.has(name), `ai_usage_events.${name} must exist after migration 0016`);
   }
+  assert.ok(aiUsageColumns.has('provider'), 'ai_usage_events.provider must exist after migration 0021');
+  const aiAttemptColumns = columns('ai_usage_attempts');
+  for (const name of ['day_utc', 'user_id', 'username', 'role', 'operation', 'model', 'outcome', 'provider', 'created_at']) {
+    assert.ok(aiAttemptColumns.has(name), `ai_usage_attempts.${name} must exist after migration 0026`);
+  }
   const aiUsageIndexes = new Set(db.prepare('PRAGMA index_list(ai_usage_events)').all().map((row) => row.name));
   assert.ok(aiUsageIndexes.has('idx_ai_usage_events_day'), 'daily AI usage must be indexed');
+  assert.ok(aiUsageIndexes.has('idx_ai_usage_events_provider_day'), 'provider-specific AI usage must be indexed');
+  const aiAttemptIndexes = new Set(db.prepare('PRAGMA index_list(ai_usage_attempts)').all().map((row) => row.name));
+  assert.ok(aiAttemptIndexes.has('idx_ai_usage_attempts_provider_day'), 'provider-specific AI attempts must be indexed');
   const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => row.name));
   assert.ok(tables.has('ai_usage_meta'), 'ai_usage_meta must record when app-level quota tracking begins');
   for (const name of ['image_window_start', 'image_window_count']) {
