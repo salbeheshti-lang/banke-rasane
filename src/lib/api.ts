@@ -432,7 +432,7 @@ export const api = {
     Object.entries(filters).forEach(([key, value]) => {
       if (value !== undefined && value !== null && String(value).trim() !== '') params.set(key, String(value));
     });
-    return centralRequest<{ logs: any[]; page: number; pageSize: number; total: number; totalPages: number; users: any[]; actions: string[] }>('/activity?' + params.toString());
+    return centralRequest<{ logs: any[]; page: number; pageSize: number; hasMore: boolean; total?: number; totalPages?: number; users: any[]; actions: string[] }>('/activity?' + params.toString());
   },
   async trackAnalyticsCentral(action: string, targetType = 'show', targetId = '', details = '') {
     return centralRequest('/analytics/track', {
@@ -771,7 +771,8 @@ export const api = {
       });
       const page = filters.page || 1;
       const pageSize = filters.pageSize || 50;
-      return { logs: filtered.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: filtered.length, totalPages: Math.max(1, Math.ceil(filtered.length / pageSize)), users: [], actions: [...new Set(filtered.map((log: any) => String(log.action || '')))].filter(Boolean) };
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      return { logs: filtered.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: filtered.length, totalPages, hasMore: page < totalPages, users: [], actions: [...new Set(filtered.map((log: any) => String(log.action || '')))].filter(Boolean) };
     }
     return api.getActivityPageCentral(filters);
   },
