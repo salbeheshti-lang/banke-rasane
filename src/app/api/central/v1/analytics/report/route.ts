@@ -4,10 +4,11 @@ import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-type DailyRow = { day: string; users: number };
+type DailyRow = { day: string; users: number; events?: number };
 type ShowRow = {
-  num: number; name: string; summary: string; descriptionFa: string;
+  num: number; name: string; category: string; summary: string; descriptionFa: string;
   materials: string; style: string; colors: string; layout: string;
+  program_images: string; images: string; decor_included: number | string | null;
 };
 type OnlineRow = { id: number; username: string; name: string; role: string; last_seen: number };
 
@@ -28,13 +29,20 @@ export async function GET(request: Request) {
   const now = Math.floor(Date.now() / 1000);
   const since = now - days * 86400;
 
-  const [dailyResult, totals, topShowsResult, topExportsResult, showsResult, onlineResult] = await Promise.all([
+  const [
+    dailyResult, totals, activeUsersRow, topShowsResult, topExportsResult,
+    showsResult, onlineResult, actionsResult, categoriesResult, dailyEventsResult,
+    roleActivityResult,
+  ] = await Promise.all([
     db.prepare(
       "SELECT date(created_at, 'unixepoch') AS day, COUNT(DISTINCT user_id) AS users FROM activity_log WHERE created_at >= ? AND user_id > 0 GROUP BY day ORDER BY day ASC",
     ).bind(since).all<DailyRow>(),
     db.prepare(
-      "SELECT SUM(CASE WHEN action = 'view_show' THEN 1 ELSE 0 END) AS views, SUM(CASE WHEN action = 'export_pdf' THEN 1 ELSE 0 END) AS pdfExports, SUM(CASE WHEN action = 'export_excel' THEN 1 ELSE 0 END) AS excelExports, SUM(CASE WHEN action = 'publish_show' THEN 1 ELSE 0 END) AS publishes FROM activity_log WHERE created_at >= ?",
-    ).bind(since).first<{ views: number; pdfExports: number; excelExports: number; publishes: number }>(),
+      "SELECT COUNT(*) AS events, SUM(CASE WHEN action = 'view_show' THEN 1 ELSE 0 END) AS views, SUM(CASE WHEN action = 'export_pdf' THEN 1 ELSE 0 END) AS pdfExports, SUM(CASE WHEN action = 'export_excel' THEN 1 ELSE 0 END) AS excelExports, SUM(CASE WHEN action = 'publish_show' THEN 1 ELSE 0 END) AS publishes FROM activity_log WHERE created_at >= ?",
+    ).bind(since).first<{ events: number; views: number; pdfExports: number; excelExports: number; publishes: number }>(),
+    db.prepare(
+      'SELECT COUNT(DISTINCT user_id) AS count FROM activity_log WHERE created_at >= ? AND user_id > 0',
+    ).bind(since).first<{ count: number }>(),
     db.prepare(
       "SELECT target_id AS num, COUNT(*) AS views FROM activity_log WHERE action = 'view_show' AND created_at >= ? AND target_id <> '' GROUP BY target_id ORDER BY views DESC LIMIT 10",
     ).bind(since).all<{ num: string; views: number }>(),
@@ -42,14 +50,27 @@ export async function GET(request: Request) {
       "SELECT target_id AS num, COUNT(*) AS exports FROM activity_log WHERE action IN ('export_pdf', 'export_excel') AND created_at >= ? AND target_id <> '' GROUP BY target_id ORDER BY exports DESC LIMIT 10",
     ).bind(since).all<{ num: string; exports: number }>(),
     db.prepare(
-      'SELECT num, name, summary, descriptionFa, materials, style, colors, layout FROM shows ORDER BY num',
+      'SELECT num, name, category, summary, descriptionFa, materials, style, colors, layout, program_images, images, decor_included FROM shows ORDER BY num',
     ).all<ShowRow>(),
     db.prepare(
       'SELECT id, username, name, role, last_seen FROM users WHERE is_active = 1 AND last_seen > ? ORDER BY last_seen DESC',
     ).bind(now - 120).all<OnlineRow>(),
+    db.prepare(
+      'SELECT action, COUNT(*) AS count FROM activity_log WHERE created_at >= ? GROUP BY action ORDER BY count DESC, action',
+    ).bind(since).all<{ action: string; count: number }>(),
+    db.prepare(
+      "SELECT COALESCE(NULLIF(TRIM(category), ''), 'بدون دسته‌بندی') AS category, COUNT(*) AS count FROM shows GROUP BY category ORDER BY count DESC, category",
+    ).all<{ category: string; count: number }>(),
+    db.prepare(
+      "SELECT date(created_at, 'unixepoch') AS day, COUNT(*) AS events FROM activity_log WHERE created_at >= ? GROUP BY day ORDER BY day ASC",
+    ).bind(since).all<DailyRow>(),
+    db.prepare(
+      "SELECT COALESCE(u.role, 'نامشخص') AS role, COUNT(*) AS count FROM activity_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.created_at >= ? AND a.user_id > 0 GROUP BY role ORDER BY count DESC",
+    ).bind(since).all<{ role: string; count: number }>(),
   ]);
 
-  const incompletePrograms = (showsResult.results || []).flatMap((show) => {
+  const shows = showsResult.results || [];
+  const incompletePrograms = shows.flatMap((show) => {
     const missing: string[] = [];
     if (!show.name?.trim()) missing.push('name');
     if (!show.summary?.trim()) missing.push('summary');
@@ -58,8 +79,21 @@ export async function GET(request: Request) {
     if (!show.style?.trim()) missing.push('style');
     if (!show.colors?.trim()) missing.push('colors');
     if (!show.layout?.trim()) missing.push('layout');
-    return missing.length ? [{ num: show.num, name: show.name, missing }] : [];
+    return missing.length ? [{ num: show.num, name: show.name, category: show.category, missing }] : [];
   });
+
+  const hasImages = (value: unknown) => {
+    if (typeof value !== 'string') return false;
+    const trimmed = value.trim();
+    return trimmed !== '' && trimmed !== '[]' && trimmed !== 'null';
+  };
+  const decorStats = {
+    withSummary: shows.filter((show) => Boolean(show.summary?.trim())).length,
+    withStyle: shows.filter((show) => Boolean(show.style?.trim())).length,
+    withFeatures: shows.filter((show) => Boolean(show.materials?.trim() || show.colors?.trim() || show.layout?.trim())).length,
+    withImages: shows.filter((show) => hasImages(show.program_images) || hasImages(show.images)).length,
+    markedAsDecor: shows.filter((show) => Number(show.decor_included || 0) === 1).length,
+  };
 
   const onlineUsers = (onlineResult.results || []).map((online) => ({
     id: online.id,
@@ -71,18 +105,26 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     windowDays: days,
+    generatedAt: now,
     dailyActive: dailyResult.results || [],
+    dailyEvents: dailyEventsResult.results || [],
     totals: {
+      events: Number(totals?.events || 0),
       views: Number(totals?.views || 0),
       pdfExports: Number(totals?.pdfExports || 0),
       excelExports: Number(totals?.excelExports || 0),
       publishes: Number(totals?.publishes || 0),
     },
+    activeUsers: Number(activeUsersRow?.count || 0),
+    actionsByType: actionsResult.results || [],
+    activityByRole: roleActivityResult.results || [],
+    categoryDistribution: categoriesResult.results || [],
+    decorStats,
     topShows: topShowsResult.results || [],
     topExports: topExportsResult.results || [],
     incompletePrograms,
     incompleteCount: incompletePrograms.length,
-    totalShows: showsResult.results?.length || 0,
+    totalShows: shows.length,
     onlineUsers,
     onlineCount: onlineUsers.length,
   }, { headers: { 'Cache-Control': 'no-store, private' } });
