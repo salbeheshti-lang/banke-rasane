@@ -50,7 +50,8 @@ function getStoredApiBase(): string | null {
     if (localStorage.getItem(SERVER_URL_SOURCE_KEY) !== 'manual') return null;
     try {
       const saved = new URL(custom);
-      if (saved.origin === window.location.origin ||
+      const isRenderHost = saved.hostname === 'onrender.com' || saved.hostname.endsWith('.onrender.com');
+      if (isRenderHost || saved.origin === window.location.origin ||
           (saved.hostname.endsWith('.workers.dev') && /bankresaneh-(?:visual-)?preview/i.test(saved.hostname))) {
         return null;
       }
