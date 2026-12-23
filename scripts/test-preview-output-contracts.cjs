@@ -335,3 +335,9 @@ assert.ok(b2Library.includes('export async function auditB2Bucket') && b2Library
 assert.ok(b2Library.includes("method: 'GET'") && b2Library.includes('complete, byPrefix') && b2Library.includes('safeMaxPages'), 'B2 inventory is read-only, bounded and reports whether pagination completed');
 assert.ok(b2Library.includes('objectCount += 1') && b2Library.includes('totalBytes += size') && b2Library.includes('bucket.totalBytes += size'), 'B2 inventory counts actual objects and bytes by key prefix');
 assert.ok(!b2BucketAudit.includes('PUT') && !b2BucketAudit.includes('DELETE') && b2BucketAudit.includes("user.role !== 'manager'") && b2BucketAudit.includes('readOnly: true'), 'Live B2 bucket audit is manager-only and exposes aggregate read-only results without mutation methods');
+
+const profileAvatarRoute = read('src/app/api/central/v1/profile/avatar/route.ts');
+const profilePage = read('src/app/page.tsx');
+assert.ok(profileAvatarRoute.includes('verifyB2ObjectSha256') && profileAvatarRoute.includes('media_upload_reservations'), 'profile avatar uploads are checksum-verified and reserve central media quota before B2 writes');
+assert.ok(profileAvatarRoute.includes('validImageSignature') && profileAvatarRoute.includes('MAX_AVATAR_BYTES'), 'profile avatar endpoint validates actual image signatures and enforces a bounded file size');
+assert.ok(profilePage.includes('/api/central/v1/profile/avatar') && profilePage.includes('avatarToSave'), 'profile modal uploads compressed avatar media to B2 and saves only the returned media reference in D1');
