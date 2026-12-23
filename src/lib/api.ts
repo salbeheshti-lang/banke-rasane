@@ -617,14 +617,23 @@ export const api = {
   },
 
   async getGenreFileInfo(genreId: string) {
-    return request<{ name: string; type: string; size: number; updatedAt: number }>(
-      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file')
-    );
+    const id = encodeURIComponent(genreId);
+    if (usesCentralApi()) {
+      return centralRequest<{ name: string; type: string; size: number; updatedAt: number }>('/genres/' + id + '/file');
+    }
+    return request<{ name: string; type: string; size: number; updatedAt: number }>(getApiUrl('api/genres/' + id + '/file'));
   },
   async uploadGenreFile(genreId: string, file: File) {
+    const id = encodeURIComponent(genreId);
     const form = new FormData();
     form.append('file', file);
-    const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'), {
+    if (usesCentralApi()) {
+      return centralRequest<{ success: boolean; id?: string; size?: number }>('/genres/' + id + '/file', {
+        method: 'POST',
+        body: form,
+      });
+    }
+    const response = await fetch(getApiUrl('api/genres/' + id + '/file'), {
       method: 'POST',
       headers: authHeaders(),
       body: form,
@@ -634,9 +643,11 @@ export const api = {
     return data;
   },
   async downloadGenreFile(genreId: string) {
-    const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file?download=1'), {
-      headers: authHeaders(),
-    });
+    const id = encodeURIComponent(genreId);
+    const url = usesCentralApi()
+      ? '/api/central/v1/genres/' + id + '/file?download=1'
+      : getApiUrl('api/genres/' + id + '/file?download=1');
+    const response = await fetch(url, { headers: authHeaders(), cache: 'no-store' });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.error || 'دریافت فایل ناموفق بود');
@@ -650,10 +661,9 @@ export const api = {
     return { blob: await response.blob(), filename };
   },
   async deleteGenreFile(genreId: string) {
-    return request<{ success: boolean }>(
-      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'),
-      { method: 'DELETE' }
-    );
+    const id = encodeURIComponent(genreId);
+    if (usesCentralApi()) return centralRequest<{ success: boolean }>('/genres/' + id + '/file', { method: 'DELETE' });
+    return request<{ success: boolean }>(getApiUrl('api/genres/' + id + '/file'), { method: 'DELETE' });
   },
   async getUsers() { const data = usesCentralApi() ? await api.getUsersCentral() : await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
   async getFavorites() {
