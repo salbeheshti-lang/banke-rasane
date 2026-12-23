@@ -80,7 +80,7 @@ export function DeveloperSignature() {
                 <span className="flex h-11 w-11 items-center justify-center rounded-xl" style={{ background: 'rgba(56,169,177,.13)', border: '1px solid rgba(56,169,177,.28)' }}>
                   <svg viewBox="0 0 48 36" className="h-7 w-8" fill="none" aria-hidden="true">
                     <rect x="2.5" y="3.5" width="43" height="29" rx="4.5" stroke="white" strokeWidth="2.2"/>
-                    <path d="M4 6L24 21L44 6" stroke="white" strokeWidth="2.2" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
+                    <path d="M4 6L24 21L44 6" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
                   </svg>
                 </span>
                 <div>
