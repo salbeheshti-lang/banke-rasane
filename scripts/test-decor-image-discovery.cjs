@@ -46,6 +46,13 @@ assert.match(decorTextSourceGuard, /facebook\.com/);
 assert.match(decorTextSourceGuard, /fb\.watch/);
 assert.match(decorTextSourceGuard, /!isSocialNetwork/, 'Instagram and Facebook must be excluded from text research');
 assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separate image-search path must remain able to discover public Instagram/Facebook images');
+const centralFreeWebGuardStart = route.indexOf('function isSocialDecorTextSourceHost(');
+const centralFreeWebGuardEnd = route.indexOf('function safeFreeWebResultUrl(', centralFreeWebGuardStart);
+const centralFreeWebGuard = route.slice(centralFreeWebGuardStart, centralFreeWebGuardEnd);
+assert.match(centralFreeWebGuard, /instagram\\.com/);
+assert.match(centralFreeWebGuard, /facebook\\.com/);
+assert.match(route, /isPrivateOrReservedHost\(parsed\.hostname\) \|\| isSocialDecorTextSourceHost\(parsed\.hostname\)/,
+  'Google/Bing free-web décor text results must also exclude Instagram/Facebook after redirect resolution');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
 assert.ok(discovery.indexOf('const rawManualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the manager query must be normalized and title-scoped before broad Commons discovery');
 assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl'>('tavily')") && !page.includes("['web', 'وب آزاد · Bing و منابع عمومی']"), 'the image search UI must remove the unreliable free web/Bing engine and default to Tavily Images');
