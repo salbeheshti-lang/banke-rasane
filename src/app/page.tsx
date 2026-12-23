@@ -10989,7 +10989,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         // An isolated 401 (proxy/backend hiccup) must not look like an expired
         // session; fetchWithSessionRecovery retries once after confirming the
         // login against /api/auth/me.
-        const response = await fetchWithSessionRecovery('/api/export-pdf-file', {
+        const response = await fetchWithSessionRecovery(usesCentralApi() ? getApiUrl('api/export-pdf-file') : '/api/export-pdf-file', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
