@@ -145,10 +145,10 @@ jobs:
           {
             echo "## Encrypted Main D1 backup verified in private B2"
             echo "- Bucket: $B2_BUCKET (private)"
-            echo "- Object: `$key`"
+            echo "- Object: $key"
             echo "- Application tables exported: $TABLE_COUNT"
             echo "- Encrypted bytes: $ENCRYPTED_SIZE"
-            echo "- Encrypted SHA-256: `$ENCRYPTED_SHA`"
+            echo "- Encrypted SHA-256: $ENCRYPTED_SHA"
             echo "- B2 upload, HEAD metadata, download checksum, and decryption checks: passed"
             echo "- Original SQL and decrypted verification copy were removed from the runner workspace."
             echo "- No D1 writes, migrations, Worker deployment, or GitHub artifact upload occurred."
