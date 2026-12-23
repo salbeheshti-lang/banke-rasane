@@ -455,10 +455,12 @@ export async function POST(request: Request) {
     .bind(user.id, user.username, 'publish_social_post_attempt', destination, showNums.join(','), 'platform=' + platform + '; destination=' + credential.chat_id + '; status=attempt', now).run() as { meta?: { last_row_id?: number } };
   const auditId = Number(audit.meta?.last_row_id || 0);
   if (!auditId) return fail('ثبت رویداد انتشار در گزارش امنیتی ناموفق بود؛ ارسال انجام نشد', 500);
-  const markAudit = async (success: boolean, details: string) => {
+  const markAudit = async (success: boolean, details: string, cancelled = false) => {
+    const outcome = success ? 'success' : cancelled ? 'cancelled' : 'failed';
+    const action = success ? 'publish_social_post' : cancelled ? 'publish_social_post_cancelled' : 'publish_social_post_failed';
     await db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
-      .bind(success ? 'publish_social_post' : 'publish_social_post_failed',
-        'platform=' + platform + '; destination=' + credential.chat_id + '; orientation=' + coverOrientation + '; shows=' + showNums.join(',') + '; ' + details, auditId).run().catch(() => {});
+      .bind(action,
+        'platform=' + platform + '; destination=' + credential.chat_id + '; orientation=' + coverOrientation + '; shows=' + showNums.join(',') + '; status=' + outcome + '; ' + details, auditId).run().catch(() => {});
   };
   const markAuditStage = async (stage: string, details = '') => {
     await db.prepare('UPDATE activity_log SET details = ? WHERE id = ?')
@@ -588,7 +590,7 @@ export async function POST(request: Request) {
       .replace(/[\r\n;]+/g, ' ')
       .slice(0, 220) || errorName;
     console.error('[central-social-publish] failed', { stage: publishStage, errorName, errorDetail });
-    await markAudit(false, 'stage=' + publishStage + '; error=' + errorName + '; detail=' + errorDetail);
+    await markAudit(false, 'stage=' + publishStage + '; error=' + errorName + '; detail=' + errorDetail, errorName === 'AbortError');
     const stageLabels: Record<string, string> = {
       'verify-bot-token': 'بررسی توکن ربات',
       'verify-channel': 'بررسی کانال مقصد',
