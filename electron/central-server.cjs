@@ -1,21 +1,17 @@
 /* eslint @typescript-eslint/no-require-imports: off */
 // Central server configuration — بانک رسانه desktop (EXE) build.
 //
-// Multi-system deployments point every desktop installation at ONE shared
-// Bun API server ("central server") so all changes made by administrators
-// are visible on every machine. The selected origin is persisted in
-// <userData>/central-server.json and takes effect on the next start:
+// Desktop central mode supports two explicitly separated backends:
 //
-//   • the renderer keeps using localStorage `server_url` for direct SPA
-//     calls (the existing mechanism — unchanged),
-//   • the Electron main process ALSO adds the origin to
-//     BANKRESANEH_ALLOWED_API_ORIGINS for the local Next.js server, so the
-//     authenticated Next.js routes (translate / export-pdf / import-image /
-//     publish-social / report settings) authorize against the SAME central
-//     backend instead of silently falling back to the local API.
+//   • New Cloudflare Worker mode sends D1/B2 API and authentication requests
+//     directly to the configured Worker origin. The Worker has a narrow CORS
+//     allowlist for the local Electron renderer; a network failure never
+//     silently writes to the local database.
+//   • Existing settings without a mode marker remain "legacy" and keep their
+//     prior Bun/VPS routing until the user deliberately selects a Worker.
 //
-// The local Bun API on 127.0.0.1:3002 keeps running in central mode as an
-// offline fallback and the instant "switch back to local" path.
+// The local Bun API on 127.0.0.1:3002 remains available only when the user
+// explicitly returns this installation to standalone local mode.
 //
 // This module is deliberately free of Electron imports so its validation
 // logic stays testable with plain Node.
@@ -76,7 +72,7 @@ function validateCentralServerUrl(raw, options = {}) {
 /**
  * Read the persisted configuration. Never throws: a missing or corrupt file
  * is treated as "not configured" so a bad config can never brick startup.
- * Shape: { url: string|null, lastCentralUrl: string|null, updatedAt: string|null }
+ * Shape: { url, lastCentralUrl, storageRoot, mode: 'cloudflare-worker'|'legacy'|'local', updatedAt }
  */
 function readCentralServerConfig(userDataDir) {
   const empty = { url: null, lastCentralUrl: null, storageRoot: null, mode: 'local', updatedAt: null };
