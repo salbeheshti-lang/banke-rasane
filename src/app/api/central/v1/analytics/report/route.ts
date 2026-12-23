@@ -52,10 +52,10 @@ export async function GET(request: Request) {
       'SELECT COUNT(DISTINCT user_id) AS count FROM activity_log WHERE created_at >= ? AND created_at <= ? AND user_id > 0',
     ).bind(since, until).first<{ count: number }>(),
     db.prepare(
-      "SELECT target_id AS num, COUNT(*) AS views FROM activity_log WHERE action = 'view_show' AND created_at >= ? AND created_at <= ? AND target_id <> '' GROUP BY target_id ORDER BY views DESC LIMIT 10",
+      "SELECT a.target_id AS num, COALESCE(s.name, 'برنامه شماره ' || a.target_id) AS name, COUNT(*) AS views FROM activity_log a LEFT JOIN shows s ON CAST(s.num AS TEXT) = a.target_id WHERE a.action = 'view_show' AND a.created_at >= ? AND a.created_at <= ? AND a.target_id <> '' GROUP BY a.target_id, s.name ORDER BY views DESC LIMIT 10",
     ).bind(since, until).all<{ num: string; views: number }>(),
     db.prepare(
-      "SELECT target_id AS num, COUNT(*) AS exports FROM activity_log WHERE action IN ('export_pdf', 'export_excel') AND created_at >= ? AND created_at <= ? AND target_id <> '' GROUP BY target_id ORDER BY exports DESC LIMIT 10",
+      "SELECT a.target_id AS num, COALESCE(s.name, 'برنامه شماره ' || a.target_id) AS name, COUNT(*) AS exports FROM activity_log a LEFT JOIN shows s ON CAST(s.num AS TEXT) = a.target_id WHERE a.action IN ('export_pdf', 'export_excel') AND a.created_at >= ? AND a.created_at <= ? AND a.target_id <> '' GROUP BY a.target_id, s.name ORDER BY exports DESC LIMIT 10",
     ).bind(since, until).all<{ num: string; exports: number }>(),
     db.prepare(
       'SELECT num, name, category, summary, descriptionFa, materials, style, colors, layout, program_images, images, decor_included FROM shows ORDER BY num',
