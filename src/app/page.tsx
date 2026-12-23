@@ -14357,51 +14357,134 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activityQuery, setActivityQuery] = useState('');
+  const [actionFilter, setActionFilter] = useState('');
+  const [userFilter, setUserFilter] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [users, setUsers] = useState<any[]>([]);
+  const [actions, setActions] = useState<string[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const [exporting, setExporting] = useState(false);
+
+  const actionLabels: Record<string, string> = {
+    create_user: 'ساخت کاربر', update_user: 'ویرایش کاربر', delete_user: 'حذف کاربر',
+    suspend_user: 'تعلیق کاربر', activate_user: 'فعال‌سازی کاربر',
+    login: 'ورود موفق', logout: 'خروج از سامانه', profile_updated: 'به‌روزرسانی پروفایل',
+    change_password: 'تغییر رمز عبور', reset_user_password: 'بازنشانی رمز کاربر',
+    restore_show_field: 'بازیابی یک فیلد برنامه', view_show: 'مشاهده برنامه',
+    open_show_details: 'مشاهده جزئیات برنامه', export_pdf: 'دریافت گزارش PDF',
+    export_excel: 'دریافت گزارش Excel', publish_show: 'انتشار برنامه',
+    create: 'ثبت برنامه', update: 'ویرایش برنامه', delete: 'حذف برنامه',
+    upload: 'بارگذاری رسانه', profile_avatar_upload: 'بارگذاری تصویر پروفایل',
+    submit_suggestion: 'ثبت پیشنهاد', program_analysis: 'تحلیل برنامه',
+  };
+
+  const currentFilters = () => ({
+    q: activityQuery.trim(),
+    action: actionFilter,
+    userId: userFilter,
+    from: fromDate,
+    to: toDate,
+  });
 
   const load = async () => {
     setLoading(true);
+    setLoadError('');
     try {
-      const data = await api.getActivity(200);
-      setLogs(data);
-    } catch {
-      // Non-admin users may not have access to the activity log.
+      const data = await api.getActivityPage({ ...currentFilters(), page, pageSize });
+      setLogs(data.logs || []);
+      setTotal(Number(data.total || 0));
+      setTotalPages(Number(data.totalPages || 1));
+      setUsers(data.users || []);
+      setActions(data.actions || []);
+    } catch (error) {
       setLogs([]);
+      setTotal(0);
+      setTotalPages(1);
+      setLoadError(error instanceof Error ? error.message : 'دریافت سوابق فعالیت ناموفق بود');
     } finally {
       setLoading(false);
     }
   };
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize the activity panel from the API.
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(); }, 250);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, pageSize, activityQuery, actionFilter, userFilter, fromDate, toDate]);
 
-  const actionLabels: Record<string, string> = {
-    create_user: 'ساخت کاربر',
-    update_user: 'ویرایش کاربر',
-    delete_user: 'حذف کاربر',
-    suspend_user: 'تعلیق کاربر',
-    activate_user: 'فعال‌سازی کاربر',
-    login: 'ورود موفق',
-    logout: 'خروج از سامانه',
-    profile_updated: 'به‌روزرسانی پروفایل',
-    change_password: 'تغییر رمز عبور',
-    restore_show_field: 'بازیابی یک فیلد برنامه',
-    view_show: 'مشاهده برنامه',
-    open_show_details: 'مشاهده جزئیات برنامه',
-    export_pdf: 'دریافت گزارش PDF',
-    export_excel: 'دریافت گزارش Excel',
-    publish_show: 'انتشار برنامه',
+  const formatTime = (value: number | string) => {
+    const timestamp = Number(value || 0);
+    if (!timestamp) return '—';
+    const date = new Date(timestamp * 1000);
+    return date.toLocaleDateString('fa-IR') + ' ' + date.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
   };
 
-  const filteredLogs = logs.filter((log) => {
-    const haystack = [log.user_name, log.username, log.user_role, log.action, log.details, log.target_type, log.target_id]
-      .map(value => String(value ?? '')).join(' ').toLocaleLowerCase();
-    return haystack.includes(activityQuery.trim().toLocaleLowerCase());
-  });
+  const roleLabel = (role: string) => role === 'manager' ? 'مدیر' : role === 'admin' ? 'ادمین' : role === 'viewer' ? 'بیننده' : 'نامشخص';
 
-  const formatTime = (ts: number) => {
-    if (!ts) return '';
-    const d = new Date(ts * 1000);
-    return d.toLocaleDateString('fa-IR') + ' ' + d.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+  const fetchAllFilteredLogs = async () => {
+    const filters = currentFilters();
+    const first = await api.getActivityPage({ ...filters, page: 1, pageSize: 200 });
+    const all = [...(first.logs || [])];
+    const pagesToFetch = Math.min(Number(first.totalPages || 1), 50);
+    for (let currentPage = 2; currentPage <= pagesToFetch; currentPage += 1) {
+      const next = await api.getActivityPage({ ...filters, page: currentPage, pageSize: 200 });
+      all.push(...(next.logs || []));
+    }
+    return { rows: all, total: Number(first.total || all.length), truncated: Number(first.total || all.length) > 10000 };
+  };
+
+  const handleExport = async (format: 'pdf' | 'excel') => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const result = await fetchAllFilteredLogs();
+      if (result.rows.length === 0) {
+        showToast('برای فیلترهای انتخاب‌شده سابقه‌ای وجود ندارد');
+        return;
+      }
+      const { exportRowsToExcel, exportRowsToPdf } = await import('@/lib/activity-report-export');
+      const rows = result.rows.map((log: any) => ({
+        time: formatTime(log.createdAt ?? log.created_at),
+        user: log.userName || log.user_name || log.username || '—',
+        username: log.username || '—',
+        role: roleLabel(log.userRole || log.user_role || ''),
+        action: actionLabels[log.action] || log.action || '—',
+        target: [log.targetType || log.target_type, log.targetId || log.target_id].filter(Boolean).join(' · ') || '—',
+        details: log.details || '—',
+      }));
+      const columns = [
+        { header: 'زمان', key: 'time', width: 22 },
+        { header: 'نام کاربر', key: 'user', width: 22 },
+        { header: 'نام کاربری', key: 'username', width: 18 },
+        { header: 'نقش', key: 'role', width: 14 },
+        { header: 'عملیات', key: 'action', width: 22 },
+        { header: 'موضوع / شناسه', key: 'target', width: 24 },
+        { header: 'جزئیات', key: 'details', width: 42 },
+      ];
+      if (format === 'excel') {
+        await exportRowsToExcel('گزارش-سوابق-فعالیت.xlsx', 'سوابق فعالیت', columns, rows);
+      } else {
+        await exportRowsToPdf('گزارش-سوابق-فعالیت.pdf', 'گزارش سوابق فعالیت کاربران', 'تعداد رکوردهای خروجی: ' + rows.length.toLocaleString('fa-IR'), columns, rows);
+      }
+      showToast(result.truncated
+        ? 'خروجی آماده شد؛ به دلیل محدودیت حجم، فقط ۱۰٬۰۰۰ رویداد اخیرِ منطبق صادر شد.'
+        : 'خروجی سوابق فعالیت آماده شد');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ساخت خروجی سوابق فعالیت ناموفق بود');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: '100%', minWidth: 0, padding: '10px 11px', borderRadius: '10px',
+    background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)',
+    color: '#f0fdf4', outline: 'none', fontSize: '12px', fontFamily: 'inherit',
   };
 
   return (
@@ -14409,84 +14492,87 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
       <div>
         <div className="flex items-center justify-between gap-3 mb-1">
           <h3 className="text-base font-bold" style={{ color: '#f0fdf4' }}>📋 گزارش فعالیت</h3>
-          <button
-            type="button"
-            onClick={load}
-            disabled={loading}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold"
-            style={{ background: 'rgba(16,185,129,0.14)', color: '#6ee7b7', border: '1px solid rgba(16,185,129,0.3)', opacity: loading ? 0.55 : 1 }}
-          >
+          <button type="button" onClick={() => void load()} disabled={loading} className="px-3 py-1.5 rounded-lg text-xs font-bold" style={{ background: 'rgba(16,185,129,0.14)', color: '#6ee7b7', border: '1px solid rgba(16,185,129,0.3)', opacity: loading ? 0.55 : 1 }}>
             {loading ? 'در حال دریافت…' : '↻ به‌روزرسانی'}
           </button>
         </div>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          تاریخچه ورود و خروج، مشاهده برنامه‌ها، دریافت گزارش، انتشار و تغییر اطلاعات کاربران؛ حداکثر ۲۰۰ رویداد اخیر.
+          سوابق ثبت‌شدهٔ ورود و خروج، عملیات کاربران، تغییر برنامه‌ها، بارگذاری رسانه، دریافت گزارش و انتشار؛ همراه با فیلتر و خروجی مستقل.
         </p>
-        <input
-          type="search"
-          value={activityQuery}
-          onChange={(e) => setActivityQuery(e.target.value)}
-          placeholder="جست‌وجو در نام کاربر، عملیات، جزئیات یا شناسه هدف…"
-          className="mt-3 w-full rounded-xl px-3 py-2 text-sm"
-          style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#f0fdf4', outline: 'none' }}
-        />
       </div>
 
-      {loading && (
-        <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری...</div>
-      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <input type="search" value={activityQuery} onChange={(e) => { setActivityQuery(e.target.value); setPage(1); }} placeholder="جست‌وجو در نام کاربر، عملیات، جزئیات یا شناسه…" style={inputStyle} />
+        <select value={actionFilter} onChange={(e) => { setActionFilter(e.target.value); setPage(1); }} style={inputStyle}>
+          <option value="">همهٔ عملیات</option>
+          {actions.map((action) => <option key={action} value={action}>{actionLabels[action] || action}</option>)}
+        </select>
+        <select value={userFilter} onChange={(e) => { setUserFilter(e.target.value); setPage(1); }} style={inputStyle}>
+          <option value="">همهٔ کاربران</option>
+          {users.map((item) => <option key={item.userId} value={String(item.userId)}>{item.userName || item.username || ('کاربر ' + item.userId)} (@{item.username})</option>)}
+        </select>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-[10px] flex flex-col gap-1" style={{ color: 'rgba(244,255,255,0.65)' }}>از تاریخ<input type="date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setPage(1); }} style={inputStyle} /></label>
+          <label className="text-[10px] flex flex-col gap-1" style={{ color: 'rgba(244,255,255,0.65)' }}>تا تاریخ<input type="date" value={toDate} min={fromDate || undefined} onChange={(e) => { setToDate(e.target.value); setPage(1); }} style={inputStyle} /></label>
+        </div>
+      </div>
 
-      {!loading && filteredLogs.length === 0 && (
-        <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>
-          {logs.length === 0 ? 'هیچ فعالیتی ثبت نشده است.' : 'فعالیتی با این عبارت پیدا نشد.'}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>
+          {total.toLocaleString('fa-IR')} رویداد منطبق · صفحه {page.toLocaleString('fa-IR')} از {totalPages.toLocaleString('fa-IR')}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void handleExport('pdf')} disabled={exporting || loading || total === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(220,38,38,0.16)', border: '1px solid rgba(248,113,113,0.35)', color: '#fecaca' }}>
+            {exporting ? 'در حال ساخت…' : 'خروجی PDF'}
+          </button>
+          <button type="button" onClick={() => void handleExport('excel')} disabled={exporting || loading || total === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(52,211,153,0.35)', color: '#a7f3d0' }}>
+            {exporting ? 'در حال ساخت…' : 'خروجی Excel'}
+          </button>
+          <select aria-label="تعداد ردیف در صفحه" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} style={{ ...inputStyle, width: 'auto', minWidth: '92px' }}>
+            {[25, 50, 100, 200].map((size) => <option key={size} value={size}>{size} ردیف</option>)}
+          </select>
+        </div>
+      </div>
+
+      {loading && <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>در حال بارگذاری سوابق…</div>}
+      {!loading && loadError && <div className="p-4 rounded-xl text-sm" style={{ color: '#fecaca', background: 'rgba(220,38,38,0.1)', border: '1px solid rgba(248,113,113,0.25)' }}>{loadError}</div>}
+      {!loading && !loadError && logs.length === 0 && <div className="p-4 text-center text-sm" style={{ color: 'rgba(244, 255, 255, 0.5)' }}>برای فیلترهای انتخاب‌شده سابقه‌ای ثبت نشده است.</div>}
+
+      {!loading && logs.length > 0 && (
+        <div className="space-y-2 max-h-[520px] overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
+          {logs.map((log) => {
+            const action = String(log.action || '');
+            const role = log.userRole || log.user_role || '';
+            return (
+              <div key={log.id} className="p-3 rounded-xl flex items-start gap-3" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)' }}>
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-sm" style={{
+                  background: action.includes('delete') ? 'rgba(220,38,38,0.15)' : action.includes('create') ? 'rgba(16,185,129,0.15)' : action.includes('suspend') ? 'rgba(245,158,11,0.15)' : 'rgba(13,124,74,0.15)',
+                  color: action.includes('delete') ? '#dc2626' : action.includes('create') ? '#10b981' : action.includes('suspend') ? '#f59e0b' : '#54D9C0',
+                }}>
+                  {action.includes('delete') ? '🗑' : action.includes('create') ? '➕' : action.includes('upload') ? '⬆' : action.includes('publish') ? '📤' : action.includes('login') ? '🔐' : '✏'}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{actionLabels[action] || action || 'فعالیت ثبت‌شده'}</div>
+                  <div className="text-xs break-words mt-1" style={{ color: 'rgba(244, 255, 255, 0.68)' }}>{log.details || '—'}</div>
+                  <div className="text-[10px] mt-2 flex flex-wrap items-center gap-x-2 gap-y-1" style={{ color: 'rgba(244, 255, 255, 0.45)' }}>
+                    {log.userAvatar || log.user_avatar ? <img src={log.userAvatar || log.user_avatar} alt="" className="w-5 h-5 rounded-full object-cover" /> : null}
+                    <span>{log.userName || log.user_name || log.username || 'کاربر نامشخص'} · {roleLabel(role)}</span>
+                    <span>• {formatTime(log.createdAt ?? log.created_at)}</span>
+                    {(log.targetType || log.target_type || log.targetId || log.target_id) ? <span>• {[log.targetType || log.target_type, log.targetId || log.target_id].filter(Boolean).join(' / ')}</span> : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {!loading && filteredLogs.length > 0 && (
-        <div className="space-y-2 max-h-96 overflow-y-auto" style={{ scrollbarWidth: 'thin' }}>
-          {filteredLogs.map((log) => (
-            <div
-              key={log.id}
-              className="p-3 rounded-xl flex items-start gap-3"
-              style={{ background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.12)' }}
-            >
-              <div
-                className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-sm"
-                style={{
-                  background: log.action?.includes('delete') ? 'rgba(220, 38, 38, 0.15)' :
-                              log.action?.includes('create') ? 'rgba(16, 185, 129, 0.15)' :
-                              log.action?.includes('suspend') ? 'rgba(245, 158, 11, 0.15)' :
-                              'rgba(13, 124, 74, 0.15)',
-                  color: log.action?.includes('delete') ? '#dc2626' :
-                         log.action?.includes('create') ? '#10b981' :
-                         log.action?.includes('suspend') ? '#f59e0b' :
-                         '#54D9C0',
-                }}
-              >
-                {log.action?.includes('delete') ? '🗑' :
-                 log.action?.includes('create') ? '➕' :
-                 log.action?.includes('suspend') ? '⏸' :
-                 log.action?.includes('activate') ? '▶' : '✏'}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>
-                  {actionLabels[log.action] || log.action}
-                </div>
-                <div className="text-xs" style={{ color: 'rgba(244, 255, 255, 0.6)' }}>
-                  {log.details}
-                </div>
-                <div className="text-[10px] mt-1" style={{ color: 'rgba(244, 255, 255, 0.4)' }}>
-                  <span className="inline-flex items-center gap-2">
-                    {log.user_avatar ? <img src={log.user_avatar} alt="" className="w-5 h-5 rounded-full object-cover" /> : null}
-                    <span>{log.user_name || log.username}{log.user_role ? ' · ' + (log.user_role === 'manager' ? 'مدیر' : log.user_role === 'admin' ? 'ادمین' : 'بیننده') : ''}</span>
-                    <span>• {formatTime(log.created_at)}</span>
-                  </span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="flex items-center justify-center gap-3">
+        <button type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-35" style={{ background: 'rgba(255,255,255,0.08)', color: '#d1fae5', border: '1px solid rgba(255,255,255,0.12)' }}>صفحه قبل</button>
+        <span className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>{page.toLocaleString('fa-IR')} / {totalPages.toLocaleString('fa-IR')}</span>
+        <button type="button" disabled={loading || page >= totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))} className="rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-35" style={{ background: 'rgba(255,255,255,0.08)', color: '#d1fae5', border: '1px solid rgba(255,255,255,0.12)' }}>صفحه بعد</button>
+      </div>
+      <p className="text-[10px]" style={{ color: 'rgba(244,255,255,0.42)' }}>خروجی‌ها حداکثر ۱۰٬۰۰۰ رویداد منطبق با فیلترهای انتخاب‌شده را شامل می‌شوند. سوابق قدیمی‌تر از سقف نمایش نیز در جست‌وجوی سمت سرور قابل فیلتر هستند.</p>
     </div>
   );
 }
