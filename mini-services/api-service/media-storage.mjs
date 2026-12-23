@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createBackblazeB2Storage } from './backblaze-b2-storage.mjs';
 
 export const MEDIA_STORAGE_LIMIT_BYTES = 100 * 1024 * 1024 * 1024;
-export const MEDIA_STORAGE_CATEGORIES = Object.freeze(['images', 'videos', 'pdf', 'documents', 'backups', 'temp']);
+export const MEDIA_STORAGE_CATEGORIES = Object.freeze(['images', 'videos', 'social-videos', 'pdf', 'documents', 'backups', 'temp']);
 
 const MIME_EXTENSIONS = new Map([
   ['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp'], ['image/gif', 'gif'], ['image/avif', 'avif'],
@@ -19,6 +19,7 @@ const MIME_EXTENSIONS = new Map([
 const CATEGORY_MAX_BYTES = Object.freeze({
   images: 50 * 1024 * 1024,
   videos: 200 * 1024 * 1024,
+  'social-videos': 12 * 1024 * 1024,
   pdf: 100 * 1024 * 1024,
   documents: 200 * 1024 * 1024,
   backups: 10 * 1024 * 1024 * 1024,
@@ -192,7 +193,10 @@ export function createMediaStorage(options = {}) {
         } finally {
           await handle.close();
         }
-        await fs.rename(tempPath, targetPath);
+        // A hard-link creation is atomic and fails with EEXIST; unlike rename,
+        // it never replaces an existing UUID object on POSIX or Windows.
+        await fs.link(tempPath, targetPath);
+        await fs.unlink(tempPath);
         const sha256 = createHash('sha256').update(buffer).digest('hex');
         const nextUsage = await scanUsage();
         return {
@@ -203,7 +207,9 @@ export function createMediaStorage(options = {}) {
         };
       } catch (error) {
         await fs.unlink(tempPath).catch(() => {});
-        await fs.unlink(targetPath).catch(() => {});
+        if (error?.code === 'EEXIST') {
+          return { ok: false, status: 409, error: 'Media object already exists; overwrite is disabled' };
+        }
         throw error;
       }
     });

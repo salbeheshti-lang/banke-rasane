@@ -55,7 +55,8 @@
     "test:client-secret-boundary": "bun scripts/test-client-secret-boundary.mjs",
     "test:report-category-cleanup": "bun scripts/test-report-category-cleanup.mjs",
     "test:program-structure": "bun scripts/test-program-structure.mjs",
-    "test:cloudflare-central-routing": "node scripts/test-cloudflare-central-routing.cjs"
+    "test:cloudflare-central-routing": "node scripts/test-cloudflare-central-routing.cjs",
+    "test:b2-migration": "node --test scripts/b2-media-migration.test.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

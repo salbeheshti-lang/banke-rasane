@@ -33,6 +33,7 @@ public/program-images/
 # Env files
 .env
 .env.local
+.env.b2-migration.local
 .env.production
 
 # IDE / OS
