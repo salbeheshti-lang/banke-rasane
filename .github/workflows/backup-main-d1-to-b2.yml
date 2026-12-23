@@ -89,10 +89,12 @@ jobs:
           gpg --batch --yes --pinentry-mode loopback --passphrase "$D1_BACKUP_ENCRYPTION_KEY" \
             --decrypt --output backup/roundtrip.sql backup/main-d1.sql.gpg
           cmp --silent backup/main-d1.sql backup/roundtrip.sql
-          encrypted_sha=$(sha256sum backup/main-d1.sql.gpg | cut -d' ' -f1)
+          sql_sha=$(sha256sum backup/main-d1.sql | cut -c1-64)
+          encrypted_sha=$(sha256sum backup/main-d1.sql.gpg | cut -c1-64)
           encrypted_size=$(wc -c < backup/main-d1.sql.gpg)
           echo "table_count=$table_count" >> "$GITHUB_OUTPUT"
           echo "encrypted_sha=$encrypted_sha" >> "$GITHUB_OUTPUT"
+          echo "sql_sha=$sql_sha" >> "$GITHUB_OUTPUT"
           echo "encrypted_size=$encrypted_size" >> "$GITHUB_OUTPUT"
           echo "export_name=$export_name" >> "$GITHUB_OUTPUT"
           rm -f backup/main-d1.sql backup/roundtrip.sql
@@ -102,6 +104,7 @@ jobs:
         env:
           TABLE_COUNT: ${{ steps.export.outputs.table_count }}
           ENCRYPTED_SHA: ${{ steps.export.outputs.encrypted_sha }}
+          SQL_SHA: ${{ steps.export.outputs.sql_sha }}
           ENCRYPTED_SIZE: ${{ steps.export.outputs.encrypted_size }}
           EXPORT_NAME: ${{ steps.export.outputs.export_name }}
         run: |
@@ -136,6 +139,8 @@ jobs:
           gpg --batch --yes --pinentry-mode loopback --passphrase "$D1_BACKUP_ENCRYPTION_KEY" \
             --decrypt --output backup/roundtrip.sql backup/roundtrip.sql.gpg
           test -s backup/roundtrip.sql
+          downloaded_sql_sha=$(sha256sum backup/roundtrip.sql | cut -c1-64)
+          [[ "$downloaded_sql_sha" == "$SQL_SHA" ]] || { echo "::error::Decrypted B2 backup does not match the original SQL checksum."; exit 1; }
 
           {
             echo "## Encrypted Main D1 backup verified in private B2"
