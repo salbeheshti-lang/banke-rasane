@@ -33,8 +33,10 @@ export async function GET(request: Request) {
   const rawDays = Number.parseInt(url.searchParams.get('days') || '30', 10);
   const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(rawDays, 365)) : 30;
   const now = Math.floor(Date.now() / 1000);
-  const since = parseDateBoundary(url.searchParams.get('from')) ?? now - days * 86400;
-  const until = parseDateBoundary(url.searchParams.get('to'), true) ?? now;
+  const requestedFrom = parseDateBoundary(url.searchParams.get('from'));
+  const requestedTo = parseDateBoundary(url.searchParams.get('to'), true);
+  const since = requestedFrom ?? (requestedTo !== null ? requestedTo - days * 86400 : now - days * 86400);
+  const until = requestedTo ?? now;
   if (until < since) return fail('بازه زمانی نامعتبر است؛ تاریخ پایان باید بعد از تاریخ شروع باشد.', 400);
 
   const [
