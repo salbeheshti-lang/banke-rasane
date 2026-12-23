@@ -52,6 +52,30 @@ jobs:
         env:
           DATABASE_URL: file:./db/custom.db
 
+      - name: Verify complete built JavaScript chunk set
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const root = path.resolve('.open-next/assets/_next/static');
+          if (!fs.existsSync(root)) throw new Error('Missing OpenNext static asset directory: ' + root);
+          const files = [];
+          const walk = dir => {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) walk(full);
+              else if (entry.isFile() && entry.name.endsWith('.js')) files.push(full);
+            }
+          };
+          walk(root);
+          if (!files.length) throw new Error('Cloudflare build contains no JavaScript chunks');
+          const empty = files.filter(file => fs.statSync(file).size === 0);
+          if (empty.length) throw new Error('Empty JavaScript chunks: ' + empty.join(', '));
+          console.log('Verified ' + files.length + ' non-empty JavaScript chunks in the exact OpenNext asset bundle.');
+          NODE
+
       - name: Test provider-separated AI usage and attempt metering
         run: bun run test:ai-usage-metering
 
@@ -104,6 +128,51 @@ jobs:
           set -euo pipefail
           curl --fail --silent --show-error --retry 5 --retry-all-errors "$WORKER_URL/" -o /tmp/qa-root.html
           test -s /tmp/qa-root.html
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const crypto = require('node:crypto');
+          const root = path.resolve('.open-next/assets/_next/static');
+          const base = process.env.WORKER_URL.replace(/\/$/, '');
+          const files = [];
+          const walk = dir => {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) walk(full);
+              else if (entry.isFile() && entry.name.endsWith('.js')) files.push(full);
+            }
+          };
+          walk(root);
+          if (!files.length) throw new Error('No local JavaScript chunks available for live verification');
+          const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+          const check = async file => {
+            const relative = path.relative(root, file).split(path.sep).join('/');
+            const local = fs.readFileSync(file);
+            const url = base + '/_next/static/' + relative + '?__qa_asset_check=' + digest(local).slice(0, 16);
+            let lastError;
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                const remote = Buffer.from(await response.arrayBuffer());
+                if (!remote.length) throw new Error('empty response body');
+                if (digest(remote) !== digest(local)) throw new Error('deployed bytes differ from this build');
+                return;
+              } catch (error) {
+                lastError = error;
+                if (attempt < 3) await new Promise(resolve => setTimeout(resolve, attempt * 1000));
+              }
+            }
+            throw new Error(relative + ' failed live asset verification: ' + String(lastError));
+          };
+          (async () => {
+            const batchSize = 8;
+            for (let i = 0; i < files.length; i += batchSize) {
+              await Promise.all(files.slice(i, i + batchSize).map(check));
+            }
+            console.log('Verified all ' + files.length + ' deployed JavaScript chunks byte-for-byte against this QA build.');
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
           curl --fail --silent --show-error --retry 5 --retry-all-errors "$WORKER_URL/api/central/v1/health" -o /tmp/qa-health.json
           node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/qa-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1'||h.schemaVersion<14||h.showsCount<1000)throw Error('QA D1 health check failed: '+JSON.stringify(h));console.log('QA D1 healthy; schema '+h.schemaVersion+'; '+h.showsCount+' shows; '+h.applicationTables+' application tables.');"
           code="$(curl --silent --show-error -o /tmp/qa-unauthorized.json -w '%{http_code}' "$WORKER_URL/api/central/v1/shows")"
