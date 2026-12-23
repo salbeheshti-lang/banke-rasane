@@ -9,6 +9,7 @@ import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
 import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from '@/lib/persian-text';
 import { cleanReportCategory } from '@/lib/report-category';
 import { applyRtlDigitFixToDoc } from '@/lib/pdf-rtl-digits';
+import { buildPersianReportPublicationText } from '@/lib/report-publication-text';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -477,7 +478,7 @@ export async function POST(request: NextRequest) {
           const summary = normalizePersianDisplay(show.summary || '').trim();
           const decorSummary = normalizePersianDisplay(show.decorSummary || '').trim();
           const description = normalizePersianDisplay(show.descriptionFa || '').trim();
-          const socialPost = normalizePersianDisplay(show.socialPost || '').trim();
+          const socialPost = buildPersianReportPublicationText(show);
           return [
             {
               text: [
