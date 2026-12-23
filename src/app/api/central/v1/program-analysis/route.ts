@@ -135,8 +135,8 @@ async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
   actor: { id: number; username: string; role: 'manager' | 'admin' },
-  providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
-  imageMetadata: Array<{ sourceUrl?: string; description?: string; seasonLabel?: string }> = [],
+  providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai' | 'deepseek',
+  imageMetadata: Array<{ sourceUrl?: string; description?: string; seasonLabel?: string; imageNumber?: number }> = [],
 ): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'web-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
   const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'web-visual' }> = [];
@@ -166,6 +166,9 @@ async function analyzeDecorImages(
   const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey()
     : visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' || visionProvider === 'moondream-workers-ai' || visionProvider === 'mistral-workers-ai' ? ''
       : await getAiProviderKey(db, visionProvider);
+  if (visionProvider === 'deepseek' && !apiKey) {
+    return { analyses, warnings: ['کلید DeepSeek Vision برای ادامهٔ تصاویر پس از اتمام سهمیهٔ Qwen در Worker تنظیم نشده است.'], provider: 'deepseek', usage, modelCalls };
+  }
   if (!['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !apiKey) {
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     if (savedVisionSettings.fallbackMode !== 'manual') {
@@ -195,7 +198,7 @@ async function analyzeDecorImages(
         warnings.push('تصویر وب شماره ' + (index + 1) + ' از منبع معتبر دریافت نشد و از تحلیل کنار گذاشته شد.');
         return null;
       }
-      return { imageNumber: index + 1, imageReference: reference, dataUrl,
+      return { imageNumber: Number(imageMetadata[index]?.imageNumber || index + 1), imageReference: reference, dataUrl,
         sourceUrl: imageMetadata[index]?.sourceUrl || '',
         seasonLabel: imageMetadata[index]?.seasonLabel || '' };
     } catch (error) {
@@ -329,6 +332,27 @@ async function analyzeDecorImages(
           fallback.usage = mergeAIUsage(fallback.usage, usage);
           fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
           fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
+          return fallback;
+        }
+      }
+      if (sharedCloudflareQuotaExhausted && visionProvider === 'qwen-workers-ai') {
+        const remaining = resolved.slice(offset);
+        if (remaining.length) {
+          const remainingRefs = remaining.map((item) => item.imageReference);
+          const remainingMetadata = remaining.map((item) => ({
+            sourceUrl: item.sourceUrl,
+            seasonLabel: item.seasonLabel,
+            imageNumber: item.imageNumber,
+          }));
+          const fallback = await analyzeDecorImages(db, remainingRefs, actor, 'deepseek', remainingMetadata);
+          fallback.analyses = [...analyses, ...fallback.analyses];
+          fallback.usage = mergeAIUsage(usage, fallback.usage);
+          fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
+          fallback.warnings = [...new Set([
+            ...warnings,
+            ...fallback.warnings,
+            'سهمیهٔ Qwen تمام شد؛ فقط تصاویر باقی‌مانده به DeepSeek Flash Vision سپرده شدند و مدل‌های Cloudflare پس از اتمام سهمیه فراخوانی نشدند.',
+          ])];
           return fallback;
         }
       }
