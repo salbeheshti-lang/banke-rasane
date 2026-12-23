@@ -98,6 +98,8 @@ interface TalkShow {
   isFilm?: boolean;
   tags?: string[];
   topicTags?: string[];
+  purposeTags?: string[];
+  featureTags?: string[];
   images?: string[]; // Decor / studio photos (legacy field retained).
   programImages?: string[]; // Programme posters and promotional artwork.
   coverImageReference?: string; // Explicit primary cover, selected from either gallery.
@@ -5368,6 +5370,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       decorIncluded: presetGenre?.id === 'decor',
       tags: [],
       topicTags: [],
+      purposeTags: [],
+      featureTags: [],
     }
   );
 
