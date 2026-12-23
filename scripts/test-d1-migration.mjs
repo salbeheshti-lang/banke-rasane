@@ -97,6 +97,9 @@ try {
   assert.ok(showActivityIndexes.has('idx_activity_log_created_id'), 'activity pagination must use a stable created_at/id index');
   assert.ok(showActivityIndexes.has('idx_activity_log_action_created_target'), 'activity analytics must filter by action and date without scanning unrelated events');
 
+  const mediaAuditIndexes = new Set(db.prepare('PRAGMA index_list(media_objects)').all().map((row) => row.name));
+  assert.ok(mediaAuditIndexes.has('idx_media_objects_active_created_id'), 'B2 media audit pagination must use an active-media ordering index');
+
   db.exec("INSERT INTO shows (num, name) VALUES (1, 'One'), (2, 'Two'), (3, 'Three')");
   const metadataDefaults = db.prepare('SELECT release_year, runtime, broadcast_status, key_credits, decor_summary FROM shows WHERE num = 1').get();
   assert.deepEqual(metadataDefaults, { release_year: '', runtime: '', broadcast_status: '', key_credits: '{"cast":[],"directors":[],"hosts":[]}', decor_summary: '' }, 'new metadata columns use safe empty defaults for existing and newly inserted programmes');
