@@ -271,6 +271,16 @@ const GENRES: Genre[] = [
   },
 
   {
+    id: 'reality-legacy-combined',
+    key: 'reality-legacy-combined',
+    nameFa: 'ریلیتی شو / مسابقه',
+    name: 'Reality TV / Competition (legacy)',
+    color: '#ea580c',
+    description: 'برچسب قدیمی؛ فقط برای تشخیص سوابق و هرگز به‌عنوان کارت قابل انتخاب نمایش داده نمی‌شود',
+    filterFn: s => ['ریلیتی شو / مسابقه', 'ریلیتی‌شو / مسابقه', 'رئالیتی شو / مسابقه'].includes(cleanReportCategory(s.category)),
+    legacyOnly: true,
+  },
+  {
     id: 'reality-show', key: 'reality-show', nameFa: 'رئالیتی‌شو', name: 'Reality TV',
     aliases: ['Reality TV', 'Reality Show', 'Reality Television', 'Reality Series', 'رئالیتی شو', 'ریلیتی شو'],
     color: '#ea580c', description: 'برنامه‌های واقع‌نما درباره زندگی، کار یا تعاملات واقعی افراد',
@@ -1088,6 +1098,9 @@ function HomeInner() {
   const genres: Genre[] = useMemo(() => {
     const records = new Map(customGenres.map(g => [g.id, g]));
     const builtIn = GENRES.flatMap(base => {
+      // Legacy combined labels are retained only to recognize historical data;
+      // they must never appear as selectable genre cards.
+      if (base.legacyOnly) return [];
       const record = records.get(base.id);
       if (record?.isActive === false) return [];
       if (!record) return [base];
@@ -1104,7 +1117,11 @@ function HomeInner() {
             .some(name => !!name && show.category.includes(name)),
       }];
     });
-    const custom = customGenres.filter(g => !GENRES.some(base => base.id === g.id) && g.isActive !== false);
+    const custom = customGenres.filter(g =>
+      !GENRES.some(base => base.id === g.id) &&
+      g.isActive !== false &&
+      !['ریلیتی شو / مسابقه', 'ریلیتی‌شو / مسابقه', 'رئالیتی شو / مسابقه'].includes(String(g.nameFa || '').trim())
+    );
     return [...builtIn, ...custom];
   }, [customGenres]);
 
