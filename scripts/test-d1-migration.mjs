@@ -31,6 +31,7 @@ try {
     '0024_primary_cover_image.sql',
     '0025_program_text_optimization_rate_limits.sql',
     '0026_ai_provider_usage_and_attempts.sql',
+    '0027_activity_log_pagination_indexes.sql',
   ]) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
   }
@@ -93,6 +94,8 @@ try {
 
   const showActivityIndexes = new Set(db.prepare('PRAGMA index_list(activity_log)').all().map((row) => row.name));
   assert.ok(showActivityIndexes.has('idx_activity_log_show_creation'), 'programme creation lookup must have a covering index');
+  assert.ok(showActivityIndexes.has('idx_activity_log_created_id'), 'activity pagination must use a stable created_at/id index');
+  assert.ok(showActivityIndexes.has('idx_activity_log_action_created_target'), 'activity analytics must filter by action and date without scanning unrelated events');
 
   db.exec("INSERT INTO shows (num, name) VALUES (1, 'One'), (2, 'Two'), (3, 'Three')");
   const metadataDefaults = db.prepare('SELECT release_year, runtime, broadcast_status, key_credits, decor_summary FROM shows WHERE num = 1').get();
