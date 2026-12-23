@@ -211,6 +211,9 @@ assert(centralPublish.includes("import { buildProgramPostText } from '@/lib/soci
   centralPublish.includes('buildProgramPostText({') && centralPublish.includes('socialPost: row.socialPost') &&
   page.includes("'/api/central/v1/social-bot/publish'"),
   'removing publication captions from archive PDFs must not remove the Cloudflare D1 social publishing pipeline');
+assert(activityRoute.includes('FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id') &&
+  activityRoute.includes('activityVisibility') && !activityRoute.includes('SELECT DISTINCT a.user_id AS userId'),
+  'activity user filter metadata must use indexed per-user existence checks, not a full DISTINCT scan of activity history');
 assert(activityRoute.includes('pageSize + 1') && activityRoute.includes('hasMore') &&
   !activityRoute.includes('SELECT COUNT(*) AS total FROM activity_log') &&
   activityRoute.includes('a.created_at >= ?') && activityRoute.includes('a.action = ?') &&

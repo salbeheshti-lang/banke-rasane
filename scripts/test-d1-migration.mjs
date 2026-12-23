@@ -32,6 +32,7 @@ try {
     '0025_program_text_optimization_rate_limits.sql',
     '0026_ai_provider_usage_and_attempts.sql',
     '0027_activity_log_pagination_indexes.sql',
+    '0028_activity_log_user_action_index.sql',
   ]) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
   }
@@ -96,6 +97,7 @@ try {
   assert.ok(showActivityIndexes.has('idx_activity_log_show_creation'), 'programme creation lookup must have a covering index');
   assert.ok(showActivityIndexes.has('idx_activity_log_created_id'), 'activity pagination must use a stable created_at/id index');
   assert.ok(showActivityIndexes.has('idx_activity_log_action_created_target'), 'activity analytics must filter by action and date without scanning unrelated events');
+  assert.ok(showActivityIndexes.has('idx_activity_log_user_action'), 'activity user filter metadata must use indexed user/action existence checks');
 
   const mediaAuditIndexes = new Set(db.prepare('PRAGMA index_list(media_objects)').all().map((row) => row.name));
   assert.ok(mediaAuditIndexes.has('idx_media_objects_active_created_id'), 'B2 media audit pagination must use an active-media ordering index');
@@ -116,6 +118,18 @@ try {
     plan.some((row) => String(row.detail || '').includes('idx_activity_log_show_creation')),
     'programme ordering must use idx_activity_log_show_creation instead of scanning activity_log for every programme'
   );
+
+  const activityPagePlan = db.prepare('EXPLAIN QUERY PLAN SELECT id, user_id, action, created_at FROM activity_log ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?').all(51, 0);
+  assert.ok(activityPagePlan.some((row) => String(row.detail || '').includes('idx_activity_log_created_id')), 'activity page retrieval must use the created_at/id ordering index');
+
+  const viewAnalyticsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT target_id, COUNT(*) FROM activity_log WHERE action = 'view_show' AND created_at >= ? AND created_at <= ? AND target_id <> '' GROUP BY target_id").all(0, 1000);
+  assert.ok(viewAnalyticsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_action_created_target')), 'view analytics must use the action/date/target index');
+
+  const activityActionsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT DISTINCT action FROM activity_log WHERE action IS NOT NULL AND action <> '' ORDER BY action").all();
+  assert.ok(activityActionsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_action_created_target')), 'activity action dropdown must use the covering action index');
+
+  const activityUserFilterPlan = db.prepare(`EXPLAIN QUERY PLAN SELECT u.id AS userId, u.username, u.name AS userName FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id AND a.action <> 'developer_contact_sent') ORDER BY userName, u.username`).all();
+  assert.ok(activityUserFilterPlan.some((row) => String(row.detail || '').includes('idx_activity_log_user_action')), 'activity user dropdown must use the user/action index instead of scanning all activity rows');
   const ordered = db.prepare(orderingSql).all(100, 0).map((row) => row.num);
   assert.deepEqual(ordered, [2, 1, 3], 'programme ordering must preserve latest-created-first behavior');
 
