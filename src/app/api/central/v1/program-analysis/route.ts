@@ -939,49 +939,76 @@ export async function POST(request: NextRequest) {
         synthesisUsage = modelExecution.result?.usage || null;
       }
     } else if (selectedTextProvider === 'workers-ai' || selectedTextProvider === 'mistral-workers-ai') {
-      const workersAI = getWorkersAI();
-      if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
-      let result: any;
       const selectedWorkersModel = WORKERS_AI_VISION_MODEL;
       try {
-        result = await workersAI.binding.run(selectedWorkersModel, {
+        const workersAI = getWorkersAI();
+        if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+        const result = await workersAI.binding.run(selectedWorkersModel, {
           messages: input.messages,
           max_tokens: 4500,
           reasoning_effort: 'medium',
           temperature: 0.1,
           response_format: { type: 'json_object' },
         });
+        if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
+        await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
+        const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+        if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        synthesisCalls = 1;
+        synthesisUsage = result?.usage || null;
+        modelExecution = {
+          result: { choices: [{ message: { content } }], model: selectedWorkersModel, usage: result?.usage || null },
+          provider: 'cloudflare-workers-ai-mistral',
+          model: selectedWorkersModel,
+        };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
-        console.error('[program-analysis] Workers AI synthesis request failed', detail.slice(0, 240));
-        if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
-        if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
-        throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        const quota = /HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
+        console.error('[program-analysis] Mistral synthesis request failed', detail.slice(0, 240));
+        if (quota) {
+          cloudflareQuotaFallbackUsed = true;
+          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual');
+          modelExecution.providerWarning = 'سهمیهٔ مشترک Cloudflare Workers AI به پایان رسید؛ گزارش متنی فقط با DeepSeek Flash تولید شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
+        } else {
+          if (fallbackMode === 'manual') throw new Error(/timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
+          modelExecution = await requestAI(input, '', String(user.id), db, usageActor, 'deepseek-flash', 'workers-ai');
+          modelExecution.providerWarning = 'مدل تصویری Cloudflare با خطای فنی روبه‌رو شد؛ به‌دلیل باقی‌بودن سهمیه، گزارش متنی با Llama 3.3 70B تکمیل شد.';
+        }
+        synthesisCalls = 2;
+        synthesisUsage = modelExecution.result?.usage || null;
       }
-      await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
-      const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
-      if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
-      synthesisCalls = 1;
-      synthesisUsage = result?.usage || null;
-      modelExecution = {
-        result: { choices: [{ message: { content } }], model: selectedWorkersModel, usage: result?.usage || null },
-        provider: 'cloudflare-workers-ai-mistral',
-        model: selectedWorkersModel,
-      };
     } else if (selectedTextProvider === 'moondream-workers-ai') {
-      const workersAI = getWorkersAI();
-      if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
-      const synthesisImage = await resolveDecorImageInput(webImageRefs[0], db);
-      if (!synthesisImage) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
-      const question = input.messages.map((message: any) => message.content).join('\n\n');
-      const result = await workersAI.binding.run(VISION_MODEL, {
-        task: 'query', image: synthesisImage, question, reasoning: false,
-        temperature: 0.1, max_tokens: 4500, stream: false,
-      });
-      await recordCentralWorkersAiUsage(db, usageActor, VISION_MODEL, result?.usage, 'decor-report-synthesis');
-      const content = typeof result?.answer === 'string' ? result.answer : result?.response;
-      if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
-      modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
+      try {
+        const workersAI = getWorkersAI();
+        if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+        const synthesisImage = await resolveDecorImageInput(webImageRefs[0], db);
+        if (!synthesisImage) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        const question = input.messages.map((message: any) => message.content).join('\n\n');
+        const result = await workersAI.binding.run(VISION_MODEL, {
+          task: 'query', image: synthesisImage, question, reasoning: false,
+          temperature: 0.1, max_tokens: 4500, stream: false,
+        });
+        if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
+        await recordCentralWorkersAiUsage(db, usageActor, VISION_MODEL, result?.usage, 'decor-report-synthesis');
+        const content = typeof result?.answer === 'string' ? result.answer : result?.response;
+        if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error || '');
+        const quota = /HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
+        console.error('[program-analysis] Moondream synthesis request failed', detail.slice(0, 240));
+        if (quota) {
+          cloudflareQuotaFallbackUsed = true;
+          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual');
+          modelExecution.providerWarning = 'سهمیهٔ مشترک Cloudflare Workers AI به پایان رسید؛ گزارش متنی فقط با DeepSeek Flash تولید شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
+        } else {
+          if (fallbackMode === 'manual') throw new Error(/timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
+          modelExecution = await requestAI(input, '', String(user.id), db, usageActor, 'deepseek-flash', 'workers-ai');
+          modelExecution.providerWarning = 'Moondream با خطای فنی روبه‌رو شد؛ به‌دلیل باقی‌بودن سهمیه، گزارش متنی با Llama 3.3 70B تکمیل شد.';
+        }
+        synthesisCalls = 2;
+        synthesisUsage = modelExecution.result?.usage || null;
+      }
     } else if (selectedTextProvider === 'gemini' || selectedTextProvider === 'openai') {
       const providerKey = await getAiProviderKey(db, selectedTextProvider);
       if (!providerKey) throw new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
