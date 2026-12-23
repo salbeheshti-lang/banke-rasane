@@ -13220,6 +13220,17 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     }
   };
 
+  const analyticsActionLabels: Record<string, string> = {
+    view_show: 'مشاهده برنامه', open_show_details: 'مشاهده جزئیات برنامه',
+    export_pdf: 'دریافت PDF', export_excel: 'دریافت Excel',
+    publish_show: 'انتشار برنامه', publish_social_post: 'انتشار موفق پست',
+    publish_social_post_failed: 'انتشار ناموفق پست', publish_social_post_attempt: 'تلاش برای انتشار پست',
+    upload: 'بارگذاری رسانه', upload_failed: 'بارگذاری ناموفق', upload_cancelled: 'لغو بارگذاری',
+    delete_failed: 'حذف ناموفق', create: 'ثبت برنامه', update: 'ویرایش برنامه',
+    delete: 'حذف برنامه', login: 'ورود', logout: 'خروج',
+    create_user: 'ساخت کاربر', update_user: 'ویرایش کاربر', delete_user: 'حذف کاربر',
+  };
+
   const buildAnalyticsRows = () => {
     if (!report) return [];
     const rows: Array<Record<string, unknown>> = [];
@@ -13234,7 +13245,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     add('آرشیو', 'کل برنامه‌ها', report.totalShows || 0);
     add('آرشیو', 'برنامه‌های ناقص', report.incompleteCount || 0);
     Object.entries(report.decorStats || {}).forEach(([key, value]) => add('وضعیت دکور', key, value));
-    (report.actionsByType || []).forEach((item: any) => add('نوع فعالیت', item.action, item.count));
+    (report.actionsByType || []).forEach((item: any) => add('نوع فعالیت', analyticsActionLabels[item.action] || item.action, item.count));
     (report.activityByRole || []).forEach((item: any) => add('فعالیت بر اساس نقش', item.role, item.count));
     (report.categoryDistribution || []).forEach((item: any) => add('توزیع دسته‌بندی', item.category, item.count));
     (report.dailyActive || []).forEach((item: any) => add('فعالیت روزانه', item.day, item.users, 'کاربران فعال'));
@@ -13484,7 +13495,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
                 {(report.actionsByType || []).slice(0, 12).map((item: any) => (
                   <div key={item.action} className="flex items-center justify-between py-1.5 text-xs" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                    <span style={{ color: '#f0fdf4' }}>{item.action}</span>
+                    <span style={{ color: '#f0fdf4' }}>{analyticsActionLabels[item.action] || item.action}</span>
                     <strong style={{ color: '#5eead4' }}>{Number(item.count || 0).toLocaleString('fa-IR')}</strong>
                   </div>
                 ))}
