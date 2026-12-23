@@ -841,14 +841,12 @@ export async function POST(request: NextRequest) {
     };
     const deepSeekApiKey = getDeepSeekApiKey();
     const aiModelRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
-    let selectedDeepSeekModel = 'deepseek-v4-pro';
     let selectedTextProvider = 'qwen-workers-ai';
     let selectedGeminiModel = 'gemini-2.5-flash';
     let selectedOpenAiModel = 'gpt-4.1-mini';
     let fallbackMode = 'workers-ai';
     try {
       const saved = aiModelRow?.setting_json ? JSON.parse(aiModelRow.setting_json) : {};
-      if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') selectedDeepSeekModel = saved.deepSeekModel;
       const savedDecorProvider = saved?.decorProvider || saved?.visionProvider || saved?.textProvider;
       if (['gemini', 'openai', 'qwen-workers-ai'].includes(savedDecorProvider)) selectedTextProvider = savedDecorProvider;
       if (['gemini-2.5-flash', 'gemini-2.5-pro'].includes(saved?.geminiModel)) selectedGeminiModel = saved.geminiModel;
@@ -928,13 +926,13 @@ export async function POST(request: NextRequest) {
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
         if (quota) {
           qwenQuotaFallbackUsed = true;
-          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, selectedDeepSeekModel, 'manual');
+          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual');
           modelExecution.providerWarning = 'سهمیهٔ مشترک Qwen در Cloudflare به پایان رسید؛ ادامهٔ تحلیل فقط با DeepSeek انجام شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
         } else {
           if (fallbackMode === 'manual') {
             throw new Error(/timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
           }
-          modelExecution = await requestAI(input, '', String(user.id), db, usageActor, selectedDeepSeekModel, 'workers-ai');
+          modelExecution = await requestAI(input, '', String(user.id), db, usageActor, 'deepseek-flash', 'workers-ai');
           modelExecution.providerWarning = 'Qwen با خطای فنی روبه‌رو شد؛ به‌دلیل باقی‌بودن سهمیه، این نوبت با Llama 3.3 70B جایگزین شد.';
         }
         synthesisCalls = 2;
@@ -998,7 +996,7 @@ export async function POST(request: NextRequest) {
         model: external.model,
       };
     } else {
-      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, selectedDeepSeekModel,
+      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash',
         qwenQuotaFallbackUsed ? 'manual' : fallbackMode);
     }
     if (synthesisCalls === 0) {
