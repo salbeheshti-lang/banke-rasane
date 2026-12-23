@@ -66,7 +66,7 @@ jobs:
             for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
               const full = path.join(dir, entry.name);
               if (entry.isDirectory()) walk(full);
-              else if (entry.isFile() && entry.name.endsWith('.js') && !['_ssgManifest.js', '_buildManifest.js', '_middlewareManifest.js'].includes(entry.name)) files.push(full);
+              else if (entry.isFile() && entry.name.endsWith('.js') && !['_ssgManifest.js', '_buildManifest.js', '_middlewareManifest.js'].includes(entry.name) && !path.relative(root, full).split(path.sep).join('/').startsWith('chunks/app/api/')) files.push(full);
             }
           };
           walk(root);
@@ -170,7 +170,7 @@ jobs:
             for (let i = 0; i < files.length; i += batchSize) {
               await Promise.all(files.slice(i, i + batchSize).map(check));
             }
-            console.log('Verified all ' + files.length + ' deployed JavaScript chunks byte-for-byte against this QA build.');
+            console.log('Verified all ' + files.length + ' browser JavaScript chunks byte-for-byte against this QA build; server-only API route chunks are excluded.');
           })().catch(error => { console.error(error); process.exitCode = 1; });
           NODE
           curl --fail --silent --show-error --retry 5 --retry-all-errors "$WORKER_URL/api/central/v1/health" -o /tmp/qa-health.json
