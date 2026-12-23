@@ -2567,6 +2567,12 @@ function stripSearchMarkup(value: string): string {
     .trim());
 }
 
+function isSocialDecorTextSourceHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^www\./, '');
+  return ['instagram.com', 'facebook.com', 'fb.com', 'fb.watch']
+    .some(domain => host === domain || host.endsWith('.' + domain));
+}
+
 function safeFreeWebResultUrl(value: string, engine: FreeWebEngine): string {
   try {
     let parsed = new URL(decodeHtml(value), engine === 'google' ? 'https://www.google.com' : 'https://www.bing.com');
@@ -2585,7 +2591,7 @@ function safeFreeWebResultUrl(value: string, engine: FreeWebEngine): string {
         } catch { /* retain the original URL; it will be rejected below */ }
       }
     }
-    if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) return '';
+    if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname) || isSocialDecorTextSourceHost(parsed.hostname)) return '';
     if (/(^|\.)(?:google|bing|microsoft)\.com$/i.test(parsed.hostname)) return '';
     return parsed.href;
   } catch { return ''; }
