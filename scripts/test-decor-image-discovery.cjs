@@ -49,8 +49,8 @@ assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separat
 const centralFreeWebGuardStart = route.indexOf('function isSocialDecorTextSourceHost(');
 const centralFreeWebGuardEnd = route.indexOf('function safeFreeWebResultUrl(', centralFreeWebGuardStart);
 const centralFreeWebGuard = route.slice(centralFreeWebGuardStart, centralFreeWebGuardEnd);
-assert.match(centralFreeWebGuard, /instagram\\.com/);
-assert.match(centralFreeWebGuard, /facebook\\.com/);
+assert.match(centralFreeWebGuard, /instagram\.com/);
+assert.match(centralFreeWebGuard, /facebook\.com/);
 assert.match(route, /isPrivateOrReservedHost\(parsed\.hostname\) \|\| isSocialDecorTextSourceHost\(parsed\.hostname\)/,
   'Google/Bing free-web décor text results must also exclude Instagram/Facebook after redirect resolution');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
