@@ -70,8 +70,8 @@ assert.match(genreClient, /usesCentralApi\(\)[\s\S]*centralRequest<\{ name: stri
   'genre attachment metadata must be read from the central D1 route');
 assert.match(genreClient, /centralRequest<\{ success: boolean; id\?: string; size\?: number \}>\('\/genres\//,
   'genre attachment uploads must use the central D1/B2 route');
-assert.match(genreClient, /\/api\/central\/v1\/genres\/.*file\?download=1/,
-  'genre attachment downloads must stream from the central D1/B2 route');
+assert.match(genreClient, /getCentralApiUrl\('genres\/' \+ id \+ '\/file\?download=1'\)/,
+  'genre attachment downloads must stream from the configured central Worker D1/B2 route');
 assert.match(genreClient, /centralRequest<\{ success: boolean \}>\('\/genres\//,
   'genre attachment deletion must use the central D1/B2 route');
 assert.match(genreFile, /presignB2[\s\S]*verifyB2ObjectSha256[\s\S]*media_objects/,
