@@ -15,6 +15,7 @@ const centralPublish = read('src/app/api/central/v1/social-bot/publish/route.tsx
 const videoClient = read('src/lib/video-transcode-client.ts');
 const socialConfig = read('src/app/api/central/v1/social-bot/config/route.ts');
 const socialPost = read('mini-services/api-service/social-post-text.mjs');
+const centralUsersApi = read('src/app/api/central/v1/users/[id]/route.ts');
 const packageJson = JSON.parse(read('package.json'));
 const afterPack = read('scripts/after-pack.cjs');
 const apiDockerfile = read('mini-services/api-service/Dockerfile');
@@ -28,16 +29,44 @@ assert(!/if\s*\(!user\s*\|\|\s*user\.must_change_password\)/.test(api));
 assert(api.includes('mustChangePassword: false'));
 assert(!/user\.must_change_password/.test(api), 'legacy password flag must not gate a signed-in session');
 assert(!serverAuth.includes('password-change-required') && !/if\s*\(user\.mustChangePassword\)/.test(serverAuth), 'legacy mustChangePassword flag must not block authenticated feature permissions');
-const renderBlueprint = read('render.yaml');
-assert(renderBlueprint.includes('plan: free') && renderBlueprint.includes('region: frankfurt') && renderBlueprint.includes('branch: fix/qa-reports-users-activity-2026-12-09'), 'Render QA services must stay isolated on the free Frankfurt QA branch');
-assert(renderBlueprint.includes('generateValue: true') && renderBlueprint.includes('autoDeployTrigger: off') && !renderBlueprint.includes('disk:'), 'Render QA secrets must be generated and the ephemeral QA stack must not adopt production storage');
+const cloudflareWorkflow = read('.github/workflows/cloudflare-preview.yml');
+assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'Main and QA Workers must not proxy application traffic to Render');
+assert(!cloudflareWorkflow.includes('onrender.com'), 'Cloudflare deployment workflow must not depend on a Render API origin');
 assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.includes('BANKRESANEH_DB'), 'QA Worker must bind directly to central QA D1');
-assert(wranglerConfig.includes('https://bankresaneh-preview-api.onrender.com') && wranglerConfig.includes('https://bankresaneh-preview-api-qa-elit.onrender.com'), 'Main and QA Workers must use their separate Render API origins');
+assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
+assert(centralUsersApi.includes("if (Number(target.is_super_admin || 0) === 1) return jsonError('حساب مالک سامانه ثابت و غیرقابل تغییر از بخش مدیریت کاربران است', 403)"), 'the system owner account must be immutable for all user-admin updates, including manager actors');
+assert(centralUsersApi.includes("if (target.is_super_admin === 1) return jsonError('مدیر اصلی قابل حذف نیست', 403)"), 'the system owner account must not be deletable');
+const roleSelectorStart = page.indexOf('{/* Role selector — manager can repeatedly change every non-super-admin account; admins cannot alter admin/manager roles. */}');
+const roleSelectorEnd = page.indexOf('{/* Suspend/Activate button', roleSelectorStart);
+const roleSelector = page.slice(roleSelectorStart, roleSelectorEnd);
+assert(roleSelectorStart >= 0 && roleSelectorEnd > roleSelectorStart, 'user role selector must remain present');
+assert(roleSelector.includes("canManagePrivilegedRoles && <option value=\"manager\"") && page.includes("const canManagePrivilegedRoles = currentUser.role === 'manager' || currentUser.isSuperAdmin;"), 'the protected owner must retain manager-level role-management authority even if a stale profile carries role=admin');
+assert(!roleSelector.includes("currentUser.role === 'manager' && u.role === 'manager'"), 'manager must be able to change a non-super-admin manager account role repeatedly');
+assert(roleSelector.includes("currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin')"), 'admins must not be offered changes that the API rejects for manager/admin targets');
+assert(page.includes('setResetPasswordResult({ username: u.username, password: nextPassword })') && page.includes('navigator.clipboard.writeText(resetPasswordResult.password)') && page.includes('رمز جدید آماده است'), 'authorized user manager must see and be able to copy the newly reset password once');
+assert(page.includes('رمز قبلی قابل بازیابی نیست؛ رمز جدید پس از بازنشانی نمایش داده می‌شود'), 'user details must clarify that existing passwords are not recoverable');
+assert(page.includes('Keep the new password in component memory only') && page.includes('این رمز در پایگاه داده یا سابقهٔ برنامه ذخیره نمی‌شود'), 'plaintext password display must be limited to the reset moment and never persisted');
+const favoritesRoute = read('src/app/api/central/v1/favorites/route.ts');
+assert(favoritesRoute.includes('authenticateCentralRequest(request)') && favoritesRoute.includes('WHERE user_id = ?') && favoritesRoute.includes('.bind(user.id, showNum'), 'saved programmes must be private to the authenticated user and cannot target another account');
+assert(page.includes("currentView === 'favorites'") && page.includes('favoriteNums.includes(show.num)') && page.includes('برنامه‌های ذخیره‌شده'), 'users must have a dedicated saved-programmes page and a detail-view save action');
+const resetButton = page.slice(page.indexOf('🔑 تنظیم رمز جدید') - 900, page.indexOf('🔑 تنظیم رمز جدید'));
+assert(!resetButton.includes("currentUser.role === 'manager' && u.role === 'manager'"), 'manager must be able to reset another non-owner manager password');
+assert(resetButton.includes("u.id !== currentUser.id && !u.isSuperAdmin"), 'password reset must remain unavailable for self and protected owner');
+assert(!/user\.passwordHash|user\.password_hash|row\.password_hash/.test(centralUsersApi), 'user directory must never expose password hashes or credentials');
 assert(api.includes('syncShowImageBlob(body.num, body.images, body.programImages, body.decorIncluded)'));
 assert(api.includes('syncShowImageBlob(num, merged.images, merged.programImages, merged.decorIncluded)'));
 assert(api.includes('decorIncluded !== true && Array.isArray(images)'), 'decor-only galleries must never become programme-card artwork');
-assert(page.includes('const latestProgramImage = [...cardImages].reverse().find(isRenderableImage)'));
+assert(page.includes('function getShowThumbnail(show: TalkShow, preferDecor = false)'));
+assert(page.includes('const selectedDecorImage = decorImages.find(isRenderableImage)') &&
+  page.includes('const posterFallback = programmeImages.find(isRenderableImage)') &&
+  page.includes("getShowThumbnail(show, genre?.id === 'decor')"),
+  'the Decor genre must use its decor gallery first and fall back to programme posters only when no decor photo exists');
+assert(page.includes('انتخاب این تصویر به‌عنوان کاور اصلی برنامه') &&
+  page.includes('onClick={() => selectAsCover(idx)}') &&
+  page.includes('onCoverSelect?.(selected)') &&
+  page.split("selectedCoverImage={form.coverImageReference || ''}").length - 1 === 2,
+  'both decor and poster galleries must persist the same primary-cover selection for cards and publishing');
 assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
@@ -47,23 +76,32 @@ assert(clientComposer.includes('drawFloatingGlassFrame') && clientComposer.inclu
   clientComposer.includes('drawFallbackProgramName(ctx, input.programName, W, H)') &&
   clientComposer.includes('if (!coverDrawn)'), 'client cover must require the approved frame and show the programme name only when artwork is absent');
 assert(clientComposer.includes("if (!appLogo || !organizationLogo?.naturalWidth || !organizationLogo.naturalHeight)"), 'client cover must fail closed unless both official logos are loaded');
+assert(cover.includes('drawCoverPreserveFullImage') && clientComposer.includes('drawCoverPreserveFullImage(ctx, input.cover, W, H)') && cover.includes('foregroundScale = Math.min') && cover.includes("ctx.filter = 'blur(26px) brightness(0.62)'"), 'client covers must preserve every source pixel in a sharp contain foreground and use a softened backdrop only for empty canvas areas');
+assert(serverCover.includes("resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })") && serverCover.includes("resize(WIDTH, HEIGHT, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })") && serverCover.includes('.blur(26).modulate({ brightness: 0.62 })'), 'server covers must preserve the complete sharp original over a softened fill backdrop');
+assert(centralPublish.includes("objectFit: 'contain', display: 'block'") && !centralPublish.includes("objectFit: 'cover', filter: 'blur(26px) brightness(0.62)'"), 'central publisher must preserve the entire sharp source while avoiding the duplicate blurred artwork layer that previously exceeded Worker CPU limits');
+assert(centralPublish.includes("background: hasArtwork ? '#101820'") &&
+  centralPublish.includes("objectFit: 'cover', opacity: 0.68, display: 'block'") &&
+  centralPublish.includes("objectFit: 'contain', display: 'block'"),
+  'landscape photo cover must use a neutral photo-derived fill behind the complete sharp image, never the emerald no-image background');
+assert(page.includes("aspectRatio: '9/16', objectFit: 'cover'") && page.includes("aspectRatio: '16/9', objectFit: 'cover'"), 'social preview must fill both portrait and landscape cover frames');
 assert(page.includes('src={coverPreviewUrl}') && !page.includes('src={coverPreviewUrl || directImageUrl}'), 'social preview must never silently show raw artwork as the final branded cover');
 assert(page.includes('coverPreviewError'), 'social preview must report branded-cover composition failures');
 assert(pdfClient.includes("const summary = normalizePersianDisplay(show.summary || '').trim();") && pdfClient.includes("const description = normalizePersianDisplay(show.descriptionFa || '').trim();"), 'client PDF must render summary and description as separate compact blocks without inserting a blank paragraph');
 assert(pdfFile.includes("const summary = normalizePersianDisplay(show.summary || '').trim();") && pdfFile.includes("const description = normalizePersianDisplay(show.descriptionFa || '').trim();") && pdfFile.includes('...(summary ? [') && pdfFile.includes('...(description ? ['), 'server PDF must render summary and description as separate flowing blocks without forcing an empty paragraph');
 assert(pdfFile.includes('lineHeight: 1.18'), 'server PDF line spacing must remain compact and consistent with the client PDF');
 assert(/import \{[^}]*composeBrandedSocialCover[^}]*\} from '\.\/social-cover\.mjs'/.test(api) &&
-  api.includes('composeBrandedSocialCover({') && api.includes('programName: show.name || \'برنامه منتخب\''),
-  'direct Bale/Telegram publishing must generate a titled fallback cover when artwork is absent');
+  api.includes('if (!imageBytes) {') && api.includes('composeBrandedSocialCover({') &&
+  api.includes('artwork: null,') && api.includes('programName: show.name || \'برنامه منتخب\''),
+  'direct Bale/Telegram publishing must preserve real programme artwork and generate a titled fallback cover only when artwork is absent');
 assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes("asset('banke-rasane-logo.png')"), 'server cover must use both official logos with a color-logo fallback');
-assert(serverCover.includes("stroke=\"#D6AE52\"") && serverCover.includes("asset('banke-rasane-logo.png')") && serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('logoTop = HEIGHT - 99'), 'server cover must use the approved minimal gold outline and both official logos without a banner');
+assert(serverCover.includes("stroke=\"#D6AE52\"") && serverCover.includes("asset('banke-rasane-logo.png')") && serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes('logoTop = HEIGHT - 27 - 81'), 'server cover must use the approved minimal gold outline and both official logos without a banner');
 assert(serverCover.includes('programName') && serverCover.includes('fallbackArtworkSvg(programName)') &&
   serverCover.includes('const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0'),
   'server cover must add programme-name text only to the no-artwork fallback');
 assert(serverCover.includes('const WIDTH = 1920;') && serverCover.includes('const HEIGHT = 1080;') && serverCover.includes('stroke=\"#D6AE52\"'), 'server cover must retain the approved 16:9 artwork canvas and gold outline');
-assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes(".trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })") && serverCover.includes('prepareLogo(appLogoBytes, 207, 72)') && serverCover.includes('prepareLogo(asset(\'banke-rasane-logo.png\'), 150, 54)') && serverCover.includes('const logoGap = 0') && serverCover.includes('const gap = 0'), 'server cover and video must trim transparent padding and join visible official marks with zero gap');
+assert(serverCover.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])") && serverCover.includes(".trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })") && serverCover.includes('prepareLogo(appLogoBytes, 225, 81)') && serverCover.includes('prepareLogo(asset(\'banke-rasane-logo.png\'), 150, 54)') && serverCover.includes('const logoGap = 0') && serverCover.includes('const gap = 0'), 'server cover and video must trim transparent padding and join visible official marks with zero gap');
 assert(!api.includes('REPORT_LOGO_FILE') || !api.includes('configuredOrganizationLogo'), 'social publishing must not substitute the separate report-export logo for the official organization identity');
-assert(page.includes('(shows[0].programImages || []).slice().reverse().find') && page.includes('(shows[0].images || []).slice().reverse().find'), 'preview must select the same latest programme image as the publishing API');
+assert(page.includes('shows[0].coverImageReference') && page.includes('(shows[0].programImages || []).find(isValidCoverReference)') && page.includes('(shows[0].images || []).find(isValidCoverReference)'), 'preview must prioritize the saved primary cover from either gallery, then use the first available programme or decor image');
 assert(page.includes('directProgramName, shows[0]?.num, shows[0]?.hasImage, shows[0]?.imageSource, shows[0]?.imageUpdatedAt, organizationLogoPreviewUrl'), 'cover preview must refresh when the selected programme name, number or archived image fallback changes');
 assert(page.includes('const [organizationLogoPreviewUrl] = useState(CLIENT_BRANDING.logoWhitePath)') && page.includes('CLIENT_BRANDING.logoWhitePath,\n      CLIENT_BRANDING.logoColorPath'), 'social preview must use the official organization identity, not the separate report-export logo endpoint');
 assert(page.includes('const resolveCoverArtwork = async (): Promise<HTMLImageElement | null>') && page.includes('central image route reads the saved programme artwork from D1/B2'), 'cover preview must use the same-origin central image proxy when a saved programme image cannot be loaded directly');
@@ -72,7 +110,7 @@ assert(apiDockerfile.includes('fonts-noto-core') && apiDockerfile.includes('fc-c
 assert(packageJson.build.extraResources[0].filter.includes('social-cover.mjs') && packageJson.build.extraResources[0].filter.includes('social-post-text.mjs'), 'EXE must package both social publishing modules');
 assert(afterPack.includes('socialCoverModule') && afterPack.includes('socialPostModule'), 'EXE packaging smoke test must verify both social modules');
 assert(api.includes("import { buildArchiveSocialCaption } from './social-post-text.mjs'"), 'API must use the tested shared caption builder');
-assert(socialPost.includes('operational_capacity') && socialPost.includes('ظرفیت بهره‌برداری') && socialPost.includes('🗂 دسته‌بندی') && !socialPost.includes('ساختار برنامه'), 'shared caption builder must include operating capacity and category instead of programme format');
+assert(socialPost.includes('operational_capacity') && socialPost.includes('🏢 ظرفیت بهره‌برداری:') && socialPost.includes('📺 اطلاعات تولید:') && socialPost.includes('🎨 خلاصه دکور:') && socialPost.includes('✨ ویژگی‌های خاص دکور:') && socialPost.includes('#مسابقه') && socialPost.includes('#تاک_شو') && !socialPost.includes('🗂 دسته‌بندی') && !socialPost.includes('توضیح تکمیلی انتشار') && !socialPost.includes('مواد و مصالح') && !socialPost.includes('رنگ‌آمیزی'), 'shared caption builder must include only approved archive fields and category-specific hashtags');
 assert(socialPost.includes("blocks.join('\\n\\n')") && socialPost.includes('maxLength') && !socialPost.includes('slice(0, 4096)'), 'caption builder must keep real paragraph breaks and fit long descriptions without dropping required sections');
 // Social publishing security regression checks for the manager-controlled channel model.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
@@ -99,14 +137,15 @@ assert(api.includes("SELECT platform, chat_id, is_primary, updated_at FROM socia
 assert(api.includes("requestPrimary && user.role !== 'manager'"), 'only the manager may configure the official bot');
 assert(api.includes("getChat?chat_id=") && api.includes("getChatMember?chat_id=")
   && api.includes("member.result?.can_post_messages === false"), 'bot destination and posting rights must be verified before saving');
-assert(api.includes('SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, format, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (')
-  && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from all saved archive fields');
+assert(api.includes('SELECT num, name, category, country, source, release_year, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, format, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key, image_updated_at, image_data, image_mime, image_source FROM shows WHERE num IN (')
+  && api.includes('normalizeStoredImageRef') && api.includes("source: 'image_key'")
+  && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from saved archive fields, including production year and canonical media key');
 assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity') && api.includes('captionLimit'), 'caption must include archive fields and use a platform-aware readable length');
-assert(api.includes('if (!imageBytes && show.image_data)') && api.includes('still try the persisted binary artwork'), 'failed programme-image references must fall back to the saved binary artwork');
+assert(api.includes('if (!imageBytes && show.image_data?.length > 0)') && api.includes("coverSource = 'legacy-image-data'") && api.includes('saved programme artwork could not be loaded; no-image fallback refused'), 'legacy binary artwork remains a fallback, but broken saved programme images stop publication rather than silently using the no-image cover');
 assert(page.includes('const effectiveDestination = !hasPersonalBot && hasPrimaryBot') && page.includes('destination: effectiveDestination') && page.includes('disabled={!hasPersonalBot}'), 'direct publishing must automatically use the configured primary bot when no personal bot exists');
 assert(api.includes("if (rows.length === 1 && !hasImage)") &&
   api.includes('single-program branded cover missing; text-only fallback refused') &&
-  api.includes("method=' + methodName + '; image=' + hasImage + '; video=' + hasVideo"),
+  api.includes("method=' + methodName + '; image=' + hasImage + '; coverSource=' + coverSource + '; video=' + hasVideo"),
   'a single-program post must never silently degrade to text-only and its sent media method must be audited');
 assert(api.includes("platform === 'bale' ? 4096"), 'Bale must use its long single-post caption budget');
 assert(page.includes("localStorage.removeItem('bankresaneh_bot_config_v1')"), 'legacy browser-stored bot tokens must be purged');
@@ -125,10 +164,17 @@ assert(!/localStorage\.setItem\(BOT_CONFIG_KEY/.test(page), 'bot tokens must not
 
 
 assert(!centralPublish.includes('report_logo_media') && centralPublish.includes("loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl)") && centralPublish.includes('const orgLogo = orgMark.dataUrl'), 'central Cloudflare publishing must use the official organization asset, not the report-export logo');
-assert(centralPublish.includes('category: row.category') && centralPublish.includes('descriptionFa, format, operational_capacity'), 'central Cloudflare captions must build the category section from the saved programme category');
+assert(centralPublish.includes('category: row.category') && centralPublish.includes('releaseYear: row.release_year') && centralPublish.includes('descriptionFa, format, operational_capacity'), 'central Cloudflare captions must derive category hashtags and production year from saved programme data');
 const pngTrim = read('src/lib/trim-transparent-png.ts');
 assert(pngTrim.includes('new DecompressionStream(\'deflate\')') && pngTrim.includes('new CompressionStream(\'deflate\')') && pngTrim.includes('if (pixels[(y * width + x) * 4 + 3] > 8)'), 'central publisher must physically crop transparent PNG pixels before laying out logos');
-assert(centralPublish.includes('inset: Math.max(5, Math.round(9 * scale))') && centralPublish.includes("'px solid #D6AE52'") && centralPublish.includes('bottom: Math.round(18 * scale)') && centralPublish.includes('gap: 0') && centralPublish.includes('marginLeft: 0') && centralPublish.includes('appLogoWidth') && centralPublish.includes('orgLogoWidth') && centralPublish.includes('trimTransparentPngDataUrl'), 'central publish cover must crop transparent PNG margins and place visible logo marks directly together');
+assert(centralPublish.includes('left: Math.round(width * 0.0073)') && centralPublish.includes('right: Math.round(width * 0.0073)') && centralPublish.includes('top: Math.round(height * 0.013)') && centralPublish.includes('bottom: Math.round(height * 0.013)') && centralPublish.includes("'px solid #D6AE52'") && centralPublish.includes('bottom: Math.round(18 * scale)') && centralPublish.includes('gap: 0') && centralPublish.includes('marginLeft: 0') && centralPublish.includes('appLogoWidth') && centralPublish.includes('orgLogoWidth') && centralPublish.includes('trimTransparentPngDataUrl') && centralPublish.includes("objectFit: 'contain'"), 'central publish cover must keep the gold frame proportional in both orientations and place two undistorted official logos directly together');
+assert(centralPublish.includes('? { width: 360, height: 640 }') && centralPublish.includes('? { width: 288, height: 512 }'), 'portrait cover publishing must start with a low-cost 360x640 render and use a 288x512 fallback while preserving 9:16');
+assert(centralPublish.includes('getTrimmedBrandedLogos') && centralPublish.includes('brandedLogoTrimCache'), 'transparent official logo cropping must be cached across warm Worker invocations');
+assert(!centralPublish.includes("filter: 'blur(26px) brightness(0.62)'"), 'cover rendering must avoid the duplicated blurred artwork layer');
+assert(!centralPublish.includes("new TextDecoder().decode(bytes).includes('bankresaneh-social-v1')"), 'video validation must not decode the entire MP4 into a UTF-16 string');
+assert(centralPublish.includes('containsByteSequence(bytes, marker)'), 'MP4 branding marker validation must scan bytes in linear time without allocating a full video string');
+assert(centralPublish.includes('const markAuditStage = async') && centralPublish.includes("method=sendPhoto") && centralPublish.includes("method=sendMediaGroup"), 'Bale publish attempts must persist the last processing stage and media dimensions before sending');
+assert(centralPublish.includes("coverOrientation === 'portrait' ? 90000 : 60000") && centralPublish.includes("image_resolution=' + coverResolution"), 'portrait sendPhoto receives a longer timeout and failures record final image resolution and byte size');
 assert(!centralPublish.includes('rgba(0,0,0,0.46)'), 'central publish cover must not darken the full-brightness programme photo');
 assert(videoClient.includes("image.src = '/client-logo-white.png'") && videoClient.includes('async function loadOrganizationLogo()') && !videoClient.includes('CLIENT_BRANDING.logoWhitePath') && !videoClient.includes('CLIENT_BRANDING.logoColorPath'), 'social-video branding must use the exact same fixed organization logo asset as the still cover');
 assert(!videoClient.includes("from '@/lib/social-cover'") && videoClient.includes('Video-only branding: trim transparent source margins and join visible marks edge-to-edge') && videoClient.includes('function getVisibleLogoBounds(logo: HTMLImageElement)') && videoClient.includes('const opticalOverlap = 0') && videoClient.includes('left + appWidth'), 'social video must trim source padding and position visible logos edge-to-edge at bottom centre');
@@ -143,5 +189,45 @@ assert(configGet.includes('social_official_publishers') && configGet.includes("u
 assert(configGet.includes('WHERE user_id = ? ORDER BY platform') && configGet.includes('WHERE is_primary = 1'), 'configuration lookup must return the caller saved bot and authorised primary bot separately');
 assert(configGet.includes('canDesignatePrimary') && configGet.includes('eligibleAdmins') && configGet.includes('officialPublishers'), 'manager bot settings must receive primary designation and official-publisher management metadata');
 assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv') && !configGet.includes('token_auth_tag'), 'configuration GET must never return encrypted bot credentials');
+
+const b2MigrationWorkflow = read('.github/workflows/b2-selected-media-migration.yml');
+const b2ManifestExporter = read('scripts/export-b2-media-manifest.mjs');
+assert(b2MigrationWorkflow.includes("if: github.ref == 'refs/heads/main'") &&
+  b2MigrationWorkflow.includes('default: dry-run') &&
+  b2MigrationWorkflow.includes('b2-production-migration'),
+  'production B2 media copy must be manually dispatched from Main and protected by its dedicated environment');
+assert(b2MigrationWorkflow.includes('B2_SOURCE_BUCKET: bankresaneh-media-test') &&
+  b2MigrationWorkflow.includes('B2_DESTINATION_BUCKET: bankresaneh-media-prod') &&
+  b2MigrationWorkflow.includes('--show-nums 1303,1304,1305,1306,1307,1308,1309') &&
+  b2MigrationWorkflow.includes('rows.length !== 73'),
+  'B2 migration workflow must be locked to the seven approved QA-only programmes and their exact media manifest');
+assert(b2MigrationWorkflow.includes('B2_MIGRATION_CONFIRM: copy-missing-only') &&
+  b2MigrationWorkflow.includes('B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE: YES') &&
+  b2MigrationWorkflow.includes('--apply'),
+  'B2 writes must require both explicit no-overwrite migration acknowledgements');
+assert(b2ManifestExporter.includes('--show-nums') &&
+  b2ManifestExporter.includes('json_each(s.images)') &&
+  b2ManifestExporter.includes('json_each(s.program_images)'),
+  'B2 manifest export must be based on exact media references in both programme image fields');
+
+for (const secret of [
+  'B2_KEY_ID',
+  'B2_APPLICATION_KEY',
+  'BANKRESANEH_AUTH_PEPPER',
+  'BANKRESANEH_SOCIAL_ENCRYPTION_KEY',
+  'BANKRESANEH_AI_ENCRYPTION_KEY',
+  'TAVILY_API_KEY',
+  'TAVILY_DECOR_API_KEY',
+  'TAVILY_SEARCH_API_KEY',
+  'SERPER_API_KEY',
+  'FIRECRAWL_API_KEY',
+  'DEEPSEEK_TEXT_API_KEY',
+  'DEEPSEEK_VISION_API_KEY',
+]) {
+  assert(cloudflareWorkflow.includes(secret), `Main deployment must block until required production secret ${secret} exists`);
+}
+assert(cloudflareWorkflow.includes("github.event_name == 'workflow_dispatch' && inputs.deploy_main == true"), 'Main Worker deployment and migrations must require an explicit manual dispatch approval');
+assert(cloudflareWorkflow.includes('inputs.confirm_main_d1_backup == true') && cloudflareWorkflow.includes('inputs.confirm_main_media_copy == true'), 'Main deployment must require explicit D1 backup and B2 checksum-copy confirmations');
+assert(cloudflareWorkflow.includes('bankresaneh-central-qa') && cloudflareWorkflow.includes('bankresaneh-central'), 'QA and Main D1 targets must remain distinct in deployment workflow');
 
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');

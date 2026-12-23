@@ -1,0 +1,117 @@
+name: Copy selected QA media to production B2
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Dry-run first; apply copies only missing objects after complete source/destination verification."
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - apply
+        default: dry-run
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bankresaneh-b2-selected-media-migration
+  cancel-in-progress: false
+
+jobs:
+  migrate-selected-media:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: ${{ inputs.mode == 'apply' && 'b2-production-migration' || 'b2-migration-preflight' }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      B2_ENDPOINT: https://s3.us-east-005.backblazeb2.com
+      B2_REGION: us-east-005
+      B2_SOURCE_BUCKET: bankresaneh-media-test
+      B2_SOURCE_KEY_ID: ${{ secrets.B2_QA_KEY_ID }}
+      B2_SOURCE_APPLICATION_KEY: ${{ secrets.B2_QA_APPLICATION_KEY }}
+      B2_DESTINATION_BUCKET: bankresaneh-media-prod
+      B2_DESTINATION_KEY_ID: ${{ secrets.B2_PROD_KEY_ID }}
+      B2_DESTINATION_APPLICATION_KEY: ${{ secrets.B2_PROD_APPLICATION_KEY }}
+    steps:
+      - name: Checkout approved Main release
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --no-save
+
+      - name: Verify fixed source/destination and credentials
+        shell: bash
+        env:
+          MIGRATION_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$MIGRATION_MODE" = "dry-run" || test "$MIGRATION_MODE" = "apply"
+          for name in CLOUDFLARE_API_TOKEN B2_SOURCE_KEY_ID B2_SOURCE_APPLICATION_KEY B2_DESTINATION_KEY_ID B2_DESTINATION_APPLICATION_KEY; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing required secret: $name"
+              exit 1
+            fi
+          done
+          node <<'NODE'
+          const fs = require('node:fs');
+          const config = JSON.parse(fs.readFileSync('wrangler.jsonc', 'utf8'));
+          if (config.name !== 'bankresaneh-visual-preview' ||
+              config.d1_databases?.[0]?.database_id !== '4ee05a5f-ae95-4113-8b50-fc12e7b803ea' ||
+              config.vars?.B2_BUCKET !== 'bankresaneh-media-prod' ||
+              config.env?.qa?.d1_databases?.[0]?.database_id !== 'aba67e74-fc32-4d6c-b24e-d63df652d733' ||
+              config.env?.qa?.vars?.B2_BUCKET !== 'bankresaneh-media-test') {
+            throw new Error('Refusing migration: fixed QA/Main D1 and B2 targets do not match the approved BankResaneh resources.');
+          }
+          console.log('Verified fixed QA source and production destination. Only show numbers 1303–1309 are in scope.');
+          NODE
+
+      - name: Export exact QA media manifest for programs 1303–1309
+        run: |
+          mkdir -p tool-results
+          node scripts/export-b2-media-manifest.mjs \
+            --database bankresaneh-central-qa \
+            --env qa \
+            --show-nums 1303,1304,1305,1306,1307,1308,1309 \
+            --output tool-results/b2-media-manifest-1303-1309.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const file = 'tool-results/b2-media-manifest-1303-1309.json';
+          const rows = JSON.parse(fs.readFileSync(file, 'utf8'));
+          if (rows.length !== 73) throw new Error('Expected exactly 73 referenced media objects; got ' + rows.length + '. Stop and re-audit before copying.');
+          console.log('Manifest scope verified: ' + rows.length + ' objects.');
+          NODE
+
+      - name: Complete source and destination preflight (no writes)
+        run: |
+          node scripts/b2-media-migration.mjs \
+            --manifest tool-results/b2-media-manifest-1303-1309.json \
+            | tee tool-results/b2-media-dry-run.json
+
+      - name: Copy missing objects only and verify destination SHA-256
+        if: inputs.mode == 'apply'
+        env:
+          B2_MIGRATION_CONFIRM: copy-missing-only
+          B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE: YES
+        run: |
+          node scripts/b2-media-migration.mjs \
+            --manifest tool-results/b2-media-manifest-1303-1309.json \
+            --apply \
+            | tee tool-results/b2-media-apply-report.json
+
+      - name: Upload manifest and verification reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: bankresaneh-b2-media-1303-1309-${{ github.run_id }}
+          path: tool-results/b2-media-*.json
+          if-no-files-found: error
+          retention-days: 30

@@ -3,6 +3,7 @@ import { centralChangePassword, centralLogin, deriveCentralPasswordCredential } 
 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
+const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source';
 
 export function usesCentralApi(): boolean { return isHostedPreview() && !getStoredApiBase(); }
 export function getApiFeatureUrl(legacyPath: string, centralPath: string): string {
@@ -40,9 +41,13 @@ function getStoredApiBase(): string | null {
   const custom = localStorage.getItem('server_url');
   if (!custom) return null;
 
-  // A Worker URL is the frontend origin, never the standalone API. Discard
-  // stale preview values saved by older builds while preserving custom APIs.
+  // Cloudflare is the canonical API host in central mode. Older browser builds
+  // may have left a Render/VPS URL in server_url; that legacy value must not
+  // silently switch the archive away from D1/B2. Only a URL explicitly saved
+  // through the server settings UI in this build may override the Worker.
+  // Electron is unaffected because isHostedPreview() is false there.
   if (isHostedPreview()) {
+    if (localStorage.getItem(SERVER_URL_SOURCE_KEY) !== 'manual') return null;
     try {
       const saved = new URL(custom);
       if (saved.origin === window.location.origin ||
@@ -87,8 +92,13 @@ export function setApiBase(url: string): void {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_CACHE_KEY);
   }
-  if (cleaned) localStorage.setItem('server_url', cleaned);
-  else localStorage.removeItem('server_url');
+  if (cleaned) {
+    localStorage.setItem('server_url', cleaned);
+    if (isHostedPreview()) localStorage.setItem(SERVER_URL_SOURCE_KEY, 'manual');
+  } else {
+    localStorage.removeItem('server_url');
+    localStorage.removeItem(SERVER_URL_SOURCE_KEY);
+  }
 }
 
 /** Last authenticated identity, used only to restore the UI during temporary
@@ -392,6 +402,9 @@ export const api = {
   async submitSuggestionCentral(data: { message: string; category?: string }) {
     return centralRequest('/suggestions', { method: 'POST', body: JSON.stringify(data) });
   },
+  async submitDeveloperContactCentral(message: string) {
+    return centralRequest<{ success: boolean }>('/developer-contact', { method: 'POST', body: JSON.stringify({ message }) });
+  },
   async getSuggestionsCentral(limit = 100) {
     return centralRequest<{ suggestions: any[] }>('/suggestions?limit=' + limit);
   },
@@ -482,6 +495,15 @@ export const api = {
   },
   async getUsersCentral() {
     return centralRequest<{ users: any[] }>('/users');
+  },
+  async getFavoritesCentral() {
+    return centralRequest<{ favorites: number[] }>('/favorites');
+  },
+  async addFavoriteCentral(showNum: number) {
+    return centralRequest('/favorites', { method: 'POST', body: JSON.stringify({ showNum }) });
+  },
+  async removeFavoriteCentral(showNum: number) {
+    return centralRequest('/favorites?showNum=' + encodeURIComponent(String(showNum)), { method: 'DELETE' });
   },
   async createUserCentral(data: { username: string; password: string; role?: string; name?: string; jobTitle?: string; deputy?: string; phone: string }) {
     const { password, ...profile } = data;
@@ -595,14 +617,23 @@ export const api = {
   },
 
   async getGenreFileInfo(genreId: string) {
-    return request<{ name: string; type: string; size: number; updatedAt: number }>(
-      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file')
-    );
+    const id = encodeURIComponent(genreId);
+    if (usesCentralApi()) {
+      return centralRequest<{ name: string; type: string; size: number; updatedAt: number }>('/genres/' + id + '/file');
+    }
+    return request<{ name: string; type: string; size: number; updatedAt: number }>(getApiUrl('api/genres/' + id + '/file'));
   },
   async uploadGenreFile(genreId: string, file: File) {
+    const id = encodeURIComponent(genreId);
     const form = new FormData();
     form.append('file', file);
-    const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'), {
+    if (usesCentralApi()) {
+      return centralRequest<{ success: boolean; id?: string; size?: number }>('/genres/' + id + '/file', {
+        method: 'POST',
+        body: form,
+      });
+    }
+    const response = await fetch(getApiUrl('api/genres/' + id + '/file'), {
       method: 'POST',
       headers: authHeaders(),
       body: form,
@@ -612,9 +643,11 @@ export const api = {
     return data;
   },
   async downloadGenreFile(genreId: string) {
-    const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file?download=1'), {
-      headers: authHeaders(),
-    });
+    const id = encodeURIComponent(genreId);
+    const url = usesCentralApi()
+      ? '/api/central/v1/genres/' + id + '/file?download=1'
+      : getApiUrl('api/genres/' + id + '/file?download=1');
+    const response = await fetch(url, { headers: authHeaders(), cache: 'no-store' });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.error || 'دریافت فایل ناموفق بود');
@@ -628,12 +661,25 @@ export const api = {
     return { blob: await response.blob(), filename };
   },
   async deleteGenreFile(genreId: string) {
-    return request<{ success: boolean }>(
-      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'),
-      { method: 'DELETE' }
-    );
+    const id = encodeURIComponent(genreId);
+    if (usesCentralApi()) return centralRequest<{ success: boolean }>('/genres/' + id + '/file', { method: 'DELETE' });
+    return request<{ success: boolean }>(getApiUrl('api/genres/' + id + '/file'), { method: 'DELETE' });
   },
   async getUsers() { const data = usesCentralApi() ? await api.getUsersCentral() : await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
+  async getFavorites() {
+    const data = usesCentralApi()
+      ? await api.getFavoritesCentral()
+      : await request<{ favorites: number[] }>(getApiUrl('api/central/v1/favorites'), { cache: 'no-store' });
+    return data.favorites || [];
+  },
+  async addFavorite(showNum: number) {
+    if (usesCentralApi()) return api.addFavoriteCentral(showNum);
+    return request(getApiUrl('api/central/v1/favorites'), { method: 'POST', body: JSON.stringify({ showNum }) });
+  },
+  async removeFavorite(showNum: number) {
+    if (usesCentralApi()) return api.removeFavoriteCentral(showNum);
+    return request(getApiUrl('api/central/v1/favorites?showNum=' + encodeURIComponent(String(showNum))), { method: 'DELETE' });
+  },
   async getCurrentUser(signal?: AbortSignal): Promise<User | null> {
     if (typeof window === 'undefined' || !localStorage.getItem(TOKEN_KEY)) return null;
     if (usesCentralApi()) {
@@ -672,6 +718,10 @@ export const api = {
   async submitSuggestion(data: { message: string; category?: string }) {
     if (usesCentralApi()) return api.submitSuggestionCentral(data);
     return request<{ success: boolean; id: number; message: string }>(getApiUrl('api/suggestions'), { method: 'POST', body: JSON.stringify(data) });
+  },
+  async submitDeveloperContact(message: string) {
+    if (usesCentralApi()) return api.submitDeveloperContactCentral(message);
+    return request<{ success: boolean }>(getApiUrl('api/central/v1/developer-contact'), { method: 'POST', body: JSON.stringify({ message }) });
   },
   async getSuggestions(limit = 100) {
     if (usesCentralApi()) return api.getSuggestionsCentral(limit);

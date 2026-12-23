@@ -22,6 +22,7 @@
 
 import type { NextRequest } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 
 // On Cloudflare Workers, BANKRESANEH_API_BASE is a runtime binding (not
 // available via process.env at build time). Read it from the Cloudflare
@@ -69,7 +70,7 @@ function resolveAllowedOrigins(): string {
  * preserves the `Host` header and sends `X-Forwarded-Proto`, so the public
  * origin can be reconstructed reliably from those headers.
  */
-function getPublicRequestOrigin(req: NextRequest): string | null {
+export function getPublicRequestOrigin(req: NextRequest): string | null {
   try {
     const forwardedHost = (req.headers.get('x-forwarded-host') || '').split(',')[0].trim();
     const host = forwardedHost || (req.headers.get('host') || '').trim();
@@ -99,6 +100,16 @@ export function getConfiguredApiBase(): string {
  * always allowed; additional production backends must be explicitly listed
  * in BANKRESANEH_ALLOWED_API_ORIGINS (comma-separated HTTPS origins).
  */
+export function usesCentralD1ForRequest(req: NextRequest): boolean {
+  const requestedApiBase = (req.headers.get('x-bankresaneh-api-base') || '').trim();
+  const publicOrigin = getPublicRequestOrigin(req) || req.nextUrl.origin;
+  const selectedApiBase = getApiBaseForRequest(req);
+  return !Boolean(
+    requestedApiBase && requestedApiBase !== publicOrigin &&
+    selectedApiBase && selectedApiBase !== publicOrigin
+  );
+}
+
 export function getApiBaseForRequest(req: NextRequest): string | null {
   // Resolve per-request so Cloudflare runtime bindings are available.
   const base = resolveApiBase();
@@ -172,14 +183,12 @@ export interface AuthUser {
 }
 
 /**
- * Validate the caller's session by proxying to the Bun API service.
- *
- * A timeout / network failure / 5xx from the auth backend is NOT evidence
- * that the user's token is invalid — free hosted API instances can need
- * longer than five seconds to wake (Render cold starts). Those cases return
- * kind:'unavailable' so routes can answer 503 "try again" instead of 401,
- * which previously force-logged users out mid-action (PDF, image import,
- * fetch-from-link) whenever the backend was slow.
+ * Validate the caller's session against the canonical store for the active
+ * deployment. Cloudflare Main authenticates directly against D1. Local
+ * Electron/Node mode and explicitly selected, allow-listed VPS origins retain
+ * the Bun API session check. A timeout/network/5xx from that remote backend is
+ * not evidence that the user's token is invalid, so it remains distinct from
+ * a genuine 401 and never forces a logout by itself.
  */
 type UserResolution =
   | { kind: 'authenticated'; user: AuthUser }
@@ -190,15 +199,40 @@ async function resolveUser(req: NextRequest): Promise<UserResolution> {
   const auth = req.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return { kind: 'unauthenticated', reason: 'missing-bearer' };
 
-  // Session validity is a property of (token, configured backend) — the
-  // backend that owns the `sessions` table — never of the client-selected
-  // origin. When the browser sends an X-BankResaneh-Api-Base that is not
-  // allowed (stale localStorage `server_url`, old preview URL, allow-list
-  // mismatch), fall back to the configured backend instead of answering 503
-  // "auth service unavailable". That mismatch previously produced exactly
-  // the phantom errors: PDF export 503, import/fetch 403, then a forced
-  // logout when /api/auth/me was probed against the real backend.
-  // Genuinely allowed custom origins (desktop remote-server mode) still win.
+  // Cloudflare's canonical session store is D1. A same-origin request (or
+  // a stale/untrusted legacy server_url) must authenticate against D1 rather
+  // than waking or depending on a separate API host. Only an explicitly
+  // selected, allow-listed custom API origin keeps the legacy remote-server
+  // path used by desktop/VPS mode.
+  const explicitCustomBackend = !usesCentralD1ForRequest(req);
+  const centralDb = await getCentralDatabase();
+  if (centralDb && !explicitCustomBackend) {
+    try {
+      const centralUser = await authenticateCentralRequest(req);
+      if (!centralUser) {
+        return { kind: 'unauthenticated', reason: 'upstream-401', upstreamStatus: 401, apiHost: 'cloudflare-d1' };
+      }
+      const profile = await centralDb.prepare('SELECT name FROM users WHERE id = ? LIMIT 1')
+        .bind(centralUser.id).first<{ name: string }>();
+      return {
+        kind: 'authenticated',
+        user: {
+          id: centralUser.id,
+          username: centralUser.username,
+          role: centralUser.role,
+          name: String(profile?.name || ''),
+          isSuperAdmin: centralUser.isSuperAdmin,
+          permissions: centralUser.permissions,
+        },
+      };
+    } catch (error) {
+      console.warn('[auth-gate] Cloudflare D1 session lookup failed', {
+        errorName: error instanceof Error ? error.name : 'UnknownError',
+      });
+      return { kind: 'unavailable', reason: 'central-d1-auth-unavailable', apiHost: 'cloudflare-d1' };
+    }
+  }
+
   const apiBase = getApiBaseForRequest(req) || getConfiguredApiBase();
 
   const startedAt = Date.now();

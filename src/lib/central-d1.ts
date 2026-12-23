@@ -15,7 +15,7 @@ type CentralEnv = { BANKRESANEH_DB?: D1Database };
 
 export const CENTRAL_PERMISSION_KEYS = [
   'manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows',
-  'delete_shows', 'manage_genres', 'manage_settings', 'view_activity',
+  'delete_shows', 'manage_genres', 'manage_settings', 'manage_ai_models', 'view_activity',
   'view_user_phone', 'view_user_details', 'export_reports',
 ] as const;
 
@@ -40,7 +40,7 @@ export function parseCentralPermissions(value: unknown, role: CentralUser['role'
     return stored.split(',').map((item) => item.trim())
       .filter((item): item is CentralPermission => CENTRAL_PERMISSION_KEYS.includes(item as CentralPermission));
   }
-  return CENTRAL_PERMISSION_KEYS.filter((permission) => !['view_user_phone', 'view_user_details'].includes(permission));
+  return CENTRAL_PERMISSION_KEYS.filter((permission) => !['view_user_phone', 'view_user_details', 'manage_ai_models'].includes(permission));
 }
 
 export function hasCentralPermission(user: CentralUser, permission: CentralPermission): boolean {
@@ -127,6 +127,19 @@ export function centralRowToShow(row: Record<string, unknown>) {
   const topicTags = parseJsonArray(row.topic_tags).map(fa);
   const purposeTags = parseJsonArray(row.purpose_tags).map(fa);
   const featureTags = parseJsonArray(row.feature_tags).map(fa);
+  const decorSources = parseJsonArray(row.decor_sources)
+    .filter((item: unknown): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item))
+    .map(item => ({
+      title: String(item.title || ''),
+      url: String(item.url || ''),
+      sourceType: String(item.sourceType || ''),
+      seasonLabel: String(item.seasonLabel || ''),
+    }))
+    .filter(item => item.url);
+  let keyCredits: any = { cast: [], directors: [], hosts: [] };
+  try { const parsed = JSON.parse(String(row.key_credits || '{}')); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) keyCredits = parsed; } catch {}
+  const cleanCredits = (items: unknown) => Array.isArray(items) ? items.map(fa).filter(Boolean) : [];
+  keyCredits = { cast: cleanCredits(keyCredits.cast), directors: cleanCredits(keyCredits.directors), hosts: cleanCredits(keyCredits.hosts) };
   const logoIndex = Number(row.program_logo_index);
   return {
     num: Number(row.num),
@@ -135,7 +148,9 @@ export function centralRowToShow(row: Record<string, unknown>) {
     source: fa(row.source),
     size: fa(row.size),
     viewers: fa(row.viewers),
+    spaceType: fa(row.space_type || ''),
     style: fa(row.style),
+    colorMood: fa(row.color_mood || ''),
     effects: fa(row.effects),
     layout: fa(row.layout),
     elements: fa(row.elements),
@@ -143,8 +158,15 @@ export function centralRowToShow(row: Record<string, unknown>) {
     colors: fa(row.colors),
     lighting: fa(row.lighting),
     summary: fa(row.summary),
+    decorSummary: fa(row.decor_summary || ''),
+    decorDescription: fa(row.decor_description || ''),
+    decorSources,
     descriptionFa: fa(row.descriptionFa),
     format: fa(row.format || ''),
+    releaseYear: fa(row.release_year || ''),
+    runtime: fa(row.runtime || ''),
+    broadcastStatus: fa(row.broadcast_status || ''),
+    keyCredits,
     operationalCapacity: fa(row.operational_capacity || ''),
     programAnalysis: fa(row.program_analysis || ''),
     youtube: row.youtube || '',
@@ -154,6 +176,7 @@ export function centralRowToShow(row: Record<string, unknown>) {
     country: fa(row.country || ''),
     images,
     programImages,
+    coverImageReference: String(row.cover_image || ''),
     videos,
     tags,
     topicTags,

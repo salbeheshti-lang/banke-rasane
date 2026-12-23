@@ -15,6 +15,12 @@ try {
   };
   assert.equal(await translateWithGoogle('This is a Persian translation'), 'این یک ترجمه فارسی است',
     'Google fallback must parse the provider response and return Persian text');
+  globalThis.fetch = async () => new Response(JSON.stringify([[['یک جشن روز هفته', 'source']]]), {
+    status: 200, headers: { 'content-type': 'application/json' },
+  });
+  const idiom = await translateWithGoogle('A weekday gabfest');
+  assert.ok(idiom.includes('برنامه') && idiom.includes('گفت‌وگو') && idiom.includes('روزانه') && !idiom.includes('جشن'),
+    `TV archive glossary must render weekday gabfest as a daily talk programme, not a literal celebration: ${idiom}`);
   assert.equal(requestedSources[0], 'en', 'English source must prefer explicit English-to-Persian translation');
 
   // Long multi-paragraph descriptions must be split into bounded requests,

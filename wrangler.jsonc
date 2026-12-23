@@ -25,9 +25,11 @@
   "workers_dev": true,
   "preview_urls": true,
   "vars": {
-    "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api.onrender.com",
-    "BANKRESANEH_ALLOWED_API_ORIGINS": "https://bankresaneh-preview-api.onrender.com",
-    "BANKRESANEH_DB_NAME": "bankresaneh-central"
+    "BANKRESANEH_ALLOWED_API_ORIGINS": "",
+    "BANKRESANEH_DB_NAME": "bankresaneh-central",
+    "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
+    "B2_BUCKET": "bankresaneh-media-prod",
+    "B2_REGION": "us-east-005"
   },
   "env": {
     "qa": {
@@ -53,8 +55,6 @@
         "enabled": true
       },
       "vars": {
-        "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api-qa-elit.onrender.com",
-        "BANKRESANEH_ALLOWED_API_ORIGINS": "https://bankresaneh-preview-api-qa-elit.onrender.com",
         "BANKRESANEH_DB_NAME": "bankresaneh-central-qa",
         "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
         "B2_BUCKET": "bankresaneh-media-test",

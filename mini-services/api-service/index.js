@@ -149,7 +149,12 @@ db.exec(`
     images       TEXT NOT NULL DEFAULT '[]',
     program_images TEXT NOT NULL DEFAULT '[]',
     videos       TEXT NOT NULL DEFAULT '[]',
-    program_logo_index INTEGER NOT NULL DEFAULT -1
+    program_logo_index INTEGER NOT NULL DEFAULT -1,
+    release_year TEXT NOT NULL DEFAULT '',
+    runtime TEXT NOT NULL DEFAULT '',
+    broadcast_status TEXT NOT NULL DEFAULT '',
+    key_credits TEXT NOT NULL DEFAULT '{"cast":[],"directors":[],"hosts":[]}',
+    decor_summary TEXT NOT NULL DEFAULT ''
   );
 `);
 
@@ -344,6 +349,11 @@ addColumnIfMissing('shows', 'program_logo_index', 'INTEGER NOT NULL DEFAULT -1')
 // program cards after a reload.
 addColumnIfMissing('shows', 'program_images', "TEXT NOT NULL DEFAULT '[]'");
 addColumnIfMissing('shows', 'program_analysis', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'release_year', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'runtime', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'broadcast_status', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('shows', 'key_credits', `TEXT NOT NULL DEFAULT '{"cast":[],"directors":[],"hosts":[]}'`);
+addColumnIfMissing('shows', 'decor_summary', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('social_bot_credentials', 'token_fingerprint', "TEXT NOT NULL DEFAULT ''");
 try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_token_fingerprint ON social_bot_credentials(token_fingerprint) WHERE token_fingerprint <> ''"); } catch (e) { console.warn('[migration] social token fingerprint index:', e.message); }
 
@@ -517,6 +527,10 @@ function rowToShow(r) {
   try { topicTags = JSON.parse(r.topic_tags || '[]'); } catch {}
   try { purposeTags = JSON.parse(r.purpose_tags || '[]'); } catch {}
   try { featureTags = JSON.parse(r.feature_tags || '[]'); } catch {}
+  let keyCredits = { cast: [], directors: [], hosts: [] };
+  try { const parsed = JSON.parse(r.key_credits || '{}'); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) keyCredits = parsed; } catch {}
+  const cleanCredits = items => Array.isArray(items) ? [...new Set(items.map(item => String(item || '').trim()).filter(Boolean))].slice(0, 100) : [];
+  keyCredits = { cast: cleanCredits(keyCredits.cast), directors: cleanCredits(keyCredits.directors), hosts: cleanCredits(keyCredits.hosts) };
   const fa = normalizePersianPluralSpacing;
   tags = Array.isArray(tags) ? tags.map(fa) : [];
   topicTags = Array.isArray(topicTags) ? topicTags.map(fa) : [];
@@ -527,7 +541,7 @@ function rowToShow(r) {
     size: fa(r.size), viewers: fa(r.viewers), style: fa(r.style), effects: fa(r.effects),
     layout: fa(r.layout), elements: fa(r.elements), materials: fa(r.materials),
     colors: fa(r.colors), lighting: fa(r.lighting), summary: fa(r.summary),
-    descriptionFa: fa(r.descriptionFa), format: fa(r.format || ''), operationalCapacity: fa(r.operational_capacity || ''), programAnalysis: fa(r.program_analysis || ''), youtube: r.youtube, imdb: r.imdb,
+    descriptionFa: fa(r.descriptionFa), decorSummary: fa(r.decor_summary || ''), format: fa(r.format || ''), releaseYear: fa(r.release_year || ''), runtime: fa(r.runtime || ''), broadcastStatus: fa(r.broadcast_status || ''), keyCredits, operationalCapacity: fa(r.operational_capacity || ''), programAnalysis: fa(r.program_analysis || ''), youtube: r.youtube, imdb: r.imdb,
     wikipedia: r.wikipedia, socialPost: fa(r.socialPost), country: fa(r.country || ''),
     images, programImages, videos, tags, topicTags, purposeTags, featureTags, programLogo: Number.isInteger(r.program_logo_index) && r.program_logo_index >= 0 ? (images[r.program_logo_index] || '') : '', decorIncluded: r.decor_included == null ? undefined : !!r.decor_included,
     isFilm: !!(r.is_film),
@@ -542,7 +556,7 @@ const SHOW_COLUMNS = [
   'num', 'name', 'category', 'source', 'size', 'viewers', 'style', 'effects', 'layout',
   'elements', 'materials', 'colors', 'lighting', 'summary', 'descriptionFa', 'format', 'operational_capacity', 'program_analysis',
   'youtube', 'imdb', 'wikipedia', 'socialPost', 'images', 'program_images', 'videos', 'tags', 'topic_tags', 'purpose_tags', 'feature_tags',
-  'is_film', 'country', 'decor_included', 'program_logo_index',
+  'is_film', 'country', 'decor_included', 'program_logo_index', 'release_year', 'runtime', 'broadcast_status', 'key_credits', 'decor_summary',
 ];
 function showToValues(s) {
   return [
@@ -560,6 +574,9 @@ function showToValues(s) {
     s.isFilm ? 1 : 0, s.country || '',
     s.decorIncluded === undefined ? null : (s.decorIncluded ? 1 : 0),
     Array.isArray(s.images) && typeof s.programLogo === 'string' ? s.images.indexOf(s.programLogo) : -1,
+    String(s.releaseYear || ''), String(s.runtime || ''), String(s.broadcastStatus || ''),
+    JSON.stringify({ cast: Array.isArray(s.keyCredits?.cast) ? s.keyCredits.cast : [], directors: Array.isArray(s.keyCredits?.directors) ? s.keyCredits.directors : [], hosts: Array.isArray(s.keyCredits?.hosts) ? s.keyCredits.hosts : [] }),
+    String(s.decorSummary || ''),
   ];
 }
 
@@ -1685,7 +1702,7 @@ const server = Bun.serve({
       }
 
       const rows = db.prepare(
-        'SELECT num, name, category, country, source, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, format, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_data, image_mime, image_source FROM shows WHERE num IN (' +
+        'SELECT num, name, category, country, source, release_year, style, size, viewers, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, operational_capacity, format, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key, image_updated_at, image_data, image_mime, image_source FROM shows WHERE num IN (' +
         showNums.map(() => '?').join(',') + ') ORDER BY num'
       ).all(...showNums);
       if (rows.length !== showNums.length) return json({ error: 'یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد' }, 404, req);
@@ -1739,6 +1756,7 @@ const server = Bun.serve({
         let imageBytes = null;
         let imageMime = 'image/jpeg';
         let imageUrl = '';
+        let coverSource = rows.length === 1 ? 'default-no-programme-image' : 'text-only';
         let videoBytes = null;
         let videoUrl = '';
         if (rows.length === 1) {
@@ -1750,10 +1768,28 @@ const server = Bun.serve({
           const isImageSource = value => typeof value === 'string' && (/^data:image\/(?:jpeg|png|webp|gif|avif);base64,/i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value) || (() => {
             try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
           })());
-          const imageCandidates = [
-            ...(Array.isArray(programImages) ? [...programImages].reverse().filter(isImageSource) : []),
-            ...(show.decor_included !== 1 && Array.isArray(legacyImages) ? [...legacyImages].reverse().filter(isImageSource) : []),
-          ];
+          const programImageCandidates = Array.isArray(programImages)
+            ? programImages.filter(isImageSource).map(value => ({ value, source: 'program_images' }))
+            : [];
+          const legacyImageCandidates = show.decor_included !== 1 && Array.isArray(legacyImages)
+            ? legacyImages.filter(isImageSource).map(value => ({ value, source: 'legacy_images' }))
+            : [];
+          const normalizeStoredImageRef = value => {
+            const raw = String(value || '').trim();
+            if (!raw) return '';
+            if (raw.toLowerCase().startsWith('data:image/')) return raw;
+            const mediaMarker = '/api/media/';
+            const markerIndex = raw.toLowerCase().lastIndexOf(mediaMarker);
+            const embeddedId = markerIndex >= 0 ? raw.slice(markerIndex + mediaMarker.length).split(/[?#]/, 1)[0] : '';
+            const bareId = /^[0-9a-f-]{36}$/i.test(raw) ? raw : '';
+            const mediaId = /^[0-9a-f-]{36}$/i.test(embeddedId) ? embeddedId : bareId;
+            return mediaId ? '/api/media/' + mediaId : raw;
+          };
+          const keyedImage = normalizeStoredImageRef(show.image_key);
+          const keyedImageCandidates = keyedImage
+            ? [{ value: keyedImage, source: 'image_key' }]
+            : [];
+          const imageCandidates = [...programImageCandidates, ...legacyImageCandidates, ...keyedImageCandidates];
           const decodeImageDataUrl = value => {
             const match = typeof value === 'string' ? value.match(/^data:(image\/(?:jpeg|png|webp|gif|avif));base64,([A-Za-z0-9+/=\r\n]+)$/i) : null;
             if (!match) return null;
@@ -1762,7 +1798,8 @@ const server = Bun.serve({
           };
           // Try every saved image from newest to oldest. A stale first URL or
           // missing B2 object must not hide an older valid programme photo.
-          for (const selectedImage of imageCandidates) {
+          for (const candidate of imageCandidates) {
+            const selectedImage = candidate.value;
             try {
               if (selectedImage.startsWith('data:')) {
                 const decoded = decodeImageDataUrl(selectedImage);
@@ -1780,31 +1817,44 @@ const server = Bun.serve({
                 if (decoded) { imageBytes = decoded.bytes; imageMime = decoded.mime; }
               }
             } catch { /* try the next saved image reference */ }
-            if (imageBytes) break;
+            if (imageBytes) { coverSource = candidate.source; break; }
           }
           // If a preferred programme-image reference is stale or cannot be decoded,
           // still try the persisted binary artwork before generating the fallback cover.
-          if (!imageBytes && show.image_data) {
+          if (!imageBytes && show.image_data?.length > 0) {
             imageBytes = Buffer.from(show.image_data);
             imageMime = String(show.image_mime || 'image/jpeg');
             if (imageBytes.length > 5 * 1024 * 1024) imageBytes = null;
+            if (imageBytes) coverSource = 'legacy-image-data';
           }
 
-          // A single selected programme always gets a branded image:
-          // use its artwork when present, otherwise create an emerald fallback
-          // carrying the programme name. This keeps Bale's post media complete.
-          try {
-            publishStage = 'create-official-cover';
-            imageBytes = await composeBrandedSocialCover({
-              artwork: imageBytes,
-              programName: show.name || 'برنامه منتخب',
-            });
-            imageMime = 'image/jpeg';
-            imageUrl = '';
-          } catch (error) {
-            markAuditFailure('official social cover composition failed');
-            console.error('[social-cover] composition failed:', error?.name || 'Error');
-            return json({ error: 'ساخت کاور رسمی برنامه ناموفق بود؛ تصویر و لوگوهای رسمی را بررسی کنید' }, 500, req);
+          // A saved programme image reference must never silently turn into the
+          // no-image template. Stop publication when all saved references fail.
+          if (!imageBytes && (imageCandidates.length > 0 || Boolean(show.image_data?.length))) {
+            publishStage = 'resolve-programme-artwork';
+            markAuditFailure('saved programme artwork could not be loaded; no-image fallback refused');
+            return json({ error: 'تصویر ثبت‌شدهٔ برنامه دریافت نشد؛ برای جلوگیری از ارسال کاور اشتباه، انتشار متوقف شد' }, 502, req);
+          }
+          if (!imageBytes) coverSource = 'default-no-programme-image';
+
+          // Preserve original programme artwork as-is. The branded emerald
+          // template is reserved strictly for programmes without an image;
+          // wrapping a real photo in that template shrinks it and obscures it.
+          if (!imageBytes) {
+            try {
+              publishStage = 'create-official-cover';
+              imageBytes = await composeBrandedSocialCover({
+                artwork: null,
+                programName: show.name || 'برنامه منتخب',
+              });
+              imageMime = 'image/jpeg';
+              imageUrl = '';
+              coverSource = 'default-no-programme-image';
+            } catch (error) {
+              markAuditFailure('official social cover composition failed');
+              console.error('[social-cover] composition failed:', error?.name || 'Error');
+              return json({ error: 'ساخت کاور رسمی برنامه ناموفق بود؛ تصویر و لوگوهای رسمی را بررسی کنید' }, 500, req);
+            }
           }
 
           let videos = [];
@@ -1943,7 +1993,7 @@ const server = Bun.serve({
           : [result.result?.message_id].filter(Number.isSafeInteger);
         try {
           db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
-            .run('publish_social_post', 'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; method=' + methodName + '; image=' + hasImage + '; video=' + hasVideo + '; messageIds=' + messageIds.join(','), auditId);
+            .run('publish_social_post', 'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; method=' + methodName + '; image=' + hasImage + '; coverSource=' + coverSource + '; video=' + hasVideo + '; messageIds=' + messageIds.join(','), auditId);
         } catch { /* the pre-send audit entry still records the action */ }
         return json({ ok: true, method: methodName, messageIds, destination, platform }, req);
       } catch (error) {
@@ -1998,38 +2048,23 @@ const server = Bun.serve({
           return json({ error: 'پارامترهای دریافت دسته‌ای معتبر نیستند' }, 400, req);
         }
         const chunk = buildMigrationTableChunk(db, tableName, offset, limit);
-        const mediaObjects = [];
-        const hasLegacyImages = tableName === 'shows' && chunk.rows.some((row) => !!row.image_data?.__bankresaneh_blob_base64);
-        const b2Usage = hasLegacyImages ? await mediaStorage.stats() : null;
-        let projectedB2Usage = Number(b2Usage?.usedBytes || 0);
+        // This endpoint is GET and must remain strictly read-only. Older source
+        // databases may still contain inline image BLOBs; materializing those
+        // into B2 is a separate, explicitly authorized migration operation.
+        const legacyImageRows = tableName === 'shows'
+          ? chunk.rows.filter((row) => !!row.image_data?.__bankresaneh_blob_base64)
+          : [];
+        if (legacyImageRows.length) {
+          return json({
+            error: 'این بخش شامل تصویرهای قدیمی داخل دیتابیس است و برای تبدیل آن‌ها به رسانهٔ B2 به عملیات مهاجرت صریح نیاز دارد',
+            code: 'LEGACY_MEDIA_REQUIRES_EXPLICIT_MIGRATION',
+            legacyImageCount: legacyImageRows.length,
+            table: tableName,
+            offset,
+          }, 409, req);
+        }
         if (tableName === 'shows') {
           for (const row of chunk.rows) {
-            const blob = row.image_data?.__bankresaneh_blob_base64;
-            if (blob) {
-              const imageBytes = Buffer.from(blob, 'base64');
-              const imageHash = createHash('sha256').update(imageBytes).digest('hex');
-              const identity = createHash('sha256').update('bankresaneh-show-image:' + String(row.num) + ':' + imageHash).digest();
-              const idBytes = Buffer.from(identity.subarray(0, 16));
-              idBytes[6] = (idBytes[6] & 0x0f) | 0x50;
-              idBytes[8] = (idBytes[8] & 0x3f) | 0x80;
-              const stableId = [...idBytes].map((byte, index) => ([4, 6, 8, 10].includes(index) ? '-' : '') + byte.toString(16).padStart(2, '0')).join('');
-              if (b2Usage && projectedB2Usage + imageBytes.length > Number(b2Usage.limitBytes || mediaStorage.limitBytes)) {
-                return json({ error: 'سهمیهٔ ۱۰۰ گیگابایتی فضای رسانه برای انتقال تصویر کافی نیست', showNum: row.num }, 413, req);
-              }
-              projectedB2Usage += imageBytes.length;
-              const stored = await mediaStorage.store('images', imageBytes, row.image_mime || 'image/jpeg', {
-                id: stableId, skipQuotaCheck: !!b2Usage, skipStats: !!b2Usage, usedBytes: projectedB2Usage,
-              });
-              if (!stored?.ok) return json({ error: 'انتقال تصویر برنامه به فضای B2 ناموفق بود', showNum: row.num, status: stored?.status || 500 }, stored?.status || 500, req);
-              row.image_key = stored.id;
-              const imageUpdatedAt = Number(row.image_updated_at || 0);
-              row.image_updated_at = Number.isFinite(imageUpdatedAt) ? imageUpdatedAt : 0;
-              mediaObjects.push({
-                id: stored.id, object_key: 'media/images/' + stored.fileName, media_type: 'image',
-                mime_type: stored.mime, size_bytes: stored.size, checksum_sha256: stored.sha256,
-                created_by: 0, created_at: row.image_updated_at, deleted_at: null, show_num: Number(row.num),
-              });
-            }
             delete row.image_data;
             if (row.image_key == null) row.image_key = '';
             if (row.image_updated_at == null) row.image_updated_at = 0;
@@ -2042,8 +2077,8 @@ const server = Bun.serve({
             chunk.columns.push({ name: 'image_updated_at', type: 'INTEGER', notNull: true, primaryKeyOrder: 0 });
           }
         }
-        chunk.mediaObjects = mediaObjects;
-        chunk.payloadSha256 = createHash('sha256').update(JSON.stringify({ rows: chunk.rows, mediaObjects })).digest('hex');
+        chunk.mediaObjects = [];
+        chunk.payloadSha256 = createHash('sha256').update(JSON.stringify({ rows: chunk.rows, mediaObjects: [] })).digest('hex');
         return json({ chunk }, req);
       } catch (error) {
         console.error('[migration-export] failed:', error?.name || 'Error');

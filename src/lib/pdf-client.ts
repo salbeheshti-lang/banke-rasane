@@ -36,6 +36,7 @@ export interface PdfShowRow {
   colors?: string;
   lighting?: string;
   summary?: string;
+  decorSummary?: string;
   descriptionFa?: string;
   operationalCapacity?: string;
   country?: string;
@@ -118,7 +119,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
 
   // ── Running header on EVERY page except the dedicated cover.
   const headerColumns: any[] = [];
-  if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
+  if (appLogoDataUrl) headerColumns.push({ width: 36, stack: [{ image: appLogoDataUrl, fit: [28, 22], alignment: 'center' }], alignment: 'center', margin: [0, 0, 0, 0] });
   headerColumns.push({
     width: '*',
     stack: [
@@ -127,7 +128,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
     ],
     margin: [0, 1, 0, 0],
   });
-  if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, width: 26, alignment: 'left', margin: [0, 0, 0, 0] });
+  if (organizationLogoDataUrl) headerColumns.push({ width: 36, stack: [{ image: organizationLogoDataUrl, fit: [28, 22], alignment: 'center' }], alignment: 'center', margin: [0, 0, 0, 0] });
 
   return {
     pageSize: 'A4',
@@ -142,7 +143,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
     },
     // Keep both official logos in the running header on EVERY page,
     // including the cover; the cover also carries the larger logo lockup.
-    header: () => ({ margin: [32, 8, 32, 4], columns: headerColumns, columnGap: 8 }),
+    header: () => ({ margin: [32, 8, 32, 4], columns: headerColumns, columnGap: 10 }),
     footer: (page: number, pages: number) => {
       if (page === 1) return null;
       return {
@@ -159,14 +160,14 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
       {
         stack: [
           { text: 'گزارش رسمی آرشیو برنامه‌ها', fontSize: 9, color: '#64748B', alignment: 'center', margin: [0, 40, 0, 0], characterSpacing: 2 },
-          ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [150, 120], alignment: 'center', margin: [0, 26, 0, 0] }] : []),
+          ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [120, 80], alignment: 'center', margin: [0, 26, 0, 0] }] : []),
           { text: 'بانک رسانه', fontSize: 24, bold: true, color: brandGreen, alignment: 'center', margin: [0, 10, 0, 30] },
           {
             table: { widths: ['*'], body: [[{ text: '', fillColor: brandGreen, margin: [0, 1.2, 0, 1.2] }]] },
             layout: 'noBorders',
             margin: [110, 0, 110, 34],
           },
-          ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [120, 120], alignment: 'center', margin: [0, 0, 0, 12] }] : []),
+          ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [120, 80], alignment: 'center', margin: [0, 0, 0, 12] }] : []),
           {
             stack: [{
               text: [
@@ -201,10 +202,10 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
       },
       ...((appLogoDataUrl || organizationLogoDataUrl) ? [{
         columns: [
-          ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [72, 72], alignment: 'right' }] : []),
-          ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [72, 72], alignment: 'left' }] : []),
+          ...(appLogoDataUrl ? [{ width: '*', stack: [{ image: appLogoDataUrl, fit: [72, 44], alignment: 'center' }], alignment: 'center' }] : []),
+          ...(organizationLogoDataUrl ? [{ width: '*', stack: [{ image: organizationLogoDataUrl, fit: [72, 44], alignment: 'center' }], alignment: 'center' }] : []),
         ],
-        columnGap: 18,
+        columnGap: 24,
         alignment: 'center',
         margin: [0, 8, 0, 12],
       }] : []),
@@ -255,7 +256,8 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
         layout: 'lightHorizontalLines',
         margin: [0, 0, 0, 8],
       },
-      { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', keepWithNext: true, margin: [0, 10, 0, 6] },
+      // Keep the detailed catalogue off the compact genre-distribution page.
+      { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', pageBreak: 'before', keepWithNext: true, margin: [0, 10, 0, 6] },
       ...shows.flatMap((show, index) => {
         const metadata = ([
           ['کشور', normalizePersianDisplay(text(show.country, ''))],
@@ -277,6 +279,8 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
           ['ویکی‌پدیا', text(show.wikipedia, '')],
         ] as Array<[string, string]>).filter(([, value]) => value.trim() !== '');
         const summary = normalizePersianDisplay(show.summary || '').trim();
+        // Keep the archive's décor summary distinct from the programme-content summary.
+        const decorSummary = normalizePersianDisplay(show.decorSummary || '').trim();
         const description = normalizePersianDisplay(show.descriptionFa || '').trim();
         const socialPost = normalizePersianDisplay(show.socialPost || '').trim();
         return [
@@ -289,7 +293,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
             margin: [0, 12, 0, 2],
             keepWithNext: true,
           },
-          { text: fixZwnj(cleanCategory(show.category)), fontSize: 8, color: '#64748B', margin: [0, 0, 0, 6], keepWithNext: metadata.length > 0 || !!summary || !!description },
+          { text: fixZwnj(cleanCategory(show.category)), fontSize: 8, color: '#64748B', margin: [0, 0, 0, 6], keepWithNext: metadata.length > 0 || !!summary || !!decorSummary || !!description },
           ...(metadata.length ? [{
             table: {
               widths: [88, '*'],
@@ -309,8 +313,12 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
             margin: [0, 0, 0, 7],
           }] : []),
           ...(summary ? [
-            { text: 'خلاصه', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
+            { text: 'خلاصه محتوایی برنامه', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
             { text: summary, fontSize: 9, color: '#334155', lineHeight: 1.2, margin: [0, 0, 0, 6] },
+          ] : []),
+          ...(decorSummary ? [
+            { text: 'خلاصه دکور', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
+            { text: decorSummary, fontSize: 9, color: '#334155', lineHeight: 1.2, margin: [0, 0, 0, 6] },
           ] : []),
           ...(description ? [
             { text: 'توضیحات کامل', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },

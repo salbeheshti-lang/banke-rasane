@@ -11,6 +11,23 @@ assert.equal(metadata.width, 1920, 'social cover width must be 1920');
 assert.equal(metadata.height, 1080, 'social cover height must be 1080');
 assert(cover.length > 10_000, 'social cover must contain the artwork and both official logos');
 
+// A portrait source must remain completely visible in the landscape export.
+// The top and bottom source bands must both survive in the sharp foreground;
+// only the side-fill backdrop may be blurred/cropped.
+const portraitSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320"><rect width="240" height="160" fill="#d2232d"/><rect y="160" width="240" height="160" fill="#164bd2"/></svg>');
+const portraitArtwork = await sharp(portraitSvg).png().toBuffer();
+const portraitSourceCover = await composeBrandedSocialCover({ artwork: portraitArtwork });
+const portraitTop = await sharp(portraitSourceCover).extract({ left: 960, top: 100, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+const portraitBottom = await sharp(portraitSourceCover).extract({ left: 960, top: 900, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+assert(portraitTop[0] > 150 && portraitTop[2] < 90,
+  'the top of the original portrait image must remain visible and uncropped in landscape mode');
+assert(portraitBottom[2] > 130 && portraitBottom[0] < 80,
+  'the bottom of the original portrait image must remain visible and uncropped in landscape mode');
+const portraitSideFill = await sharp(portraitSourceCover).extract({ left: 24, top: 360, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+assert(portraitSideFill[0] + portraitSideFill[1] + portraitSideFill[2] < portraitTop[0] + portraitTop[1] + portraitTop[2],
+  'the unused landscape area must be filled by a softened, darkened backdrop rather than cropping the original');
+
+
 const topEdge = await sharp(cover).extract({ left: 0, top: 10, width: 1920, height: 10 }).removeAlpha().raw().toBuffer();
 let goldPixels = 0;
 for (let i = 0; i < topEdge.length; i += 3) {
@@ -81,11 +98,14 @@ assert(videoSource.includes("'-map_metadata', '-1'"), 'source rotation/display m
 assert(videoSource.includes("'-metadata:s:v:0', 'rotate=0'"), 'the branded output must clear portrait rotation metadata');
 
 const publishSource = await readFile(new URL('../mini-services/api-service/index.js', import.meta.url), 'utf8');
-assert(publishSource.includes('const imageCandidates = [') &&
-  publishSource.includes('for (const selectedImage of imageCandidates)') &&
+assert(publishSource.includes('const programImageCandidates =') &&
+  publishSource.includes('const legacyImageCandidates =') &&
+  publishSource.includes('for (const candidate of imageCandidates)') &&
   publishSource.includes("publishStage = 'create-official-cover'") &&
-  publishSource.includes("stageLabels[publishStage]"),
-  'legacy API publishing must try every saved image and return the actual failed publishing stage');
+  publishSource.includes("stageLabels[publishStage]") &&
+  publishSource.includes('saved programme artwork could not be loaded; no-image fallback refused') &&
+  publishSource.includes("coverSource=' + coverSource"),
+  'legacy API publishing must prioritize programme artwork, refuse silent no-image fallback for broken saved covers, record the cover source and return the actual failed stage');
 const mediaGroupStart = publishSource.indexOf('if (hasVideo && hasImage)');
 const mediaGroupEnd = publishSource.indexOf('methodName = \'sendMediaGroup\'', mediaGroupStart);
 assert(mediaGroupStart >= 0 && mediaGroupEnd > mediaGroupStart, 'image+video must use one media group');
@@ -100,11 +120,11 @@ assert(mediaGroup.includes("{ type: 'video', media: videoBytes ? 'attach://progr
 const source = await readFile(new URL('../mini-services/api-service/social-cover.mjs', import.meta.url), 'utf8');
 assert(source.includes("asset('banke-rasane-logo.png')"), 'BankResaneh logo must be included');
 assert(source.includes("assetFirstAvailable(['client-logo-white.png', 'client-logo.png'])"), 'organization logo must include white and color fallback variants');
-assert(source.includes('stroke="#D6AE52" stroke-width="5"'), 'both cover variants must use the same five-pixel gold outline');
+assert(source.includes('stroke="#D6AE52" stroke-width="6"'), 'both cover variants must use the same six-pixel scaled gold outline');
 assert(source.includes('const layers = [{'), 'the gold outline must be composited for both photo and no-photo variants');
 assert(source.includes('const centerX = Math.round(WIDTH / 2)'), 'both logos must be centered as one bottom lockup');
 assert(source.includes('const logoGap = 0') && source.includes(".trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })") &&
-  source.includes('prepareLogo(appLogoBytes, 207, 72)') &&
+  source.includes('prepareLogo(appLogoBytes, 225, 81)') &&
   source.includes("prepareLogo(asset('banke-rasane-logo.png'), 150, 54)") &&
   source.includes('const gap = 0') &&
   source.includes('export async function composeBrandedSocialVideoOverlay'),
@@ -146,6 +166,8 @@ assert(showImageRouteSource.includes('async function mediaResponse') &&
   'central archive image route must proxy B2 bytes same-origin so canvas cover previews are not blocked by bucket CORS');
 
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
+assert(publishRouteSource.includes('preferredArtworkReference') && publishRouteSource.includes('requestedCoverImage') && publishRouteSource.includes('selectedExists'), 'central social publishing must validate and prioritize the exact selected programme gallery image');
+assert(publishRouteSource.includes("? { width: 360, height: 640 }") && publishRouteSource.includes("? { width: 288, height: 512 }") && publishRouteSource.includes(": { width: 960, height: 540 }"), 'central cover rendering must preserve 9:16 portrait and 16:9 landscape while using Worker-safe output dimensions');
 assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('marginLeft: 0') &&
   publishRouteSource.includes("appLogoWidth") &&
   publishRouteSource.includes("orgLogoWidth") &&
@@ -153,24 +175,31 @@ assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('mar
   clientCoverSource.includes('function drawOfficialPublishLockup('),
   'the still-cover renderer keeps its own design and the central publishing geometry remains intact');
 assert(publishRouteSource.includes('MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024') &&
-  publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES)'),
+  publishRouteSource.includes('readBounded(response, MAX_SOURCE_IMAGE_BYTES, media.mime_type)'),
   'B2 programme artwork up to the supported 20 MiB import size must be eligible for social covers');
-assert(publishRouteSource.includes("'/fonts/Vazirmatn-Bold.ttf'") && !publishRouteSource.includes("'/fonts/Vazirmatn-Bold.woff2'"),
-  'social cover renderer must load a TrueType font; WOFF2 is not supported by the OpenType parser');
+assert(publishRouteSource.includes("'/fonts/social-cover-vazirmatn-bold-v1.ttf'") && publishRouteSource.includes("fontSignature !== '00010000'"),
+  'social cover renderer must load the versioned TTF asset and reject WOFF2 bytes before ImageResponse');
+const socialFont = await readFile(new URL('../public/fonts/social-cover-vazirmatn-bold-v1.ttf', import.meta.url));
+assert.equal(socialFont.subarray(0, 4).toString('hex'), '00010000', 'the dedicated social cover font asset must contain a real TrueType OpenType signature');
 assert(publishRouteSource.includes('new URL(request.url).origin') && !publishRouteSource.includes('bankresaneh-assets.invalid'),
   'cover static assets must fall back to the real QA Worker origin instead of an unreachable reserved hostname');
 assert(publishRouteSource.includes('catch { artwork = null; }') &&
   publishRouteSource.includes('const hasArtwork = Boolean(artworkData)') &&
   publishRouteSource.includes("!hasArtwork ? <div") &&
-  publishRouteSource.includes("const title = String(show.name || 'برنامه منتخب')"),
-  'temporary B2 artwork retrieval failures must fall back to the official branded cover with the programme name instead of aborting publication');
+  publishRouteSource.includes("const title = String(show.name || 'برنامه منتخب')") &&
+  publishRouteSource.includes('programme_artwork_unavailable') &&
+  publishRouteSource.includes('const decorCandidates = parseImageList(show.images)') &&
+  publishRouteSource.includes('const galleryReferenceSet = new Set([...programCandidates, ...decorCandidates])') &&
+  publishRouteSource.includes('const preferred = galleryReferenceSet.has(requestedOrSavedCover) ? requestedOrSavedCover : \'\'') &&
+  publishRouteSource.includes('for (const candidate of decorCandidates)'),
+  'a truly image-less programme gets the branded title fallback, broken stored artwork fails closed, and a selected or fallback decor-gallery image may serve as the primary cover');
 assert(publishRouteSource.includes("detail=' + errorDetail") &&
   publishRouteSource.includes("replace(/https?:\\/\\/\\S+/gi, '[url]')"),
   'cover failures must record a sanitized technical reason without leaking signed URLs or bot tokens');
 assert(publishRouteSource.includes("'create-official-cover': 'دریافت عکس برنامه و ساخت کاور رسمی'") &&
   publishRouteSource.includes("'send-photo-to-platform': 'ارسال تصویر و کاور به سرویس انتشار'"),
   'direct publishing failures must report the failing stage instead of hiding every error behind a generic 502');
-assert(source.includes('const logoTop = HEIGHT - 99'), 'the logo lockup must sit at the bottom edge');
+assert(source.includes('const logoTop = HEIGHT - 27 - 81'), 'the logo lockup must sit at the bottom edge');
 assert.doesNotMatch(source, /social-banner-template|plaqueSvg|film-strip|titleSvg|scrimSvg|fadeSvg/,
   'social cover must not include a banner, plaque, film strip, or scrim');
 assert(source.includes('programName'), 'only the image-less fallback may render the programme name');

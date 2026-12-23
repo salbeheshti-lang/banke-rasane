@@ -76,35 +76,48 @@ function fallbackArtworkSvg(programName) {
 export async function composeBrandedSocialCover({ artwork, programName }) {
   const hasArtwork = Buffer.isBuffer(artwork) && artwork.length > 0;
   const background = hasArtwork
-    ? await sharp(artwork, { failOn: 'error' })
-        .rotate().resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })
-        .jpeg({ quality: 92, mozjpeg: true }).toBuffer()
+    ? await (async () => {
+        const source = sharp(artwork, { failOn: 'error' }).rotate();
+        const metadata = await source.metadata();
+        if (!metadata.width || !metadata.height) throw new Error('Programme artwork dimensions are unavailable.');
+        const backdrop = await source.clone()
+          .resize(WIDTH, HEIGHT, { fit: 'cover', position: 'centre' })
+          .blur(26).modulate({ brightness: 0.62 })
+          .jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+        const completeArtwork = await source.clone()
+          .resize(WIDTH, HEIGHT, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+          .png().toBuffer();
+        // Keep the entire sharp source visible; only the soft background is cropped.
+        return sharp(backdrop).composite([{ input: completeArtwork, left: 0, top: 0 }])
+          .jpeg({ quality: 92, mozjpeg: true }).toBuffer();
+      })()
     : await sharp(fallbackArtworkSvg(programName)).png().toBuffer();
 
   const [appLogoBytes, organizationLogoBytes] = [
     asset('banke-rasane-logo.png'),
     assetFirstAvailable(['client-logo-white.png', 'client-logo.png']),
   ];
-  const appLogo = await prepareLogo(appLogoBytes, 207, 72);
-  const organizationLogo = await prepareLogo(organizationLogoBytes, 207, 72);
+  const appLogo = await prepareLogo(appLogoBytes, 225, 81);
+  const organizationLogo = await prepareLogo(organizationLogoBytes, 225, 81);
   if (!appLogo || !organizationLogo) throw new Error('Both official social-post logos must be available.');
 
   const logoGap = 0;
   const logoRowWidth = appLogo.width + organizationLogo.width + logoGap;
   const centerX = Math.round(WIDTH / 2);
   let x = Math.round(centerX - logoRowWidth / 2);
-  const logoTop = HEIGHT - 99;
+  const logoTop = HEIGHT - 27 - 81;
   const layers = [{
     // Apply the same frame as a final compositing layer for both the real-photo
     // and no-photo variants, so neither branch can silently lose the gold edge.
     input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + WIDTH + '" height="' + HEIGHT + '">' +
-      '<rect x="14" y="14" width="' + (WIDTH - 28) + '" height="' + (HEIGHT - 28) +
-      '" fill="none" stroke="#D6AE52" stroke-width="5"/></svg>'),
+      '<rect x="' + Math.round(WIDTH * 0.0073) + '" y="' + Math.round(HEIGHT * 0.013) +
+      '" width="' + (WIDTH * 0.9854) + '" height="' + (HEIGHT * 0.974) +
+      '" fill="none" stroke="#D6AE52" stroke-width="6"/></svg>'),
     left: 0,
     top: 0,
   }];
   for (const logo of [appLogo, organizationLogo]) {
-    const y = logoTop + Math.round((72 - logo.height) / 2);
+    const y = logoTop + Math.round((81 - logo.height) / 2);
     layers.push({ input: logo.input, left: x, top: y });
     x += logo.width + logoGap;
   }

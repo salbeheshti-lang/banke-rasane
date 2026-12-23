@@ -13,7 +13,8 @@ const payload = {
     name: 'برنامه آزمایشی',
     category: '۱۳. تاک‌شوی تخصصی و سبک زندگی',
     descriptionFa: 'شرح آزمایشی برای بررسی خروجی PDF',
-    summary: 'خلاصه آزمایشی',
+    summary: 'خلاصه محتوایی آزمایشی',
+    decorSummary: 'خلاصه دکور آزمایشی',
     operationalCapacity: 'ظرفیت بهره‌برداری آزمایشی',
   }],
   title: 'گزارش آزمایشی بانک رسانه',
@@ -29,10 +30,22 @@ assert.equal(doc.pageSize, 'A4');
 assert.equal(doc.content[0].pageBreak, 'after', 'The dedicated cover must end with a page break');
 const coverStack = doc.content[0].stack;
 assert.ok(coverStack.filter((item) => item && item.image).length >= 2, 'The cover must contain both official logos');
+assert.deepEqual(coverStack.filter((item) => item && item.image).map((item) => item.fit), [[120, 80], [120, 80]], 'Both cover logos must use the same fitted image box');
 const header = doc.header();
-assert.ok(header.columns.filter((item) => item && item.image).length >= 2, 'Every running page header must contain both official logos');
+const headerLogos = header.columns.filter((item) => item && Array.isArray(item.stack) && item.stack.some((child) => child && child.image));
+assert.equal(headerLogos.length, 2, 'Every running page header must contain both official logos');
+assert.deepEqual(headerLogos.map((item) => item.width), [36, 36], 'Both running-header logos must occupy equal-width, symmetric cells');
+assert.deepEqual(headerLogos.map((item) => item.stack.find((child) => child && child.image).fit), [[28, 22], [28, 22]], 'Both running-header logos must use the same fitted image box');
+const infoPageLogoRow = doc.content[2];
+assert.equal(infoPageLogoRow.columns.length, 2, 'The report info page must show exactly two official logos');
+assert.deepEqual(infoPageLogoRow.columns.map((item) => item.width), ['*', '*'], 'The report info page must place logos in equal-width columns');
+assert.deepEqual(infoPageLogoRow.columns.map((item) => item.stack[0].fit), [[72, 44], [72, 44]], 'The report info page logos must use equal fitted image boxes without distortion');
 assert.ok(JSON.stringify(header).includes('مانیتورینگ مرکز طرح و برنامه سیما'), 'Every running page header must identify the organization by its exact official name');
 const serialized = JSON.stringify(doc);
+const detailedListHeading = doc.content.find((item) => item && item.text === 'فهرست تفصیلی برنامه‌ها');
+assert.equal(detailedListHeading?.pageBreak, 'before', 'The detailed programme list must start on a fresh page after genre distribution');
+assert.ok(serialized.includes('خلاصه دکور آزمایشی'), 'The PDF must include the dedicated decor summary field');
+assert.ok(serialized.includes('ظرفیت بهره‌برداری آزمایشی'), 'The PDF must include operational capacity');
 assert.ok(serialized.includes('تاک‌شوی تخصصی و سبک زندگی'), 'The category must remain readable after number cleanup');
 assert.ok(!serialized.includes('۱۳. تاک‌شوی تخصصی و سبک زندگی'), 'Persian category number must be removed');
 assert.ok(!serialized.includes('ظرفیت بهره‌برداری آزمایشی') || serialized.includes('ظرفیت بهره‌برداری آزمایشی'), 'Payload must be serializable');

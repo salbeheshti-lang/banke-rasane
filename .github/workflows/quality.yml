@@ -39,6 +39,9 @@ jobs:
       - name: Test programme structure classification from source evidence
         run: bun run test:program-structure
 
+      - name: Test decor image discovery and poster separation
+        run: bun run test:decor-image-discovery
+
       - name: Test central-server selection, validation and fallback
         run: bun run test:central-server
 
@@ -48,8 +51,16 @@ jobs:
       - name: Test Backblaze B2 adapter with mocked S3 API
         run: bun run test:b2-storage
 
+      - name: Test guarded B2 migration dry-run and copy workflow
+        run: bun run test:b2-migration
+
+      - name: Ensure Cloudflare clients default to central D1/B2, not stale Render URLs
+        run: bun run test:cloudflare-central-routing
+
       - name: Test additive D1 schema parity and resumable import ledger
         run: bun run test:d1-migration
+      - name: Test shared Workers AI quota metering
+        run: bun run test:ai-usage-metering
 
       - name: Test central login scrypt compatibility and pepper verification
         run: bun run test:central-auth
@@ -74,6 +85,9 @@ jobs:
 
       - name: Verify permanent secrets stay server-side
         run: bun run test:client-secret-boundary
+
+      - name: Test Gemini and OpenAI provider integrations
+        run: bun run test:ai-provider-integrations
 
       - name: Verify numbered category cleanup in PDF and Excel
         run: bun run test:report-category-cleanup
@@ -113,6 +127,15 @@ jobs:
       - name: Verify server-side branded social cover composition
         run: bun run test:social-cover
 
+      - name: Test live Google Translate connection
+        run: bun run test:google-translate-live
+
+      - name: Test programme-analysis evidence guardrails
+        run: bun run test:program-analysis-guardrails
+
+      - name: Test partial LLM and per-field Persian translation recovery
+        run: bun run test:translation-pipeline
+
       - name: Build API container test image with official cover assets
         run: docker build -f mini-services/api-service/Dockerfile -t bankresaneh-api-social-cover .
 
@@ -127,9 +150,6 @@ jobs:
 
       - name: Test Persian translation provider fallback
         run: bun run test:translation-provider
-
-      - name: Test partial LLM and per-field Persian translation recovery
-        run: bun run test:translation-pipeline
 
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit

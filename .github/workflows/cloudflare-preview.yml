@@ -16,6 +16,22 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      deploy_main:
+        description: 'Deploy Main Worker and apply pending D1 migrations after all go-live gates are satisfied.'
+        required: true
+        type: boolean
+        default: false
+      confirm_main_d1_backup:
+        description: 'Confirm a verified Main D1 backup/checkpoint exists.'
+        required: true
+        type: boolean
+        default: false
+      confirm_main_media_copy:
+        description: 'Confirm existing Main media has been copied to production B2 and verified by size and SHA-256.'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,24 +46,20 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: Check deployment configuration
-        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-') && (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.deploy_main == true))
         id: config
         shell: bash
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
-          API_ALLOWLIST: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
         run: |
           missing=()
           [[ -n "$CF_TOKEN" ]] || missing+=("CLOUDFLARE_API_TOKEN (GitHub Secret)")
-          [[ -n "$API_BASE" ]] || missing+=("BANKRESANEH_API_BASE (GitHub Variable)")
-          [[ -n "$API_ALLOWLIST" ]] || missing+=("BANKRESANEH_ALLOWED_API_ORIGINS (GitHub Variable)")
           if [[ ${#missing[@]} -ne 0 ]]; then
             printf '::error::Missing required live-preview configuration: %s\n' "${missing[@]}"
             exit 1
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
-          echo "Cloudflare credentials, Workers AI binding and the isolated preview API endpoint are configured." >> "$GITHUB_STEP_SUMMARY"
+          echo "Cloudflare credentials, isolated QA D1 and B2 configuration are selected; no external API service is required." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -60,35 +72,64 @@ jobs:
       - name: Install dependencies
         run: bun install --no-save
 
-      - name: Verify Main Backblaze B2 configuration before production migration or deployment
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - name: Verify Main D1, B2, secrets and migration approvals before production deployment
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true
         id: main-storage
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CONFIRM_D1_BACKUP: ${{ inputs.confirm_main_d1_backup }}
+          CONFIRM_MEDIA_COPY: ${{ inputs.confirm_main_media_copy }}
         run: |
           set -euo pipefail
           config_ok="$(node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));const v=c.vars||{};process.stdout.write(String(Boolean(v.B2_ENDPOINT&&v.B2_BUCKET&&v.B2_REGION)))")"
           secrets="$(bunx wrangler secret list --config wrangler.jsonc)"
-          key_id_ok=false
-          app_key_ok=false
-          printf '%s' "$secrets" | grep -q 'B2_KEY_ID' && key_id_ok=true || true
-          printf '%s' "$secrets" | grep -q 'B2_APPLICATION_KEY' && app_key_ok=true || true
-          if [[ "$config_ok" != "true" || "$key_id_ok" != "true" || "$app_key_ok" != "true" ]]; then
+          required_secrets=(
+            B2_KEY_ID
+            B2_APPLICATION_KEY
+            BANKRESANEH_AUTH_PEPPER
+            BANKRESANEH_SOCIAL_ENCRYPTION_KEY
+            BANKRESANEH_AI_ENCRYPTION_KEY
+            TAVILY_API_KEY
+            TAVILY_DECOR_API_KEY
+            TAVILY_SEARCH_API_KEY
+            SERPER_API_KEY
+            FIRECRAWL_API_KEY
+          )
+          missing_secrets=()
+          deepseek_text_ok=false
+          deepseek_vision_ok=false
+          for secret_name in DEEPSEEK_TEXT_API_KEY DEEPSEEK_API_KEY DEEPSEEK_KEY; do
+            if grep -Fq "$secret_name" <<< "$secrets"; then deepseek_text_ok=true; break; fi
+          done
+          for secret_name in DEEPSEEK_VISION_API_KEY DEEPSEEK_API_KEY DEEPSEEK_KEY; do
+            if grep -Fq "$secret_name" <<< "$secrets"; then deepseek_vision_ok=true; break; fi
+          done
+          for secret_name in "${required_secrets[@]}"; do
+            if ! grep -Fq "$secret_name" <<< "$secrets"; then
+              missing_secrets+=("$secret_name")
+            fi
+          done
+          if [[ "$CONFIRM_D1_BACKUP" != "true" || "$CONFIRM_MEDIA_COPY" != "true" || "$config_ok" != "true" || "$deepseek_text_ok" != "true" || "$deepseek_vision_ok" != "true" || ${#missing_secrets[@]} -ne 0 ]]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Main deployment withheld: production Backblaze B2 endpoint, bucket, region and both B2 secrets must be configured first."
+            echo "::warning::Main deployment withheld: confirm the D1 backup and B2 media checksum migration, and configure all required production B2, auth, social, AI-encryption, research-provider and DeepSeek fallback secrets."
+            if [[ ${#missing_secrets[@]} -ne 0 ]]; then
+              printf '::warning::Missing Cloudflare Worker secrets: %s\n' "${missing_secrets[*]}"
+            fi
             echo "## Main deployment withheld" >> "$GITHUB_STEP_SUMMARY"
-            echo "The PWA build passed, but no Main D1 migration or Worker deployment was performed because production B2 is not configured. QA B2 credentials/bucket are not reused." >> "$GITHUB_STEP_SUMMARY"
+            echo "No Main D1 migration or Worker deployment was performed because one or more production storage, secret, backup or media-verification gates are incomplete." >> "$GITHUB_STEP_SUMMARY"
+            if [[ ${#missing_secrets[@]} -ne 0 ]]; then
+              printf '%s\n' "- Missing Worker secrets: ${missing_secrets[*]}" >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "Production B2 configuration and secrets are present." >> "$GITHUB_STEP_SUMMARY"
+            echo "Production B2, auth, social, AI-encryption, research-provider and DeepSeek text/vision fallback keys are present." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Build Cloudflare Worker
         run: bun run cloudflare:build
         env:
           DATABASE_URL: file:./db/custom.db
-          NEXT_PUBLIC_BANKRESANEH_API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
 
       - name: Verify exact organization branding and required UI features in the build
         run: node scripts/test-preview-branding.cjs
@@ -104,7 +145,7 @@ jobs:
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
 
       - name: Apply D1 migrations to the selected environment
-        if: github.event_name != 'pull_request' && steps.config.outputs.ready == 'true' && (github.ref != 'refs/heads/main' || steps.main-storage.outputs.ready == 'true') && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-') && ((github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true') || (github.ref != 'refs/heads/main' && steps.config.outputs.ready == 'true'))
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bunx wrangler d1 migrations apply bankresaneh-central --remote
@@ -115,7 +156,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Deploy the selected Cloudflare Worker
-        if: steps.config.outputs.ready == 'true' && github.event_name != 'pull_request' && (github.ref != 'refs/heads/main' || steps.main-storage.outputs.ready == 'true') && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-') && ((github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true') || (github.ref != 'refs/heads/main' && steps.config.outputs.ready == 'true'))
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bunx wrangler deploy --env=""
@@ -125,8 +166,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
-      - name: Verify live Cloudflare Preview, static asset transfer, and connected test API
-        if: github.event_name != 'pull_request' && steps.config.outputs.ready == 'true' && (github.ref != 'refs/heads/main' || steps.main-storage.outputs.ready == 'true') && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+      - name: Verify live Cloudflare Worker, D1 health and static asset transfer
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-') && ((github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true') || (github.ref != 'refs/heads/main' && steps.config.outputs.ready == 'true'))
         shell: bash
         env:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
@@ -162,26 +203,25 @@ jobs:
             echo "Verified $font transfer: $size bytes"
           done
 
-          # Hosted preview browser requests use the same-origin Worker proxy; verify that actual path instead of requiring upstream CORS.
+          # Main serves /api/health inside the Worker; QA retains its isolated same-origin proxy to the QA API.
           curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/api/health" -o /tmp/bankresaneh-api-health.json
-          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));if(h.status!=='ok'||h.service!=='bankresaneh')throw Error('Worker-to-QA API proxy health check failed: '+JSON.stringify(h));console.log('Live Worker API proxy ready: '+h.service);"
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));if(h.status!=='ok'||h.service!=='bankresaneh')throw Error('Worker API health check failed: '+JSON.stringify(h));console.log('Live Worker API ready: '+h.service);"
           {
-            echo "## Live Cloudflare Preview passed"
+            echo "## Live Cloudflare Worker passed"
             echo "- Worker root, manifest, service worker, offline page, compiled CSS and both font binaries transferred successfully."
-            echo "- Connected QA API health through the same-origin Worker proxy is verified."
-            echo "- API service identity: $(node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));process.stdout.write(String(h.service))")."
+            echo "- Worker API health and the bound D1 database are verified."
+            echo "- Worker API identity: $(node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));process.stdout.write(String(h.service))")."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Chromium for live preview browser verification
-        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: bunx playwright install --with-deps chromium
 
       - name: Verify live preview in a real Chromium browser
-        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: node scripts/test-live-preview-browser.cjs
         env:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
-          API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-preview-api.onrender.com' || 'https://bankresaneh-preview-api-qa-elit.onrender.com' }}
           # The isolated API bootstrap always creates this exact account.
           PREVIEW_ADMIN_USERNAME: admin
           PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
