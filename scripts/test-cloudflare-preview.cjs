@@ -63,6 +63,8 @@ async function main() {
   assert.equal(preflight.status, 204, 'Electron origin must pass the Worker CORS preflight');
   assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), allowedOrigin);
   assert.match(preflight.headers.get('Access-Control-Allow-Headers') || '', /Authorization/i);
+  assert.match(preflight.headers.get('Access-Control-Expose-Headers') || '', /Content-Disposition/i,
+    'Electron attachment downloads must be allowed to read the server-provided filename');
 
   const deniedPreflight = await fetch(base + '/api/central/v1/health', {
     method: 'OPTIONS',
