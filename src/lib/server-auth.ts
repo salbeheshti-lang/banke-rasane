@@ -84,20 +84,19 @@ export function getPublicRequestOrigin(req: NextRequest): string | null {
 }
 
 /**
- * The configured backend origin (BANKRESANEH_API_BASE). This is the origin
- * that owns the `sessions` table and issues every Bearer token. Always safe
- * to fetch from — used as the last-resort fallback so a mismatched client
- * preference can never turn a valid session into a phantom auth error.
+ * The configured legacy API origin for local Node/Electron mode.
+ * Cloudflare deliberately returns an empty value: the Worker authenticates
+ * against its bound D1 database unless a custom allow-listed VPS is selected.
  */
 export function getConfiguredApiBase(): string {
   return resolveApiBase();
 }
 
 /**
- * Resolve the API origin selected by the client without turning this route
- * into an unrestricted server-side request proxy. The configured backend is
- * always allowed; additional production backends must be explicitly listed
- * in BANKRESANEH_ALLOWED_API_ORIGINS (comma-separated HTTPS origins).
+ * Resolve an explicitly selected API origin without creating an open proxy.
+ * Local Node/Electron mode may use its configured backend. On Cloudflare,
+ * remote origins must be explicitly allow-listed HTTPS VPS origins; otherwise
+ * the request remains on the central D1 path.
  */
 export function usesCentralD1ForRequest(req: NextRequest): boolean {
   const requestedApiBase = (req.headers.get('x-bankresaneh-api-base') || '').trim();
@@ -199,6 +198,9 @@ async function resolveUser(req: NextRequest): Promise<UserResolution> {
   // path used by desktop/VPS mode.
   const explicitCustomBackend = !usesCentralD1ForRequest(req);
   const centralDb = await getCentralDatabase();
+  if (isCloudflareRuntime() && !explicitCustomBackend && !centralDb) {
+    return { kind: 'unavailable', reason: 'central-d1-not-configured', apiHost: 'cloudflare-d1' };
+  }
   if (centralDb && !explicitCustomBackend) {
     try {
       const centralUser = await authenticateCentralRequest(req);
