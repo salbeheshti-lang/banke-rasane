@@ -340,3 +340,39 @@ media_objects در Worker از mediaFiles manifest به‌صورت جداگان�
 - [ ] طراحی و پیاده‌سازی database adapter بدون تغییر مسیر Cloudflare فعال.
 - [ ] تست تطبیق رفتار D1 و SQLite برای routeهای مرکزی.
 - [ ] تهیهٔ برنامهٔ امن انتقال کلیدهای رمزنگاری و آزمون decrypt در محیط staging.
+
+
+## ۱۴. ممیزی PRهای باز و ایمنی استقرار QA — ۱۴۰۵/۱۰/۰۲
+
+### وضعیت شاخهٔ مرجع QA
+PR شمارهٔ 181 هنوز Draft/Open است و شاخهٔ `fix/qa-reports-users-activity-2026-12-09` را به‌عنوان head دارد؛ base آن `fix/preview-real-acceptance-2026-12-08` است، نه main. توضیحات PR، Worker و D1 آزمایشی را مشخص می‌کند و می‌گوید تغییرات Main دست‌نخورده می‌مانند. این PR شامل تغییرات گسترده و تاریخچهٔ طولانی است؛ نباید صرفاً به‌خاطر باز بودن آن merge یا rebase خودکار شود.
+- در PR شمارهٔ 181 review ثبت‌شده‌ای وجود ندارد.
+- PR شمارهٔ 181 در این ممیزی merge یا deploy نشده است.
+- CI روی SHA فعلی main یعنی `4e4a6232cdfdd570cfb5d025d392e4f09feee610` سه workflow موفق نشان می‌دهد: Quality checks، Cloudflare Preview و Audit program decor images. این وضعیت جایگزین تست دستی QA یا بررسی live D1 نیست.
+
+### PR شمارهٔ 295 — فرم دکور و مسیر Qwen
+- PR هنوز Draft/Open است و head آن `feat/decor-auto-fill-form-structure-2026-12-22` است.
+- فایل `.github/workflows/deploy-decor-form-qa.yml` با هر push به همین feature branch، migrationهای QA را اعمال و Worker مشترک QA را deploy می‌کند.
+- migrationهای `0022_decor_form_dimensions.sql` و `0023_decor_qwen_rate_limits.sql` در مخزن/شاخهٔ مرجع QA از قبل وجود دارند؛ اجرای دوبارهٔ آن‌ها می‌تواند با ستون‌ها/تاریخچهٔ migration موجود تعارض داشته باشد.
+- review مورخ ۲۲ دسامبر دقیقاً حذف workflow استقرار از feature branch و حفظ فقط build/test را خواسته است.
+- به دلیل اجرای خودکار deploy با push، این branch در این مرحله نباید push یا به‌روزرسانی شود؛ ابتدا باید workflow خطرناک در یک فرایند ایمن و بدون trigger کردن آن اصلاح شود.
+
+### PR شمارهٔ 285 — پژوهش متنی چندمنبعی
+- PR هنوز Draft/Open است و head آن `fix/decor-tavily-two-routes-metadata-2026-12-19` است.
+- نسخهٔ workflow `deploy-central-qa.yml` در این branch سه شاخه را مجاز می‌کند: شاخهٔ canonical QA و دو feature branch دیگر. این با سیاست فعلی که فقط canonical QA مجاز به deploy به Worker مشترک است مغایرت دارد.
+- همان workflow migrationهای D1 و deploy Worker QA را در push اجرا می‌کند؛ بنابراین push به این feature branch می‌تواند محیط QA مشترک را تغییر دهد.
+- review مورخ ۲۲ دسامبر حذف مجوز deploy برای feature branchها و تکمیل پایش مصرف واقعی Gemini/OpenAI/Qwen را مطالبه کرده است.
+- نسخهٔ همین workflow در `main` فقط شاخهٔ canonical QA را مجاز می‌کند؛ این نسخه باید مرجع حفظ‌شده باشد.
+- PR شمارهٔ 285 شامل قابلیت‌های اضافهٔ Qwen→DeepSeek fallback و مسیر مستقل optimize-text است که در توضیح PR نیز به‌عنوان رفتار خارج از baseline canonical QA علامت‌گذاری شده‌اند؛ این قابلیت‌ها بدون تأیید و تست جداگانه نباید وارد شاخهٔ مرجع شوند.
+
+### اقدام ایمن در این مرحله
+- [x] وضعیت PRهای باز، شاخهٔ head/base، فایل‌های تغییرکرده و reviewهای موجود بررسی شد.
+- [x] دو workflow feature-branch که امکان deploy خودکار به QA مشترک دارند شناسایی شدند.
+- [x] نسخهٔ workflow روی main با نسخهٔ feature branch مقایسه شد؛ main فقط canonical QA را مجاز می‌کند.
+- [x] موفقیت سه workflow آخر main بررسی شد.
+- [ ] اصلاح workflowهای feature branch در یک روش بدون اجرای deploy ناخواسته.
+- [ ] پس از اصلاح، اجرای build/test فقط روی feature branch و review مجدد diff.
+- [ ] انتقال انتخابی قابلیت‌های تأییدشده به canonical QA، فقط با حفظ baseline و پس از رفع محدودیت D1 برای تست‌های زنده.
+- [ ] هیچ PR ادغام نشود و هیچ deploy به Worker مشترک انجام نشود مگر پس از تأیید صریح و عبور از کنترل‌های QA.
+
+**قاعدهٔ ایمنی:** تا وقتی feature workflowها روی push به QA مشترک deploy می‌کنند، به آن شاخه‌ها push نمی‌کنیم. این توقف عمدی برای جلوگیری از تغییر ناخواستهٔ Worker/D1 است؛ بررسی کد، diff و مستندات ادامه می‌یابد.
