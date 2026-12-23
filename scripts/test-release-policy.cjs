@@ -207,7 +207,7 @@ assert(activityRoute.includes('pageSize') && activityRoute.includes('totalPages'
   'activity log API must support server-side pagination, date, action, user and text filters');
 assert(analyticsRoute.includes('activeUsers') && analyticsRoute.includes('excelExports') &&
   analyticsRoute.includes('actionsByType') && analyticsRoute.includes('categoryDistribution') &&
-  analyticsRoute.includes('decorStats') && analyticsRoute.includes('dailyEvents'),
+  analyticsRoute.includes('decorStats') && analyticsRoute.includes('dailyEvents') && analyticsRoute.includes('failedEvents') && analyticsRoute.includes('cancelledEvents'),
   'management analytics must expose active users, export formats, action mix, categories, decor health and daily events');
 assert(page.includes('function SettingsReportTab') && page.includes('handleAnalyticsExport') &&
   page.includes('گزارش-فعالیت-و-تحلیل.xlsx') && page.includes('گزارش-فعالیت-و-تحلیل.pdf'),
