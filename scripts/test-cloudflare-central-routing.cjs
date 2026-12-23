@@ -38,6 +38,12 @@ assert.match(setter, /localStorage\.removeItem\(SERVER_URL_SOURCE_KEY\)/,
 assert.match(api, /export function usesCentralApi\(\): boolean \{ return \(isHostedPreview\(\) && !getStoredApiBase\(\)\) \|\| isDesktopCentralWorkerEnabled\(\); \}/,
   'hosted previews and explicitly configured Electron Worker mode must use central D1/B2');
 assert.match(centralApiUrl, /config\.mode !== 'cloudflare-worker'/);
+assert.match(page, /getCentralApiUrl\('profile\/avatar'\)/);
+assert.match(page, /getCentralApiUrl\('decor-specialist-research'\)/);
+assert.match(page, /getCentralApiUrl\('social-bot\/publish'\)/);
+assert.match(page, /getCentralApiUrl\('settings\/ai\/balance'\)/);
+assert.doesNotMatch(page, /fetch\(['"]\/api\/central\/v1\//,
+  'direct feature requests in the SPA must not stay pinned to the local Electron origin');
 assert.match(centralApiUrl, /parsed\.protocol !== 'https:'/);
 assert.match(api, /fetch\(getCentralApiUrl\(path\)/,
   'central requests must target the configured Worker origin in Electron instead of the local Next.js origin');
