@@ -208,6 +208,10 @@ export async function POST(request: Request) {
       message === 'A valid MIME type and SHA-256 are required for upload signing' ? 'B2_UPLOAD_SIGNING_INPUT_INVALID' :
       'UNCLASSIFIED';
     console.error('[central-media-import] upload failed', { stage, errorName, code: safeErrorCode });
+    const outcome = errorName === 'AbortError' ? 'cancelled' : 'failed';
+    await db.prepare(
+      'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(user.id, user.username, outcome === 'cancelled' ? 'upload_cancelled' : 'upload_failed', 'media', id || '', 'status=' + outcome + '; stage=' + stage + '; code=' + safeErrorCode, Math.floor(Date.now() / 1000)).run().catch(() => {});
     return NextResponse.json({
       error: 'ثبت تصویر در فضای رسانه مرکزی ناموفق بود؛ دوباره تلاش کنید',
       code: safeErrorCode,
