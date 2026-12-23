@@ -68,6 +68,9 @@ export async function PUT(request: Request, context: RouteContext) {
     'SELECT id, username, role, name, job_title, deputy, avatar, phone, created_at, last_seen, must_change_password, is_active, is_super_admin, permissions FROM users WHERE id = ? LIMIT 1',
   ).bind(id).first<Record<string, unknown>>();
   if (!target) return jsonError('کاربر یافت نشد', 404);
+  // The original system owner is immutable: no manager/admin (including another super-admin)
+  // may change this account's role, active state, permissions, password, or profile via user administration.
+  if (Number(target.is_super_admin || 0) === 1) return jsonError('حساب مالک سامانه ثابت و غیرقابل تغییر از بخش مدیریت کاربران است', 403);
   const targetRole = normalizeRole({ role: String(target.role || ''), is_super_admin: Number(target.is_super_admin || 0) });
 
   const hasPasswordChange = typeof body.passwordKey === 'string' || typeof body.passwordSalt === 'string';
@@ -135,7 +138,7 @@ export async function PUT(request: Request, context: RouteContext) {
     if (!canEditTargetPermissions) return jsonError('اجازه تغییر اختیارات این نقش را ندارید', 403);
     const allowed = targetRole === 'viewer'
       ? ['export_reports']
-      : ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'view_activity', 'view_user_phone', 'view_user_details', 'export_reports'];
+      : ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'manage_ai_models', 'view_activity', 'view_user_phone', 'view_user_details', 'export_reports'];
     newPermissions = body.permissions.filter((permission): permission is string => typeof permission === 'string' && allowed.includes(permission)).join(',');
     if (targetRole === 'admin' && !newPermissions) newPermissions = 'NONE';
   }

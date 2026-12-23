@@ -150,7 +150,7 @@ export async function transcodeAndBrandSocialVideo(
     const logoStrip = await createLogoStrip();
     await ffmpeg.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
     await ffmpeg.writeFile(logoName, new Uint8Array(await logoStrip.arrayBuffer()));
-    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=8:y=8:w=iw-16:h=ih-16:color=0xD7B56D@0.96:t=4[base];[base][1:v]overlay=x=0:y=0:shortest=1:format=auto[v]';
+    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=iw*0.0073:y=ih*0.013:w=iw*0.9854:h=ih*0.974:color=0xD6AE52@1:t=4[base];[base][1:v]overlay=x=0:y=0:shortest=1:format=auto[v]';
     const exitCode = await ffmpeg.exec([
       '-hide_banner', '-loglevel', 'error', '-y',
       '-ss', start.toFixed(3), '-noautorotate', '-i', inputName,

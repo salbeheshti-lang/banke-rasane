@@ -402,6 +402,9 @@ export const api = {
   async submitSuggestionCentral(data: { message: string; category?: string }) {
     return centralRequest('/suggestions', { method: 'POST', body: JSON.stringify(data) });
   },
+  async submitDeveloperContactCentral(message: string) {
+    return centralRequest<{ success: boolean }>('/developer-contact', { method: 'POST', body: JSON.stringify({ message }) });
+  },
   async getSuggestionsCentral(limit = 100) {
     return centralRequest<{ suggestions: any[] }>('/suggestions?limit=' + limit);
   },
@@ -492,6 +495,15 @@ export const api = {
   },
   async getUsersCentral() {
     return centralRequest<{ users: any[] }>('/users');
+  },
+  async getFavoritesCentral() {
+    return centralRequest<{ favorites: number[] }>('/favorites');
+  },
+  async addFavoriteCentral(showNum: number) {
+    return centralRequest('/favorites', { method: 'POST', body: JSON.stringify({ showNum }) });
+  },
+  async removeFavoriteCentral(showNum: number) {
+    return centralRequest('/favorites?showNum=' + encodeURIComponent(String(showNum)), { method: 'DELETE' });
   },
   async createUserCentral(data: { username: string; password: string; role?: string; name?: string; jobTitle?: string; deputy?: string; phone: string }) {
     const { password, ...profile } = data;
@@ -605,17 +617,13 @@ export const api = {
   },
 
   async getGenreFileInfo(genreId: string) {
-    const id = encodeURIComponent(genreId);
-    return usesCentralApi()
-      ? centralRequest<{ name: string; type: string; size: number; updatedAt: number }>('/genres/' + id + '/file')
-      : request<{ name: string; type: string; size: number; updatedAt: number }>(getApiUrl('api/genres/' + id + '/file'));
+    return request<{ name: string; type: string; size: number; updatedAt: number }>(
+      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file')
+    );
   },
   async uploadGenreFile(genreId: string, file: File) {
     const form = new FormData();
     form.append('file', file);
-    if (usesCentralApi()) {
-      return centralRequest('/genres/' + encodeURIComponent(genreId) + '/file', { method: 'POST', body: form });
-    }
     const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'), {
       method: 'POST',
       headers: authHeaders(),
@@ -626,12 +634,8 @@ export const api = {
     return data;
   },
   async downloadGenreFile(genreId: string) {
-    const filePath = '/genres/' + encodeURIComponent(genreId) + '/file?download=1';
-    const response = await fetch(usesCentralApi()
-      ? '/api/central/v1' + filePath
-      : getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file?download=1'), {
+    const response = await fetch(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file?download=1'), {
       headers: authHeaders(),
-      cache: 'no-store',
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -646,11 +650,26 @@ export const api = {
     return { blob: await response.blob(), filename };
   },
   async deleteGenreFile(genreId: string) {
-    return usesCentralApi()
-      ? centralRequest<{ success: boolean }>('/genres/' + encodeURIComponent(genreId) + '/file', { method: 'DELETE' })
-      : request<{ success: boolean }>(getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'), { method: 'DELETE' });
+    return request<{ success: boolean }>(
+      getApiUrl('api/genres/' + encodeURIComponent(genreId) + '/file'),
+      { method: 'DELETE' }
+    );
   },
   async getUsers() { const data = usesCentralApi() ? await api.getUsersCentral() : await request<{ users: User[] }>(getApiUrl('api/users'), { cache: 'no-store' }); return data.users || []; },
+  async getFavorites() {
+    const data = usesCentralApi()
+      ? await api.getFavoritesCentral()
+      : await request<{ favorites: number[] }>(getApiUrl('api/central/v1/favorites'), { cache: 'no-store' });
+    return data.favorites || [];
+  },
+  async addFavorite(showNum: number) {
+    if (usesCentralApi()) return api.addFavoriteCentral(showNum);
+    return request(getApiUrl('api/central/v1/favorites'), { method: 'POST', body: JSON.stringify({ showNum }) });
+  },
+  async removeFavorite(showNum: number) {
+    if (usesCentralApi()) return api.removeFavoriteCentral(showNum);
+    return request(getApiUrl('api/central/v1/favorites?showNum=' + encodeURIComponent(String(showNum))), { method: 'DELETE' });
+  },
   async getCurrentUser(signal?: AbortSignal): Promise<User | null> {
     if (typeof window === 'undefined' || !localStorage.getItem(TOKEN_KEY)) return null;
     if (usesCentralApi()) {
@@ -689,6 +708,10 @@ export const api = {
   async submitSuggestion(data: { message: string; category?: string }) {
     if (usesCentralApi()) return api.submitSuggestionCentral(data);
     return request<{ success: boolean; id: number; message: string }>(getApiUrl('api/suggestions'), { method: 'POST', body: JSON.stringify(data) });
+  },
+  async submitDeveloperContact(message: string) {
+    if (usesCentralApi()) return api.submitDeveloperContactCentral(message);
+    return request<{ success: boolean }>(getApiUrl('api/central/v1/developer-contact'), { method: 'POST', body: JSON.stringify({ message }) });
   },
   async getSuggestions(limit = 100) {
     if (usesCentralApi()) return api.getSuggestionsCentral(limit);

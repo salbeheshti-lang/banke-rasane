@@ -16,8 +16,9 @@ async function readSettings(db: { prepare: (sql: string) => { bind: (...values: 
 }
 
 function canViewInbox(user: { isSuperAdmin: boolean; role: string; permissions: string[] }, settings: { adminViewAllowed: boolean }) {
-  if (user.isSuperAdmin) return true;
-  return settings.adminViewAllowed && user.permissions.includes('manage_users');
+  // Manager is above admin and must retain inbox access when delegated admin access is disabled.
+  if (user.isSuperAdmin || user.role === 'manager') return true;
+  return user.role === 'admin' && settings.adminViewAllowed && user.permissions.includes('manage_users');
 }
 
 export async function POST(request: Request) {

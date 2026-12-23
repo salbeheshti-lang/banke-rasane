@@ -37,6 +37,42 @@ function splitForGoogle(value: string, maxLength = 850): string[][] {
   return chunks;
 }
 
+/**
+ * Small, source-aware Persian glossary for television terminology.
+ * Google Translate remains the only translation engine; this deterministic
+ * pass only corrects known domain terms when the original contains them.
+ */
+export function applyTelevisionGlossary(source: string, translated: string): string {
+  let result = translated;
+
+  // Apply a correction only when the corresponding English term is present
+  // in the source. Keep replacements narrow so names and unrelated prose survive.
+  const rules: Array<{ source: RegExp; translated: RegExp; replacement: string }> = [
+    { source: /\bgabfest\b/i, translated: /جشن(?:‌|\s)+روز(?:‌|\s)+هفته/g, replacement: 'برنامهٔ گفت‌وگومحور روزانه' },
+    { source: /\bgabfest\b/i, translated: /گابفست\w*[^،؛.!؟]*/g, replacement: 'برنامهٔ گفت‌وگومحور روزانه' },
+    { source: /\bgabfest\b/i, translated: /جشن(?:‌|\s)+گفت(?:‌|\s)*وگو(?:ی)?/g, replacement: 'برنامهٔ گفت‌وگومحور' },
+    { source: /\btalk[ -]?show\b/i, translated: /نمایش(?:نامه)?(?:‌|\s)+(?:گفت(?:‌|\s)*و?گو|گفت(?:‌|\s)*و?گومحور)/g, replacement: 'تاک‌شو' },
+    { source: /\bdaytime talk[ -]?show\b/i, translated: /(?:نمایش(?:نامه)?(?:‌|\s)+(?:گفت(?:‌|\s)*و?گو|گفت(?:‌|\s)*و?گومحور)(?:‌|\s)+روزانه|تاک[‌ -]?شو(?:ی)?(?:‌|\s)+روزانه|تاک[‌ -]?شو(?:ی)?)/g, replacement: 'تاک‌شوی روزانه' },
+    { source: /\blate[ -]?night show\b/i, translated: /نمایش(?:نامه)?(?:‌|\s)+(?:آخر شب|دیرهنگام)/g, replacement: 'برنامهٔ شبانه' },
+    { source: /\bpanel discussion\b/i, translated: /بحث(?:‌|\s)+(?:پنل|گروهی)/g, replacement: 'گفت‌وگوی پنلی' },
+    { source: /\bstudio audience\b/i, translated: /مخاطبان(?:‌|\s)+استودیو/g, replacement: 'تماشاگران استودیو' },
+    { source: /\bopening monologue\b/i, translated: /مونولوگ(?:‌|\s)+(?:افتتاحیه|آغاز)/g, replacement: 'مونولوگ آغازین' },
+    { source: /\bset design\b/i, translated: /طراحی(?:‌|\s)+(?:مجموعه|ست)/g, replacement: 'طراحی دکور' },
+  ];
+
+  for (const rule of rules) {
+    if (rule.source.test(source)) result = result.replace(rule.translated, rule.replacement);
+  }
+
+  // Repair the known literal GTX rendering only when it is clearly the
+  // translation of "gabfest"; do not replace unrelated uses of "جشن".
+  if (/\bgabfest\b/i.test(source) && /جشن/.test(result) && !/برنامهٔ?\s+گفت‌?وگومحور/.test(result)) {
+    result = result.replace(/جشن[^،؛.!؟]*/g, 'برنامهٔ گفت‌وگومحور روزانه');
+  }
+
+  return fixZwnj(result);
+}
+
 async function translateGoogleChunk(value: string): Promise<string | null> {
   const hasPersian = /[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/.test(value);
   const endpoints = /[A-Za-z]/.test(value) && !hasPersian
@@ -61,24 +97,35 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
       url.searchParams.set('dt', 't');
       url.searchParams.set('q', value);
       const response = await fetch(url, {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(8_000),
+        headers: {
+          Accept: 'application/json',
+          'Accept-Language': 'fa,en-US;q=0.9,en;q=0.8',
+          'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/1.0; GoogleTranslate)',
+          Referer: 'https://translate.google.com/',
+        },
+        signal: AbortSignal.timeout(12_000),
         cache: 'no-store',
       });
-      if (!response.ok) continue;
-      const payload = await response.json() as unknown;
+      if (!response.ok) {
+        console.warn('[google-translate] endpoint returned HTTP', response.status, url.hostname);
+        continue;
+      }
+      const rawPayload = await response.text();
+      const payload = JSON.parse(rawPayload.replace(/^\)\]\}',?\s*/, '')) as unknown;
       if (!Array.isArray(payload) || !Array.isArray(payload[0])) continue;
       const translated = payload[0]
         .filter((part): part is unknown[] => Array.isArray(part))
         .map((part) => typeof part[0] === 'string' ? part[0] : '')
         .join('')
         .trim();
-      // Persian presence alone is not enough: reject echoes and implausibly
-      // short responses so the contextual translator can recover the chunk.
-      if (!translated || !PERSIAN_RE.test(translated) || translated === value) continue;
-      if (value.length > 80 && translated.length < Math.min(45, value.length * 0.22)) continue;
-      return fixZwnj(translated);
-    } catch {
+      // Accept Google's complete translated segments, including mixed-language
+      // output for proper nouns. Reject only empty, echoed, or non-Persian data.
+      if (!translated || !PERSIAN_RE.test(translated) || translated.trim() === value.trim()) continue;
+      if (translated.replace(/\s+/g, '').length < 2) continue;
+      return applyTelevisionGlossary(value, translated);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn('[google-translate] request failed', endpoint.host, message.slice(0, 180));
       // Try the next free Google GTX endpoint for this chunk.
     }
   }
@@ -88,9 +135,84 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
 /**
  * Free Google GTX remains the first provider. Long descriptions are translated
  * paragraph-by-paragraph in bounded chunks, preserving source order and every
- * paragraph; a failed chunk rejects the whole Google result so a contextual
- * fallback can translate the complete description instead of silently omitting it.
+ * paragraph; a failed chunk rejects the whole Google result rather than
+ * silently returning a partial translation.
  */
+
+/**
+ * Browser-side Google GTX transport. The user's browser makes the request
+ * directly, so Google sees the user's network rather than the shared
+ * Cloudflare Worker egress IP. No Google credentials or alternate provider
+ * are used. The authenticated same-origin API preflight is handled by the UI.
+ */
+async function translateGoogleChunkFromBrowser(value: string): Promise<string | null> {
+  const hosts = [
+    'https://translate.googleapis.com/translate_a/single',
+    'https://translate.google.com/translate_a/single',
+  ];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let wasRateLimited = false;
+    for (const host of hosts) {
+      try {
+        const url = new URL(host);
+        url.searchParams.set('client', 'gtx');
+        url.searchParams.set('sl', 'auto');
+        url.searchParams.set('tl', 'fa');
+        url.searchParams.set('dt', 't');
+        url.searchParams.set('q', value);
+        const response = await fetch(url.toString(), {
+          method: 'GET',
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (response.status === 429) {
+          wasRateLimited = true;
+          continue;
+        }
+        if (!response.ok) continue;
+        const rawPayload = await response.text();
+        const payload = JSON.parse(rawPayload.replace(/^\)\]\}',?\s*/, '')) as unknown;
+        if (!Array.isArray(payload) || !Array.isArray(payload[0])) continue;
+        const translated = payload[0]
+          .filter((part): part is unknown[] => Array.isArray(part))
+          .map((part) => typeof part[0] === 'string' ? part[0] : '')
+          .join('')
+          .trim();
+        if (!translated || !PERSIAN_RE.test(translated) || translated.trim() === value.trim()) continue;
+        if (translated.replace(/\s+/g, '').length < 2) continue;
+        return applyTelevisionGlossary(value, translated);
+      } catch {
+        // A browser CORS/network failure tries the other Google hostname.
+      }
+    }
+    if (wasRateLimited && attempt === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    } else if (!wasRateLimited) {
+      break;
+    }
+  }
+  return null;
+}
+
+export async function translateWithGoogleFromBrowser(value: string): Promise<string | null> {
+  const chunks = splitForGoogle(String(value || '').trim());
+  if (!chunks.length) return null;
+  const translated: string[] = [];
+  for (const paragraph of chunks) {
+    const translatedParagraph: string[] = [];
+    for (const chunk of paragraph) {
+      const result = await translateGoogleChunkFromBrowser(chunk);
+      if (!result) return null;
+      translatedParagraph.push(result);
+    }
+    translated.push(translatedParagraph.join('\n\n'));
+  }
+  return translated.join('\\n\\n');
+}
+
 export async function translateWithGoogle(value: string): Promise<string | null> {
   const chunks = splitForGoogle(String(value || '').trim());
   if (!chunks.length) return null;

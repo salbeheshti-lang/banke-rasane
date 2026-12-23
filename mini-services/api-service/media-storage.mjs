@@ -193,8 +193,7 @@ export function createMediaStorage(options = {}) {
         } finally {
           await handle.close();
         }
-        // A hard-link creation is atomic and fails with EEXIST; unlike rename,
-        // it never replaces an existing UUID object on POSIX or Windows.
+        // Atomic create-only link: never replace an existing media object.
         await fs.link(tempPath, targetPath);
         await fs.unlink(tempPath);
         const sha256 = createHash('sha256').update(buffer).digest('hex');

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * 16:9 social cover composer — بانک رسانه.
+ * Landscape and portrait social cover composer — بانک رسانه.
  *
  * Approved final treatment: original programme artwork, one thin gold outline,
  * and exactly two official logos centred side-by-side at the bottom. No banner,
@@ -28,11 +28,12 @@ let appLogoPromise: Promise<HTMLImageElement | null> | null = null;
  */
 function drawFloatingGlassFrame(ctx: CanvasRenderingContext2D, W: number, H: number): boolean {
   // One thin gold outline only; no banner, film strip, glass panel, or extra decoration.
-  const inset = Math.max(8, Math.round(Math.min(W, H) * 0.012));
+  const left = Math.round(W * 0.0073);
+  const top = Math.round(H * 0.013);
   ctx.save();
   ctx.strokeStyle = '#D6AE52';
-  ctx.lineWidth = Math.max(2, Math.round(Math.min(W, H) * 0.003));
-  ctx.strokeRect(inset, inset, W - inset * 2, H - inset * 2);
+  ctx.lineWidth = Math.max(2, Math.round(W * 0.003125));
+  ctx.strokeRect(left, top, W * 0.9854, H * 0.974);
   ctx.restore();
   return true;
 }
@@ -60,16 +61,31 @@ function loadAppLogo(): Promise<HTMLImageElement | null> {
   return appLogoPromise;
 }
 
-/** Draw `media` cover-filling the whole w×h box (center-crop). */
-function drawCoverFill(ctx: CanvasRenderingContext2D, media: CanvasImageSource, w: number, h: number): boolean {
-  const src = media as HTMLImageElement | HTMLVideoElement;
-  const sw = 'videoWidth' in src ? src.videoWidth : src.naturalWidth;
-  const sh = 'videoHeight' in src ? src.videoHeight : src.naturalHeight;
+/** Preserve every source pixel: a softened full-bleed backdrop fills the canvas,
+ * while the original sharp artwork is scaled proportionally to fit inside it. */
+function drawCoverPreserveFullImage(ctx: CanvasRenderingContext2D, media: CanvasImageSource, w: number, h: number): boolean {
+  const src = media as HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
+  const sw = 'videoWidth' in src ? src.videoWidth : ('naturalWidth' in src ? src.naturalWidth : src.width);
+  const sh = 'videoHeight' in src ? src.videoHeight : ('naturalHeight' in src ? src.naturalHeight : src.height);
   if (!sw || !sh) return false;
-  const scale = Math.max(w / sw, h / sh);
-  const cropW = w / scale;
-  const cropH = h / scale;
-  ctx.drawImage(media, (sw - cropW) / 2, (sh - cropH) / 2, cropW, cropH, 0, 0, w, h);
+
+  // Crop only a softened backdrop; never crop the sharp programme artwork.
+  const backdropScale = Math.max(w / sw, h / sh);
+  const backdropW = sw * backdropScale;
+  const backdropH = sh * backdropScale;
+  ctx.save();
+  ctx.filter = 'blur(26px) brightness(0.62)';
+  ctx.drawImage(media, (w - backdropW) / 2 - 18, (h - backdropH) / 2 - 18, backdropW + 36, backdropH + 36);
+  ctx.restore();
+
+  // Contain keeps all four edges of the original source visible.
+  const foregroundScale = Math.min(w / sw, h / sh);
+  const foregroundW = sw * foregroundScale;
+  const foregroundH = sh * foregroundScale;
+  ctx.save();
+  ctx.filter = 'none';
+  ctx.drawImage(media, (w - foregroundW) / 2, (h - foregroundH) / 2, foregroundW, foregroundH);
+  ctx.restore();
   return true;
 }
 
@@ -207,14 +223,14 @@ export async function composeSocialCover16x9(input: SocialCoverInput): Promise<H
 
   let coverDrawn = false;
   if (input.cover) {
-    try { coverDrawn = drawCoverFill(ctx, input.cover, W, H); } catch { coverDrawn = false; }
+    try { coverDrawn = drawCoverPreserveFullImage(ctx, input.cover, W, H); } catch { coverDrawn = false; }
   }
   if (!coverDrawn) {
     drawBrandBackground(ctx, W, H);
     drawFallbackProgramName(ctx, input.programName, W, H);
   }
 
-  // Keep the programme photograph at full brightness across the entire frame.
+  // Keep the complete original programme photograph sharp and uncropped over the softened backdrop.
 
   // Apply only the approved thin gold border.
   const frameDrawn = drawFloatingGlassFrame(ctx, W, H);

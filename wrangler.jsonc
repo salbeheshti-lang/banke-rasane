@@ -55,8 +55,6 @@
         "enabled": true
       },
       "vars": {
-        "BANKRESANEH_API_BASE": "https://bankresaneh-preview-api-qa-elit.onrender.com",
-        "BANKRESANEH_ALLOWED_API_ORIGINS": "https://bankresaneh-preview-api-qa-elit.onrender.com",
         "BANKRESANEH_DB_NAME": "bankresaneh-central-qa",
         "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
         "B2_BUCKET": "bankresaneh-media-test",

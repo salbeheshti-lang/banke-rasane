@@ -1,0 +1,52 @@
+name: QA historical programme structure dry run
+
+on:
+  push:
+    branches:
+      - fix/qa-reports-users-activity-2026-12-09
+    paths:
+      - scripts/dry-run-program-structure-backfill.ts
+      - .github/workflows/qa-program-structure-dry-run.yml
+  workflow_dispatch:
+    inputs:
+      after_num:
+        description: "Resume after this show number (0 starts at the beginning)"
+        required: false
+        default: "1000"
+      limit:
+        description: "Maximum records to inspect (1-500)"
+        required: false
+        default: "1000"
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    if: github.ref == 'refs/heads/fix/qa-reports-users-activity-2026-12-09'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      BACKFILL_TARGET: qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Verify QA-only target and read-only mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/fix/qa-reports-users-activity-2026-12-09"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));if(c.name!=='bankresaneh-visual-preview-qa'||c.d1_databases?.[0]?.database_name!=='bankresaneh-central-qa'||c.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733')throw Error('Refusing: not the approved QA D1 target');console.log('Verified isolated QA D1.');"
+      - name: Run read-only historical audit
+        run: bun scripts/dry-run-program-structure-backfill.ts --after-num=${{ inputs.after_num || '1000' }} --limit=${{ inputs.limit || '500' }}
+      - name: Upload CSV and JSON report
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-program-structure-dry-run-${{ github.run_id }}
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 30

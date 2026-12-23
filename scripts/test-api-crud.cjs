@@ -175,6 +175,12 @@ async function main() {
       num,
       name: 'BankResaneh CRUD Integration Fixture',
       format: 'Studio-based talk show',
+      summary: 'مسابقه‌ای با چالش‌های گروهی',
+      releaseYear: '2025',
+      runtime: '45 minutes',
+      broadcastStatus: 'Ended',
+      keyCredits: { cast: ['Actor A'], directors: ['Director B'], hosts: ['Host C'] },
+      decorSummary: 'A documented studio set with a central table.',
       category: 'سفر جاده‌ای',
       imdb: 'https://www.imdb.com/title/tt9876543/',
       wikipedia: '',
@@ -182,9 +188,6 @@ async function main() {
       images: ['data:image/webp;base64,dGVzdA=='],
       programLogo: 'data:image/webp;base64,dGVzdA==',
       tags: [],
-      topicTags: ['تاریخی', 'سیاسی'],
-      purposeTags: ['آموزشی'],
-      featureTags: ['پخش زنده', 'رصد عمیق'],
       decorIncluded: false,
     };
     const created = await request('/api/shows', {
@@ -193,13 +196,10 @@ async function main() {
     assert(created.status === 200 && created.data.num === num, 'new fixture show is created');
     assert(created.data.programLogo === 'data:image/webp;base64,dGVzdA==', 'program logo is persisted and returned by show CRUD');
     assert(created.data.format === 'Studio-based talk show', 'programme format from Wikipedia is persisted and returned by show CRUD');
-    assert(JSON.stringify(created.data.topicTags) === JSON.stringify(['تاریخی', 'سیاسی']), 'topic tags are persisted and returned by show CRUD');
-    assert(JSON.stringify(created.data.purposeTags) === JSON.stringify(['آموزشی']), 'purpose tags are persisted and returned by show CRUD');
-    assert(JSON.stringify(created.data.featureTags) === JSON.stringify(['پخش زنده', 'رصد عمیق']), 'feature tags are persisted and returned by show CRUD');
-    const typedMetadataSave = await request(`/api/shows/${num}`, { method: 'PUT', token, body: JSON.stringify({ topicTags: ['سفر'], purposeTags: ['آگاهی‌بخشی'], featureTags: ['مناسبتی'] }) });
-    assert(typedMetadataSave.status === 200 && typedMetadataSave.data.topicTags?.[0] === 'سفر' && typedMetadataSave.data.purposeTags?.[0] === 'آگاهی‌بخشی' && typedMetadataSave.data.featureTags?.[0] === 'مناسبتی', 'typed metadata can be edited and returned by show CRUD');
-    const typedMetadataReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });
-    assert(typedMetadataReload.status === 200 && typedMetadataReload.data.shows?.[0]?.topicTags?.[0] === 'سفر' && typedMetadataReload.data.shows?.[0]?.purposeTags?.[0] === 'آگاهی‌بخشی' && typedMetadataReload.data.shows?.[0]?.featureTags?.[0] === 'مناسبتی', 'typed metadata persists and is returned by archive search');
+    assert(created.data.summary === 'مسابقه‌ای با چالش‌های گروهی', 'content synopsis is persisted separately from decor summary');
+    assert(created.data.releaseYear === '2025' && created.data.runtime === '45 minutes' && created.data.broadcastStatus === 'Ended', 'programme identity metadata is persisted and returned by show CRUD');
+    assert(JSON.stringify(created.data.keyCredits) === JSON.stringify({ cast: ['Actor A'], directors: ['Director B'], hosts: ['Host C'] }), 'main cast, director and hosts are persisted as structured credits');
+    assert(created.data.decorSummary === 'A documented studio set with a central table.', 'dedicated decor summary is persisted independently');
     const capacitySave = await request(`/api/shows/${num}`, { method: 'PUT', token, body: JSON.stringify({ operationalCapacity: 'ظرفیت نمونه برای آزمون' }) });
     assert(capacitySave.status === 200 && capacitySave.data.operationalCapacity === 'ظرفیت نمونه برای آزمون', 'operational capacity can be saved on a show');
     const capacityReload = await request('/api/shows/search?q=BankResaneh%20CRUD%20Integration%20Fixture', { token });

@@ -57,7 +57,7 @@ export async function GET(request: Request) {
   try {
     const [countRow, result] = await Promise.all([
       db.prepare('SELECT COUNT(*) AS total FROM shows s' + filter).bind(...values).first<{ total: number }>(),
-      db.prepare('SELECT s.* FROM shows s' + filter + ' ORDER BY s.num ASC LIMIT ? OFFSET ?')
+      db.prepare(`SELECT s.* FROM shows s${filter} ORDER BY COALESCE((SELECT MAX(a.created_at) FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT)), 0) DESC, s.num ASC LIMIT ? OFFSET ?`)
         .bind(...values, limit, offset)
         .all<Record<string, unknown>>(),
     ]);

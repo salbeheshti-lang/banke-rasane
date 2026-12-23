@@ -16,6 +16,7 @@ const pdfRoute = read('src/app/api/export-pdf/route.ts');
 const catchAll = read('src/app/api/[...path]/route.ts');
 const wrangler = read('wrangler.jsonc');
 const docs = read('docs/BACKBLAZE-B2-SETUP.md');
+const cloudflareWorkflow = read('.github/workflows/cloudflare-preview.yml');
 
 assert.match(api, /const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source'/,
   'Cloudflare server overrides must have an explicit provenance marker');
@@ -46,8 +47,10 @@ assert.match(pdfRoute, /SELECT setting_json FROM app_settings[\s\S]*presignB2/,
   'PDF report settings and logo must be read from D1/B2 without a Render round trip');
 
 const mainWrangler = wrangler.split(/"env"\s*:/)[0];
-assert.ok(!mainWrangler.includes('BANKRESANEH_API_BASE'),
-  'Main Worker must not be configured with a Render API origin');
+assert.ok(!mainWrangler.includes('BANKRESANEH_API_BASE') && !wrangler.includes('BANKRESANEH_API_BASE') && !wrangler.includes('onrender.com'),
+  'Main and QA Workers must not be configured with a Render API origin');
+assert.ok(!cloudflareWorkflow.includes('onrender.com') && !cloudflareWorkflow.includes('API_ALLOWLIST'),
+  'Cloudflare deployment and live verification must not depend on a Render API service');
 assert.match(catchAll, /if \(!apiBase\)[\s\S]*status: 503/,
   'unimplemented Worker API routes must fail closed instead of proxying to Render');
 assert.match(docs, /Main Worker must not proxy normal application requests to Render/,

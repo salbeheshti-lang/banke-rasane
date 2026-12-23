@@ -14,6 +14,15 @@ const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
 const MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 12 * 1024 * 1024;
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+let brandedLogoTrimCache: { app: string; org: string; value: Promise<[{ dataUrl: string; width: number; height: number }, { dataUrl: string; width: number; height: number }]> } | null = null;
+async function getTrimmedBrandedLogos(app: string, org: string) {
+  if (brandedLogoTrimCache?.app === app && brandedLogoTrimCache.org === org) return brandedLogoTrimCache.value;
+  let value: Promise<[{ dataUrl: string; width: number; height: number }, { dataUrl: string; width: number; height: number }]>;
+  value = Promise.all([trimTransparentPngDataUrl(app), trimTransparentPngDataUrl(org)]) as Promise<[{ dataUrl: string; width: number; height: number }, { dataUrl: string; width: number; height: number }]>;
+  value = value.catch((error) => { if (brandedLogoTrimCache?.value === value) brandedLogoTrimCache = null; throw error; });
+  brandedLogoTrimCache = { app, org, value };
+  return value;
+}
 function fail(error: string, status: number, retryAfter?: number) {
   const headers = new Headers({ 'Cache-Control': 'no-store, private' });
   if (retryAfter) headers.set('Retry-After', String(retryAfter));
@@ -36,10 +45,16 @@ function parseDataImage(value: string): { bytes: Uint8Array; mime: string } | nu
     return { bytes: Uint8Array.from(binary, ch => ch.charCodeAt(0)), mime: match[1].toLowerCase() };
   } catch { return null; }
 }
-async function readBounded(response: Response, maxBytes = MAX_MEDIA_BYTES): Promise<Uint8Array | null> {
+function detectStoredImageMime(bytes: Uint8Array, declared: string, fallback: string): string {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value)) return 'image/png';
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === 'RIFF' &&
+      new TextDecoder().decode(bytes.subarray(8, 12)) === 'WEBP') return 'image/webp';
+  const candidates = [declared, fallback].map(value => String(value || '').split(';')[0].trim().toLowerCase());
+  return candidates.find(value => IMAGE_MIMES.has(value)) || '';
+}
+async function readBounded(response: Response, maxBytes = MAX_MEDIA_BYTES, expectedMime = ''): Promise<{ bytes: Uint8Array; mime: string } | null> {
   if (!response.ok || !response.body) return null;
-  const mime = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
-  if (!IMAGE_MIMES.has(mime)) return null;
   const length = Number(response.headers.get('content-length') || 0);
   if (length > maxBytes) return null;
   const reader = response.body.getReader();
@@ -60,7 +75,9 @@ async function readBounded(response: Response, maxBytes = MAX_MEDIA_BYTES): Prom
   const bytes = new Uint8Array(total);
   let offset = 0;
   for (const part of chunks) { bytes.set(part, offset); offset += part.byteLength; }
-  return bytes;
+  const mime = detectStoredImageMime(bytes, response.headers.get('content-type') || '', expectedMime);
+  if (!mime || !bytes.byteLength) return null;
+  return { bytes, mime };
 }
 async function fetchSafeImage(value: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
   const data = parseDataImage(value);
@@ -76,18 +93,34 @@ async function fetchSafeImage(value: string): Promise<{ bytes: Uint8Array; mime:
   }
 }
 async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/lib/central-d1').getCentralDatabase>>>, idOrKey: string) {
-  const media = await db.prepare("SELECT object_key, mime_type, size_bytes FROM media_objects WHERE (id = ? OR object_key = ?) AND media_type IN ('image','images') AND deleted_at IS NULL LIMIT 1")
-    .bind(idOrKey, idOrKey).first<{ object_key: string; mime_type: string; size_bytes: number }>();
-  if (!media || media.size_bytes <= 0 || media.size_bytes > MAX_SOURCE_IMAGE_BYTES || !IMAGE_MIMES.has(media.mime_type)) return null;
-  const signed = await presignB2('GET', media.object_key, '', '', 120);
+  const reject = (reason: string) => {
+    console.warn('[central-social-cover] B2 programme image unavailable', { mediaId: idOrKey, reason });
+    return null;
+  };
+  const media = await db.prepare("SELECT id, object_key, mime_type, size_bytes FROM media_objects WHERE (id = ? OR object_key = ?) AND media_type IN ('image','images') AND deleted_at IS NULL LIMIT 1")
+    .bind(idOrKey, idOrKey).first<{ id: string; object_key: string; mime_type: string; size_bytes: number }>();
+  if (!media) return reject('media-record-not-found');
+  if (media.size_bytes <= 0 || media.size_bytes > MAX_SOURCE_IMAGE_BYTES || !IMAGE_MIMES.has(media.mime_type)) return reject('unsupported-media-metadata');
+  const internalOnlyAttribution = await db.prepare(
+    "SELECT 1 FROM media_attributions WHERE media_id = ? AND license_name = 'UNKNOWN — internal archive only; not licensed for redistribution' LIMIT 1",
+  ).bind(media.id).first();
+  // Internal-only reference images may remain in the decor archive, but they
+  // must never be published as a public programme cover.
+  if (internalOnlyAttribution) return reject('internal-only-attribution');
+  let signed: string;
+  try { signed = await presignB2('GET', media.object_key, '', '', 120); }
+  catch { return reject('b2-signing-failed'); }
   const response = await fetch(signed, { signal: AbortSignal.timeout(12000), cache: 'no-store' }).catch(() => null);
-  const bytes = response ? await readBounded(response, MAX_SOURCE_IMAGE_BYTES) : null;
-  if (!bytes || bytes.byteLength !== media.size_bytes) return null;
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer));
+  if (!response) return reject('b2-fetch-failed');
+  if (!response.ok) return reject('b2-http-' + response.status);
+  const image = await readBounded(response, MAX_SOURCE_IMAGE_BYTES, media.mime_type);
+  if (!image) return reject('invalid-image-body-or-mime');
+  if (image.bytes.byteLength !== media.size_bytes) return reject('size-mismatch');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', image.bytes.buffer as ArrayBuffer));
   const checksum = [...digest].map(v => v.toString(16).padStart(2, '0')).join('');
   const row = await db.prepare("SELECT checksum_sha256 FROM media_objects WHERE object_key = ?").bind(media.object_key).first<{ checksum_sha256: string }>();
-  if (row?.checksum_sha256 && checksum !== row.checksum_sha256) return null;
-  return { bytes, mime: media.mime_type };
+  if (row?.checksum_sha256 && checksum !== row.checksum_sha256) return reject('checksum-mismatch');
+  return image;
 }
 async function readBoundedVideo(response: Response): Promise<Uint8Array | null> {
   if (!response.ok || !response.body) return null;
@@ -112,6 +145,21 @@ async function readBoundedVideo(response: Response): Promise<Uint8Array | null> 
   for (const part of chunks) { bytes.set(part, offset); offset += part.byteLength; }
   return bytes;
 }
+function containsByteSequence(bytes: Uint8Array, needle: Uint8Array): boolean {
+  if (!needle.length || needle.length > bytes.length) return false;
+  const prefix = new Uint32Array(needle.length);
+  for (let i = 1, matched = 0; i < needle.length; i++) {
+    while (matched > 0 && needle[i] !== needle[matched]) matched = prefix[matched - 1];
+    if (needle[i] === needle[matched]) matched += 1;
+    prefix[i] = matched;
+  }
+  for (let i = 0, matched = 0; i < bytes.length; i++) {
+    while (matched > 0 && bytes[i] !== needle[matched]) matched = prefix[matched - 1];
+    if (bytes[i] === needle[matched]) matched += 1;
+    if (matched === needle.length) return true;
+  }
+  return false;
+}
 async function fetchB2SocialVideo(db: NonNullable<Awaited<ReturnType<typeof import('@/lib/central-d1').getCentralDatabase>>>, id: string) {
   const media = await db.prepare(
     "SELECT object_key, mime_type, size_bytes, checksum_sha256 FROM media_objects WHERE id = ? AND media_type = 'social-videos' AND deleted_at IS NULL LIMIT 1",
@@ -121,7 +169,9 @@ async function fetchB2SocialVideo(db: NonNullable<Awaited<ReturnType<typeof impo
   const signed = await presignB2('GET', media.object_key, '', '', 120);
   const response = await fetch(signed, { signal: AbortSignal.timeout(30000), cache: 'no-store' }).catch(() => null);
   const bytes = response ? await readBoundedVideo(response) : null;
-  if (!bytes || bytes.byteLength !== media.size_bytes || new TextDecoder().decode(bytes.subarray(4, 8)) !== 'ftyp' || !new TextDecoder().decode(bytes).includes('bankresaneh-social-v1')) return null;
+  if (!bytes || bytes.byteLength !== media.size_bytes || new TextDecoder().decode(bytes.subarray(4, 8)) !== 'ftyp') return null;
+  const marker = new TextEncoder().encode('bankresaneh-social-v1');
+  if (!containsByteSequence(bytes, marker)) return null;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer));
   const checksum = [...digest].map(v => v.toString(16).padStart(2, '0')).join('');
   if (checksum !== media.checksum_sha256) return null;
@@ -147,94 +197,149 @@ async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
   if (!bytes.byteLength) throw new Error('brand_asset_empty:' + path);
   return toDataUrl(bytes, mime);
 }
-async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540): Promise<Uint8Array> {
+async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540, preferredArtworkReference = ''): Promise<{ bytes: Uint8Array; mime: string; artworkSource: string }> {
+  let artwork: { bytes: Uint8Array; mime: string } | null = null;
+  let artworkSource = 'default-no-programme-image';
+  const candidates: string[] = [];
+  const rawProgramImages = show.program_images ?? show.programImages ?? show.program_image ?? show.programImage;
+  const parseImageList = (value: unknown): string[] => {
+    let parsed: unknown = value;
+    if (typeof value === 'string' && value.trim()) {
+      try { parsed = JSON.parse(value); } catch { parsed = value.trim(); }
+    }
+    const entries = Array.isArray(parsed) ? parsed : [parsed];
+    return entries.flatMap((item): string[] => {
+      if (typeof item === 'string' && item.trim()) return [item.trim()];
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const record = item as Record<string, unknown>;
+        const reference = [record.url, record.src, record.reference, record.mediaUrl, record.media_url, record.id]
+          .find(candidate => typeof candidate === 'string' && candidate.trim());
+        return typeof reference === 'string' ? [reference.trim()] : [];
+      }
+      return [];
+    });
+  };
+  const mediaReferenceId = (value: string): string => {
+    const trimmed = value.trim();
+    if (/^[0-9a-f-]{36}$/i.test(trimmed)) return trimmed;
+    try {
+      const parsed = new URL(trimmed, baseUrl);
+      const match = parsed.pathname.match(/\/api\/media\/([0-9a-f-]{36})\/?$/i);
+      return match?.[1] || '';
+    } catch { return ''; }
+  };
+  const programCandidates = parseImageList(rawProgramImages);
+  const decorCandidates = parseImageList(show.images);
+  const persistedCoverReference = typeof show.cover_image === 'string' ? show.cover_image.trim() : '';
+  const loadArtworkCandidate = async (candidate: string) => {
+    const mediaId = mediaReferenceId(candidate);
+    if (mediaId) return fetchB2Image(db, mediaId);
+    if (candidate.startsWith('/')) return fetchSafeImage(new URL(candidate, baseUrl).toString());
+    return fetchSafeImage(candidate);
+  };
+
+  // An explicit primary-cover selection is authoritative, regardless of
+  // whether it belongs to the decor or programme gallery. Without one, prefer
+  // programme artwork and use the decor gallery only as a safe fallback.
+  const galleryReferenceSet = new Set([...programCandidates, ...decorCandidates]);
+  const requestedOrSavedCover = preferredArtworkReference || persistedCoverReference;
+  const preferred = galleryReferenceSet.has(requestedOrSavedCover) ? requestedOrSavedCover : '';
+  const orderedProgramCandidates = [...new Set([...(preferred ? [preferred] : []), ...programCandidates])];
+  for (const candidate of orderedProgramCandidates) {
+    try {
+      artwork = await loadArtworkCandidate(candidate);
+      if (artwork) {
+        artworkSource = preferred === candidate ? 'selected-primary-cover' : 'program-gallery';
+        break;
+      }
+    } catch { artwork = null; }
+  }
+
+  // Older central records may keep the primary programme cover in image_key.
+  if (!artwork && typeof show.image_key === 'string' && show.image_key.trim()) {
+    try {
+      const imageKey = show.image_key.trim();
+      const mediaId = mediaReferenceId(imageKey);
+      artwork = await fetchB2Image(db, mediaId || imageKey);
+      if (artwork) artworkSource = 'legacy-image-key';
+    } catch { artwork = null; }
+  }
+
+  // If no explicit/programme cover is available, the decor gallery may also
+  // supply the programme's primary cover. The same user-selected reference is
+  // accepted regardless of which gallery currently contains it.
+  if (!artwork) {
+    for (const candidate of decorCandidates) {
+      try {
+        artwork = await loadArtworkCandidate(candidate);
+        if (artwork) { artworkSource = 'decor-gallery-fallback'; break; }
+      } catch { artwork = null; }
+    }
+  }
+
+  // Resolve the canonical archive route as a final source of truth. This mode
+  // is restricted to programme artwork and never reads the decor gallery.
+  if (!artwork) {
+    try {
+      const imageUrl = new URL('/api/central/v1/shows/' + encodeURIComponent(String(show.num)) + '/image?kind=program', baseUrl);
+      const response = await fetch(imageUrl, { signal: AbortSignal.timeout(20000), cache: 'no-store' }).catch(() => null);
+      if (response?.ok) {
+        const resolved = await readBounded(response, MAX_SOURCE_IMAGE_BYTES, response.headers.get('content-type') || '');
+        if (resolved) { artwork = resolved; artworkSource = 'archive-program-image-route'; }
+      }
+    } catch { /* preserve fail-closed behavior below */ }
+  }
+
+  // If the record says a programme image exists but every reference is broken,
+  // fail closed instead of silently publishing the no-image template.
+  if (!artwork && (programCandidates.length > 0 || decorCandidates.length > 0 || (typeof show.image_key === 'string' && show.image_key.trim()))) {
+    throw new Error('programme_artwork_unavailable');
+  }
+
+  // Compose real programme artwork and the image-less fallback through the same
+  // official cover renderer so the published image always carries the gold frame
+  // and the two official logos. Only the fallback receives the programme name.
+  const artworkData = artwork ? toDataUrl(artwork.bytes, artwork.mime) : '';
   const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
-    fetchStaticAsset('/fonts/Vazirmatn-Bold.ttf', baseUrl),
+    fetchStaticAsset('/fonts/social-cover-vazirmatn-bold-v1.ttf', baseUrl),
   ]);
   if (!fontResponse.ok) throw new Error('brand_font_unavailable');
-  const fontData = await fontResponse.arrayBuffer();
+  const fontBytes = new Uint8Array(await fontResponse.arrayBuffer());
+  const fontSignature = [...fontBytes.subarray(0, 4)].map(value => value.toString(16).padStart(2, '0')).join('');
+  if (fontSignature !== '00010000' && fontSignature !== '4f54544f' && fontSignature !== '74727565' && fontSignature !== '74797031') {
+    throw new Error('brand_font_invalid_opentype_signature:' + (fontSignature || 'empty'));
+  }
+  const fontData = fontBytes.buffer.slice(fontBytes.byteOffset, fontBytes.byteOffset + fontBytes.byteLength);
   // Social publishing always uses the official organisation identity,
   // not the separately configurable report-export logo.
   // Crop transparent PNG canvas padding before placing the marks: zero CSS gap alone
   // still leaves a visible gap when the source files contain transparent margins.
-  const [appMark, orgMark] = await Promise.all([
-    trimTransparentPngDataUrl(appLogoSource),
-    trimTransparentPngDataUrl(orgLogoSource),
-  ]);
+  const [appMark, orgMark] = await getTrimmedBrandedLogos(appLogoSource, orgLogoSource);
   const appLogo = appMark.dataUrl;
   const orgLogo = orgMark.dataUrl;
-  const scale = width / 1280;
+  const scale = width / (height > width ? 960 : 1280);
   const logoHeight = Math.max(1, Math.round(54 * scale));
   const appLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * appMark.width / appMark.height));
   const orgLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * orgMark.width / orgMark.height));
 
-  let artwork: { bytes: Uint8Array; mime: string } | null = null;
-  const candidates: string[] = [];
-  const rawProgramImages = show.program_images ?? show.programImages ?? show.program_image ?? show.programImage;
-  const parseImageList = (value: unknown): string[] => {
-    if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
-    if (typeof value !== 'string' || !value.trim()) return [];
-    try {
-      const parsed = JSON.parse(value);
-      if (Array.isArray(parsed)) return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
-    } catch { /* a single image URL/data URI is also a valid stored value */ }
-    return [value.trim()];
-  };
-  // The programme gallery is authoritative. The legacy images[] field is
-  // the decor gallery for decor-enabled shows and must never replace a poster.
-  candidates.push(...parseImageList(rawProgramImages).reverse());
-  const decorIncluded = Number(show.decor_included ?? show.decorIncluded ?? 0) === 1
-    || show.decor_included === true || show.decorIncluded === true;
-
-  const loadArtworkCandidate = async (candidate: string) => {
-    if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(candidate)) {
-      return fetchB2Image(db, candidate.split('/').pop() || '');
-    }
-    return fetchSafeImage(candidate);
-  };
-  for (const candidate of candidates) {
-    try { artwork = await loadArtworkCandidate(candidate); }
-    catch {
-      // Continue to the next programme poster if a stored reference is stale.
-      artwork = null;
-    }
-    if (artwork) break;
-  }
-
-  // image_key is the central B2 copy of the programme's primary artwork.
-  // Try it before the legacy images[] gallery so a decor image can never win.
-  if (!artwork && typeof show.image_key === 'string' && show.image_key.trim()) {
-    try { artwork = await fetchB2Image(db, show.image_key.trim()); }
-    catch { artwork = null; }
-  }
-
-  // Older records may keep programme artwork in images[]. Only use this
-  // legacy field when the show is not marked as having a separate decor gallery.
-  if (!artwork && !decorIncluded) {
-    for (const candidate of parseImageList(show.images).reverse()) {
-      try { artwork = await loadArtworkCandidate(candidate); }
-      catch { artwork = null; }
-      if (artwork) break;
-    }
-  }
-  const artworkData = artwork ? toDataUrl(artwork.bytes, artwork.mime) : '';
   const title = String(show.name || 'برنامه منتخب').slice(0, 160);
   const hasArtwork = Boolean(artworkData);
   const image = new ImageResponse(
-    <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'radial-gradient(circle at 86% 22%, rgba(72,220,166,0.10), transparent 38%), radial-gradient(circle at 8% 86%, rgba(15,90,105,0.18), transparent 44%), linear-gradient(135deg, #08291e 0%, #0d7c4a 52%, #061a17 100%)', overflow: 'hidden', fontFamily: 'Vazirmatn' }}>
-      {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : null}
-      {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
-      <div style={{ position: 'absolute', inset: Math.max(5, Math.round(9 * scale)), border: Math.max(1, Math.round(2 * scale)) + 'px solid #D6AE52', display: 'flex' }} />
+    <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: hasArtwork ? '#101820' : 'linear-gradient(135deg, #08291e 0%, #0d7c4a 52%, #061a17 100%)', overflow: 'hidden', fontFamily: 'Vazirmatn' }}>
+      {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.68, display: 'block' }} /> : null}
+      {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} /> : null}
+      {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: Math.round(width * 0.08), right: Math.round(width * 0.08), display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: Math.round(Math.min(68, width * 0.07)), fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
+      <div style={{ position: 'absolute', left: Math.round(width * 0.0073), top: Math.round(height * 0.013), right: Math.round(width * 0.0073), bottom: Math.round(height * 0.013), border: Math.max(2, Math.round(width * 0.003125)) + 'px solid #D6AE52', display: 'flex' }} />
       <div style={{ position: 'absolute', bottom: Math.round(18 * scale), left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0 }}>
-        <img src={appLogo} style={{ width: appLogoWidth, height: logoHeight, objectFit: 'fill', display: 'block' }} />
-        <img src={orgLogo} style={{ width: orgLogoWidth, height: logoHeight, objectFit: 'fill', display: 'block', marginLeft: 0 }} />
+        <img src={appLogo} style={{ width: appLogoWidth, height: logoHeight, objectFit: 'contain', display: 'block' }} />
+        <img src={orgLogo} style={{ width: orgLogoWidth, height: logoHeight, objectFit: 'contain', display: 'block', marginLeft: 0 }} />
       </div>
     </div>,
     { width, height, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
   );
-  return new Uint8Array(await image.arrayBuffer());
+  return { bytes: new Uint8Array(await image.arrayBuffer()), mime: 'image/png', artworkSource };
 }
 
 export async function POST(request: Request) {
@@ -248,7 +353,10 @@ export async function POST(request: Request) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return fail('بدنه درخواست نامعتبر است', 400);
     body = value as Record<string, unknown>;
   } catch { return fail('بدنه درخواست نامعتبر است', 400); }
-  if (Object.keys(body).some(key => !['platform', 'destination', 'showNums'].includes(key))) return fail('فقط پلتفرم، مقصد و شناسه برنامه‌ها پذیرفته می‌شود', 400);
+  if (Object.keys(body).some(key => !['platform', 'destination', 'showNums', 'coverImageReference', 'coverOrientation'].includes(key))) return fail('فقط پلتفرم، مقصد، شناسه برنامه‌ها، تصویر پوستر و قالب افقی یا عمودی پذیرفته می‌شود', 400);
+  const requestedCoverImage = typeof body.coverImageReference === 'string' ? body.coverImageReference.trim() : '';
+  if (body.coverOrientation !== undefined && !['landscape', 'portrait'].includes(String(body.coverOrientation))) return fail('قالب تصویر باید افقی یا عمودی باشد', 400);
+  const coverOrientation = body.coverOrientation === 'portrait' ? 'portrait' : 'landscape';
   const platform = String(body.platform || '');
   const destination = String(body.destination || '');
   if (!['telegram', 'bale'].includes(platform) || !['official', 'personal'].includes(destination)) return fail('پلتفرم یا مقصد انتشار نامعتبر است', 400);
@@ -300,11 +408,11 @@ export async function POST(request: Request) {
   } catch { return fail('بازیابی امن توکن ربات ناموفق بود؛ تنظیمات ربات را دوباره ذخیره کنید', 500); }
 
   const placeholders = showNums.map(() => '?').join(',');
-  const rows = await db.prepare(`SELECT num, name, category, country, source, size, viewers, style, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, format, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key FROM shows WHERE num IN (${placeholders}) ORDER BY num`)
+  const rows = await db.prepare(`SELECT num, name, category, country, source, release_year, size, viewers, style, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, format, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key, cover_image FROM shows WHERE num IN (${placeholders}) ORDER BY num`)
     .bind(...showNums).all<any>();
   if (!rows.results || rows.results.length !== showNums.length) return fail('یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد', 404);
   const posts = rows.results.map((row: any) => buildProgramPostText({
-    name: row.name, category: row.category, source: row.source, socialPost: row.socialPost, country: row.country,
+    name: row.name, category: row.category, source: row.source, releaseYear: row.release_year, socialPost: row.socialPost, country: row.country,
     style: row.style, size: row.size, viewers: row.viewers, effects: row.effects, layout: row.layout,
     lighting: row.lighting, elements: row.elements, materials: row.materials, colors: row.colors,
     format: row.format, summary: row.summary, descriptionFa: row.descriptionFa, operationalCapacity: row.operational_capacity,
@@ -314,6 +422,21 @@ export async function POST(request: Request) {
   const caption = posts.join('\n\n').trim();
   if (!caption) return fail('برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد', 400);
   const hasImage = rows.results.length === 1;
+  if (requestedCoverImage) {
+    if (rows.results.length !== 1) return fail('انتخاب تصویر پوستر فقط برای انتشار یک برنامه در هر نوبت مجاز است', 400);
+    const parseStoredImages = (value: unknown): string[] => {
+      if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string');
+      if (typeof value !== 'string' || !value.trim()) return [];
+      try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [value]; }
+      catch { return [value]; }
+    };
+    const allowedCoverReferences = [
+      ...parseStoredImages(rows.results[0].program_images),
+      ...parseStoredImages(rows.results[0].images),
+    ];
+    const selectedExists = allowedCoverReferences.includes(requestedCoverImage);
+    if (!selectedExists) return fail('تصویر انتخاب‌شده دیگر در گالری همین برنامه وجود ندارد؛ پنجره انتشار را تازه‌سازی کنید', 409);
+  }
   let videoId: string | null = null;
   const videosByShow = rows.results.map((row: any) => {
     try { return Array.isArray(row.videos) ? row.videos : JSON.parse(row.videos || '[]'); } catch { return []; }
@@ -335,7 +458,11 @@ export async function POST(request: Request) {
   const markAudit = async (success: boolean, details: string) => {
     await db.prepare('UPDATE activity_log SET action = ?, details = ? WHERE id = ?')
       .bind(success ? 'publish_social_post' : 'publish_social_post_failed',
-        'platform=' + platform + '; destination=' + credential.chat_id + '; shows=' + showNums.join(',') + '; ' + details, auditId).run().catch(() => {});
+        'platform=' + platform + '; destination=' + credential.chat_id + '; orientation=' + coverOrientation + '; shows=' + showNums.join(',') + '; ' + details, auditId).run().catch(() => {});
+  };
+  const markAuditStage = async (stage: string, details = '') => {
+    await db.prepare('UPDATE activity_log SET details = ? WHERE id = ?')
+      .bind('platform=' + platform + '; destination=' + credential.chat_id + '; orientation=' + coverOrientation + '; shows=' + showNums.join(',') + '; status=attempt; stage=' + stage + (details ? '; ' + details : ''), auditId).run().catch(() => {});
   };
 
   const apiBase = platform === 'telegram' ? 'https://api.telegram.org' : 'https://tapi.bale.ai';
@@ -358,18 +485,48 @@ export async function POST(request: Request) {
 
     let response: Response;
     let methodName: 'sendPhoto' | 'sendMessage' | 'sendMediaGroup';
+    let coverSource = 'text-only';
+    let coverByteLength = 0;
+    let coverResolution = '';
     if (hasImage) {
       publishStage = 'create-official-cover';
-      let cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 960, 540);
+      await markAuditStage(publishStage, 'video=' + Boolean(videoId));
+      // Render portrait covers at a low-cost 360x640 from the start.
+      // Satori's PNG renderer is CPU/memory intensive on tall canvases; avoid
+      // the previous high-resolution first render and second full render retry.
+      // The 9:16 aspect ratio and mobile-friendly output are preserved.
+      // The same selected dimensions are used for both programme artwork and the branded no-image fallback.
+      const coverDimensions = coverOrientation === 'portrait'
+        ? { width: 360, height: 640 }
+        : { width: 960, height: 540 };
+      let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, coverDimensions.width, coverDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''));
+      let cover = coverResult.bytes;
+      let coverMime = coverResult.mime;
+      coverSource = coverResult.artworkSource;
+      coverResolution = coverDimensions.width + 'x' + coverDimensions.height;
+      coverByteLength = cover.byteLength;
       if (cover.byteLength > MAX_MEDIA_BYTES) {
-        // PNG photo covers can exceed the platform's upload cap. Re-render at
-        // a smaller 16:9 size before rejecting the post.
-        cover = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, 720, 405);
+        // Only if the first image still exceeds 5 MiB, retry at 288x512 for portrait.
+        // Re-render the complete branded composition while preserving the selected
+        // aspect ratio and every brand element.
+        const reducedDimensions = coverOrientation === 'portrait'
+          ? { width: 288, height: 512 }
+          : { width: 720, height: 405 };
+        coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, reducedDimensions.width, reducedDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''));
+        cover = coverResult.bytes;
+        coverMime = coverResult.mime;
+        coverSource = coverResult.artworkSource;
+        coverResolution = reducedDimensions.width + 'x' + reducedDimensions.height;
+        coverByteLength = cover.byteLength;
       }
+      await markAuditStage(publishStage, 'image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; source=' + coverSource + '; video=' + Boolean(videoId));
       if (cover.byteLength > MAX_MEDIA_BYTES) {
-        await markAudit(false, 'stage=create-official-cover; cover_bytes=' + cover.byteLength + '; exceeds_5mb_after_resize');
-        return fail('حجم کاور رسمی حتی پس از کاهش اندازه از سقف ۵ مگابایت بیشتر است؛ ارسال انجام نشد', 413);
+        await markAudit(false, 'stage=create-official-cover; image_bytes=' + cover.byteLength + '; image_resolution=' + coverResolution + '; exceeds_5mb; source=' + coverSource);
+        return fail(coverSource === 'default-no-programme-image'
+          ? 'حجم کاور پیش‌فرض پس از کاهش اندازه هنوز از سقف ۵ مگابایت بیشتر است؛ ارسال انجام نشد'
+          : 'حجم عکس اصلی برنامه بیش از ۵ مگابایت است؛ برای جلوگیری از تغییر کیفیت یا ظاهر عکس، انتشار انجام نشد', 413);
       }
+      const coverExtension = coverMime === 'image/jpeg' ? 'jpg' : coverMime === 'image/webp' ? 'webp' : 'png';
       if (videoId) {
         publishStage = 'load-branded-video';
         const videoBytes = await fetchB2SocialVideo(db, videoId);
@@ -382,24 +539,27 @@ export async function POST(request: Request) {
           { type: 'video', media: 'attach://program_video', supports_streaming: true },
         ];
         publishStage = 'send-video-and-cover-to-platform';
+        await markAuditStage(publishStage, 'image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; video_bytes=' + videoBytes.byteLength + '; method=sendMediaGroup');
         const form = new FormData();
         form.set('chat_id', String(credential.chat_id));
         form.set('media', JSON.stringify(media));
         form.set('program_video', new Blob([videoBytes.buffer as ArrayBuffer], { type: 'video/mp4' }), 'bankresaneh-social.mp4');
-        form.set('program_image', new Blob([cover.buffer as ArrayBuffer], { type: 'image/png' }), 'bankresaneh-cover.png');
+        form.set('program_image', new Blob([cover.buffer as ArrayBuffer], { type: coverMime }), 'bankresaneh-programme.' + coverExtension);
         response = await fetch(apiBase + '/bot' + token + '/sendMediaGroup', { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
         methodName = 'sendMediaGroup';
       } else {
         publishStage = 'send-photo-to-platform';
+        await markAuditStage(publishStage, 'image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; method=sendPhoto');
         const form = new FormData();
         form.set('chat_id', String(credential.chat_id));
-        form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: 'image/png' }), 'bankresaneh-cover.png');
+        form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: coverMime }), 'bankresaneh-programme.' + coverExtension);
         form.set('caption', caption);
-        response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(60000) });
+        response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(coverOrientation === 'portrait' ? 90000 : 60000) });
         methodName = 'sendPhoto';
       }
     } else {
       publishStage = 'send-text-to-platform';
+      await markAuditStage(publishStage, 'method=sendMessage');
       response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: String(credential.chat_id), text: caption }),
@@ -410,13 +570,13 @@ export async function POST(request: Request) {
     const result = await response.json().catch(() => ({})) as any;
     if (!result?.ok) {
       const error = String(result?.description || 'ارسال به کانال ناموفق بود').slice(0, 300);
-      await markAudit(false, 'error=' + error);
+      await markAudit(false, 'error=' + error + '; image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; source=' + coverSource);
       return fail(error, 502);
     }
     const messageIds = Array.isArray(result.result)
       ? result.result.map((item: any) => item.message_id).filter(Number.isSafeInteger)
       : [result.result?.message_id].filter(Number.isSafeInteger);
-    await markAudit(true, 'method=' + methodName + '; image=' + hasImage + '; video=' + Boolean(videoId) + '; messageIds=' + messageIds.join(','));
+    await markAudit(true, 'method=' + methodName + '; image=' + hasImage + '; coverSource=' + (hasImage ? 'programme:' + coverSource : 'text-only') + '; video=' + Boolean(videoId) + '; messageIds=' + messageIds.join(','));
     return NextResponse.json({ ok: true, method: methodName, messageIds, destination, platform }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     const errorName = error instanceof Error ? error.name : 'UnknownError';

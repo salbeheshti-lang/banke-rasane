@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { gateAuthenticated, getApiBaseForRequest, getConfiguredApiBase, usesCentralD1ForRequest } from '@/lib/server-auth';
+import { gateAuthenticated, getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
 import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from '@/lib/persian-text';
@@ -96,6 +96,7 @@ type ShowRow = {
   colors?: string;
   lighting?: string;
   summary?: string;
+  decorSummary?: string;
   descriptionFa?: string;
   operationalCapacity?: string;
   country?: string;
@@ -119,7 +120,8 @@ export async function POST(request: NextRequest) {
   let user: any;
   let isCloudflareWorker = false;
   try { getCloudflareContext(); isCloudflareWorker = true; } catch {}
-  const useCentralAuth = isCloudflareWorker && usesCentralD1ForRequest(request);
+  const selectedApiBase = (request.headers.get('x-bankresaneh-api-base') || '').trim();
+  const useCentralAuth = isCloudflareWorker && (!selectedApiBase || selectedApiBase === new URL(request.url).origin);
   if (useCentralAuth) {
     const db = await getCentralDatabase();
     if (!db) return NextResponse.json({ error: 'پایگاه مرکزی در دسترس نیست' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
@@ -269,7 +271,7 @@ export async function POST(request: NextRequest) {
 
     // ── Running header on EVERY page: fixed BankResaneh + organization logos.
     const headerColumns: any[] = [];
-    if (appLogoDataUrl) headerColumns.push({ image: appLogoDataUrl, width: 26, alignment: 'right', margin: [0, 0, 0, 0] });
+    if (appLogoDataUrl) headerColumns.push({ width: 36, stack: [{ image: appLogoDataUrl, fit: [28, 22], alignment: 'center' }], alignment: 'center', margin: [0, 0, 0, 0] });
     headerColumns.push({
       width: '*',
       stack: [
@@ -278,7 +280,7 @@ export async function POST(request: NextRequest) {
       ],
       margin: [0, 1, 0, 0],
     });
-    if (organizationLogoDataUrl) headerColumns.push({ image: organizationLogoDataUrl, width: 26, alignment: 'left', margin: [0, 0, 0, 0] });
+    if (organizationLogoDataUrl) headerColumns.push({ width: 36, stack: [{ image: organizationLogoDataUrl, fit: [28, 22], alignment: 'center' }], alignment: 'center', margin: [0, 0, 0, 0] });
 
     const docDefinition: any = {
       pageSize: 'A4',
@@ -305,7 +307,7 @@ export async function POST(request: NextRequest) {
       header: () => ({
         margin: [32, 8, 32, 4],
         columns: headerColumns,
-        columnGap: 8,
+        columnGap: 10,
       }),
       footer: (page: number, pages: number) => {
         if (page === 1) return null;
@@ -333,7 +335,7 @@ export async function POST(request: NextRequest) {
           stack: [
             { text: 'گزارش رسمی آرشیو برنامه‌ها', fontSize: 9, color: '#64748B', alignment: 'center', margin: [0, 40, 0, 0], characterSpacing: 2 },
             // Main application logo — prominent, centered.
-            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [150, 120], alignment: 'center', margin: [0, 26, 0, 0] }] : []),
+            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [120, 80], alignment: 'center', margin: [0, 26, 0, 0] }] : []),
             { text: 'بانک رسانه', fontSize: 24, bold: true, color: brandGreen, alignment: 'center', margin: [0, 10, 0, 30] },
             // Thin decorative divider.
             {
@@ -342,7 +344,7 @@ export async function POST(request: NextRequest) {
               margin: [110, 0, 110, 34],
             },
             // Organization logo (uploaded by admin) — prominent, centered.
-            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [120, 120], alignment: 'center', margin: [0, 0, 0, 12] }] : []),
+            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [120, 80], alignment: 'center', margin: [0, 0, 0, 12] }] : []),
             // Organization name + preparation date on one centered line.
             {
               stack: [{
@@ -385,10 +387,10 @@ export async function POST(request: NextRequest) {
         // The two fixed report marks only: BankResaneh app logo + organization logo.
         ...((appLogoDataUrl || organizationLogoDataUrl) ? [{
           columns: [
-            ...(appLogoDataUrl ? [{ image: appLogoDataUrl, fit: [72, 72], alignment: 'right' }] : []),
-            ...(organizationLogoDataUrl ? [{ image: organizationLogoDataUrl, fit: [72, 72], alignment: 'left' }] : []),
+            ...(appLogoDataUrl ? [{ width: '*', stack: [{ image: appLogoDataUrl, fit: [72, 44], alignment: 'center' }], alignment: 'center' }] : []),
+            ...(organizationLogoDataUrl ? [{ width: '*', stack: [{ image: organizationLogoDataUrl, fit: [72, 44], alignment: 'center' }], alignment: 'center' }] : []),
           ],
-          columnGap: 18,
+          columnGap: 24,
           alignment: 'center',
           margin: [0, 8, 0, 12],
         }] : []),
@@ -451,7 +453,7 @@ export async function POST(request: NextRequest) {
           layout: 'lightHorizontalLines',
           margin: [0, 0, 0, 8],
         },
-        { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', keepWithNext: true, margin: [0, 10, 0, 6] },
+        { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', pageBreak: 'before', keepWithNext: true, margin: [0, 10, 0, 6] },
         ...shows.flatMap((show, index) => {
           const metadata = ([
             ['کشور', normalizePersianDisplay(text(show.country, ''))],
@@ -473,6 +475,7 @@ export async function POST(request: NextRequest) {
             ['ویکی‌پدیا', text(show.wikipedia, '')],
           ] as Array<[string, string]>).filter(([, value]) => value.trim() !== '');
           const summary = normalizePersianDisplay(show.summary || '').trim();
+          const decorSummary = normalizePersianDisplay(show.decorSummary || '').trim();
           const description = normalizePersianDisplay(show.descriptionFa || '').trim();
           const socialPost = normalizePersianDisplay(show.socialPost || '').trim();
           return [
@@ -485,7 +488,7 @@ export async function POST(request: NextRequest) {
               margin: [0, 12, 0, 2],
               keepWithNext: true,
             },
-            { text: fixZwnj(cleanReportCategory(text(show.category, 'سایر'), 'سایر')), fontSize: 8, color: '#64748B', margin: [0, 0, 0, 6], keepWithNext: metadata.length > 0 || !!summary || !!description },
+            { text: fixZwnj(cleanReportCategory(text(show.category, 'سایر'), 'سایر')), fontSize: 8, color: '#64748B', margin: [0, 0, 0, 6], keepWithNext: metadata.length > 0 || !!summary || !!decorSummary || !!description },
             ...(metadata.length ? [{
               table: {
                 widths: [88, '*'],
@@ -505,8 +508,12 @@ export async function POST(request: NextRequest) {
               margin: [0, 0, 0, 7],
             }] : []),
             ...(summary ? [
-              { text: 'خلاصه', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
+              { text: 'خلاصه محتوایی برنامه', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
               { text: summary, fontSize: 9, color: '#334155', lineHeight: 1.2, margin: [0, 0, 0, 6] },
+            ] : []),
+            ...(decorSummary ? [
+              { text: 'خلاصه دکور', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
+              { text: decorSummary, fontSize: 9, color: '#334155', lineHeight: 1.2, margin: [0, 0, 0, 6] },
             ] : []),
             ...(description ? [
               { text: 'توضیحات کامل', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
