@@ -14537,7 +14537,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
         role: roleLabel(log.userRole || log.user_role || ''),
         status: statusFor(log),
         action: actionLabels[log.action] || log.action || '—',
-        target: [log.targetType || log.target_type, log.targetId || log.target_id].filter(Boolean).join(' · ') || '—',
+        target: [log.targetType || log.target_type, log.targetName || log.targetId || log.target_id].filter(Boolean).join(' · ') || '—',
         details: log.details || '—',
       }));
       const pdfRows = rows.slice(0, 2000);
@@ -14651,7 +14651,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
                     {log.userAvatar || log.user_avatar ? <img src={log.userAvatar || log.user_avatar} alt="" className="w-5 h-5 rounded-full object-cover" /> : null}
                     <span>{log.userName || log.user_name || log.username || 'کاربر نامشخص'} · {roleLabel(role)}</span>
                     <span>• {formatTime(log.createdAt ?? log.created_at)}</span>
-                    {(log.targetType || log.target_type || log.targetId || log.target_id) ? <span>• {[log.targetType || log.target_type, log.targetId || log.target_id].filter(Boolean).join(' / ')}</span> : null}
+                    {(log.targetType || log.target_type || log.targetId || log.target_id) ? <span>• {[log.targetType || log.target_type, log.targetName || log.targetId || log.target_id].filter(Boolean).join(' / ')}</span> : null}
                   </div>
                 </div>
               </div>
