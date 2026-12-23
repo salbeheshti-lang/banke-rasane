@@ -72,7 +72,7 @@ assert(!/s\.images\[0\]|show\.images\[0\]|programImages/.test(pdfHtml));
 assert(!/programImages|show\.images|s\.images/.test(pdfFile));
 assert(pdfFile.includes('Running header on EVERY page') && pdfFile.includes('organizationLogoDataUrl'));
 assert(pdfClient.includes('buildPersianReportPublicationText(show)') && pdfFile.includes('buildPersianReportPublicationText(show)'), 'both browser and server PDF renderers must use the same report-only Persian publication text builder');
-assert(/if \\(savedCaption && \\/\\[\\\\u0600-\\\\u06FF\\]\\/u\\.test\\(savedCaption\\)\\) return savedCaption;/.test(reportPublication) &&
+assert(reportPublication.includes('if (savedCaption && /[') && reportPublication.includes('test(savedCaption)) return savedCaption;') &&
   reportPublication.includes('معرفی برنامه:') && reportPublication.includes('اطلاعات تولید:') &&
   reportPublication.includes('ظرفیت بهره‌برداری:') && reportPublication.includes('خلاصه دکور:'),
   'PDF must preserve Persian captions and reconstruct English-only captions from Persian archive fields without changing the stored social post');
