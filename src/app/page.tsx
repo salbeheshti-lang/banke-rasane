@@ -7765,7 +7765,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
   const defaultDecorTerms = ['television studio', 'television set decor', 'set design', 'production design'];
   const [decorSearchTerms, setDecorSearchTerms] = useState<string[]>(imageKind === 'decor' ? defaultDecorTerms : []);
   const [decorSearchQuery, setDecorSearchQuery] = useState(() => imageKind === 'decor' ? [showName, ...defaultDecorTerms].filter(Boolean).join(' ') : '');
-  const [decorImageProvider, setDecorImageProvider] = useState<'web' | 'tavily' | 'serper' | 'firecrawl'>('web');
+  const [decorImageProvider, setDecorImageProvider] = useState<'tavily' | 'serper' | 'firecrawl'>('tavily');
   const [searchingDecor, setSearchingDecor] = useState(false);
   const [importingUrl, setImportingUrl] = useState(false);
   const [movingImageReference, setMovingImageReference] = useState('');
@@ -8443,10 +8443,10 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
 
       {imageKind === 'decor' && (
         <div className="mb-3 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
-          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>جست‌وجوی وب برای دکور همین برنامه</div>
+          <div className="font-bold text-sm" style={{ color: '#f0fdf4' }}>جست‌وجوی تصاویر دکور همین برنامه</div>
           <p className="text-xs" style={{ color: 'rgba(244,255,255,0.72)' }}>نام کامل برنامه در عبارت جست‌وجو حفظ می‌شود. هر مسیر تصویر مستقل اجرا می‌شود و نامزدها پیش از ورود به گالری نیازمند بررسی‌اند.</p>
           <div className="flex flex-wrap gap-2">
-            {([['web', 'وب آزاد · Bing و منابع عمومی'], ['firecrawl', 'Firecrawl Images'], ['tavily', 'Tavily Images'], ['serper', 'Serper Images']] as const).map(([provider, label]) => (
+            {([['firecrawl', 'Firecrawl Images'], ['tavily', 'Tavily Images'], ['serper', 'Serper Images']] as const).map(([provider, label]) => (
               <button key={provider} type="button" onClick={() => setDecorImageProvider(provider)} className="rounded-full px-3 py-1.5 text-xs font-bold" style={{ background: decorImageProvider === provider ? 'rgba(16,185,129,0.24)' : 'rgba(255,255,255,0.08)', color: decorImageProvider === provider ? '#a7f3d0' : '#eafff6', border: decorImageProvider === provider ? '1px solid rgba(16,185,129,0.6)' : '1px solid rgba(56,169,177,0.25)' }}>{label}</button>
             ))}
           </div>
