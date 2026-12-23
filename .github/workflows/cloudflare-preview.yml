@@ -54,8 +54,6 @@ jobs:
         run: |
           missing=()
           [[ -n "$CF_TOKEN" ]] || missing+=("CLOUDFLARE_API_TOKEN (GitHub Secret)")
-          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-          fi
           if [[ ${#missing[@]} -ne 0 ]]; then
             printf '::error::Missing required live-preview configuration: %s\n' "${missing[@]}"
             exit 1
@@ -86,22 +84,38 @@ jobs:
           set -euo pipefail
           config_ok="$(node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));const v=c.vars||{};process.stdout.write(String(Boolean(v.B2_ENDPOINT&&v.B2_BUCKET&&v.B2_REGION)))")"
           secrets="$(bunx wrangler secret list --config wrangler.jsonc)"
-          key_id_ok=false
-          app_key_ok=false
-          auth_pepper_ok=false
-          social_key_ok=false
-          printf '%s' "$secrets" | grep -q 'B2_KEY_ID' && key_id_ok=true || true
-          printf '%s' "$secrets" | grep -q 'B2_APPLICATION_KEY' && app_key_ok=true || true
-          printf '%s' "$secrets" | grep -q 'BANKRESANEH_AUTH_PEPPER' && auth_pepper_ok=true || true
-          printf '%s' "$secrets" | grep -q 'BANKRESANEH_SOCIAL_ENCRYPTION_KEY' && social_key_ok=true || true
-          if [[ "$CONFIRM_D1_BACKUP" != "true" || "$CONFIRM_MEDIA_COPY" != "true" || "$config_ok" != "true" || "$key_id_ok" != "true" || "$app_key_ok" != "true" || "$auth_pepper_ok" != "true" || "$social_key_ok" != "true" ]]; then
+          required_secrets=(
+            B2_KEY_ID
+            B2_APPLICATION_KEY
+            BANKRESANEH_AUTH_PEPPER
+            BANKRESANEH_SOCIAL_ENCRYPTION_KEY
+            BANKRESANEH_AI_ENCRYPTION_KEY
+            TAVILY_API_KEY
+            TAVILY_DECOR_API_KEY
+            TAVILY_SEARCH_API_KEY
+            SERPER_API_KEY
+            FIRECRAWL_API_KEY
+          )
+          missing_secrets=()
+          for secret_name in "${required_secrets[@]}"; do
+            if ! grep -Fq "$secret_name" <<< "$secrets"; then
+              missing_secrets+=("$secret_name")
+            fi
+          done
+          if [[ "$CONFIRM_D1_BACKUP" != "true" || "$CONFIRM_MEDIA_COPY" != "true" || "$config_ok" != "true" || ${#missing_secrets[@]} -ne 0 ]]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Main deployment withheld: confirm the D1 backup and B2 media checksum migration, and configure B2 bindings plus B2/auth/social secrets."
+            echo "::warning::Main deployment withheld: confirm the D1 backup and B2 media checksum migration, and configure all required production B2, auth, social, AI-encryption and research-provider secrets."
+            if [[ ${#missing_secrets[@]} -ne 0 ]]; then
+              printf '::warning::Missing Cloudflare Worker secrets: %s\\n' "${missing_secrets[*]}"
+            fi
             echo "## Main deployment withheld" >> "$GITHUB_STEP_SUMMARY"
             echo "No Main D1 migration or Worker deployment was performed because one or more production storage, secret, backup or media-verification gates are incomplete." >> "$GITHUB_STEP_SUMMARY"
+            if [[ ${#missing_secrets[@]} -ne 0 ]]; then
+              printf '%s\\n' "- Missing Worker secrets: ${missing_secrets[*]}" >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "Production B2 configuration and secrets are present." >> "$GITHUB_STEP_SUMMARY"
+            echo "Production B2, auth, social, AI-encryption and research-provider secrets are present." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Build Cloudflare Worker
