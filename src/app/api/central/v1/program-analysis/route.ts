@@ -455,6 +455,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
         if (!key) throw new Error(provider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
         const model = provider === 'gemini' ? String(settings.geminiModel || 'gemini-2.5-flash') : String(settings.openaiModel || 'gpt-4.1-mini');
         const result = await requestExternalAiVisionJson(provider, key, model, prompt, [image], 900);
+        await recordAiAttemptSafe(db, actor, provider, model, 'decor-image-classification', 'success');
         return result.content;
       }
       const workers = getWorkersAI();
@@ -464,6 +465,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
         await recordWorkersUsageSafe(db, actor, VISION_MODEL, result?.usage, 'decor-image-classification');
         const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
         if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        await recordAiAttemptSafe(db, actor, 'cloudflare-workers-ai', VISION_MODEL, 'decor-image-classification', 'success');
         return answer;
       }
       const model = provider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
