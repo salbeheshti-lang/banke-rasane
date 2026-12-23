@@ -48,7 +48,7 @@ assert.match(genreFile, /presignB2[\s\S]*verifyB2ObjectSha256[\s\S]*media_object
   'genre attachments must be stored and checksum-verified in B2 with metadata in D1');
 assert.match(mediaRoute, /presignB2[\s\S]*media_objects[\s\S]*Range/,
   'public image/video references must stream from B2 and support byte-range requests');
-assert.match(page, /usesCentralApi\(\) \? '\/api\/central\/v1\/profile'/,
+assert.match(api, /async updateProfile\(data: Partial<User>\)\s*\{\s*if \(usesCentralApi\(\)\)\s*\{\s*const result = await api\.updateProfileCentral\(data\)/,
   'profile edits must save directly to the central D1 profile route');
 assert.match(pdfRoute, /SELECT setting_json FROM app_settings[\s\S]*presignB2/,
   'PDF report settings and logo must be read from D1/B2 without a Render round trip');
