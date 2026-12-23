@@ -1229,7 +1229,7 @@ export async function POST(request: NextRequest) {
         { status: 502, headers: { 'Cache-Control': 'no-store, private' } });
     }
     if (message === 'AI_DEEPSEEK_KEY_MISSING') {
-      return NextResponse.json({ error: 'کلید DeepSeek در محیط اجرای Cloudflare برای مسیر تحلیل تنظیم نشده است. DEEPSEEK_TEXT_API_KEY را در Secrets مربوط به Worker QA ثبت کنید یا جایگزینی Llama را فعال کنید.', code: message, provider: 'none' },
+      return NextResponse.json({ error: 'کلید DeepSeek برای مسیر جایگزین تحلیل تنظیم نشده است. DEEPSEEK_TEXT_API_KEY و DEEPSEEK_VISION_API_KEY را در Secrets مربوط به Worker ثبت کنید؛ پس از اتمام سهمیهٔ Qwen هیچ مدل Cloudflare دیگری اجرا نمی‌شود.', code: message, provider: 'none' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
     }
     if (message === 'AI_DEEPSEEK_QUOTA_EXCEEDED' || message === 'AI_DEEPSEEK_AUTH_FAILED' || message === 'AI_WORKERS_BINDING_MISSING' || message === 'AI_WORKERS_AI_QUOTA_EXCEEDED' || message === 'AI_WORKERS_AI_TIMEOUT' || message === 'AI_WORKERS_AI_UNAVAILABLE') {
