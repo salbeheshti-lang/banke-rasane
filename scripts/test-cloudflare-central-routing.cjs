@@ -63,8 +63,9 @@ assert.ok(!cloudflareWorkflow.includes('onrender.com') && !cloudflareWorkflow.in
   'Cloudflare deployment and live verification must not depend on a Render API service');
 assert.match(catchAll, /function isCloudflareRuntime\(\)[\s\S]*if \(isCloudflareRuntime\(\)\)[\s\S]*status: 503/,
   'Cloudflare catch-all must fail closed before reading any stale API_BASE binding');
-assert.ok(catchAll.indexOf('if (isCloudflareRuntime())') < catchAll.indexOf('apiBase = cloudflareEnv.BANKRESANEH_API_BASE'),
-  'Cloudflare must never proxy an unimplemented API route even when a stale Render binding exists');
+assert.ok(catchAll.indexOf('if (isCloudflareRuntime())') < catchAll.indexOf('const apiBase = process.env.BANKRESANEH_API_BASE') &&
+  !catchAll.includes('cloudflareEnv.BANKRESANEH_API_BASE'),
+  'Cloudflare must fail closed before the local-only proxy and never read a stale Worker API binding');
 assert.match(serverAuth, /function isCloudflareRuntime\(\)[\s\S]*if \(isCloudflareRuntime\(\)\) return ''/,
   'Cloudflare server auth must default to central D1 and ignore stale BANKRESANEH_API_BASE bindings');
 assert.match(serverAuth, /if \(isCloudflareRuntime\(\) && !explicitCustomBackend && !centralDb\)[\s\S]*central-d1-not-configured/,
