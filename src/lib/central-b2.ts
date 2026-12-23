@@ -199,3 +199,94 @@ export const CENTRAL_MEDIA_LIMIT_BYTES = LIMIT_BYTES;
 export const CENTRAL_MEDIA_CATEGORIES = CATEGORIES;
 export const CENTRAL_MEDIA_MAX_BYTES = MAX_BYTES;
 export const CENTRAL_MEDIA_MIME_EXTENSIONS = MIME_EXTENSIONS;
+
+
+function xmlText(xml: string, tag: string): string {
+  const match = xml.match(new RegExp('<' + tag + '>([\\s\\S]*?)</' + tag + '>'));
+  if (!match) return '';
+  return match[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+}
+
+/**
+ * Enumerate the actual S3-compatible bucket contents using ListObjectsV2.
+ * This function is read-only: it issues signed GET requests only and never
+ * returns object keys or metadata to the caller.
+ */
+export async function auditB2Bucket(maxPages = 1000): Promise<{
+  bucket: string;
+  objectCount: number;
+  totalBytes: number;
+  pagesScanned: number;
+  complete: boolean;
+  byPrefix: Record<string, { objectCount: number; totalBytes: number }>;
+}> {
+  const cfg = await getB2Config();
+  const safeMaxPages = Math.max(1, Math.min(1000, Math.floor(maxPages)));
+  const bucketPath = '/' + awsEncode(cfg.bucket);
+  let continuationToken = '';
+  let objectCount = 0;
+  let totalBytes = 0;
+  let pagesScanned = 0;
+  let complete = false;
+  const byPrefix: Record<string, { objectCount: number; totalBytes: number }> = {};
+
+  while (pagesScanned < safeMaxPages) {
+    const entries: Array<[string, string]> = [['list-type', '2'], ['max-keys', '1000']];
+    if (continuationToken) entries.push(['continuation-token', continuationToken]);
+    const query = canonicalQuery(entries);
+    const now = new Date();
+    const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
+    const timestamp = amzDate(now);
+    const payloadHash = await sha256('');
+    const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+    const canonicalHeaders = 'host:' + cfg.endpoint.host + '\\n' +
+      'x-amz-content-sha256:' + payloadHash + '\\n' +
+      'x-amz-date:' + timestamp + '\\n';
+    const canonicalRequest = ['GET', bucketPath, query, canonicalHeaders, signedHeaders, payloadHash].join('\\n');
+    const scope = dateStamp + '/' + cfg.region + '/s3/aws4_request';
+    const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonicalRequest)].join('\\n');
+    const signature = hex(await hmac(await signatureKey(cfg.applicationKey, dateStamp, cfg.region), stringToSign));
+    const authorization = 'AWS4-HMAC-SHA256 Credential=' + cfg.keyId + '/' + scope +
+      ', SignedHeaders=' + signedHeaders + ', Signature=' + signature;
+    const response = await fetch(cfg.endpoint.origin + bucketPath + '?' + query, {
+      method: 'GET',
+      headers: {
+        Authorization: authorization,
+        'x-amz-date': timestamp,
+        'x-amz-content-sha256': payloadHash,
+      },
+      cache: 'no-store',
+    });
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error('B2 bucket listing failed (' + response.status + '): ' + body.slice(0, 300));
+    }
+    const contents = body.match(/<Contents>[\\s\\S]*?<\\/Contents>/g) || [];
+    for (const item of contents) {
+      const key = xmlText(item, 'Key');
+      const size = Number(xmlText(item, 'Size'));
+      if (!key || !Number.isSafeInteger(size) || size < 0) {
+        throw new Error('B2 bucket listing returned an invalid object entry');
+      }
+      objectCount += 1;
+      totalBytes += size;
+      const parts = key.split('/');
+      const prefix = parts.length > 1 ? parts[0] + '/' + parts[1] : '(root)';
+      const bucket = byPrefix[prefix] || { objectCount: 0, totalBytes: 0 };
+      bucket.objectCount += 1;
+      bucket.totalBytes += size;
+      byPrefix[prefix] = bucket;
+    }
+    pagesScanned += 1;
+    const truncated = xmlText(body, 'IsTruncated') === 'true';
+    if (!truncated) {
+      complete = true;
+      break;
+    }
+    continuationToken = xmlText(body, 'NextContinuationToken');
+    if (!continuationToken) throw new Error('B2 bucket listing omitted its continuation token');
+  }
+
+  return { bucket: cfg.bucket, objectCount, totalBytes, pagesScanned, complete, byPrefix };
+}
