@@ -501,7 +501,7 @@ function isAllowedDecorTextSource(url: string): boolean {
   // Instagram/Facebook remain available only in the separate image-discovery path.
   try {
     const parsed = new URL(url);
-    const hostname = parsed.hostname.toLowerCase().replace(/^www\\./, '');
+    const hostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
     const isSocialNetwork = hostname === 'instagram.com' || hostname.endsWith('.instagram.com') ||
       hostname === 'facebook.com' || hostname.endsWith('.facebook.com') ||
       hostname === 'fb.com' || hostname.endsWith('.fb.com') ||
