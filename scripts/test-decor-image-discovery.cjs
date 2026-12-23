@@ -9,6 +9,9 @@ const page = readFileSync('src/app/page.tsx', 'utf8');
 const specialistRoute = readFileSync('src/app/api/central/v1/decor-specialist-research/route.ts', 'utf8');
 const mediaImportRoute = readFileSync('src/app/api/central/v1/media/import-image/route.ts', 'utf8');
 const attributionMigration = readFileSync('migrations/0015_media_attributions.sql', 'utf8');
+const sourceReviewRoute = readFileSync('src/app/api/central/v1/decor-source-reviews/route.ts', 'utf8');
+const sourceReviewMigration = readFileSync('migrations/0020_decor_source_reviews.sql', 'utf8');
+
 
 const start = route.indexOf('async function fetchDecorImage(');
 const end = route.indexOf('\n/**\n * Collect independent', start);
@@ -290,3 +293,10 @@ assert.match(page, /if \(!String\(\(current as any\)\[field\] \|\| ''\)\.trim\(\
 assert.match(page, /api\/central\/v1\/translate/, 'the publisher excerpt must use the existing central Persian translation path before filling decor fields');
 assert.match(page, /next\.decorDescription = translatedDecorDescription/, 'translated evidence populates detailed decor description');
 assert.match(page, /handleSpecialistDecorResearch\(updated, \{ silent: true \}/, 'automatic metadata import starts specialist research with the resolved programme name');
+assert.match(sourceReviewMigration, /CREATE TABLE IF NOT EXISTS decor_source_reviews/, 'source review history migration is present for fresh QA deployments');
+assert.match(sourceReviewRoute, /user\.role !== 'manager' && user\.role !== 'admin'/, 'only managers and admins may review uncertain research sources');
+assert.match(sourceReviewRoute, /approved_for_recheck/ && /rejected/, 'source review API records approve-for-recheck and reject decisions');
+assert.match(sourceReviewRoute, /ON CONFLICT\(show_name, source_url\) DO UPDATE/, 'repeat reviews update the same programme/source decision');
+assert.match(page, /reviewDecorSourceCandidate/, 'programme form exposes source review actions');
+assert.match(page, /تأیید برای بررسی مجدد/ && /رد منبع/, 'uncertain sources can be explicitly approved for recheck or rejected');
+
