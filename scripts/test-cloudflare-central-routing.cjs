@@ -41,6 +41,8 @@ assert.match(centralApiUrl, /config\.mode !== 'cloudflare-worker'/);
 assert.match(centralApiUrl, /parsed\.protocol !== 'https:'/);
 assert.match(api, /fetch\(getCentralApiUrl\(path\)/,
   'central requests must target the configured Worker origin in Electron instead of the local Next.js origin');
+assert.match(api, /getCentralApiUrl\('genres\/' \+ id \+ '\/file\?download=1'\)/,
+  'central genre attachment downloads must use the configured Worker origin rather than a local relative URL');
 assert.match(centralAuthClient, /getCentralApiUrl\('auth\/challenge'\)/);
 assert.match(centralAuthClient, /getCentralApiUrl\('auth\/login'\)/,
   'central authentication challenge and login must use the same Worker origin as the rest of the app');
