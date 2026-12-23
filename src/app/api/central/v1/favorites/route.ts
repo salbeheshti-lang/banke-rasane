@@ -10,6 +10,7 @@ const jsonError = (error: string, status: number) => NextResponse.json({ error }
 });
 
 export async function GET(request: Request) {
+  try {
   const db = await getCentralDatabase();
   if (!db) return jsonError('Central D1 database is not configured', 503);
   const user = await authenticateCentralRequest(request);
@@ -27,6 +28,11 @@ export async function GET(request: Request) {
     return jsonError('دریافت برنامه‌های ذخیره‌شده ناموفق بود', 503);
   }
 }
+
+  } catch (error) {
+    console.error('[central-d1] list favorites request failed', error);
+    return jsonError({ error: 'دریافت برنامه‌های ذخیره‌شده موقتاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کنید.', code: 'CENTRAL_FAVORITES_UNAVAILABLE' }, 503);
+  }
 
 export async function POST(request: Request) {
   const db = await getCentralDatabase();
