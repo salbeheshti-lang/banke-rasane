@@ -49,6 +49,8 @@ assert.ok(pdfClient.includes('cleanReportCategory') && pdfClient.includes('clean
 assert.ok(pdfRoute.includes('cleanReportCategory'), 'Server PDF uses the shared category cleaner for summaries and detail rows');
 assert.ok(socialText.includes('0-9۰-۹٠-٩'), 'Social captions strip all category numeral systems');
 assert.ok(page.includes('cleanReportCategory(show.category)') && page.includes("import { cleanReportCategory } from '@/lib/report-category'"), 'Archive cards and category labels use the shared Persian-aware category cleaner');
+assert.ok(page.includes("show.summary && show.summary !== '—' ? normalizePersianDisplay(show.summary) : cleanReportCategory(show.category)"), 'Compact programme list rows use the shared category cleaner when no summary is available');
+assert.ok(page.includes('purposeTags?: string[];') && page.includes('featureTags?: string[];') && page.includes('purposeTags: [],') && page.includes('featureTags: [],'), 'New programme forms initialize all three topic/purpose/feature tag dimensions before D1 serialization');
 assert.ok(page.includes("import { cleanReportCategory } from '@/lib/report-category'") && page.includes('cleanReportCategory(s.category || \'\')') && page.includes('cleanReportCategory(show.category || \'\')'), 'Excel overview and detail report categories use the shared cleaner');
 assert.ok(page.includes('resolveOrganizationLogo'), 'Social cover preview falls back to the official organization logo');
 const sendLogoBlock = page.slice(page.indexOf('let organizationLogoImage'), page.indexOf('// ── Compose the cinematic 16:9 cover'));
