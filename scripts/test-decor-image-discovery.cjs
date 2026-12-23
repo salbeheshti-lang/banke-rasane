@@ -13,7 +13,7 @@ const sourceReviewRoute = readFileSync('src/app/api/central/v1/decor-source-revi
 const sourceReviewMigration = readFileSync('migrations/0020_decor_source_reviews.sql', 'utf8');
 const researchProviders = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
 const decorTextSourceStart = researchProviders.indexOf('function isAllowedDecorTextSource(');
-const decorTextSourceEnd = researchProviders.indexOf('\\n}', decorTextSourceStart) + 2;
+const decorTextSourceEnd = researchProviders.indexOf('\n}', decorTextSourceStart) + 2;
 const decorTextSourceGuard = researchProviders.slice(decorTextSourceStart, decorTextSourceEnd);
 const decorImageProviderStart = researchProviders.indexOf('export async function searchDecorImagesWithTavily(');
 const decorImageProviderEnd = researchProviders.indexOf('function isAllowedDecorTextSource(', decorImageProviderStart);
@@ -41,9 +41,9 @@ assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as 
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
 assert.ok(decorTextSourceStart >= 0 && decorTextSourceEnd > decorTextSourceStart, 'décor text source allowlist must exist');
-assert.match(decorTextSourceGuard, /instagram\\.com/);
-assert.match(decorTextSourceGuard, /facebook\\.com/);
-assert.match(decorTextSourceGuard, /fb\\.watch/);
+assert.match(decorTextSourceGuard, /instagram\.com/);
+assert.match(decorTextSourceGuard, /facebook\.com/);
+assert.match(decorTextSourceGuard, /fb\.watch/);
 assert.match(decorTextSourceGuard, /!isSocialNetwork/, 'Instagram and Facebook must be excluded from text research');
 assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separate image-search path must remain able to discover public Instagram/Facebook images');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
