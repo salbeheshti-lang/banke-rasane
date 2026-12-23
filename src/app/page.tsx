@@ -14602,12 +14602,12 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <input type="search" value={activityQuery} onChange={(e) => { setActivityQuery(e.target.value); setPage(1); }} placeholder="جست‌وجو در نام کاربر، عملیات، جزئیات یا شناسه…" style={inputStyle} />
         <select value={actionFilter} onChange={(e) => { setActionFilter(e.target.value); setPage(1); }} style={inputStyle}>
-          <option value="">همهٔ عملیات</option>
-          {actions.map((action) => <option key={action} value={action}>{actionLabels[action] || action}</option>)}
+          <option value="" style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>همهٔ عملیات</option>
+          {actions.map((action) => <option key={action} value={action} style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>{actionLabels[action] || action}</option>)}
         </select>
         <select value={userFilter} onChange={(e) => { setUserFilter(e.target.value); setPage(1); }} style={inputStyle}>
-          <option value="">همهٔ کاربران</option>
-          {users.map((item) => <option key={item.userId} value={String(item.userId)}>{item.userName || item.username || ('کاربر ' + item.userId)} (@{item.username})</option>)}
+          <option value="" style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>همهٔ کاربران</option>
+          {users.map((item) => <option key={item.userId} value={String(item.userId)} style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>{item.userName || item.username || ('کاربر ' + item.userId)} (@{item.username})</option>)}
         </select>
         <div className="grid grid-cols-2 gap-2">
           <label className="text-[10px] flex flex-col gap-1" style={{ color: 'rgba(244,255,255,0.65)' }}>از تاریخ<input type="date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setPage(1); }} style={inputStyle} /></label>
@@ -14626,8 +14626,8 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
           <button type="button" onClick={() => void handleExport('excel')} disabled={exporting || loading || total === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(52,211,153,0.35)', color: '#a7f3d0' }}>
             {exporting ? 'در حال ساخت…' : 'خروجی Excel'}
           </button>
-          <select aria-label="تعداد ردیف در صفحه" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} style={{ ...inputStyle, width: 'auto', minWidth: '92px' }}>
-            {[25, 50, 100, 200].map((size) => <option key={size} value={size}>{size} ردیف</option>)}
+          <select aria-label="تعداد ردیف در صفحه" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} style={{ ...inputStyle, width: 'auto', minWidth: '92px', colorScheme: 'dark' }}>
+            {[25, 50, 100, 200].map((size) => <option key={size} value={size} style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>{size} ردیف</option>)}
           </select>
         </div>
       </div>
