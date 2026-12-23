@@ -201,6 +201,8 @@ for (const secret of [
   'TAVILY_SEARCH_API_KEY',
   'SERPER_API_KEY',
   'FIRECRAWL_API_KEY',
+  'DEEPSEEK_TEXT_API_KEY',
+  'DEEPSEEK_VISION_API_KEY',
 ]) {
   assert(cloudflareWorkflow.includes(secret), `Main deployment must block until required production secret ${secret} exists`);
 }
