@@ -5,6 +5,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  try {
   const db = await getCentralDatabase();
   if (!db) return NextResponse.json({ error: 'Central D1 database is not configured' }, { status: 503 });
   const auth = await authenticateCentralRequest(request);
@@ -33,4 +34,9 @@ export async function GET(request: Request) {
     isSuperAdmin: Boolean(row.is_super_admin),
     permissions: auth.permissions,
   }, { headers: { 'Cache-Control': 'no-store, private' } });
+  } catch (error) {
+    console.error('[central-auth] session check failed', error);
+    return NextResponse.json({ error: 'بررسی نشست مرکزی موقتاً در دسترس نیست؛ لطفاً دوباره تلاش کنید.', code: 'CENTRAL_SESSION_UNAVAILABLE' }, 503);
+  }
+
 }
