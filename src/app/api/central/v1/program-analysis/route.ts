@@ -924,7 +924,7 @@ export async function POST(request: NextRequest) {
         };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
-        const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
+        const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
         if (quota) {
           qwenQuotaFallbackUsed = true;
@@ -956,7 +956,7 @@ export async function POST(request: NextRequest) {
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
         console.error('[program-analysis] Workers AI synthesis request failed', detail.slice(0, 240));
-        if (/HTTP\s*(?:402|429)|\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       }
@@ -1051,14 +1051,14 @@ export async function POST(request: NextRequest) {
       } catch (fallbackError) {
         const detail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError || '');
         console.error('[program-analysis] Llama synthesis fallback failed', detail.slice(0, 200));
-        if (/HTTP\s*(?:402|429)|\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
+        if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
           throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         }
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       }
     }
-    // Keep normal analysis to one model request. A malformed structured response
-    // may use one bounded Llama fallback; no repair loop or repeated retries are allowed.
+    // Normal synthesis uses one model request; a single approved fallback may add one more.
+    // No repair loop or repeated retries are allowed.
     const nonPersianOutputRecovered = containsCjkText(parsed);
     if (nonPersianOutputRecovered) parsed = stripCjkText(parsed);
     const acceptedImageNumbers = new Set<number>(decorImageAssessments.map((item: any) => Number(item.imageNumber)));
@@ -1199,7 +1199,7 @@ export async function POST(request: NextRequest) {
         totalTokens: Number(totalUsage?.total_tokens || 0),
         usageAvailable: !!totalUsage,
         visionCalls: Number(decorImageResult.modelCalls || 0),
-        synthesisCalls: 1,
+        synthesisCalls,
         totalCalls: totalModelCalls,
       },
       note: 'مبنای این تحلیل فقط وب و تصاویر یافت‌شده در وب است؛ گالری داخلی بانک رسانه در تحلیل استفاده نشده است. پیشنهادها فقط برای فیلدهای خالی دکور هستند و اعمال آن‌ها نیازمند تأیید مدیر یا ادمین است.',
