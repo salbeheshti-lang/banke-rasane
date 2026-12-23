@@ -16,6 +16,12 @@ assert(mainSource.includes('central-server:choose-storage') && mainSource.includ
 assert(preloadSource.includes('chooseStorageDirectory') && preloadSource.includes('setStorageRoot'), 'storage path selection must be exposed only through preload IPC');
 const centralSettingsSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'central-server.html'), 'utf8');
 assert(centralSettingsSource.includes('btn-choose-storage') && centralSettingsSource.includes('btn-save-storage'), 'central settings window must expose the storage directory controls');
+assert(!mainSource.includes('toPrismaSqliteUrl'), 'Electron must not construct an obsolete Prisma SQLite URL');
+assert(!mainSource.includes('translation-rate-limit.sqlite'), 'Electron must not create an unused Prisma translation database');
+assert(!mainSource.includes('DATABASE_URL'), 'Electron must not inject the obsolete Prisma DATABASE_URL into the Next.js runtime');
+assert(mainSource.includes('DB_PATH: dbPath'), 'the explicit local/offline Bun API SQLite database must remain available');
+const envExample = fs.readFileSync(path.join(__dirname, '..', '.env.example'), 'utf8');
+assert(envExample.includes('DB_PATH=') && !envExample.includes('DATABASE_URL'), '.env.example must document only the supported local/offline SQLite path');
 
 
 const port = 3000;
