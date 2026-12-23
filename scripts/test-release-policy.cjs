@@ -190,4 +190,22 @@ assert(configGet.includes('WHERE user_id = ? ORDER BY platform') && configGet.in
 assert(configGet.includes('canDesignatePrimary') && configGet.includes('eligibleAdmins') && configGet.includes('officialPublishers'), 'manager bot settings must receive primary designation and official-publisher management metadata');
 assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv') && !configGet.includes('token_auth_tag'), 'configuration GET must never return encrypted bot credentials');
 
+for (const secret of [
+  'B2_KEY_ID',
+  'B2_APPLICATION_KEY',
+  'BANKRESANEH_AUTH_PEPPER',
+  'BANKRESANEH_SOCIAL_ENCRYPTION_KEY',
+  'BANKRESANEH_AI_ENCRYPTION_KEY',
+  'TAVILY_API_KEY',
+  'TAVILY_DECOR_API_KEY',
+  'TAVILY_SEARCH_API_KEY',
+  'SERPER_API_KEY',
+  'FIRECRAWL_API_KEY',
+]) {
+  assert(cloudflareWorkflow.includes(secret), `Main deployment must block until required production secret ${secret} exists`);
+}
+assert(cloudflareWorkflow.includes("github.event_name == 'workflow_dispatch' && inputs.deploy_main == true"), 'Main Worker deployment and migrations must require an explicit manual dispatch approval');
+assert(cloudflareWorkflow.includes('inputs.confirm_main_d1_backup == true') && cloudflareWorkflow.includes('inputs.confirm_main_media_copy == true'), 'Main deployment must require explicit D1 backup and B2 checksum-copy confirmations');
+assert(cloudflareWorkflow.includes('bankresaneh-central-qa') && cloudflareWorkflow.includes('bankresaneh-central'), 'QA and Main D1 targets must remain distinct in deployment workflow');
+
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
