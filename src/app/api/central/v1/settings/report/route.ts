@@ -9,6 +9,10 @@ const DEFAULT_REPORT_SETTINGS = {
   subtitle: 'بانک رسانه — آرشیو تخصصی برنامه‌های تلویزیونی',
   organization: 'بانک رسانه',
   reportText: 'این گزارش به‌صورت خودکار از داده‌های انتخاب‌شده در آرشیو بانک رسانه تهیه شده است. اطلاعات و دسته‌بندی‌ها مطابق داده‌های ثبت‌شده در زمان تهیه گزارش هستند.',
+  analyticsTitle: 'گزارش فعالیت و تحلیل',
+  analyticsSubtitle: 'خلاصه مدیریتی فعالیت کاربران و وضعیت آرشیو',
+  activityTitle: 'گزارش سوابق فعالیت کاربران',
+  activitySubtitle: 'ثبت عملیات کاربران سامانه بانک رسانه',
   updatedAt: null as string | null,
 };
 function fail(error: string, status: number) {
@@ -42,7 +46,7 @@ export async function POST(request: Request) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail('بدنه درخواست معتبر نیست', 400);
     body = parsed as Record<string, unknown>;
   } catch { return fail('بدنه درخواست معتبر نیست', 400); }
-  if (Object.keys(body).some(key => !['title', 'subtitle', 'organization', 'reportText'].includes(key))) {
+  if (Object.keys(body).some(key => !['title', 'subtitle', 'organization', 'reportText', 'analyticsTitle', 'analyticsSubtitle', 'activityTitle', 'activitySubtitle'].includes(key))) {
     return fail('فقط فیلدهای تنظیمات گزارش پذیرفته می‌شوند', 400);
   }
   const current = await readSettings(db);
@@ -50,7 +54,11 @@ export async function POST(request: Request) {
   const subtitle = typeof body.subtitle === 'string' && body.subtitle.trim() ? body.subtitle.trim().slice(0, 240) : current.subtitle;
   const organization = typeof body.organization === 'string' && body.organization.trim() ? body.organization.trim().slice(0, 160) : current.organization;
   const reportText = typeof body.reportText === 'string' ? body.reportText.trim().slice(0, 4000) : current.reportText;
-  const settings = { title, subtitle, organization, reportText, updatedAt: new Date().toISOString() };
+  const analyticsTitle = typeof body.analyticsTitle === 'string' && body.analyticsTitle.trim() ? body.analyticsTitle.trim().slice(0, 180) : current.analyticsTitle;
+  const analyticsSubtitle = typeof body.analyticsSubtitle === 'string' && body.analyticsSubtitle.trim() ? body.analyticsSubtitle.trim().slice(0, 240) : current.analyticsSubtitle;
+  const activityTitle = typeof body.activityTitle === 'string' && body.activityTitle.trim() ? body.activityTitle.trim().slice(0, 180) : current.activityTitle;
+  const activitySubtitle = typeof body.activitySubtitle === 'string' && body.activitySubtitle.trim() ? body.activitySubtitle.trim().slice(0, 240) : current.activitySubtitle;
+  const settings = { title, subtitle, organization, reportText, analyticsTitle, analyticsSubtitle, activityTitle, activitySubtitle, updatedAt: new Date().toISOString() };
   const now = Math.floor(Date.now() / 1000);
   try {
     await db.prepare(`INSERT INTO app_settings (setting_key, setting_json, updated_by, updated_at)
