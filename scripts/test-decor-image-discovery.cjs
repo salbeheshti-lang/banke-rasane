@@ -295,8 +295,8 @@ assert.match(page, /next\.decorDescription = translatedDecorDescription/, 'trans
 assert.match(page, /handleSpecialistDecorResearch\(updated, \{ silent: true \}/, 'automatic metadata import starts specialist research with the resolved programme name');
 assert.match(sourceReviewMigration, /CREATE TABLE IF NOT EXISTS decor_source_reviews/, 'source review history migration is present for fresh QA deployments');
 assert.match(sourceReviewRoute, /user\.role !== 'manager' && user\.role !== 'admin'/, 'only managers and admins may review uncertain research sources');
-assert.match(sourceReviewRoute, /approved_for_recheck/ && /rejected/, 'source review API records approve-for-recheck and reject decisions');
+assert.ok(sourceReviewRoute.includes('approved_for_recheck') && sourceReviewRoute.includes('rejected'), 'source review API records approve-for-recheck and reject decisions');
 assert.match(sourceReviewRoute, /ON CONFLICT\(show_name, source_url\) DO UPDATE/, 'repeat reviews update the same programme/source decision');
 assert.match(page, /reviewDecorSourceCandidate/, 'programme form exposes source review actions');
-assert.match(page, /تأیید برای بررسی مجدد/ && /رد منبع/, 'uncertain sources can be explicitly approved for recheck or rejected');
+assert.ok(page.includes('تأیید برای بررسی مجدد') && page.includes('رد منبع'), 'uncertain sources can be explicitly approved for recheck or rejected');
 
