@@ -16,6 +16,15 @@ assert(mainSource.includes('central-server:choose-storage') && mainSource.includ
 assert(preloadSource.includes('chooseStorageDirectory') && preloadSource.includes('setStorageRoot'), 'storage path selection must be exposed only through preload IPC');
 const centralSettingsSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'central-server.html'), 'utf8');
 assert(centralSettingsSource.includes('btn-choose-storage') && centralSettingsSource.includes('btn-save-storage'), 'central settings window must expose the storage directory controls');
+const centralServerSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'central-server.cjs'), 'utf8');
+assert(centralServerSource.includes("mode: 'cloudflare-worker'") && centralServerSource.includes("'/api/central/v1/health'"),
+  'new desktop central connections must verify the Cloudflare D1 Worker endpoint');
+assert(mainSource.includes("centralConfig.mode !== 'cloudflare-worker'"),
+  'Cloudflare Worker mode must not be added to the legacy Bun API allowlist');
+assert(mainSource.includes('mode: config.mode') && preloadSource.includes('getCentralServerSync'),
+  'Electron must expose the explicit backend mode to the renderer before React starts');
+assert(centralSettingsSource.includes('Cloudflare Worker') && centralSettingsSource.includes('دوپارگی داده'),
+  'desktop settings must explain the Worker target and fail-closed offline behavior');
 
 
 const port = 3000;
