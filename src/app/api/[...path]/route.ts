@@ -46,33 +46,20 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
   }
-  // Wrangler vars are runtime Worker bindings. Read them from the active
-  // Cloudflare request context instead of relying on build-time process.env.
-  let apiBase: string | undefined;
-  try {
-    const cloudflareEnv = getCloudflareContext().env as {
-      BANKRESANEH_API_BASE?: string;
-    };
-    apiBase = cloudflareEnv.BANKRESANEH_API_BASE?.trim();
-  } catch (error) {
-    // Keep local Node.js development working outside the Workers runtime.
-    apiBase = process.env.BANKRESANEH_API_BASE?.trim();
-    if (!apiBase) {
-      console.error('[preview-api-proxy] Cloudflare runtime context unavailable', error);
-    }
-  }
+  // The legacy proxy is retained only for local Node/Electron development.
+  // Cloudflare has already failed closed above and never reads a remote API binding.
+  const apiBase = process.env.BANKRESANEH_API_BASE?.trim();
 
   if (!apiBase) {
-    console.error('[preview-api-proxy] BANKRESANEH_API_BASE is missing at runtime');
+    console.error('[preview-api-proxy] Local BANKRESANEH_API_BASE is missing');
     return NextResponse.json(
       { error: 'Preview API is not configured on the server' },
       { status: 503 },
     );
   }
 
-  // Render environment variables have occasionally been saved as a bare
-  // service hostname (without a URL scheme). Normalize it before URL parsing
-  // so login/session requests do not fail with ERR_INVALID_URL.
+  // Legacy local API origins may be saved as a bare hostname. Normalize
+  // before URL parsing so local development does not fail with ERR_INVALID_URL.
   const normalizedApiBase = /^[a-z][a-z\d+.-]*:\/\//i.test(apiBase)
     ? apiBase
     : `https://${apiBase.replace(/^\/+/, '')}`;
