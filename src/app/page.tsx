@@ -13528,7 +13528,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                         <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', minWidth: '18px' }}>
                           {(i + 1).toLocaleString('fa-IR')}.
                         </span>
-                        <span style={{ color: '#f0fdf4', fontSize: '13px' }}>#{s.num.toLocaleString('fa-IR')}</span>
+                        <span style={{ color: '#f0fdf4', fontSize: '13px' }}>{s.name || ('برنامه شماره ' + s.num.toLocaleString('fa-IR'))}</span>
                       </div>
                       <span style={{ color: '#5eead4', fontWeight: 700, fontSize: '13px' }}>
                         {s.exports.toLocaleString('fa-IR')} خروجی
