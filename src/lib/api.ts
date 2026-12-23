@@ -1,6 +1,6 @@
 // API client for BankResaneh API
 import { centralChangePassword, centralLogin, deriveCentralPasswordCredential } from '@/lib/central-auth-client';
-import { getCentralApiUrl, isDesktopCentralWorkerEnabled } from '@/lib/central-api-url';
+import { getCentralApiUrl, getDesktopCentralWorkerOrigin, isDesktopCentralWorkerEnabled } from '@/lib/central-api-url';
 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
@@ -66,7 +66,7 @@ function getStoredApiBase(): string | null {
 export function getApiBase(): string {
   // Hosted Cloudflare previews use central D1 by default, but an explicitly
   // configured server URL remains selectable for a future VPS migration.
-  return getStoredApiBase() || defaultApiBase();
+  return getDesktopCentralWorkerOrigin() || getStoredApiBase() || defaultApiBase();
 }
 
 export function getApiUrl(path: string, baseOverride?: string): string {
