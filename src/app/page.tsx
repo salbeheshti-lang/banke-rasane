@@ -14452,8 +14452,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     if (action.endsWith('_failed') || /status=failed/.test(details)) return 'ناموفق';
     if (action.endsWith('_cancelled') || /status=cancelled/.test(details)) return 'لغوشده';
     if (action.endsWith('_attempt') || /status=attempt/.test(details)) return 'در حال انجام';
-    if (action === 'upload' || action === 'publish_social_post') return 'موفق';
-    return 'ثبت‌شده';
+    return 'موفق';
   };
 
   const fetchAllFilteredLogs = async () => {
