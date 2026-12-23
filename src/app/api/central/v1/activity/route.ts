@@ -31,6 +31,8 @@ export async function GET(request: Request) {
 
   const clauses: string[] = [];
   const values: Array<string | number> = [];
+  // Developer-contact audit events are private to the protected super-admin.
+  if (!user.isSuperAdmin) clauses.push("a.action <> 'developer_contact_sent'");
   if (action) { clauses.push('a.action = ?'); values.push(action); }
   if (userId && /^\d+$/.test(userId)) { clauses.push('a.user_id = ?'); values.push(Number(userId)); }
   if (from !== null) { clauses.push('a.created_at >= ?'); values.push(from); }
@@ -50,9 +52,9 @@ export async function GET(request: Request) {
       where + ' ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?',
     ).bind(...values, pageSize, offset).all<Record<string, unknown>>(),
     db.prepare(
-      'SELECT DISTINCT a.user_id AS userId, a.username, u.name AS userName FROM activity_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.user_id > 0 ORDER BY userName, a.username',
+      'SELECT DISTINCT a.user_id AS userId, a.username, u.name AS userName FROM activity_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.user_id > 0' + (!user.isSuperAdmin ? " AND a.action <> 'developer_contact_sent'" : '') + ' ORDER BY userName, a.username',
     ).all<Record<string, unknown>>(),
-    db.prepare('SELECT DISTINCT action FROM activity_log WHERE action IS NOT NULL AND action <> \'\' ORDER BY action')
+    db.prepare('SELECT DISTINCT action FROM activity_log WHERE action IS NOT NULL AND action <> \'\'' + (!user.isSuperAdmin ? " AND action <> 'developer_contact_sent'" : '') + ' ORDER BY action')
       .all<{ action: string }>(),
   ]);
 
