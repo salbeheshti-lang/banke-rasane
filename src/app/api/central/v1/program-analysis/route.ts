@@ -963,7 +963,7 @@ export async function POST(request: NextRequest) {
         };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
-        const quota = /HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
+        const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
         console.error('[program-analysis] Mistral synthesis request failed', detail.slice(0, 240));
         if (quota) {
           cloudflareQuotaFallbackUsed = true;
@@ -995,7 +995,7 @@ export async function POST(request: NextRequest) {
         modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
-        const quota = /HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
+        const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
         console.error('[program-analysis] Moondream synthesis request failed', detail.slice(0, 240));
         if (quota) {
           cloudflareQuotaFallbackUsed = true;
