@@ -13,6 +13,7 @@ const page = read('src/app/page.tsx');
 const genreFile = read('src/app/api/central/v1/genres/[id]/file/route.ts');
 const mediaRoute = read('src/app/api/media/[id]/route.ts');
 const pdfRoute = read('src/app/api/export-pdf/route.ts');
+const legacySocialPublish = read('src/app/api/publish-social/route.ts');
 const catchAll = read('src/app/api/[...path]/route.ts');
 const wrangler = read('wrangler.jsonc');
 const docs = read('docs/BACKBLAZE-B2-SETUP.md');
@@ -55,6 +56,11 @@ assert.match(api, /async updateProfile\(data: Partial<User>\)\s*\{\s*if \(usesCe
   'profile edits must save directly to the central D1 profile route');
 assert.match(pdfRoute, /SELECT setting_json FROM app_settings[\s\S]*presignB2/,
   'PDF report settings and logo must be read from D1/B2 without a Render round trip');
+assert.match(pdfRoute, /if \(!apiBase\)[\s\S]*status: 503/,
+  'PDF export must fail closed when neither central D1 nor an explicitly selected custom backend is available');
+assert.match(legacySocialPublish, /if \(!apiBase\)[\s\S]*status: 503/,
+  'legacy social publishing must fail closed instead of constructing a relative or Render-backed request');
+
 
 const mainWrangler = wrangler.split(/"env"\s*:/)[0];
 assert.ok(!mainWrangler.includes('BANKRESANEH_API_BASE') && !wrangler.includes('BANKRESANEH_API_BASE') && !wrangler.includes('onrender.com'),
