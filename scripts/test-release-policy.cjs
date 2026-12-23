@@ -256,5 +256,9 @@ for (const secret of ['B2_KEY_ID','B2_APPLICATION_KEY','BANKRESANEH_AUTH_PEPPER'
 assert(cloudflareWorkflow.includes("github.event_name == 'workflow_dispatch' && inputs.deploy_main == true"), 'Main Worker deployment and migrations must require an explicit manual dispatch approval');
 assert(cloudflareWorkflow.includes('inputs.confirm_main_d1_backup == true') && cloudflareWorkflow.includes('inputs.confirm_main_media_copy == true'), 'Main deployment must require explicit D1 backup and B2 checksum-copy confirmations');
 assert(cloudflareWorkflow.includes('bankresaneh-central-qa') && cloudflareWorkflow.includes('bankresaneh-central'), 'QA and Main D1 targets must remain distinct in deployment workflow');
+const qaDeployWorkflow = read('.github/workflows/deploy-central-qa.yml');
+assert(!cloudflareWorkflow.includes('refs/heads/fix/qa-reports-users-activity-2026-12-09') && !cloudflareWorkflow.includes("github.ref != 'refs/heads/main' && steps.config.outputs.ready == 'true'"), 'Cloudflare Preview must never deploy QA; the dedicated QA workflow owns the QA Worker');
+assert(cloudflareWorkflow.includes('bunx wrangler deploy --config wrangler.jsonc') && !cloudflareWorkflow.includes('wrangler deploy --env=\"\"'), 'Main Worker must deploy through the root Wrangler environment without an empty env selector');
+assert(qaDeployWorkflow.includes('wrangler secret list --env qa --config wrangler.jsonc') && qaDeployWorkflow.includes('wrangler d1 migrations apply bankresaneh-central-qa --env qa --remote --config wrangler.jsonc') && qaDeployWorkflow.includes('wrangler deploy --env qa --config wrangler.jsonc'), 'QA secrets, migrations and deployment must explicitly target env.qa');
 
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
