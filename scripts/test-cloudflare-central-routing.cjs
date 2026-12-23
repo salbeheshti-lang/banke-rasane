@@ -58,8 +58,14 @@ assert.ok(!mainWrangler.includes('BANKRESANEH_API_BASE') && !wrangler.includes('
   'Main and QA Workers must not be configured with a Render API origin');
 assert.ok(!cloudflareWorkflow.includes('onrender.com') && !cloudflareWorkflow.includes('API_ALLOWLIST'),
   'Cloudflare deployment and live verification must not depend on a Render API service');
-assert.match(catchAll, /if \(!apiBase\)[\s\S]*status: 503/,
-  'unimplemented Worker API routes must fail closed instead of proxying to Render');
+assert.match(catchAll, /function isCloudflareRuntime\(\)[\s\S]*if \(isCloudflareRuntime\(\)\)[\s\S]*status: 503/,
+  'Cloudflare catch-all must fail closed before reading any stale API_BASE binding');
+assert.ok(catchAll.indexOf('if (isCloudflareRuntime())') < catchAll.indexOf('apiBase = cloudflareEnv.BANKRESANEH_API_BASE'),
+  'Cloudflare must never proxy an unimplemented API route even when a stale Render binding exists');
+assert.match(serverAuth, /function isCloudflareRuntime\(\)[\s\S]*if \(isCloudflareRuntime\(\)\) return ''/,
+  'Cloudflare server auth must default to central D1 and ignore stale BANKRESANEH_API_BASE bindings');
+assert.match(serverAuth, /isRenderHost[\s\S]*if \(cloudflare && isRenderHost\) return null/,
+  'Cloudflare must reject explicitly selected Render origins even if they remain in the allowlist');
 assert.match(docs, /Main Worker must not proxy normal application requests to Render/,
   'storage architecture documentation must describe the D1/B2 Worker as the Main data plane');
 
