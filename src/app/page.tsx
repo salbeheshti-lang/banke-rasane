@@ -7798,6 +7798,7 @@ function ProgramAIEngineStatus() {
           <p className="text-[11px]" style={{ color: settings.fallbackMode === 'workers-ai' ? '#fcdba5' : 'rgba(240,253,244,0.65)' }}>
             جایگزینی خودکار در خطای فنی: {settings.fallbackMode === 'workers-ai' ? (selectedDecorProvider === 'qwen-workers-ai' ? 'Moondream 3.1 سپس Mistral Small 3.1' : 'Qwen 3.8 سپس Moondream 3.1 و Mistral Small 3.1') : 'خاموش — فقط پیام خطا نمایش داده می‌شود'}
           </p>
+          {selectedDecorProvider === 'qwen-workers-ai' ? <p className="text-[11px]" style={{ color: '#fcdba5' }}>پس از اتمام سهمیه Qwen: DeepSeek Flash Vision برای تصاویر باقی‌مانده و DeepSeek Flash برای گزارش متنی؛ بدون اجرای مدل Cloudflare دیگر.</p> : null}
         </>
       )}
     </div>
@@ -12818,14 +12819,14 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       </div>
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)' }}>
         <div className="text-lg font-bold mb-1" style={{ color: '#f0fdf4' }}>تنظیم مدل اصلی تحلیل دکور</div>
-        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>مدل انتخاب‌شده فقط برای بررسی تصاویر دکور و پیشنهاد مقادیر مستند برای فیلدهای خالی دکور استفاده می‌شود؛ اطلاعات محتوایی برنامه و ظرفیت بهره‌برداری در این مسیر تحلیل یا پیشنهاد نمی‌شوند. Qwen 3.8 روی Cloudflare کلید جداگانه نمی‌خواهد و سهمیه روزانه Workers AI محدود است. کلیدهای Gemini و OpenAI به‌صورت رمزنگاری‌شده در سرور ذخیره می‌شوند. تمام مراحل تحلیل دکور با یک مدل انجام می‌شود.</p>
-        <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>مدل اصلی تحلیل دکور (تمام مراحل با همین مدل)</label>
+        <p className="text-sm mb-4" style={{ color: 'rgba(240,253,244,0.72)' }}>مدل اصلی فقط برای بررسی تصاویر دکور و پیشنهاد مقادیر مستند برای فیلدهای خالی دکور استفاده می‌شود؛ اطلاعات محتوایی برنامه و ظرفیت بهره‌برداری در این مسیر تحلیل یا پیشنهاد نمی‌شوند. Qwen 3.8 روی Cloudflare کلید جداگانه نمی‌خواهد و سهمیه روزانه Workers AI محدود است. اگر سهمیه Qwen تمام شود، تصاویر باقی‌مانده و گزارش متنی به DeepSeek منتقل می‌شوند؛ پس از اتمام سهمیه Cloudflare هیچ مدل Cloudflare دیگری اجرا نمی‌شود. کلیدهای Gemini و OpenAI به‌صورت رمزنگاری‌شده در سرور ذخیره می‌شوند.</p>
+        <label className="block text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>مدل اصلی تحلیل دکور</label>
         <select value={visionProvider} onChange={(event) => { const provider = event.target.value as 'gemini' | 'openai' | 'qwen-workers-ai'; setVisionProvider(provider); setTextProvider(provider); }} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
           <option value="qwen-workers-ai">Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)</option>
           <option value="gemini">Google Gemini</option>
           <option value="openai">OpenAI GPT</option>
         </select>
-        <p className="text-xs mt-2" style={{ color: 'rgba(240,253,244,0.72)' }}>تشخیص تصویر، بررسی دکور و ساخت پیشنهاد فیلدهای خالی همگی با همین مدل انجام می‌شوند؛ مدل‌ها هم‌زمان اجرا نمی‌شوند.</p>
+        <p className="text-xs mt-2" style={{ color: 'rgba(240,253,244,0.72)' }}>تشخیص تصویر، بررسی دکور و ساخت پیشنهاد فیلدهای خالی ابتدا با همین مدل انجام می‌شوند؛ جایگزینی‌ها فقط به‌صورت ترتیبی و در شرایط مشخص‌شده اجرا می‌شوند.</p>
         {visionProvider === 'qwen-workers-ai' ? <div className="mt-2"><button type="button" onClick={() => void testProvider('qwen-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش مدل اصلی Qwen</button></div> : null}
         {textProvider === 'gemini' || visionProvider === 'gemini' ? (
           <div className="mt-4 space-y-2">
@@ -12853,10 +12854,10 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
             </div>
           </div>
         ) : null}
-        <div className="mt-4 rounded-xl p-3 text-xs space-y-2" style={{ background: 'rgba(56,169,177,0.10)', color: '#d1fae5' }}><p>جایگزین‌های خودکار در صورت خطای فنی: برای Qwen ابتدا Moondream 3.1 و سپس Mistral Small 3.1؛ برای Gemini یا GPT ابتدا Qwen و سپس Moondream و Mistral. اگر مدل اصلی پاسخ معتبر بدهد، هیچ مدل دیگری اجرا نمی‌شود. اگر سهمیه روزانه Cloudflare تمام شده باشد، مدل‌های Cloudflare جایگزین اجرا نمی‌شوند؛ چون سهمیه‌شان مشترک است.</p><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void testProvider('moondream-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش Moondream</button><button type="button" onClick={() => void testProvider('mistral-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش Mistral</button></div></div>
+        <div className="mt-4 rounded-xl p-3 text-xs space-y-2" style={{ background: 'rgba(56,169,177,0.10)', color: '#d1fae5' }}><p>جایگزین‌های خودکار در خطای فنی: برای Qwen ابتدا Moondream 3.1 و سپس Mistral Small 3.1؛ برای Gemini یا GPT ابتدا Qwen و سپس Moondream و Mistral. اگر سهمیه Qwen روی Cloudflare تمام شود، فقط تصاویر باقی‌مانده به DeepSeek Flash Vision و گزارش متنی به DeepSeek Flash منتقل می‌شوند؛ پس از اتمام سهمیه Cloudflare، Llama و سایر مدل‌های Cloudflare اجرا نمی‌شوند.</p><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void testProvider('moondream-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش Moondream</button><button type="button" onClick={() => void testProvider('mistral-workers-ai')} disabled={loading || saving || !providers.workersAi} className="rounded-lg px-3 py-2" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)' }}>آزمایش Mistral</button></div></div>
         <label className="block text-xs font-bold mt-4 mb-2" style={{ color: '#99f6e4' }}>جایگزینی خودکار در صورت خطای فنی مدل اصلی</label>
         <select value={fallbackMode} onChange={(event) => setFallbackMode(event.target.value as 'manual' | 'workers-ai')} disabled={loading || saving} className="w-full rounded-xl p-3" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }}>
-          <option value="manual">فقط اعلام خطا؛ بدون جایگزینی خودکار (پیش‌فرض)</option><option value="workers-ai">جایگزینی خودکار با Moondream 3.1 و سپس Mistral Small 3.1 برای تحلیل دکور</option>
+          <option value="manual">در خطای فنی فقط اعلام خطا؛ جایگزینی DeepSeek پس از اتمام سهمیه Qwen همچنان فعال است</option><option value="workers-ai">در خطای فنی: Moondream سپس Mistral برای تصویر و Llama برای گزارش؛ پس از اتمام سهمیه Qwen: فقط DeepSeek</option>
         </select>
         <button type="button" onClick={save} disabled={loading || saving} className="btn-enter-premium w-full mt-3" style={{ opacity: loading || saving ? 0.55 : 1 }}>{saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات مشترک برای همه کاربران'}</button>
       </div>
@@ -12888,9 +12889,9 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {[
-          { id: 'deepseekText', name: 'DeepSeek متن (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
-          { id: 'deepseekVision', name: 'DeepSeek Vision (قدیمی)', detail: 'در مسیر جدید تحلیل دکور استفاده نمی‌شود' },
-          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Qwen 3.8 مدل اصلی؛ Moondream 3.1 و Mistral Small 3.1 جایگزین‌های متوالی در خطای فنی' },
+          { id: 'deepseekText', name: 'DeepSeek Flash متن', detail: 'جایگزین گزارش متنی فقط پس از اتمام سهمیه مشترک Qwen؛ بدون Llama یا مدل Cloudflare دیگر' },
+          { id: 'deepseekVision', name: 'DeepSeek Flash Vision', detail: 'بررسی تصاویر باقی‌مانده پس از اتمام سهمیه Qwen؛ تصاویر تأییدشده قبلی دوباره تحلیل نمی‌شوند' },
+          { id: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Qwen 3.8 مدل اصلی؛ Moondream و Mistral فقط در خطای فنی با سهمیه باقی‌مانده؛ پس از اتمام سهمیه، DeepSeek' },
           { id: 'gemini', name: 'Google Gemini', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },
           { id: 'openai', name: 'OpenAI API', detail: 'قابل انتخاب به‌عنوان مدل اصلی تمام مراحل تحلیل دکور' },
         ].map((item) => {
@@ -12901,7 +12902,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
           </div>;
         })}
       </div>
-      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>برای جداسازی واقعی کلیدها، در Secrets مربوط به Worker QA دو کلید مستقل برای تحلیل متنی و تصویری تعریف کنید. اگر کلیدهای اختصاصی هنوز تعریف نشده باشند، سامانه موقتاً از کلید مشترک قبلی استفاده می‌کند. اگر Llama 4 Scout را برای تصویر انتخاب کنید، تحلیل کامل عکس از سهمیه Workers AI استفاده می‌کند و کلید DeepSeek Vision لازم نیست. Workers AI کلید جداگانه ندارد و از Binding با نام AI استفاده می‌کند. کلیدهای Gemini و OpenAI از همین صفحه دریافت، با AES-GCM رمزنگاری و در پایگاه مرکزی نگهداری می‌شوند؛ کلید خام هرگز در پاسخ API یا کد مرورگر ذخیره نمی‌شود.</p>
+      <p className="text-xs" style={{ color: 'rgba(240,253,244,0.68)' }}>برای جداسازی واقعی کلیدها، در Secrets مربوط به Worker کلیدهای مستقل DEEPSEEK_TEXT_API_KEY و DEEPSEEK_VISION_API_KEY را تعریف کنید؛ اگر کلید اختصاصی هر مسیر موجود نباشد، سامانه از DEEPSEEK_API_KEY مشترک استفاده می‌کند. پس از اتمام سهمیه Qwen، DeepSeek Flash Vision تصاویر باقی‌مانده و DeepSeek Flash گزارش متنی را انجام می‌دهد؛ در این وضعیت هیچ مدل Cloudflare دیگری فراخوانی نمی‌شود. Llama فقط برای خطای فنی Qwen در زمانی که سهمیه Cloudflare هنوز باقی است مجاز است. Workers AI کلید جداگانه ندارد و از Binding با نام AI استفاده می‌کند. کلیدهای Gemini و OpenAI از همین صفحه دریافت، با AES-GCM رمزنگاری و در پایگاه مرکزی نگهداری می‌شوند؛ کلید خام هرگز در پاسخ API یا کد مرورگر ذخیره نمی‌شود.</p>
     </div>
   );
 }
