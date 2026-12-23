@@ -393,3 +393,32 @@ PR شمارهٔ 181 هنوز Draft/Open است و شاخهٔ `fix/qa-reports-use
 - Quality checks: موفق
 
 این نتیجه فقط وضعیت همان SHA را تأیید می‌کند. چون QA پنج commit از main عقب است، موفقیت آن دو workflow به معنی شامل‌شدن اصلاحات B2 ادغام‌شده در main نیست. همچنین deploy موفق قبلی، مجوز deploy مجدد در این مرحله محسوب نمی‌شود.
+
+
+## ۱۵. وابستگی‌های Provider به Cloudflare Runtime
+
+ممیزی تکمیلی helperها نشان داد که مهاجرت routeهای D1 به‌تنهایی کافی نیست و چند provider نیز به bindingهای Cloudflare وابسته‌اند:
+
+### B2
+- `src/lib/central-b2.ts` تنظیمات B2 را فقط از `getCloudflareContext().env` می‌خواند و fallback به `process.env` ندارد.
+- جست‌وجوی کد، استفاده از `presignB2` را در ۱۲ فایل route/اسکریپت مرتبط با رسانه، لوگو، پروفایل، فایل ژانر، import تصویر، تحلیل و انتشار اجتماعی نشان می‌دهد.
+- در معماری VPS با رسانه روی filesystem، این routeها باید به interface ذخیره‌سازی مشترک وصل شوند؛ جایگزین‌کردن سادهٔ Cloudflare env با process.env کافی نیست، چون عملیات presigned URL مخصوص B2 با عملیات local disk یکسان نیست.
+- قرارداد لازم باید عملیات مشترک مثل put/get/head/delete/manifest/range و URL resolution را تعریف کند و providerهای D1/B2 فعلی و VPS filesystem را جدا نگه دارد.
+
+### رمزنگاری توکن‌های اجتماعی
+- `src/lib/central-social-crypto.ts` کلید `BANKRESANEH_SOCIAL_ENCRYPTION_KEY` را فقط از Cloudflare runtime می‌خواند و برخلاف helper کلیدهای AI، از `process.env` fallback نمی‌گیرد.
+- در Node/VPS حتی با تنظیم secret در محیط فرایند، helper فعلی کلید را پیدا نمی‌کند و ذخیره/بازیابی توکن‌های اجتماعی می‌تواند با خطای عدم پیکربندی متوقف شود.
+- باید secret resolver مشترک و قابل تست برای Cloudflare و Node ایجاد شود؛ مقدار کلید موجود باید برای decrypt داده‌های فعلی حفظ شود.
+
+### سایر providerها
+- `src/lib/ai-provider-secrets.ts` و `src/lib/research-provider-orchestrator.ts` در کد فعلی fallback به `process.env` دارند؛ با این حال باید مسیر VPS و secret names در تست integration پوشش داده شود.
+- مسیرهای `getCloudflareContext` در AI، social publishing، internal image fetch و developer contact باید route-by-route بررسی شوند تا هیچ کدام در Node/VPS به binding غیرموجود تکیه نکنند.
+
+### موارد تأییدشده
+- [x] B2 config فقط از Cloudflare env خوانده می‌شود.
+- [x] حداقل ۱۲ فایل از presignB2 استفاده می‌کنند.
+- [x] Social encryption helper در Node به process.env رجوع نمی‌کند.
+- [x] AI encryption و research env resolver در حال حاضر process.env fallback دارند.
+- [ ] طراحی storage interface مشترک برای B2 و VPS filesystem.
+- [ ] طراحی secret resolver واحد برای Cloudflare Worker و Node/VPS.
+- [ ] تست یکپارچهٔ media upload/download/range/delete و social-token decrypt روی هر دو runtime.
