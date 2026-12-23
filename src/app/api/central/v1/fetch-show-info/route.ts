@@ -3075,10 +3075,11 @@ if (mode === 'decorTextOnly') {
         ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
         ...(decorResearch?.searchTerms || []),
       ])].slice(0, 8);
+      // Image discovery is API-provider-only. The unreliable free web/Bing image engine is removed.
       const requestedImageProvider = ['tavily', 'serper', 'firecrawl'].includes(String(requestBody?.decorImageProvider || '').toLowerCase())
         ? String(requestBody.decorImageProvider).toLowerCase() as 'tavily' | 'serper' | 'firecrawl'
-        : 'web';
-      if (mode === 'decorOnly' && requestedImageProvider !== 'web') {
+        : 'tavily';
+      if (mode === 'decorOnly') {
         const imageQuery = [decorTitle, decorSearchContext.manualSearchQuery, ...(decorSearchContext.searchTerms || [])].filter(Boolean).join(' ').slice(0, 1000);
         const providerImages = await searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider);
         info.decorImages = providerImages.items
