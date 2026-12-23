@@ -26,7 +26,7 @@ function clean(value: unknown): string {
 
 export function buildPersianReportPublicationText(show: ReportPublicationSource): string {
   const savedCaption = clean(show.socialPost);
-  if (savedCaption && /[\\u0600-\\u06FF]/u.test(savedCaption)) return savedCaption;
+  if (savedCaption && /[\u0600-\u06FF]/u.test(savedCaption)) return savedCaption;
 
   const description = clean(show.descriptionFa);
   const year = clean(show.releaseYear);
@@ -41,5 +41,5 @@ export function buildPersianReportPublicationText(show: ReportPublicationSource)
     capacity ? 'ظرفیت بهره‌برداری: ' + capacity : '',
     decor ? 'خلاصه دکور: ' + decor : '',
   ].filter(Boolean);
-  return parts.join('\\n\\n');
+  return parts.join('\n\n');
 }
