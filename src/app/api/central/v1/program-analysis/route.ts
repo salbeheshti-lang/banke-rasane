@@ -1072,10 +1072,20 @@ export async function POST(request: NextRequest) {
       }
     } else if (selectedTextProvider === 'gemini' || selectedTextProvider === 'openai') {
       const providerKey = await getAiProviderKey(db, selectedTextProvider);
-      if (!providerKey) throw new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
-      const external = await requestExternalAiJson(selectedTextProvider, providerKey,
-        selectedTextProvider === 'gemini' ? selectedGeminiModel : selectedOpenAiModel,
-        input.messages as Array<{ role: 'system' | 'user' | 'assistant'; content: string }>, 10000);
+      const externalModel = selectedTextProvider === 'gemini' ? selectedGeminiModel : selectedOpenAiModel;
+      if (!providerKey) {
+        await recordAiAttemptSafe(db, usageActor, selectedTextProvider, externalModel, 'decor-report-synthesis', 'failed', new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING'));
+        throw new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
+      }
+      let external: Awaited<ReturnType<typeof requestExternalAiJson>>;
+      try {
+        external = await requestExternalAiJson(selectedTextProvider, providerKey,
+          externalModel, input.messages as Array<{ role: 'system' | 'user' | 'assistant'; content: string }>, 10000);
+        await recordAiAttemptSafe(db, usageActor, selectedTextProvider, external.model, 'decor-report-synthesis', 'success');
+      } catch (error) {
+        await recordAiAttemptSafe(db, usageActor, selectedTextProvider, externalModel, 'decor-report-synthesis', 'failed', error);
+        throw error;
+      }
       try { await recordCentralProviderUsage(db, usageActor, selectedTextProvider, external.model, external.usage, 'decor-report-synthesis'); }
       catch (meterError) { console.warn('[program-analysis] external text metering failed', selectedTextProvider, meterError instanceof Error ? meterError.message : 'unknown'); }
       modelExecution = {
@@ -1108,7 +1118,11 @@ export async function POST(request: NextRequest) {
         detail: error instanceof Error ? error.message.slice(0, 160) : 'unknown',
       });
       const workersAI = getWorkersAI();
-      if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+      if (!workersAI) {
+        const missingBinding = new Error('AI_WORKERS_BINDING_MISSING');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'failed', missingBinding);
+        throw missingBinding;
+      }
       try {
         const fallbackResult = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
           messages: input.messages,
@@ -1123,6 +1137,7 @@ export async function POST(request: NextRequest) {
           ? fallbackResult.response
           : fallbackResult?.choices?.[0]?.message?.content;
         if (typeof fallbackContent !== 'string' || !fallbackContent.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'success');
         modelExecution = {
           result: {
             choices: [{ message: { content: fallbackContent } }],
@@ -1136,6 +1151,7 @@ export async function POST(request: NextRequest) {
         parsed = parseResponse(modelExecution.result);
       } catch (fallbackError) {
         const detail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError || '');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'failed', fallbackError);
         console.error('[program-analysis] Llama synthesis fallback failed', detail.slice(0, 200));
         if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
           throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
