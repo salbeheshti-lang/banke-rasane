@@ -13301,7 +13301,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
               key={d}
               onClick={() => { setDays(d); setFromDate(''); setToDate(''); }}
               className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
-              style={days === d ? {
+              style={days === d && !fromDate && !toDate ? {
                 background: 'linear-gradient(135deg, #006B50 0%, #22B99A 100%)',
                 color: '#fff', border: '1px solid rgba(255,255,255,0.3)',
               } : {
@@ -13309,7 +13309,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                 border: '1px solid rgba(255,255,255,0.15)',
               }}
             >
-              {d === 365 ? 'یک سال' : d === 90 ? 'سه ماه' : d === 30 ? 'یک ماه' : d === 7 ? 'یک هفته' : 'امروز'}
+              {d === 365 ? 'یک سال' : d === 90 ? 'سه ماه' : d === 30 ? 'یک ماه'  : d === 7 ? 'یک هفته' : '۲۴ ساعت اخیر'}
             </button>
           ))}
         </div>
