@@ -1,14 +1,33 @@
 'use client';
 
 import { useState } from 'react';
+import { api } from '@/lib/api';
 
 export function DeveloperSignature() {
   const [hovered, setHovered] = useState(false);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
-  const [topic, setTopic] = useState('پیشنهاد');
+  const [sending, setSending] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleHover = (value: boolean) => setHovered(value);
+
+  const handleSend = async () => {
+    const cleanMessage = message.trim();
+    if (cleanMessage.length < 8 || sending) return;
+    setSending(true);
+    setFeedback(null);
+    try {
+      const result = await api.submitDeveloperContact(cleanMessage);
+      if (!result?.success) throw new Error('سرور ارسال پیام را تأیید نکرد؛ دوباره تلاش کنید.');
+      setMessage('');
+      setFeedback({ type: 'success', text: 'پیام شما با موفقیت برای سازنده ارسال شد.' });
+    } catch (error) {
+      setFeedback({ type: 'error', text: error instanceof Error ? error.message : 'ارسال پیام انجام نشد؛ دوباره تلاش کنید.' });
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <>
@@ -100,46 +119,27 @@ export function DeveloperSignature() {
                   <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full" style={{ background: '#8be8d8', boxShadow: '0 0 10px rgba(139,232,216,.8)' }} />
                 </span>
                 <div>
-                  <p className="mb-1 text-[10px] font-bold tracking-[.16em]" style={{ color: '#8bd4c4' }}>A NOTE TO THE CREATOR</p>
-                  <h2 id="developer-contact-title" className="text-[17px] font-extrabold" style={{ color: '#f0fdfa' }}>یک پیام برای سازنده</h2>
-                  <p className="mt-1 text-xs" style={{ color: 'rgba(220,255,246,.65)' }}>ایده‌ات را به دستم برسان</p>
+                  <p className="mb-1 text-[10px] font-bold tracking-[.16em]" style={{ color: '#8bd4c4' }}>DIRECT MESSAGE</p>
+                  <h2 id="developer-contact-title" className="text-[17px] font-extrabold" style={{ color: '#f0fdfa' }}>ارتباط مستقیم با سازنده</h2>
+                  <p className="mt-1 text-xs" style={{ color: 'rgba(220,255,246,.65)' }}>برای سفارش ساخت نرم‌افزار اختصاصی یا همکاری مستقیم</p>
                 </div>
               </div>
               <button type="button" onClick={() => setOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-full text-xl transition-colors" style={{ color: '#c7e9df', background: 'rgba(255,255,255,.055)', border: '1px solid rgba(255,255,255,.08)' }} aria-label="بستن">×</button>
             </div>
 
-            <div className="mb-4">
-              <p className="mb-2.5 text-xs font-semibold" style={{ color: '#d8f5eb' }}>موضوع پیام</p>
-              <div className="flex flex-wrap gap-2">
-                {['پیشنهاد', 'گزارش مشکل', 'همکاری', 'سایر'].map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setTopic(item)}
-                    className="rounded-full px-3.5 py-2 text-[11px] font-semibold transition-all"
-                    style={{
-                      color: topic === item ? '#073F3B' : 'rgba(224,248,240,.78)',
-                      background: topic === item ? 'linear-gradient(135deg,#b9f0df,#77cfc2)' : 'rgba(255,255,255,.045)',
-                      border: topic === item ? '1px solid rgba(185,240,223,.9)' : '1px solid rgba(185,240,223,.13)',
-                      boxShadow: topic === item ? '0 4px 16px rgba(56,169,177,.16)' : 'none'
-                    }}
-                  >{item}</button>
-                ))}
-              </div>
-            </div>
-
             <div className="rounded-2xl p-3.5" style={{ background: 'rgba(0,15,13,.23)', border: '1px solid rgba(185,240,223,.14)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,.025)' }}>
               <div className="mb-2 flex items-center justify-between">
-                <label htmlFor="developer-contact-message" className="text-xs font-semibold" style={{ color: '#d8f5eb' }}>متن نامه</label>
+                <label htmlFor="developer-contact-message" className="text-xs font-semibold" style={{ color: '#d8f5eb' }}>پیام شما</label>
                 <span className="text-[10px]" style={{ color: 'rgba(220,255,246,.42)' }}>حداکثر ۲۰۰۰ نویسه</span>
               </div>
               <textarea
                 id="developer-contact-message"
                 value={message}
-                onChange={(event) => setMessage(event.target.value)}
+                onChange={(event) => { setMessage(event.target.value); setFeedback(null); }}
+                onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') void handleSend(); }}
                 rows={4}
                 maxLength={2000}
-                placeholder="هر چیزی که فکر می‌کنی بهترش می‌کند، اینجا بنویس…"
+                placeholder="پیام خود را برای سازنده بنویسید…"
                 className="w-full resize-y bg-transparent text-sm leading-7 outline-none placeholder:opacity-50"
                 style={{ minHeight: '112px', color: '#f0fdfa', caretColor: '#8be8d8' }}
               />
@@ -152,21 +152,23 @@ export function DeveloperSignature() {
               </div>
             </div>
 
+            {feedback && <div role="status" className="mt-3 rounded-xl px-3 py-2.5 text-xs font-semibold" style={{ color: feedback.type === 'success' ? '#a7f3d0' : '#fecaca', background: feedback.type === 'success' ? 'rgba(16,185,129,.13)' : 'rgba(239,68,68,.13)', border: '1px solid ' + (feedback.type === 'success' ? 'rgba(110,231,183,.28)' : 'rgba(252,165,165,.28)') }}>{feedback.text}</div>}
+
             <button
               type="button"
-              disabled
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 text-sm font-extrabold"
-              style={{ color: '#073F3B', background: 'linear-gradient(110deg,#b9f0df,#70cfc1)', boxShadow: '0 8px 22px rgba(56,169,177,.16)', opacity: .58, cursor: 'not-allowed' }}
-              title="ارسال پیام پس از اتصال امن به سرویس فعال می‌شود"
+              disabled={sending || message.trim().length < 8}
+              onClick={() => void handleSend()}
+              className="mt-4 flex w-full items-center justify-center gap-2.5 rounded-2xl px-4 py-3.5 text-sm font-extrabold transition-all disabled:cursor-not-allowed"
+              style={{ color: '#062d31', background: 'linear-gradient(110deg,#b9f0df,#70cfc1)', boxShadow: '0 8px 22px rgba(56,169,177,.18)', opacity: sending || message.trim().length < 8 ? .52 : 1, animation: !sending && message.trim().length >= 8 ? 'telegram-send-pulse 2.8s ease-in-out infinite' : 'none' }}
             >
-              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" aria-hidden="true"><path d="M18 2L9 11M18 2L12.2 18L9 11L2 7.8L18 2Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
-              ارسال نامه
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M21.8 3.2a1 1 0 0 0-1.05-.18L2.9 9.9a1 1 0 0 0 .1 1.9l7.1 2.2 2.2 7.1a1 1 0 0 0 1.9.1l6.9-17.9a1 1 0 0 0-.3-1.1ZM11 13l7.2-7.2-5.5 14.2-1.7-5.4-5.4-1.7L19.8 7.4 11 13Z"/></svg>
+              {sending ? 'در حال ارسال…' : 'ارسال پیام'}
             </button>
-            <p className="mt-3 text-center text-[10px]" style={{ color: 'rgba(220,255,246,.42)' }}>راه ارتباطی خصوصی؛ شناسه تلگرام شما نمایش داده نمی‌شود.</p>
+            <p className="mt-3 text-center text-[10px]" style={{ color: 'rgba(220,255,246,.42)' }}>پیام از همین پنجره و به‌صورت خصوصی برای سازنده ارسال می‌شود.</p>
           </section>
         </div>
       )}
-      <style>{'@keyframes developer-scrim-in { from { opacity: 0; } to { opacity: 1; } } @keyframes developer-letter-in { from { opacity: 0; transform: translateY(24px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } } @media (prefers-reduced-motion: reduce) { [style*="developer-letter-in"], [style*="developer-scrim-in"] { animation: none !important; } }'}</style>
+      <style>{'@keyframes developer-scrim-in { from { opacity: 0; } to { opacity: 1; } } @keyframes developer-letter-in { from { opacity: 0; transform: translateY(24px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } } @keyframes telegram-send-pulse { 0%,100% { box-shadow: 0 8px 22px rgba(56,169,177,.18), 0 0 0 0 rgba(56,169,177,0); } 50% { box-shadow: 0 10px 28px rgba(56,169,177,.28), 0 0 0 5px rgba(56,169,177,.07); } } @media (prefers-reduced-motion: reduce) { [style*="developer-letter-in"], [style*="developer-scrim-in"] { animation: none !important; } }'}</style>
     </>
   );
 }

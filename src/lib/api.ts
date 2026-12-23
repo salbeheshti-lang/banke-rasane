@@ -402,6 +402,9 @@ export const api = {
   async submitSuggestionCentral(data: { message: string; category?: string }) {
     return centralRequest('/suggestions', { method: 'POST', body: JSON.stringify(data) });
   },
+  async submitDeveloperContactCentral(message: string) {
+    return centralRequest<{ success: boolean }>('/developer-contact', { method: 'POST', body: JSON.stringify({ message }) });
+  },
   async getSuggestionsCentral(limit = 100) {
     return centralRequest<{ suggestions: any[] }>('/suggestions?limit=' + limit);
   },
@@ -705,6 +708,10 @@ export const api = {
   async submitSuggestion(data: { message: string; category?: string }) {
     if (usesCentralApi()) return api.submitSuggestionCentral(data);
     return request<{ success: boolean; id: number; message: string }>(getApiUrl('api/suggestions'), { method: 'POST', body: JSON.stringify(data) });
+  },
+  async submitDeveloperContact(message: string) {
+    if (usesCentralApi()) return api.submitDeveloperContactCentral(message);
+    return request<{ success: boolean }>(getApiUrl('api/central/v1/developer-contact'), { method: 'POST', body: JSON.stringify({ message }) });
   },
   async getSuggestions(limit = 100) {
     if (usesCentralApi()) return api.getSuggestionsCentral(limit);

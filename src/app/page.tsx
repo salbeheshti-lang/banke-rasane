@@ -2220,7 +2220,7 @@ function DrawerMenu({
     { key: 'favorites', label: 'برنامه‌های ذخیره‌شده', icon: 'bookmark', desc: favoriteCount ? `${favoriteCount.toLocaleString('fa-IR')} برنامه انتخاب‌شده` : 'فهرست شخصی برنامه‌ها' },
     ...(canEditShows ? [{ key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') }] : []),
     { key: 'reports', label: t('view.reports'), icon: 'reports', desc: t('view.reports.desc') },
-    { key: 'suggestions', label: 'پیام به مدیر', icon: 'mail', desc: isAdmin ? 'صندوق پیام‌ها و پیگیری کاربران' : 'ارسال مستقیم پیام، پیشنهاد یا گزارش مشکل' },
+    { key: 'suggestions', label: 'پیام جدید', icon: 'mail-plus', desc: isAdmin ? 'صندوق پیام‌ها و پیگیری کاربران' : 'ارسال پیام مستقیم به مدیر' },
   ] as const;
 
   // Don't render anything if not open — keeps DOM clean
@@ -2297,10 +2297,10 @@ function DrawerMenu({
                   className="flex items-center gap-3 px-3 py-3 rounded-xl transition-all w-full text-right"
                   style={item.key === 'suggestions' ? {
                     minHeight: 68,
-                    background: isActive ? 'linear-gradient(110deg, rgba(180,83,9,.48), rgba(217,119,6,.22))' : 'rgba(217,119,6,.16)',
-                    border: '1px solid rgba(251,191,36,.62)',
-                    color: '#fff7ed',
-                    boxShadow: '0 4px 18px rgba(217,119,6,.16), inset 0 1px 0 rgba(255,255,255,.12)',
+                    background: isActive ? 'linear-gradient(110deg, rgba(6,95,70,.56), rgba(20,184,166,.20))' : 'rgba(16,185,129,.11)',
+                    border: '1px solid rgba(110,231,183,.48)',
+                    color: '#ecfdf5',
+                    boxShadow: '0 4px 18px rgba(16,185,129,.13), inset 0 1px 0 rgba(255,255,255,.12)',
                   } : isActive ? {
                     minHeight: 64,
                     background: 'rgba(13, 124, 74, 0.25)',
@@ -2315,13 +2315,13 @@ function DrawerMenu({
                   }}
                   onMouseEnter={(e) => {
                     if (!isActive) {
-                      e.currentTarget.style.background = item.key === 'suggestions' ? 'rgba(217,119,6,.28)' : 'rgba(13, 124, 74, 0.16)';
-                      e.currentTarget.style.color = item.key === 'suggestions' ? '#fff7ed' : '#a7f3d0';
+                      e.currentTarget.style.background = item.key === 'suggestions' ? 'rgba(16,185,129,.20)' : 'rgba(13, 124, 74, 0.16)';
+                      e.currentTarget.style.color = '#ecfdf5';
                     }
                   }}
                   onMouseLeave={(e) => {
                     if (!isActive) {
-                      e.currentTarget.style.background = item.key === 'suggestions' ? 'rgba(217,119,6,.16)' : 'rgba(255,255,255,.035)';
+                      e.currentTarget.style.background = item.key === 'suggestions' ? 'rgba(16,185,129,.11)' : 'rgba(255,255,255,.035)';
                       e.currentTarget.style.color = '#f0fdf4';
                     }
                   }}
@@ -2330,9 +2330,9 @@ function DrawerMenu({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <div className="font-bold text-sm">{item.label}</div>
-                      {item.key === 'suggestions' && <span className="text-[10px] rounded-full px-2 py-0.5 font-bold" style={{ background: 'rgba(251,191,36,.22)', color: '#fde68a', border: '1px solid rgba(251,191,36,.45)' }}>ارتباط مستقیم</span>}
+                      {item.key === 'suggestions' && <span className="text-[10px] rounded-full px-2 py-0.5 font-bold animate-pulse" style={{ background: 'rgba(16,185,129,.18)', color: '#a7f3d0', border: '1px solid rgba(110,231,183,.35)' }}>ارسال پیام</span>}
                     </div>
-                    <div className="text-xs" style={{ color: item.key === 'suggestions' ? '#fde7b0' : 'rgba(244, 255, 255, 0.82)', marginTop: '3px' }}>{item.desc}</div>
+                    <div className="text-xs" style={{ color: item.key === 'suggestions' ? '#c7f9e5' : 'rgba(244, 255, 255, 0.82)', marginTop: '3px' }}>{item.desc}</div>
                   </div>
                 </button>
               );
@@ -2517,6 +2517,7 @@ function NavIcon({ name }: { name: string }) {
     grid: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />,
     plus: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />,
     reports: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />,
+    'mail-plus': <><rect x="3" y="5" width="18" height="14" rx="2" strokeWidth={2} /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m4 7 8 6 8-6M16.5 3v5m-2.5-2.5h5" /></>,
     exit: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />,
   };
   return (
@@ -11756,6 +11757,7 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   };
   return (
     <div className="max-w-5xl mx-auto space-y-5">
+      <style>{'@keyframes manager-message-glow { 0%,100% { box-shadow: 0 0 0 rgba(16,185,129,0); } 50% { box-shadow: 0 0 18px rgba(16,185,129,.12); } } .manager-message-composer { animation: manager-message-glow 4s ease-in-out infinite; } @media (prefers-reduced-motion: reduce) { .manager-message-composer { animation: none !important; } }'}</style>
       {/* Manager settings panel — enable/disable + admin view permission */}
       {isManager && settings && (
         <section className="premium-glass rounded-2xl p-5 sm:p-7">
@@ -11776,9 +11778,9 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
 
       {/* Submission form — only if suggestions are enabled */}
       {suggestionsEnabled && (
-        <section className="premium-glass rounded-2xl p-5 sm:p-7">
-          <div className="flex items-center gap-3 mb-2"><span className="text-2xl">✉️</span><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>ارسال پیام مستقیم به مدیر</h2></div>
-          <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیام، پیشنهاد یا گزارش مشکل شما پس از ثبت، مستقیماً در صندوق مدیر سیستم قرار می‌گیرد. متن پیام فقط برای مدیران مجاز قابل مشاهده است.</p>
+        <section className="premium-glass manager-message-composer rounded-2xl p-5 sm:p-7" style={{ border: '1px solid rgba(110,231,183,.25)' }}>
+          <div className="flex items-center gap-3 mb-2"><span className="relative flex h-11 w-11 items-center justify-center rounded-2xl" style={{ background: 'linear-gradient(145deg,rgba(16,185,129,.24),rgba(20,184,166,.08))', border: '1px solid rgba(110,231,183,.32)', boxShadow: '0 6px 20px rgba(16,185,129,.12)' }}><svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ color: '#a7f3d0' }}><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M4 6.5A2.5 2.5 0 016.5 4h11A2.5 2.5 0 0120 6.5v11a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 17.5v-11Z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="m5 7 7 5 7-5M17.5 2.5v5m-2.5-2.5h5"/></svg><span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full" style={{ background: '#6ee7b7', boxShadow: '0 0 10px rgba(110,231,183,.75)' }} /></span><div><p className="text-[10px] font-bold tracking-wider mb-0.5" style={{ color: '#6ee7b7' }}>ارتباط مستقیم</p><h2 className="text-xl font-extrabold" style={{ color: '#f0fdf4' }}>پیام جدید</h2></div></div>
+          <p className="text-sm mb-5" style={{ color: '#c8f7e8', lineHeight: 1.9 }}>پیام خود را بنویسید تا مستقیماً در صندوق مدیر سیستم ثبت شود. متن پیام فقط برای مدیران مجاز قابل مشاهده است.</p>
           <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 mb-3" style={{ overflow: 'visible', alignItems: 'start' }}>
             <div style={{ position: 'relative', zIndex: categoryOpen ? 100 : 1, overflow: 'visible', alignSelf: 'start' }}>
               <button type="button" aria-label="موضوع درخواست" aria-haspopup="listbox" aria-expanded={categoryOpen} onClick={() => setCategoryOpen(open => !open)} className="w-full rounded-xl px-3 py-3 font-semibold flex items-center justify-between gap-3 text-right" style={{ color: '#ffffff', background: '#073f3b', border: '1px solid rgba(110,231,183,.75)', minHeight: 48, boxShadow: '0 4px 14px rgba(0,0,0,.16)', position: 'relative', zIndex: 2 }}>
