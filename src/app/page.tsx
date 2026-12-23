@@ -13254,6 +13254,8 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     add('شاخص‌های کلی', 'خروجی PDF', report.totals?.pdfExports || 0);
     add('شاخص‌های کلی', 'خروجی Excel', report.totals?.excelExports || 0);
     add('شاخص‌های کلی', 'انتشار ثبت‌شده', report.totals?.publishes || 0);
+    add('شاخص‌های کلی', 'عملیات ناموفق', report.totals?.failedEvents || 0);
+    add('شاخص‌های کلی', 'عملیات لغوشده', report.totals?.cancelledEvents || 0);
     add('آرشیو', 'کل برنامه‌ها', report.totalShows || 0);
     add('آرشیو', 'برنامه‌های ناقص', report.incompleteCount || 0);
     Object.entries(report.decorStats || {}).forEach(([key, value]) => add('وضعیت دکور', key, value));
@@ -13369,8 +13371,10 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                 { value: report.totals?.views || 0, label: 'مشاهده برنامه', icon: '👁' },
                 { value: report.totals?.pdfExports || 0, label: 'خروجی PDF', icon: '📄' },
                 { value: report.totals?.excelExports || 0, label: 'خروجی Excel', icon: '📊' },
-                { value: report.totals?.publishes || 0, label: 'انتشار ثبت‌شده', icon: '📤' },
-                { value: report.incompleteCount || 0, label: 'برنامه ناقص', icon: '⚠️' },
+                { value: report.totals?.publishes || 0, label: 'انتشار موفق', icon: '📤' },
+                { value: report.totals?.failedEvents || 0, label: 'عملیات ناموفق', icon: '⚠️' },
+                { value: report.totals?.cancelledEvents || 0, label: 'عملیات لغوشده', icon: '↩️' },
+                { value: report.incompleteCount || 0, label: 'برنامه ناقص', icon: '🧩' },
               ].map((item) => (
                 <div key={item.label} style={cardStyle}>
                   <div style={statStyle}>{Number(item.value || 0).toLocaleString('fa-IR')}</div>
