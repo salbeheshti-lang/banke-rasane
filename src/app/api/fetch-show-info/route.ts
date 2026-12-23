@@ -967,7 +967,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // It is optional and isolated: API outages/rate limits never block Commons,
   // Bing, or the programme metadata workflow. Only title + decor evidence pass.
   if (candidates.length < maxCandidates) {
-    const openverseQuery = manualSearchQuery || (queryVariants[0] + ' studio set decor');
+    const openverseQuery = effectiveManualSearchQuery || (queryVariants[0] + ' studio set design');
     try {
       const params = new URLSearchParams({
         q: openverseQuery.slice(0, 240),
