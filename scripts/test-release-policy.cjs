@@ -126,6 +126,9 @@ assert(profileTab.includes('const [avatarFile, setAvatarFile] = useState<File | 
   'Profile tab avatar saves must use compressed B2 media on Cloudflare and preserve the local/offline data-URL path');
 assert(profileTab.includes("accept=\"image/jpeg,image/png,image/webp\"") && profileTab.includes('setAvatarFile(null)'),
   'Profile tab must restrict supported image formats and clear pending avatar uploads when cancelled');
+assert(page.includes('reader.readAsDataURL(avatarFile)') &&
+  !page.includes('if (!usesCentralApi()) throw new Error(\'بارگذاری تصویر پروفایل به فضای مرکزی Cloudflare + B2 نیاز دارد.\')'),
+  'the quick profile modal must keep local/offline avatar saving available while using B2 in central mode');
 
 // Official destination must never be auto-selected for a viewer or non-designated admin.
 assert(page.includes('const effectiveDestination = canPublishOfficial') &&
