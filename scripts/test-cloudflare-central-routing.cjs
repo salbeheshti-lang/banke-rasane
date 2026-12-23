@@ -35,8 +35,23 @@ assert.match(setter, /localStorage\.setItem\(SERVER_URL_SOURCE_KEY, 'manual'\)/,
   'an explicit server selection in Settings must remain supported');
 assert.match(setter, /localStorage\.removeItem\(SERVER_URL_SOURCE_KEY\)/,
   'resetting the server must restore the Cloudflare central API');
-assert.match(api, /export function usesCentralApi\(\): boolean \{ return isHostedPreview\(\) && !getStoredApiBase\(\); \}/,
-  'Cloudflare defaults to central API unless the user explicitly selects a custom server');
+assert.match(api, /export function usesCentralApi\(\): boolean \{ return \(isHostedPreview\(\) && !getStoredApiBase\(\)\) \|\| isDesktopCentralWorkerEnabled\(\); \}/,
+  'hosted previews and explicitly configured Electron Worker mode must use central D1/B2');
+assert.match(centralApiUrl, /config\.mode !== 'cloudflare-worker'/);
+assert.match(centralApiUrl, /parsed\.protocol !== 'https:'/);
+assert.match(api, /fetch\(getCentralApiUrl\(path\)/,
+  'central requests must target the configured Worker origin in Electron instead of the local Next.js origin');
+assert.match(centralAuthClient, /getCentralApiUrl\('auth\/challenge'\)/);
+assert.match(centralAuthClient, /getCentralApiUrl\('auth\/login'\)/,
+  'central authentication challenge and login must use the same Worker origin as the rest of the app');
+assert.match(electronCors, /http:\/\/127\.0\.0\.1:3000/);
+assert.match(electronCors, /http:\/\/localhost:3000/);
+assert.match(electronCors, /Origin not allowed/);
+assert.match(electronCors, /Access-Control-Allow-Headers/);
+assert.match(electronCors, /openNextWorker\.fetch\(request, env, ctx\)/,
+  'the deployed OpenNext Worker must handle application routes behind the restricted Electron CORS wrapper');
+assert.match(wrangler, /"main": "worker\/electron-cors\.js"/,
+  'the Cloudflare deployment must use the CORS wrapper as its entrypoint');
 
 assert.match(serverAuth, /authenticateCentralRequest, getCentralDatabase/,
   'Next.js route authentication must support the central D1 session store');
