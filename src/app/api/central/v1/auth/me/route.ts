@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     console.error('[central-auth] session check failed', error);
-    return NextResponse.json({ error: 'بررسی نشست مرکزی موقتاً در دسترس نیست؛ لطفاً دوباره تلاش کنید.', code: 'CENTRAL_SESSION_UNAVAILABLE' }, 503);
+    return NextResponse.json({ error: 'بررسی نشست مرکزی موقتاً در دسترس نیست؛ لطفاً دوباره تلاش کنید.', code: 'CENTRAL_SESSION_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
   }
 
 }
