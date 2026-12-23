@@ -30,6 +30,7 @@ assert.equal(doc.pageSize, 'A4');
 assert.equal(doc.content[0].pageBreak, 'after', 'The dedicated cover must end with a page break');
 const coverStack = doc.content[0].stack;
 assert.ok(coverStack.filter((item) => item && item.image).length >= 2, 'The cover must contain both official logos');
+assert.deepEqual(coverStack.filter((item) => item && item.image).map((item) => item.fit), [[120, 80], [120, 80]], 'Both cover logos must use the same fitted image box');
 const header = doc.header();
 const headerLogos = header.columns.filter((item) => item && Array.isArray(item.stack) && item.stack.some((child) => child && child.image));
 assert.equal(headerLogos.length, 2, 'Every running page header must contain both official logos');
