@@ -23,6 +23,8 @@ assert.match(api, /const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source'
 const storedBase = api.slice(api.indexOf('function getStoredApiBase()'), api.indexOf('export function getApiBase()'));
 assert.match(storedBase, /if \(isHostedPreview\(\)\)[\s\S]*SERVER_URL_SOURCE_KEY[\s\S]*!== 'manual'[\s\S]*return null/,
   'legacy localStorage server_url values must not bypass the Cloudflare central D1/B2 API');
+assert.match(storedBase, /isRenderHost[\s\S]*if \(isRenderHost \|\|/,
+  'Cloudflare must ignore previously saved Render URLs even when they were manually selected in an older build');
 const setter = api.slice(api.indexOf('export function setApiBase'), api.indexOf('/** Last authenticated identity'));
 assert.match(setter, /localStorage\.setItem\(SERVER_URL_SOURCE_KEY, 'manual'\)/,
   'an explicit server selection in Settings must remain supported');
