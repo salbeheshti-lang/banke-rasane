@@ -34,7 +34,7 @@ assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as 
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
-assert.ok(discovery.indexOf('const manualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the exact manager query must run before broad Commons discovery');
+assert.ok(discovery.indexOf('const rawManualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the manager query must be normalized and title-scoped before broad Commons discovery');
 assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl'>('tavily')") && !page.includes("['web', 'وب آزاد · Bing و منابع عمومی']"), 'the image search UI must remove the unreliable free web/Bing engine and default to Tavily Images');
 assert.ok(route.includes(": 'tavily';") && route.includes("if (mode === 'decorOnly') {") && !route.includes("requestedImageProvider !== 'web'"), 'the central image-search API must default to a supported image provider and never route decorOnly requests to the free web engine');
 assert.ok(discovery.includes('Math.ceil(aliasTokens.length * 0.6)') && discovery.includes('aliasTokens.length <= 3'), 'programme matching must require all short title aliases or a strong majority of longer titles');
@@ -183,7 +183,11 @@ assert.doesNotMatch(page, /جست‌وجوی تصاویر دکور در پس‌�
 assert.match(route, /manualSearchQuery: cleanQuery\(String\(rawDecorSearchContext\.manualSearchQuery \|\| ''\)\)/, 'the manual query must be validated and passed to the image search');
 assert.match(route, /skipDecorSearch = true/, 'web decor search must be opt-in and never run automatically during metadata import');
 assert.match(route, /Array\.isArray\(rawDecorSearchContext\.searchTerms\)/, 'operator-selected English search terms must reach the image discovery service');
-assert.match(route, /const manualSearchQuery = cleanQuery\(String\(searchContext\.manualSearchQuery \|\| ''\)\)/, 'the exact operator-edited query must be included in the web image search');
+assert.match(route, /const rawManualSearchQuery = cleanQuery\\(String\\(searchContext\\.manualSearchQuery \\|\\| ''\\)\\)/, 'the exact operator-edited query must be validated before title scoping');
+assert.ok(discovery.includes('queryVariants[0]') && discovery.includes('titleAlreadyIncluded') && discovery.includes('effectiveManualSearchQuery'), 'every generated image query must retain the complete programme title');
+assert.ok(discovery.includes('[[1, 1], [2, 36]]') && discovery.includes("'&form=HDRSC3&first=' + first"), 'Bing Images must scan the first and second result pages');
+assert.ok(discovery.includes('site:instagram.com') && discovery.includes('site:facebook.com'), 'Bing Images must include separate public Instagram and Facebook discovery queries');
+assert.ok(discovery.includes("provider: 'bing-images'") && discovery.includes('approvedSocialBingResult'), 'title-verified Instagram/Facebook Bing image candidates must survive fast-mode low-trust filtering');
 assert.match(page, /international_decor_image_candidate: 0/, 'assistant source context must retain decor image evidence before lower-priority snippets');
 assert.match(page, /sources\.sort\(\(a: any, b: any\) => sourceRank\(a\) - sourceRank\(b\)\)/, 'topic-based source priority must remain in force after structured evidence is appended');
 assert.match(page, /imageKind === 'decor'/, 'manual decor import must remain separate from programme poster import');
