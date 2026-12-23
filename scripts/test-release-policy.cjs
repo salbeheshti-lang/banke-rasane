@@ -190,6 +190,26 @@ assert(configGet.includes('WHERE user_id = ? ORDER BY platform') && configGet.in
 assert(configGet.includes('canDesignatePrimary') && configGet.includes('eligibleAdmins') && configGet.includes('officialPublishers'), 'manager bot settings must receive primary designation and official-publisher management metadata');
 assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv') && !configGet.includes('token_auth_tag'), 'configuration GET must never return encrypted bot credentials');
 
+const b2MigrationWorkflow = read('.github/workflows/b2-selected-media-migration.yml');
+const b2ManifestExporter = read('scripts/export-b2-media-manifest.mjs');
+assert(b2MigrationWorkflow.includes("if: github.ref == 'refs/heads/main'") &&
+  b2MigrationWorkflow.includes('default: dry-run') &&
+  b2MigrationWorkflow.includes('b2-production-migration'),
+  'production B2 media copy must be manually dispatched from Main and protected by its dedicated environment');
+assert(b2MigrationWorkflow.includes('B2_SOURCE_BUCKET: bankresaneh-media-test') &&
+  b2MigrationWorkflow.includes('B2_DESTINATION_BUCKET: bankresaneh-media-prod') &&
+  b2MigrationWorkflow.includes('--show-nums 1303,1304,1305,1306,1307,1308,1309') &&
+  b2MigrationWorkflow.includes('rows.length !== 73'),
+  'B2 migration workflow must be locked to the seven approved QA-only programmes and their exact media manifest');
+assert(b2MigrationWorkflow.includes('B2_MIGRATION_CONFIRM: copy-missing-only') &&
+  b2MigrationWorkflow.includes('B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE: YES') &&
+  b2MigrationWorkflow.includes('--apply'),
+  'B2 writes must require both explicit no-overwrite migration acknowledgements');
+assert(b2ManifestExporter.includes('--show-nums') &&
+  b2ManifestExporter.includes('json_each(s.images)') &&
+  b2ManifestExporter.includes('json_each(s.program_images)'),
+  'B2 manifest export must be based on exact media references in both programme image fields');
+
 for (const secret of [
   'B2_KEY_ID',
   'B2_APPLICATION_KEY',
