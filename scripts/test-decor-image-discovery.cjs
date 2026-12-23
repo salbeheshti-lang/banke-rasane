@@ -280,10 +280,13 @@ assert.match(specialistRoute, /for \(const source of SOURCES\)/, 'specialist dec
 assert.match(specialistRoute, /matchesProgramIdentity\(identity, titleVariants\)/, 'a specialist page must match the entered programme identity before acceptance');
 assert.match(specialistRoute, /return NextResponse\.json\(\{\s*found: true/, 'specialist search must stop and return immediately on its first relevant page');
 assert.match(specialistRoute, /extractEvidenceFields\(text \+ ' ' \+ candidate\.snippet\)/, 'specialist field suggestions must be grounded in inspected page evidence');
-assert.doesNotMatch(specialistRoute, /spaceType|colorMood|decorDescription|decorSummary/, 'specialist search must not introduce unapproved new form fields');
+assert.match(specialistRoute, /\['spaceType'/, 'specialist search extracts explicit execution-space evidence');
+assert.match(specialistRoute, /\['colorMood'/, 'specialist search extracts explicit visual-mood evidence');
 assert.match(page, /handleSpecialistDecorResearch/, 'the existing programme form must expose the specialist decor action');
 assert.match(page, /جست‌وجوی تخصصی دکور از آرشیو طراحان صحنه/, 'the specialist decor section label must remain stable');
 assert.match(page, /جست‌وجوی خودکار اطلاعات و تصاویر دکور/, 'the specialist decor action label must remain stable');
 assert.match(page, /setForm\(current =>/, 'specialist suggestions must merge into the latest form state');
 assert.match(page, /if \(!String\(\(current as any\)\[field\] \|\| ''\)\.trim\(\)\)/, 'specialist suggestions must never overwrite fields populated while the search was running');
-assert.match(page, /api\/central\/v1\/translate/, 'the publisher excerpt must use the existing central Persian translation path before filling the summary field');
+assert.match(page, /api\/central\/v1\/translate/, 'the publisher excerpt must use the existing central Persian translation path before filling decor fields');
+assert.match(page, /next\.decorDescription = translatedSummary/, 'translated evidence populates detailed decor description');
+assert.match(page, /handleSpecialistDecorResearch\(\{ showName: String\(updated\.name \|\| lookupName\)/, 'automatic metadata import starts specialist research with the resolved programme name');
