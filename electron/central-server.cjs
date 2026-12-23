@@ -168,7 +168,7 @@ function writeCentralServerConfig(userDataDir, rawUrl, options = {}) {
   }
   const saved = writeConfigAtomically(userDataDir, next);
   if (!saved.ok) return { ok: false, error: 'نوشتن فایل تنظیمات ناموفق بود: ' + saved.error };
-  return { ok: true, config: next, requiresRestart: (before.url || null) !== (next.url || null) };
+  return { ok: true, config: next, requiresRestart: (before.url || null) !== (next.url || null) || before.mode !== next.mode };
 }
 
 /**
