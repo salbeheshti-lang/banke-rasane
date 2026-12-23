@@ -14449,7 +14449,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     create: 'ثبت برنامه', update: 'ویرایش برنامه', delete: 'حذف برنامه',
     upload: 'بارگذاری رسانه', upload_failed: 'بارگذاری ناموفق', upload_cancelled: 'لغو بارگذاری',
     upload_genre_file: 'بارگذاری فایل دسته‌بندی', profile_avatar_upload: 'بارگذاری تصویر پروفایل',
-    delete_failed: 'حذف ناموفق', profile_updated: 'به‌روزرسانی پروفایل',
+    delete_failed: 'حذف ناموفق',
     publish_social_post_attempt: 'تلاش برای انتشار پست', publish_social_post: 'انتشار موفق پست',
     publish_social_post_failed: 'انتشار ناموفق پست', publish_social_post_cancelled: 'لغو انتشار پست',
     submit_suggestion: 'ثبت پیشنهاد', program_analysis: 'تحلیل برنامه',
@@ -14461,7 +14461,6 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     update_report_logo: 'به‌روزرسانی نشان گزارش‌ها',
     update_report_settings: 'به‌روزرسانی تنظیمات گزارش‌ها',
     update_settings: 'به‌روزرسانی تنظیمات سامانه',
-    change_password: 'تغییر رمز عبور',
     developer_contact_sent: 'ارسال پیام محرمانه به توسعه‌دهنده',
   };
   const actionWordLabels: Record<string, string> = {
