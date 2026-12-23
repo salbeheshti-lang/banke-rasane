@@ -4,7 +4,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { getAiProviderKey, requestExternalAiJson, requestExternalAiVisionJson } from '@/lib/ai-provider-secrets';
 import { presignB2 } from '@/lib/central-b2';
-import { recordCentralProviderUsage, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { recordCentralAiAttempt, recordCentralProviderUsage, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
 
 export const runtime = 'nodejs';
 
@@ -15,6 +15,29 @@ const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 const MAX_DECOR_ANALYSIS_IMAGES = 3;
 
 type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
+type DecorAnalysisActor = { id: number; username: string; role: 'manager' | 'admin' };
+
+async function recordAiAttemptSafe(
+  db: DecorAnalysisDatabase,
+  actor: DecorAnalysisActor,
+  provider: string,
+  model: string,
+  operation: string,
+  outcome: 'success' | 'failed',
+  error?: unknown,
+): Promise<void> {
+  const detail = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const statusMatch = detail.match(/\\bHTTP\\s*(\\d{3})\\b/i) || detail.match(/\\b(402|403|408|429|500|502|503|504)\\b/);
+  const codeMatch = detail.match(/AI_[A-Z0-9_]+/);
+  const quotaCode = /3036|4006|quota|billing|payment|neurons/i.test(detail) ? 'CLOUDFLARE_OR_PROVIDER_QUOTA' : undefined;
+  const errorCode = outcome === 'failed' ? codeMatch?.[0] || quotaCode || (statusMatch ? `HTTP_${statusMatch[1]}` : 'MODEL_REQUEST_FAILED') : undefined;
+  try {
+    await recordCentralAiAttempt(db, actor, provider, model, operation, outcome, errorCode,
+      statusMatch ? Number(statusMatch[1]) : undefined);
+  } catch (meterError) {
+    console.warn('[program-analysis] AI attempt metering failed', meterError instanceof Error ? meterError.message : 'unknown');
+  }
+}
 
 /** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
 function isPrivateOrReservedHost(hostname: string): boolean {
@@ -573,13 +596,19 @@ async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string,
     if (!result?.choices?.[0]?.message?.content) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
     try { await recordCentralProviderUsage(db, actor, 'deepseek', String(result.model || selectedModel), result.usage, 'decor-report-synthesis'); }
     catch (meterError) { console.warn('[program-analysis] DeepSeek text metering failed', meterError instanceof Error ? meterError.message : 'unknown'); }
+    await recordAiAttemptSafe(db, actor, 'deepseek', String(result.model || selectedModel), 'decor-report-synthesis', 'success');
     return { result, provider: 'deepseek', model: String(result.model || selectedModel) };
   } catch (error) {
     primaryFailure = error instanceof Error && /^AI_DEEPSEEK_/.test(error.message) ? error.message : 'AI_DEEPSEEK_UNAVAILABLE';
+    await recordAiAttemptSafe(db, actor, 'deepseek', selectedModel, 'decor-report-synthesis', 'failed', error);
     if (fallbackMode !== 'workers-ai') throw new Error(primaryFailure);
   }
   const workersAI = getWorkersAI();
-  if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+  if (!workersAI) {
+    const missingBinding = new Error('AI_WORKERS_BINDING_MISSING');
+    await recordAiAttemptSafe(db, actor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'failed', missingBinding);
+    throw missingBinding;
+  }
   try {
     const fallbackResult = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
       messages: input.messages, max_tokens: 10000, temperature: 0.15, response_format: { type: 'json_object' },
@@ -587,10 +616,12 @@ async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string,
     await recordCentralWorkersAiUsage(db, actor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
     const content = typeof fallbackResult?.response === 'string' ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+    await recordAiAttemptSafe(db, actor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'success');
     return { result: { choices: [{ message: { content } }], model: WORKERS_AI_TEXT_MODEL, usage: fallbackResult?.usage || null },
       provider: 'cloudflare-workers-ai', model: WORKERS_AI_TEXT_MODEL,
       providerWarning: 'DeepSeek در دسترس نبود (' + primaryFailure + ')؛ این درخواست با Cloudflare Llama 3.3 70B انجام شد.' };
   } catch (error) {
+    await recordAiAttemptSafe(db, actor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'failed', error);
     if (error instanceof Error && /^AI_WORKERS_/.test(error.message)) throw error;
     console.error('[program-analysis] Workers AI fallback failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
     throw new Error('AI_WORKERS_AI_UNAVAILABLE');
