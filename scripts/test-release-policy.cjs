@@ -192,6 +192,9 @@ assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv'
 const activityRoute = read('src/app/api/central/v1/activity/route.ts');
 const analyticsRoute = read('src/app/api/central/v1/analytics/report/route.ts');
 const activityExport = read('src/lib/activity-report-export.ts');
+const mediaRoute = read('src/app/api/central/v1/media/route.ts');
+const mediaImportRoute = read('src/app/api/central/v1/media/import-image/route.ts');
+const socialPublishRoute = read('src/app/api/central/v1/social-bot/publish/route.tsx');
 assert(!pdfFile.includes('متن انتشار') && !pdfClient.includes('متن انتشار') &&
   !pdfFile.includes('show.socialPost') && !pdfClient.includes('show.socialPost'),
   'archive PDF must never include the social-media publication caption or a publication-text section');
@@ -212,6 +215,18 @@ assert(page.includes('function SettingsActivityTab') && page.includes('api.getAc
   page.includes('actionFilter') && page.includes('userFilter') && page.includes('fromDate') &&
   page.includes('toDate') && page.includes('صفحه بعد') && page.includes('handleExport'),
   'activity log UI must provide server-side filters, date range, pagination and exports');
+assert(mediaRoute.includes('upload_failed') && mediaRoute.includes('upload_cancelled') &&
+  mediaRoute.includes('delete_failed') && mediaImportRoute.includes('upload_failed') &&
+  mediaImportRoute.includes('upload_cancelled'),
+  'failed and cancelled B2 upload/import operations and failed media deletions must be written to the audit log');
+assert(socialPublishRoute.includes('publish_social_post_failed') &&
+  socialPublishRoute.includes('publish_social_post_attempt') &&
+  socialPublishRoute.includes('publish_social_post'),
+  'social publishing audit must preserve attempt, success and failure outcomes');
+assert(page.includes('const statusFor = (log: any)') && page.includes('status: statusFor(log)') &&
+  page.includes('upload_cancelled') && page.includes('publish_social_post_failed'),
+  'activity log must display and export recorded operation outcomes without inventing statuses');
+
 assert(activityExport.includes('exportRowsToExcel') && activityExport.includes('exportRowsToPdf') &&
   activityExport.includes('@digicole/pdfmake-rtl') && activityExport.includes('exceljs'),
   'activity and analytics exports must use real XLSX and Persian RTL PDF generation');
