@@ -35,7 +35,7 @@ assert.match(serverAuth, /authenticateCentralRequest, getCentralDatabase/,
   'Next.js route authentication must support the central D1 session store');
 assert.match(serverAuth, /explicitCustomBackend/,
   'only an explicitly selected and allow-listed VPS origin may bypass central D1 auth');
-const genreClient = api.slice(api.indexOf('async getGenreFileInfo'), api.indexOf('async getUsers'));
+const genreClient = api.slice(api.indexOf('async getGenreFileInfo'), api.indexOf('async getUsers()'));
 assert.match(genreClient, /usesCentralApi\(\)[\s\S]*centralRequest<\{ name: string; type: string; size: number; updatedAt: number \}>\('\/genres\//,
   'genre attachment metadata must be read from the central D1 route');
 assert.match(genreClient, /centralRequest<\{ success: boolean; id\?: string; size\?: number \}>\('\/genres\//,
