@@ -28,8 +28,8 @@ export async function exportRowsToExcel(
   columns: ExportColumn[],
   rows: ExportRow[],
 ) {
-  const module: any = await import('exceljs');
-  const ExcelJS: any = module.default || module;
+  const excelModule: any = await import('exceljs');
+  const ExcelJS: any = excelModule.default || excelModule;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'بانک رسانه';
   workbook.created = new Date();
@@ -68,8 +68,8 @@ export async function exportRowsToPdf(
   columns: ExportColumn[],
   rows: ExportRow[],
 ) {
-  const module: any = await import('@digicole/pdfmake-rtl');
-  const pdfMake: any = module.default || module;
+  const pdfModule: any = await import('@digicole/pdfmake-rtl');
+  const pdfMake: any = pdfModule.default || pdfModule;
   const virtualFonts: any = await import('@digicole/pdfmake-rtl/build/vfs_fonts');
   const fontFiles: Record<string, string> = virtualFonts.default || virtualFonts;
   for (const [filename, base64] of Object.entries(fontFiles)) {
