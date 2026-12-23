@@ -13239,7 +13239,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     (report.categoryDistribution || []).forEach((item: any) => add('توزیع دسته‌بندی', item.category, item.count));
     (report.dailyActive || []).forEach((item: any) => add('فعالیت روزانه', item.day, item.users, 'کاربران فعال'));
     (report.dailyEvents || []).forEach((item: any) => add('رویدادهای روزانه', item.day, item.events));
-    (report.topShows || []).forEach((item: any, index: number) => add('برنامه‌های پربازدید', 'رتبه ' + (index + 1) + ' · شماره ' + item.num, item.views, 'بازدید'));
+    (report.topShows || []).forEach((item: any, index: number) => add('برنامه‌های پربازدید', 'رتبه ' + (index + 1) + ' · ' + (item.name || ('شماره ' + item.num)), item.views, 'بازدید'));
     (report.topExports || []).forEach((item: any, index: number) => add('بیشترین خروجی', 'رتبه ' + (index + 1) + ' · شماره ' + item.num, item.exports, 'خروجی'));
     (report.incompletePrograms || []).forEach((item: any) => add('برنامه‌های نیازمند تکمیل', item.name || ('برنامه ' + item.num), (item.missing || []).join('، '), 'شماره ' + item.num));
     return rows;
@@ -13504,7 +13504,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                         <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', minWidth: '18px' }}>
                           {(i + 1).toLocaleString('fa-IR')}.
                         </span>
-                        <span style={{ color: '#f0fdf4', fontSize: '13px' }}>#{s.num.toLocaleString('fa-IR')}</span>
+                        <span style={{ color: '#f0fdf4', fontSize: '13px' }}>{s.name || ('برنامه شماره ' + s.num.toLocaleString('fa-IR'))}</span>
                       </div>
                       <span style={{ color: '#5eead4', fontWeight: 700, fontSize: '13px' }}>
                         {s.views.toLocaleString('fa-IR')} بازدید
