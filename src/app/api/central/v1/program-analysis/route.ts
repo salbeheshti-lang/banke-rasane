@@ -924,7 +924,7 @@ export async function POST(request: NextRequest) {
         };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
-        const quota = /HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
+        const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
         if (fallbackMode === 'manual') {
           throw new Error(quota ? 'AI_WORKERS_AI_QUOTA_EXCEEDED' : /timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
@@ -956,7 +956,7 @@ export async function POST(request: NextRequest) {
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
         console.error('[program-analysis] Workers AI synthesis request failed', detail.slice(0, 240));
-        if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        if (/HTTP\s*(?:402|429)|\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       }
@@ -1051,7 +1051,7 @@ export async function POST(request: NextRequest) {
       } catch (fallbackError) {
         const detail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError || '');
         console.error('[program-analysis] Llama synthesis fallback failed', detail.slice(0, 200));
-        if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
+        if (/HTTP\s*(?:402|429)|\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
           throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         }
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
