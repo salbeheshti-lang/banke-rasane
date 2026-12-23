@@ -55,7 +55,8 @@ export async function GET(request: Request) {
       // The verifier streams the response into SHA-256; it does not buffer the
       // whole object. Permit an explicitly selected object up to the 50 MiB
       // image limit so large images can be checked without browser-side CORS.
-      const canVerifySha256 = Number(row.size_bytes) <= (requestedId ? 50 : 10) * 1024 * 1024;
+      const maxSha256VerifyBytes = requestedId ? 50 * 1024 * 1024 : 10 * 1024 * 1024;
+      const canVerifySha256 = Number(row.size_bytes) <= maxSha256VerifyBytes;
       if (verify && canVerifySha256) {
         sha256Verified = /^[a-f0-9]{64}$/i.test(row.checksum_sha256 || '') &&
           await verifyB2ObjectSha256(row.object_key, Number(row.size_bytes), row.checksum_sha256);
