@@ -13165,6 +13165,8 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
   const [report, setReport] = useState<any>(null);
   const [reportLoading, setReportLoading] = useState(true);
   const [days, setDays] = useState(30);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
@@ -13194,12 +13196,12 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setReportLoading(true);
-    api.getAnalyticsReport(days)
+    api.getAnalyticsReport(days, { from: fromDate || undefined, to: toDate || undefined })
       .then(data => { if (!cancelled) setReport(data); })
       .catch(() => { if (!cancelled) setReport(null); })
       .finally(() => { if (!cancelled) setReportLoading(false); });
     return () => { cancelled = true; };
-  }, [days]);
+  }, [days, fromDate, toDate]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -13258,7 +13260,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
       if (format === 'excel') {
         await exportRowsToExcel('گزارش-فعالیت-و-تحلیل.xlsx', 'تحلیل مدیریتی', columns, rows);
       } else {
-        await exportRowsToPdf('گزارش-فعالیت-و-تحلیل.pdf', 'گزارش فعالیت و تحلیل', 'خلاصه مدیریتی · ' + days.toLocaleString('fa-IR') + ' روز اخیر', columns, rows);
+        await exportRowsToPdf('گزارش-فعالیت-و-تحلیل.pdf', 'گزارش فعالیت و تحلیل', 'خلاصه مدیریتی · ' + (fromDate || toDate ? ((fromDate || 'ابتدای بازه') + ' تا ' + (toDate || 'امروز')) : (days.toLocaleString('fa-IR') + ' روز اخیر')), columns, rows);
       }
       showToast(format === 'excel' ? 'فایل Excel گزارش تحلیلی آماده شد' : 'فایل PDF گزارش تحلیلی آماده شد');
     } catch (error) {
@@ -13297,7 +13299,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
           {[1, 7, 30, 90, 365].map(d => (
             <button
               key={d}
-              onClick={() => setDays(d)}
+              onClick={() => { setDays(d); setFromDate(''); setToDate(''); }}
               className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
               style={days === d ? {
                 background: 'linear-gradient(135deg, #006B50 0%, #22B99A 100%)',
@@ -13310,6 +13312,10 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
               {d === 365 ? 'یک سال' : d === 90 ? 'سه ماه' : d === 30 ? 'یک ماه' : d === 7 ? 'یک هفته' : 'امروز'}
             </button>
           ))}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
+          <label className="text-[11px] flex flex-col gap-1" style={{ color: 'rgba(255,255,255,0.65)' }}>از تاریخ دلخواه<input type="date" value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)} style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: '#f0fdf4', colorScheme: 'dark' }} /></label>
+          <label className="text-[11px] flex flex-col gap-1" style={{ color: 'rgba(255,255,255,0.65)' }}>تا تاریخ دلخواه<input type="date" value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)} style={{ width: '100%', padding: '9px 10px', borderRadius: '10px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: '#f0fdf4', colorScheme: 'dark' }} /></label>
         </div>
         <div className="flex flex-wrap gap-2 mb-4">
           <button type="button" onClick={() => void handleAnalyticsExport('pdf')} disabled={!report || reportLoading || exporting} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'rgba(220,38,38,0.16)', border: '1px solid rgba(248,113,113,0.35)', color: '#fecaca' }}>
