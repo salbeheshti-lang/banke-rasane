@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
+const independentQwenRoute = readFileSync(new URL('../src/app/api/central/v1/decor-ai-analysis/route.ts', import.meta.url), 'utf8');
 const webResearchRoute = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const aiSettings = readFileSync(new URL('../src/app/api/central/v1/settings/ai/route.ts', import.meta.url), 'utf8');
@@ -41,6 +42,10 @@ assert.ok(route.includes('mergeAIUsage') && route.includes('visionCalls') && rou
 assert.ok(route.includes('recordAiAttemptSafe') && route.includes('recordCentralAiAttempt') &&
   route.includes("'decor-image-review'") && route.includes("'decor-report-synthesis'"),
   'Decor analysis records successful and failed provider attempts for manager/admin usage reporting');
+assert.ok(independentQwenRoute.includes('recordCentralAiAttempt') &&
+  independentQwenRoute.includes("'decor-qwen-independent', 'success'") &&
+  independentQwenRoute.includes("'decor-qwen-independent', 'failed'"),
+  'The separate Qwen-only decor analysis path records both successful and failed attempts');
 assert.ok(route.includes('requestDecorClassificationText(db, image, classificationPrompt, usageActor)'), 'The separate gallery-image classification action uses the same selected provider and fallback order');
 assert.ok(legacyAssistant.includes('status: 410') && legacyAssistant.includes('این مسیر قدیمی غیرفعال است') && legacyLocalAssistant.includes('status: 410') && legacyLocalAnalysis.includes('status: 410'), 'All legacy programme-wide and text-only AI routes are disabled');
 assert.ok(!legacyAssistant.includes('operationalCapacity') && !legacyAssistant.includes('descriptionFa') && !legacyLocalAssistant.includes('operationalCapacity') && !legacyLocalAssistant.includes('descriptionFa') && !legacyLocalAnalysis.includes('operationalCapacity') && !legacyLocalAnalysis.includes('descriptionFa'), 'Legacy AI endpoints contain no executable programme-wide or capacity analysis');
