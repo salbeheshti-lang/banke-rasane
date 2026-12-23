@@ -48,8 +48,8 @@ export async function GET(request: Request) {
       "SELECT date(created_at, 'unixepoch') AS day, COUNT(DISTINCT user_id) AS users FROM activity_log WHERE created_at >= ? AND created_at <= ? AND user_id > 0 GROUP BY day ORDER BY day ASC",
     ).bind(since, until).all<DailyRow>(),
     db.prepare(
-      "SELECT COUNT(*) AS events, SUM(CASE WHEN action = 'view_show' THEN 1 ELSE 0 END) AS views, SUM(CASE WHEN action = 'export_pdf' THEN 1 ELSE 0 END) AS pdfExports, SUM(CASE WHEN action = 'export_excel' THEN 1 ELSE 0 END) AS excelExports, SUM(CASE WHEN action = 'publish_show' THEN 1 ELSE 0 END) AS publishes FROM activity_log WHERE created_at >= ? AND created_at <= ?",
-    ).bind(since, until).first<{ events: number; views: number; pdfExports: number; excelExports: number; publishes: number }>(),
+      "SELECT COUNT(*) AS events, SUM(CASE WHEN action = 'view_show' THEN 1 ELSE 0 END) AS views, SUM(CASE WHEN action = 'export_pdf' THEN 1 ELSE 0 END) AS pdfExports, SUM(CASE WHEN action = 'export_excel' THEN 1 ELSE 0 END) AS excelExports, SUM(CASE WHEN action IN ('publish_show', 'publish_social_post') THEN 1 ELSE 0 END) AS publishes, SUM(CASE WHEN action LIKE '%_failed' THEN 1 ELSE 0 END) AS failedEvents, SUM(CASE WHEN action LIKE '%_cancelled' THEN 1 ELSE 0 END) AS cancelledEvents FROM activity_log WHERE created_at >= ? AND created_at <= ?",
+    ).bind(since, until).first<{ events: number; views: number; pdfExports: number; excelExports: number; publishes: number; failedEvents: number; cancelledEvents: number }>(),
     db.prepare(
       'SELECT COUNT(DISTINCT user_id) AS count FROM activity_log WHERE created_at >= ? AND created_at <= ? AND user_id > 0',
     ).bind(since, until).first<{ count: number }>(),
@@ -126,6 +126,8 @@ export async function GET(request: Request) {
       pdfExports: Number(totals?.pdfExports || 0),
       excelExports: Number(totals?.excelExports || 0),
       publishes: Number(totals?.publishes || 0),
+      failedEvents: Number(totals?.failedEvents || 0),
+      cancelledEvents: Number(totals?.cancelledEvents || 0),
     },
     activeUsers: Number(activeUsersRow?.count || 0),
     actionsByType: actionsResult.results || [],
