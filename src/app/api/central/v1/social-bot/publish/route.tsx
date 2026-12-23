@@ -505,8 +505,9 @@ export async function POST(request: Request) {
       coverResolution = coverDimensions.width + 'x' + coverDimensions.height;
       coverByteLength = cover.byteLength;
       if (cover.byteLength > MAX_MEDIA_BYTES) {
-        // Re-render the complete branded composition at a smaller resolution
-        // while preserving the selected aspect ratio and every brand element.
+        // Only if the first image still exceeds 5 MiB, retry at 288x512 for portrait.
+        // Re-render the complete branded composition while preserving the selected
+        // aspect ratio and every brand element.
         const reducedDimensions = coverOrientation === 'portrait'
           ? { width: 288, height: 512 }
           : { width: 720, height: 405 };
