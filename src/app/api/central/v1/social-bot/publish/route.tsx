@@ -491,10 +491,10 @@ export async function POST(request: Request) {
     if (hasImage) {
       publishStage = 'create-official-cover';
       await markAuditStage(publishStage, 'video=' + Boolean(videoId));
-      // Render portrait covers at a conservative 540x960 from the start.
-      // Satori's PNG renderer is CPU/memory intensive on tall canvases; a second
-      // full render after a 5 MiB overflow can exhaust the Worker CPU budget.
-      // The 9:16 aspect ratio is preserved and the image is still crisp on mobile.
+      // Render portrait covers at a low-cost 360x640 from the start.
+      // Satori's PNG renderer is CPU/memory intensive on tall canvases; avoid
+      // the previous high-resolution first render and second full render retry.
+      // The 9:16 aspect ratio and mobile-friendly output are preserved.
       const coverDimensions = coverOrientation === 'portrait'
         ? { width: 360, height: 640 }
         : { width: 960, height: 540 };
