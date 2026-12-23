@@ -113,6 +113,10 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
       : /^B2 object verification failed \(\d{3}\)$/i.test(message) ? message
       : 'UNCLASSIFIED';
     console.error('[central-media-upload] failed', { stage, errorName, code });
+    const outcome = errorName === 'AbortError' ? 'cancelled' : 'failed';
+    await db.prepare(
+      'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(user.id, user.username, outcome === 'cancelled' ? 'upload_cancelled' : 'upload_failed', 'media', id || '', 'status=' + outcome + '; stage=' + stage + '; code=' + code, Math.floor(Date.now() / 1000)).run().catch(() => {});
     return NextResponse.json({ error: 'بارگذاری رسانه در فضای مرکزی ناموفق بود', code, stage }, {
       status: 503, headers: { 'Cache-Control': 'no-store, private' },
     });
@@ -230,7 +234,12 @@ export async function POST(request: Request) {
       ).bind(user.id, user.username, 'upload', 'media', id, 'بارگذاری رسانه: ' + category + ' (' + size + ' bytes)', now).run();
       return NextResponse.json({ success: true, id, size, mimeType: mime, sha256: checksum });
     } catch (error) {
-      console.error('[central-b2] complete upload failed', error);
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      const outcome = errorName === 'AbortError' ? 'cancelled' : 'failed';
+      console.error('[central-b2] complete upload failed', { errorName });
+      await db.prepare(
+        'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).bind(user.id, user.username, outcome === 'cancelled' ? 'upload_cancelled' : 'upload_failed', 'media', id, 'status=' + outcome + '; stage=complete-upload; error=' + errorName, Math.floor(Date.now() / 1000)).run().catch(() => {});
       return fail('ثبت رسانه در پایگاه مرکزی ناموفق بود', 503);
     }
   }
@@ -280,7 +289,11 @@ export async function DELETE(request: Request) {
     ).bind(user.id, user.username, 'delete', 'media', id, 'حذف رسانه از B2', now).run();
     return NextResponse.json({ success: true, id });
   } catch (error) {
-    console.error('[central-b2] delete media failed', error);
+    const errorName = error instanceof Error ? error.name : 'UnknownError';
+    console.error('[central-b2] delete media failed', { errorName });
+    await db.prepare(
+      'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(user.id, user.username, 'delete_failed', 'media', id, 'status=failed; error=' + errorName, Math.floor(Date.now() / 1000)).run().catch(() => {});
     return fail('حذف رسانه ناموفق بود', 503);
   }
 }
