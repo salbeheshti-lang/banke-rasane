@@ -50,7 +50,7 @@ export async function GET(request: Request) {
       where + ' ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?',
     ).bind(...values, pageSize, offset).all<Record<string, unknown>>(),
     db.prepare(
-      'SELECT DISTINCT a.user_id AS userId, a.username, u.name AS userName FROM activity_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.user_id > 0 ORDER BY COALESCE(u.name, a.username)',
+      'SELECT DISTINCT a.user_id AS userId, a.username, u.name AS userName FROM activity_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.user_id > 0 ORDER BY userName, a.username',
     ).all<Record<string, unknown>>(),
     db.prepare('SELECT DISTINCT action FROM activity_log WHERE action IS NOT NULL AND action <> \'\' ORDER BY action')
       .all<{ action: string }>(),
