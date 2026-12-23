@@ -14424,6 +14424,8 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   const [actions, setActions] = useState<string[]>([]);
   const [loadError, setLoadError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [activityTitle, setActivityTitle] = useState('گزارش سوابق فعالیت کاربران');
+  const [activitySubtitle, setActivitySubtitle] = useState('ثبت عملیات کاربران سامانه بانک رسانه');
 
   const actionLabels: Record<string, string> = {
     create_user: 'ساخت کاربر', update_user: 'ویرایش کاربر', delete_user: 'حذف کاربر',
@@ -14440,6 +14442,20 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     publish_social_post_failed: 'انتشار ناموفق پست', publish_social_post_cancelled: 'لغو انتشار پست',
     submit_suggestion: 'ثبت پیشنهاد', program_analysis: 'تحلیل برنامه',
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', { headers: { ...authHeaders() } })
+      .then((response) => response.ok ? response.json() : null)
+      .then((settings) => {
+        if (!cancelled && settings) {
+          setActivityTitle(settings.activityTitle || 'گزارش سوابق فعالیت کاربران');
+          setActivitySubtitle(settings.activitySubtitle || 'ثبت عملیات کاربران سامانه بانک رسانه');
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const currentFilters = () => ({
     q: activityQuery.trim(),
@@ -14538,7 +14554,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
       if (format === 'excel') {
         await exportRowsToExcel('گزارش-سوابق-فعالیت.xlsx', 'سوابق فعالیت', columns, rows);
       } else {
-        await exportRowsToPdf('گزارش-سوابق-فعالیت.pdf', 'گزارش سوابق فعالیت کاربران', 'تعداد رکوردهای خروجی: ' + pdfRows.length.toLocaleString('fa-IR'), columns, pdfRows);
+        await exportRowsToPdf('گزارش-سوابق-فعالیت.pdf', activityTitle, activitySubtitle + ' · تعداد رکوردهای خروجی: ' + pdfRows.length.toLocaleString('fa-IR'), columns, pdfRows);
       }
       showToast(result.truncated
         ? 'خروجی آماده شد؛ به دلیل محدودیت حجم، فقط ۱۰٬۰۰۰ رویداد اخیرِ منطبق صادر شد.'
