@@ -27,7 +27,7 @@ async function recordAiAttemptSafe(
   error?: unknown,
 ): Promise<void> {
   const detail = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  const statusMatch = detail.match(/\\bHTTP\\s*(\\d{3})\\b/i) || detail.match(/\\b(402|403|408|429|500|502|503|504)\\b/);
+  const statusMatch = detail.match(/HTTP\s*(\d{3})/i) || detail.match(/\b(402|403|408|429|500|502|503|504)\b/);
   const codeMatch = detail.match(/AI_[A-Z0-9_]+/);
   const quotaCode = /3036|4006|quota|billing|payment|neurons/i.test(detail) ? 'CLOUDFLARE_OR_PROVIDER_QUOTA' : undefined;
   const errorCode = outcome === 'failed' ? codeMatch?.[0] || quotaCode || (statusMatch ? `HTTP_${statusMatch[1]}` : 'MODEL_REQUEST_FAILED') : undefined;
