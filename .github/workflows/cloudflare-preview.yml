@@ -97,14 +97,22 @@ jobs:
             FIRECRAWL_API_KEY
           )
           missing_secrets=()
+          deepseek_text_ok=false
+          deepseek_vision_ok=false
+          for secret_name in DEEPSEEK_TEXT_API_KEY DEEPSEEK_API_KEY DEEPSEEK_KEY; do
+            if grep -Fq "$secret_name" <<< "$secrets"; then deepseek_text_ok=true; break; fi
+          done
+          for secret_name in DEEPSEEK_VISION_API_KEY DEEPSEEK_API_KEY DEEPSEEK_KEY; do
+            if grep -Fq "$secret_name" <<< "$secrets"; then deepseek_vision_ok=true; break; fi
+          done
           for secret_name in "${required_secrets[@]}"; do
             if ! grep -Fq "$secret_name" <<< "$secrets"; then
               missing_secrets+=("$secret_name")
             fi
           done
-          if [[ "$CONFIRM_D1_BACKUP" != "true" || "$CONFIRM_MEDIA_COPY" != "true" || "$config_ok" != "true" || ${#missing_secrets[@]} -ne 0 ]]; then
+          if [[ "$CONFIRM_D1_BACKUP" != "true" || "$CONFIRM_MEDIA_COPY" != "true" || "$config_ok" != "true" || "$deepseek_text_ok" != "true" || "$deepseek_vision_ok" != "true" || ${#missing_secrets[@]} -ne 0 ]]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Main deployment withheld: confirm the D1 backup and B2 media checksum migration, and configure all required production B2, auth, social, AI-encryption and research-provider secrets."
+            echo "::warning::Main deployment withheld: confirm the D1 backup and B2 media checksum migration, and configure all required production B2, auth, social, AI-encryption, research-provider and DeepSeek fallback secrets."
             if [[ ${#missing_secrets[@]} -ne 0 ]]; then
               printf '::warning::Missing Cloudflare Worker secrets: %s\\n' "${missing_secrets[*]}"
             fi
@@ -115,7 +123,7 @@ jobs:
             fi
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "Production B2, auth, social, AI-encryption and research-provider secrets are present." >> "$GITHUB_STEP_SUMMARY"
+            echo "Production B2, auth, social, AI-encryption, research-provider and DeepSeek text/vision fallback keys are present." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Build Cloudflare Worker
