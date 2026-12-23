@@ -32,6 +32,9 @@ async function main() {
     assert.equal(saved.requiresRestart, true);
     assert.equal(readCentralServerConfig(temp).url, 'https://api.example.com');
     assert.equal(readCentralServerConfig(temp).mode, 'cloudflare-worker');
+    fs.writeFileSync(configPath(temp), JSON.stringify({ url: 'https://legacy.example.com', lastCentralUrl: 'https://legacy.example.com' }), 'utf8');
+    assert.equal(readCentralServerConfig(temp).mode, 'legacy', 'existing desktop server settings must not be silently reinterpreted as Cloudflare Worker mode');
+    writeCentralServerConfig(temp, 'https://api.example.com');
 
     const unchanged = writeCentralServerConfig(temp, 'https://api.example.com');
     assert.equal(unchanged.ok, true);
