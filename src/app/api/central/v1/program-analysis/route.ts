@@ -39,6 +39,19 @@ async function recordAiAttemptSafe(
   }
 }
 
+async function recordWorkersUsageSafe(
+  db: DecorAnalysisDatabase,
+  actor: DecorAnalysisActor,
+  model: string,
+  usage: unknown,
+  operation: string,
+): Promise<void> {
+  try { await recordCentralWorkersAiUsage(db, actor, model, usage, operation); }
+  catch (meterError) {
+    console.warn('[program-analysis] Workers AI usage metering failed', meterError instanceof Error ? meterError.message : 'unknown');
+  }
+}
+
 /** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
 function isPrivateOrReservedHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
@@ -274,7 +287,7 @@ async function analyzeDecorImages(
           temperature: 0.1,
         });
         modelCalls += 1;
-        await recordCentralWorkersAiUsage(db, actor, selectedVisionModel, result?.usage, 'decor-image-review');
+        await recordWorkersUsageSafe(db, actor, selectedVisionModel, result?.usage, 'decor-image-review');
         usage = mergeAIUsage(usage, result?.usage);
         parsed = parseResponse(result);
         await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'success');
@@ -284,7 +297,7 @@ async function analyzeDecorImages(
         for (const item of batch) {
           const result = await workersAI.binding.run(VISION_MODEL, { task: 'query', image: item.dataUrl, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 2200, stream: false });
           modelCalls += 1;
-          await recordCentralWorkersAiUsage(db, actor, VISION_MODEL, result?.usage, 'decor-image-review');
+          await recordWorkersUsageSafe(db, actor, VISION_MODEL, result?.usage, 'decor-image-review');
           usage = mergeAIUsage(usage, result?.usage);
           const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
           const one = parseResponse(answer);
@@ -448,7 +461,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
       if (!workers) throw new Error('AI_WORKERS_BINDING_MISSING');
       if (provider === 'moondream-workers-ai') {
         const result = await workers.binding.run(VISION_MODEL, { task: 'query', image, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 600, stream: false });
-        await recordCentralWorkersAiUsage(db, actor, VISION_MODEL, result?.usage, 'decor-image-classification');
+        await recordWorkersUsageSafe(db, actor, VISION_MODEL, result?.usage, 'decor-image-classification');
         const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
         if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
         return answer;
@@ -458,7 +471,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
         messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image, detail: 'high' } }] }],
         max_tokens: 900, temperature: 0.1, reasoning_effort: 'low',
       });
-      await recordCentralWorkersAiUsage(db, actor, model, result?.usage, 'decor-image-classification');
+      await recordWorkersUsageSafe(db, actor, model, result?.usage, 'decor-image-classification');
       const answer = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       return answer;
@@ -624,7 +637,7 @@ async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string,
     const fallbackResult = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
       messages: input.messages, max_tokens: 10000, temperature: 0.15, response_format: { type: 'json_object' },
     });
-    await recordCentralWorkersAiUsage(db, actor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
+    await recordWorkersUsageSafe(db, actor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
     const content = typeof fallbackResult?.response === 'string' ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
     await recordAiAttemptSafe(db, actor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'success');
@@ -952,7 +965,7 @@ export async function POST(request: NextRequest) {
           response_format: { type: 'json_object' },
         });
         if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
-        await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
+        await recordWorkersUsageSafe(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
         const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
         if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
         await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', selectedWorkersModel, 'decor-report-synthesis', 'success');
@@ -995,7 +1008,7 @@ export async function POST(request: NextRequest) {
           response_format: { type: 'json_object' },
         });
         if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
-        await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
+        await recordWorkersUsageSafe(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
         const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
         if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
         await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', selectedWorkersModel, 'decor-report-synthesis', 'success');
@@ -1035,7 +1048,7 @@ export async function POST(request: NextRequest) {
           temperature: 0.1, max_tokens: 4500, stream: false,
         });
         if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
-        await recordCentralWorkersAiUsage(db, usageActor, VISION_MODEL, result?.usage, 'decor-report-synthesis');
+        await recordWorkersUsageSafe(db, usageActor, VISION_MODEL, result?.usage, 'decor-report-synthesis');
         const content = typeof result?.answer === 'string' ? result.answer : result?.response;
         if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
         await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', VISION_MODEL, 'decor-report-synthesis', 'success');
@@ -1103,7 +1116,7 @@ export async function POST(request: NextRequest) {
           temperature: 0.1,
           response_format: { type: 'json_object' },
         });
-        await recordCentralWorkersAiUsage(db, usageActor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
+        await recordWorkersUsageSafe(db, usageActor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
         synthesisCalls += 1;
         synthesisUsage = mergeAIUsage(synthesisUsage, fallbackResult?.usage);
         const fallbackContent = typeof fallbackResult?.response === 'string'
