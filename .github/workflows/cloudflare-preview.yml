@@ -114,12 +114,12 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Main deployment withheld: confirm the D1 backup and B2 media checksum migration, and configure all required production B2, auth, social, AI-encryption, research-provider and DeepSeek fallback secrets."
             if [[ ${#missing_secrets[@]} -ne 0 ]]; then
-              printf '::warning::Missing Cloudflare Worker secrets: %s\\n' "${missing_secrets[*]}"
+              printf '::warning::Missing Cloudflare Worker secrets: %s\n' "${missing_secrets[*]}"
             fi
             echo "## Main deployment withheld" >> "$GITHUB_STEP_SUMMARY"
             echo "No Main D1 migration or Worker deployment was performed because one or more production storage, secret, backup or media-verification gates are incomplete." >> "$GITHUB_STEP_SUMMARY"
             if [[ ${#missing_secrets[@]} -ne 0 ]]; then
-              printf '%s\\n' "- Missing Worker secrets: ${missing_secrets[*]}" >> "$GITHUB_STEP_SUMMARY"
+              printf '%s\n' "- Missing Worker secrets: ${missing_secrets[*]}" >> "$GITHUB_STEP_SUMMARY"
             fi
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
