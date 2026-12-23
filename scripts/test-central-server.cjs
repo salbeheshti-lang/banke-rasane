@@ -20,6 +20,8 @@ async function main() {
   try {
     assert.equal(validateCentralServerUrl('https://api.example.com').origin, 'https://api.example.com');
     assert.equal(validateCentralServerUrl('http://127.0.0.1:3002').origin, 'http://127.0.0.1:3002');
+    assert.equal(writeCentralServerConfig(temp, 'http://127.0.0.1:3002').ok, false,
+      'new central Worker selections must require HTTPS even though legacy local API URL validation remains available');
     assert.equal(validateCentralServerUrl('http://api.example.com').ok, false);
     assert.equal(validateCentralServerUrl('ftp://api.example.com').ok, false);
     assert.equal(validateCentralServerUrl('https://user:pass@api.example.com').ok, false);
