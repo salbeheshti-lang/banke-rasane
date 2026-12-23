@@ -1,4 +1,3 @@
-import type { DocumentDefinition } from 'pdfmake/interfaces';
 import { applyRtlDigitFixToDoc } from './pdf-rtl-digits';
 
 export type ExportColumn = { header: string; key: string; width?: number };
@@ -103,7 +102,7 @@ export async function exportRowsToPdf(
       margin: [2, 3, 2, 3],
     }))),
   ];
-  const definition: DocumentDefinition = {
+  const definition: any = {
     pageSize: 'A4',
     pageOrientation: columns.length > 4 ? 'landscape' : 'portrait',
     pageMargins: [28, 42, 28, 38],
