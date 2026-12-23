@@ -11,6 +11,13 @@ const mediaImportRoute = readFileSync('src/app/api/central/v1/media/import-image
 const attributionMigration = readFileSync('migrations/0015_media_attributions.sql', 'utf8');
 const sourceReviewRoute = readFileSync('src/app/api/central/v1/decor-source-reviews/route.ts', 'utf8');
 const sourceReviewMigration = readFileSync('migrations/0020_decor_source_reviews.sql', 'utf8');
+const researchProviders = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
+const decorTextSourceStart = researchProviders.indexOf('function isAllowedDecorTextSource(');
+const decorTextSourceEnd = researchProviders.indexOf('\\n}', decorTextSourceStart) + 2;
+const decorTextSourceGuard = researchProviders.slice(decorTextSourceStart, decorTextSourceEnd);
+const decorImageProviderStart = researchProviders.indexOf('export async function searchDecorImagesWithTavily(');
+const decorImageProviderEnd = researchProviders.indexOf('function isAllowedDecorTextSource(', decorImageProviderStart);
+const decorImageProvider = researchProviders.slice(decorImageProviderStart, decorImageProviderEnd);
 
 
 const start = route.indexOf('async function fetchDecorImage(');
@@ -33,6 +40,12 @@ assert.match(discovery, /posterLike/, 'explicit posters and logos must be reject
 assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as evidence when available');
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
+assert.ok(decorTextSourceStart >= 0 && decorTextSourceEnd > decorTextSourceStart, 'décor text source allowlist must exist');
+assert.match(decorTextSourceGuard, /instagram\\.com/);
+assert.match(decorTextSourceGuard, /facebook\\.com/);
+assert.match(decorTextSourceGuard, /fb\\.watch/);
+assert.match(decorTextSourceGuard, /!isSocialNetwork/, 'Instagram and Facebook must be excluded from text research');
+assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separate image-search path must remain able to discover public Instagram/Facebook images');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
 assert.ok(discovery.indexOf('const rawManualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the manager query must be normalized and title-scoped before broad Commons discovery');
 assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl'>('tavily')") && !page.includes("['web', 'وب آزاد · Bing و منابع عمومی']"), 'the image search UI must remove the unreliable free web/Bing engine and default to Tavily Images');
