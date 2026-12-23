@@ -1,0 +1,151 @@
+name: Encrypted Main D1 backup to private B2
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bankresaneh-main-d1-private-backup
+  cancel-in-progress: false
+
+jobs:
+  backup-main-d1-to-b2:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "128caa74c4d03e4cf84cd0d2b3f07bbf"
+      D1_DATABASE_ID: "4ee05a5f-ae95-4113-8b50-fc12e7b803ea"
+      B2_BUCKET: bankresaneh-media-prod
+      B2_ENDPOINT: https://s3.us-east-005.backblazeb2.com
+      B2_REGION: us-east-005
+      AWS_ACCESS_KEY_ID: ${{ secrets.B2_PROD_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_PROD_APPLICATION_KEY }}
+      AWS_DEFAULT_REGION: us-east-005
+      D1_BACKUP_ENCRYPTION_KEY: ${{ secrets.D1_BACKUP_ENCRYPTION_KEY }}
+    steps:
+      - name: Export production D1 application tables
+        id: export
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          for name in CLOUDFLARE_API_TOKEN B2_BUCKET B2_ENDPOINT AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY D1_BACKUP_ENCRYPTION_KEY; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing required configuration: $name"
+              exit 1
+            fi
+          done
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$D1_DATABASE_ID"
+          auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
+
+          query=$(jq -nc --arg sql "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;" '{sql:$sql}')
+          schema=$(curl --fail --silent --show-error -X POST "${auth[@]}" --data "$query" "$api/query")
+          echo "$schema" | jq -e '.success == true' >/dev/null
+
+          # D1 export excludes FTS5 virtual/shadow tables; those indexes are rebuildable.
+          tables=$(echo "$schema" | jq -c '[.result[].results[] | .name | select(startswith("shows_fts") | not) | select(. != "sqlite_sequence")]')
+          table_count=$(echo "$tables" | jq 'length')
+          [[ "$table_count" -ge 30 ]] || { echo "::error::Unexpected D1 table count: $table_count"; exit 1; }
+
+          payload=$(jq -nc --argjson tables "$tables" '{output_format:"polling",dump_options:{compatibility:"d1",tables:$tables}}')
+          response=$(curl --fail --silent --show-error -X POST "${auth[@]}" --data "$payload" "$api/export")
+          echo "$response" | jq -e '.success == true' >/dev/null
+          status=$(echo "$response" | jq -r '.result.status // empty')
+          bookmark=$(echo "$response" | jq -r '.result.at_bookmark // empty')
+          signed_url=$(echo "$response" | jq -r '.result.result.signed_url // empty')
+          export_name=$(echo "$response" | jq -r '.result.result.filename // "cloudflare-d1-export.sql"')
+
+          for attempt in $(seq 1 24); do
+            [[ "$status" == "complete" && -n "$signed_url" ]] && break
+            [[ "$status" != "error" ]] || { echo "::error::Cloudflare D1 export failed."; exit 1; }
+            [[ -n "$bookmark" ]] || { echo "::error::D1 export did not return a polling bookmark."; exit 1; }
+            sleep 5
+            poll=$(jq -nc --arg bookmark "$bookmark" '{output_format:"polling",current_bookmark:$bookmark}')
+            response=$(curl --fail --silent --show-error -X POST "${auth[@]}" --data "$poll" "$api/export")
+            echo "$response" | jq -e '.success == true' >/dev/null
+            status=$(echo "$response" | jq -r '.result.status // empty')
+            bookmark=$(echo "$response" | jq -r '.result.at_bookmark // empty')
+            signed_url=$(echo "$response" | jq -r '.result.result.signed_url // empty')
+            export_name=$(echo "$response" | jq -r '.result.result.filename // "cloudflare-d1-export.sql"')
+          done
+
+          [[ "$status" == "complete" && -n "$signed_url" ]] || { echo "::error::D1 export did not complete."; exit 1; }
+          mkdir -p backup
+          curl --fail --silent --show-error --location "$signed_url" -o backup/main-d1.sql
+          test -s backup/main-d1.sql
+          sql_size=$(wc -c < backup/main-d1.sql)
+          [[ "$sql_size" -gt 1000000 ]] || { echo "::error::D1 SQL export is unexpectedly small."; exit 1; }
+
+          # Encrypt locally before any transfer to object storage.
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$D1_BACKUP_ENCRYPTION_KEY" \
+            --symmetric --cipher-algo AES256 --output backup/main-d1.sql.gpg backup/main-d1.sql
+          test -s backup/main-d1.sql.gpg
+
+          # Verify the encrypted file decrypts to the exact original SQL.
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$D1_BACKUP_ENCRYPTION_KEY" \
+            --decrypt --output backup/roundtrip.sql backup/main-d1.sql.gpg
+          cmp --silent backup/main-d1.sql backup/roundtrip.sql
+          encrypted_sha=$(sha256sum backup/main-d1.sql.gpg | cut -d' ' -f1)
+          encrypted_size=$(wc -c < backup/main-d1.sql.gpg)
+          echo "table_count=$table_count" >> "$GITHUB_OUTPUT"
+          echo "encrypted_sha=$encrypted_sha" >> "$GITHUB_OUTPUT"
+          echo "encrypted_size=$encrypted_size" >> "$GITHUB_OUTPUT"
+          echo "export_name=$export_name" >> "$GITHUB_OUTPUT"
+          rm -f backup/main-d1.sql backup/roundtrip.sql
+
+      - name: Upload encrypted backup to private production B2
+        shell: bash
+        env:
+          TABLE_COUNT: ${{ steps.export.outputs.table_count }}
+          ENCRYPTED_SHA: ${{ steps.export.outputs.encrypted_sha }}
+          ENCRYPTED_SIZE: ${{ steps.export.outputs.encrypted_size }}
+          EXPORT_NAME: ${{ steps.export.outputs.export_name }}
+        run: |
+          set -euo pipefail
+          set +x
+          aws --version
+          stamp=$(date -u +%Y%m%dT%H%M%SZ)
+          key="backups/d1/main/$stamp-run-$GITHUB_RUN_ID/main-d1.sql.gpg"
+
+          aws s3 cp backup/main-d1.sql.gpg "s3://$B2_BUCKET/$key" \
+            --endpoint-url "$B2_ENDPOINT" --region "$B2_REGION" \
+            --content-type application/octet-stream \
+            --metadata "sha256=$ENCRYPTED_SHA,table-count=$TABLE_COUNT,source=cloudflare-d1-main" \
+            --only-show-errors
+
+          aws s3api head-object --bucket "$B2_BUCKET" --key "$key" \
+            --endpoint-url "$B2_ENDPOINT" --region "$B2_REGION" > backup/head.json
+          remote_size=$(jq -r '.ContentLength' backup/head.json)
+          remote_sha=$(jq -r '.Metadata.sha256' backup/head.json)
+          [[ "$remote_size" == "$ENCRYPTED_SIZE" && "$remote_sha" == "$ENCRYPTED_SHA" ]] || {
+            echo "::error::B2 object metadata/size verification failed."
+            exit 1
+          }
+
+          aws s3 cp "s3://$B2_BUCKET/$key" backup/roundtrip.sql.gpg \
+            --endpoint-url "$B2_ENDPOINT" --region "$B2_REGION" --only-show-errors
+          downloaded_sha=$(sha256sum backup/roundtrip.sql.gpg | cut -d' ' -f1)
+          [[ "$downloaded_sha" == "$ENCRYPTED_SHA" ]] || {
+            echo "::error::Downloaded B2 object checksum does not match."
+            exit 1
+          }
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$D1_BACKUP_ENCRYPTION_KEY" \
+            --decrypt --output backup/roundtrip.sql backup/roundtrip.sql.gpg
+          test -s backup/roundtrip.sql
+
+          {
+            echo "## Encrypted Main D1 backup verified in private B2"
+            echo "- Bucket: $B2_BUCKET (private)"
+            echo "- Object: `$key`"
+            echo "- Application tables exported: $TABLE_COUNT"
+            echo "- Encrypted bytes: $ENCRYPTED_SIZE"
+            echo "- Encrypted SHA-256: `$ENCRYPTED_SHA`"
+            echo "- B2 upload, HEAD metadata, download checksum, and decryption checks: passed"
+            echo "- Original SQL and decrypted verification copy were removed from the runner workspace."
+            echo "- No D1 writes, migrations, Worker deployment, or GitHub artifact upload occurred."
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f backup/main-d1.sql.gpg backup/roundtrip.sql.gpg backup/roundtrip.sql backup/head.json
