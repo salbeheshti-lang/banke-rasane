@@ -80,6 +80,9 @@ export async function POST(request: NextRequest) {
       }
     } else {
       const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
+      if (!apiBase) {
+        return NextResponse.json({ error: 'پایگاه مرکزی گزارش در دسترس نیست' }, { status: 503 });
+      }
       const settingsResponse = await fetch(apiBase + '/api/settings/report', {
         headers: { Authorization: authorization }, cache: 'no-store', signal: AbortSignal.timeout(10_000),
       });
