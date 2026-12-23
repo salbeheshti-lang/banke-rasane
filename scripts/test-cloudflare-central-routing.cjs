@@ -67,6 +67,9 @@ assert.ok(catchAll.indexOf('if (isCloudflareRuntime())') < catchAll.indexOf('api
   'Cloudflare must never proxy an unimplemented API route even when a stale Render binding exists');
 assert.match(serverAuth, /function isCloudflareRuntime\(\)[\s\S]*if \(isCloudflareRuntime\(\)\) return ''/,
   'Cloudflare server auth must default to central D1 and ignore stale BANKRESANEH_API_BASE bindings');
+assert.match(serverAuth, /if \(isCloudflareRuntime\(\) && !explicitCustomBackend && !centralDb\)[\s\S]*central-d1-not-configured/,
+  'Cloudflare auth must fail with an unavailable status when D1 is missing, never fall back to a remote API');
+
 assert.match(serverAuth, /isRenderHost[\s\S]*if \(cloudflare && isRenderHost\) return null/,
   'Cloudflare must reject explicitly selected Render origins even if they remain in the allowlist');
 assert.ok(qaDeployWorkflow.includes("q?.name!=='bankresaneh-visual-preview-qa'") &&
