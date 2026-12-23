@@ -495,6 +495,7 @@ export async function POST(request: Request) {
       // Satori's PNG renderer is CPU/memory intensive on tall canvases; avoid
       // the previous high-resolution first render and second full render retry.
       // The 9:16 aspect ratio and mobile-friendly output are preserved.
+      // The same selected dimensions are used for both programme artwork and the branded no-image fallback.
       const coverDimensions = coverOrientation === 'portrait'
         ? { width: 360, height: 640 }
         : { width: 960, height: 540 };
