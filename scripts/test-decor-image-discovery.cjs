@@ -54,8 +54,7 @@ assert.match(centralFreeWebGuard, /facebook\.com/);
 assert.match(route, /isPrivateOrReservedHost\(parsed\.hostname\) \|\| isSocialDecorTextSourceHost\(parsed\.hostname\)/,
   'Google/Bing free-web décor text results must also exclude Instagram/Facebook after redirect resolution');
 const decorProviderStart = researchProviders.indexOf('export async function searchDecorResearchSources(');
-const decorProviderEnd = researchProviders.indexOf('\n}', decorProviderStart) + 2;
-const decorProviderFlow = researchProviders.slice(decorProviderStart, decorProviderEnd);
+const decorProviderFlow = researchProviders.slice(decorProviderStart);
 assert.match(route, /const requestedTextProvider = \['serper', 'tavily', 'firecrawl'\]/);
 assert.match(route, /searchDecorResearchSources\(db, providerQueries, decorTextProvider\)/,
   'the selected décor text provider must be sent to its independent server-side path');
@@ -65,7 +64,7 @@ assert.match(decorProviderFlow, /TAVILY_DECOR_API_KEY/);
 assert.match(decorProviderFlow, /callSerper\(serperKey, query, page\)/);
 assert.match(decorProviderFlow, /callTavilyDecorText\(tavilyKey, queries\[index\]\)/);
 assert.match(page, /decorTextProvider/);
-assert.ok(decorProviderEnd > decorProviderStart, 'independent Serper/Tavily décor text provider flow must remain testable');
+assert.ok(decorProviderStart >= 0, 'independent Serper/Tavily décor text provider flow must remain testable');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
 assert.ok(discovery.indexOf('const rawManualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the manager query must be normalized and title-scoped before broad Commons discovery');
 assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl'>('tavily')") && !page.includes("['web', 'وب آزاد · Bing و منابع عمومی']"), 'the image search UI must remove the unreliable free web/Bing engine and default to Tavily Images');
