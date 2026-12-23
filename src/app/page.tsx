@@ -14689,7 +14689,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{actionLabels[action] || action || 'فعالیت ثبت‌شده'}</div>
+                    <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{actionLabel(action)}</div>
                     <span className="text-[10px] rounded-full px-2 py-0.5" style={{
                       color: statusFor(log) === 'ناموفق' ? '#fecaca' : statusFor(log) === 'لغوشده' ? '#fde68a' : statusFor(log) === 'در حال انجام' ? '#bfdbfe' : '#a7f3d0',
                       background: statusFor(log) === 'ناموفق' ? 'rgba(220,38,38,0.14)' : statusFor(log) === 'لغوشده' ? 'rgba(245,158,11,0.14)' : statusFor(log) === 'در حال انجام' ? 'rgba(59,130,246,0.14)' : 'rgba(16,185,129,0.12)',
