@@ -152,12 +152,32 @@ export async function run({manifestPath,supplementManifestPaths=[],apply=false})
   if (source.bucket === destination.bucket) throw new Error('Source and destination buckets must be different');
   const manifestPaths = [manifestPath,...supplementManifestPaths].filter(Boolean);
   if (!manifestPaths.length) throw new Error('At least one manifest file is required');
-  const rawRows = [];
+  const manifestByKey = new Map();
+  let deduplicatedManifestEntries = 0;
   for (const file of manifestPaths) {
     const parsed = JSON.parse(await readFile(resolve(file),'utf8'));
-    rawRows.push(...unwrapRows(parsed));
+    // Duplicates inside one manifest remain invalid. An identical object may,
+    // however, be referenced by both Main D1 and an explicitly audited QA
+    // supplement; count it once. Any metadata disagreement is a hard stop.
+    const rows = validateManifest(unwrapRows(parsed));
+    for (const item of rows) {
+      const previous = manifestByKey.get(item.object_key);
+      if (!previous) {
+        manifestByKey.set(item.object_key,item);
+        continue;
+      }
+      const identical = previous.size_bytes === item.size_bytes &&
+        previous.checksum_sha256 === item.checksum_sha256 &&
+        previous.mime_type === item.mime_type &&
+        previous.media_type === item.media_type;
+      if (!identical) {
+        throw new Error('Conflicting duplicate object_key across manifests; no writes performed: ' + item.object_key);
+      }
+      deduplicatedManifestEntries += 1;
+    }
   }
-  const manifest = validateManifest(rawRows);
+  const manifest = [...manifestByKey.values()];
+  if (!manifest.length) throw new Error('Manifest is empty after merging; refusing to run');
   const plan = [];
   let sourceBytes = 0;
   // Complete preflight before any write: every source is downloaded and hashed,
@@ -177,7 +197,7 @@ export async function run({manifestPath,supplementManifestPaths=[],apply=false})
     plan.push({ key:item.object_key,status:'already-identical',size:item.size_bytes });
   }
   const missing = plan.filter(item => item.status === 'would-copy');
-  const report = { mode:apply?'apply':'dry-run',sourceBucket:source.bucket,destinationBucket:destination.bucket,objects:manifest.length,sourceBytes,alreadyIdentical:plan.length-missing.length,wouldCopy:missing.length,copied:0,verified:0,plan };
+  const report = { mode:apply?'apply':'dry-run',sourceBucket:source.bucket,destinationBucket:destination.bucket,objects:manifest.length,deduplicatedManifestEntries,sourceBytes,alreadyIdentical:plan.length-missing.length,wouldCopy:missing.length,copied:0,verified:0,plan };
   if (!apply) return report;
   // No cross-process atomic conditional PUT is assumed for B2. Keep this
   // migration serial and require the explicit non-atomic-create acknowledgement.
