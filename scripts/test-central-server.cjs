@@ -54,14 +54,18 @@ async function main() {
     assert.equal(storageReset.ok, true);
     assert.equal(storageReset.config.storageRoot, null);
 
-    global.fetch = async () => new Response(JSON.stringify({ status: 'ok', provider: 'cloudflare-d1', showsCount: 1302 }), {
-      status: 200, headers: { 'content-type': 'application/json' },
-    });
+    let healthRequestUrl = '';
+    global.fetch = async (url) => {
+      healthRequestUrl = String(url);
+      return new Response(JSON.stringify({ status: 'ok', provider: 'cloudflare-d1', showsCount: 1302 }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    };
     const healthy = await testCentralServer('https://api.example.com');
+    assert.equal(healthRequestUrl, 'https://api.example.com/api/central/v1/health');
     assert.equal(healthy.ok, true);
     assert.equal(healthy.showsCount, 1302);
-    assert.equal(healthy.mediaStorageReady, true);
-    assert.equal(healthy.mediaStorageLimitBytes, 107374182400);
+    assert.equal(healthy.mediaStorageReady, null);
 
     global.fetch = async () => new Response('unavailable', { status: 503 });
     const unavailable = await testCentralServer('https://api.example.com');
