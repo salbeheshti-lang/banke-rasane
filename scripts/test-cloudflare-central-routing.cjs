@@ -17,6 +17,7 @@ const catchAll = read('src/app/api/[...path]/route.ts');
 const wrangler = read('wrangler.jsonc');
 const docs = read('docs/BACKBLAZE-B2-SETUP.md');
 const cloudflareWorkflow = read('.github/workflows/cloudflare-preview.yml');
+const qaDeployWorkflow = read('.github/workflows/deploy-central-qa.yml');
 
 assert.match(api, /const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source'/,
   'Cloudflare server overrides must have an explicit provenance marker');
@@ -68,6 +69,15 @@ assert.match(serverAuth, /function isCloudflareRuntime\(\)[\s\S]*if \(isCloudfla
   'Cloudflare server auth must default to central D1 and ignore stale BANKRESANEH_API_BASE bindings');
 assert.match(serverAuth, /isRenderHost[\s\S]*if \(cloudflare && isRenderHost\) return null/,
   'Cloudflare must reject explicitly selected Render origins even if they remain in the allowlist');
+assert.ok(qaDeployWorkflow.includes("q?.name!=='bankresaneh-visual-preview-qa'") &&
+  qaDeployWorkflow.includes("q?.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733'") &&
+  qaDeployWorkflow.includes("q?.vars?.B2_BUCKET!=='bankresaneh-media-test'"),
+  'QA deployment must verify the exact QA Worker, D1 database and test B2 bucket from env.qa');
+assert.ok((qaDeployWorkflow.match(/--env qa/g) || []).length >= 5,
+  'QA migrations, secret operations and Worker deployment must all explicitly target env.qa');
+assert.ok(qaDeployWorkflow.includes('wrangler deploy --env qa --config wrangler.jsonc') &&
+  qaDeployWorkflow.includes('wrangler d1 migrations apply bankresaneh-central-qa --env qa --remote --config wrangler.jsonc'),
+  'QA deployment commands must never fall back to the top-level Main Worker or Main D1 configuration');
 assert.match(docs, /Main Worker must not proxy normal application requests to Render/,
   'storage architecture documentation must describe the D1/B2 Worker as the Main data plane');
 
