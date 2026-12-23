@@ -32,7 +32,8 @@ assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
 assert.ok(discovery.indexOf('const manualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the exact manager query must run before broad Commons discovery');
-assert.ok(discovery.includes('&first=1'), 'the exact manual query must target the first Bing Images result page');
+assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl'>('tavily')") && !page.includes("['web', 'وب آزاد · Bing و منابع عمومی']"), 'the image search UI must remove the unreliable free web/Bing engine and default to Tavily Images');
+assert.ok(route.includes(": 'tavily';") && route.includes("if (mode === 'decorOnly') {") && !route.includes("requestedImageProvider !== 'web'"), 'the central image-search API must default to a supported image provider and never route decorOnly requests to the free web engine');
 assert.ok(discovery.includes('Math.ceil(aliasTokens.length * 0.6)') && discovery.includes('aliasTokens.length <= 3'), 'programme matching must require all short title aliases or a strong majority of longer titles');
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
 assert.ok(discovery.includes('api.openverse.org/v1/images/'), 'Openverse provides a supplementary openly licensed image index');
