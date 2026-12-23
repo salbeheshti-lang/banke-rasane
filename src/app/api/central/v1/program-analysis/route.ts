@@ -291,7 +291,7 @@ async function analyzeDecorImages(
         usage = mergeAIUsage(usage, result?.usage);
         parsed = parseResponse(result);
         await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'success');
-      } else if (visionProvider === 'moondream-workers-ai')
+      } else if (visionProvider === 'moondream-workers-ai') {
         if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
         const imageResults: any[] = [];
         for (const item of batch) {
@@ -301,6 +301,7 @@ async function analyzeDecorImages(
           usage = mergeAIUsage(usage, result?.usage);
           const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
           const one = parseResponse(answer);
+          await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'success');
           if (Array.isArray(one?.images)) imageResults.push(...one.images);
         }
         parsed = { images: imageResults };
