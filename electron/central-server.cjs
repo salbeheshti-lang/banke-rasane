@@ -91,6 +91,8 @@ function readCentralServerConfig(userDataDir) {
       url: url || null,
       lastCentralUrl: lastCentralUrl || null,
       storageRoot,
+      // Old settings remain explicitly legacy until the user saves a Worker URL again.
+      mode: parsed.mode === 'cloudflare-worker' ? 'cloudflare-worker' : (url ? 'legacy' : 'local'),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch {
