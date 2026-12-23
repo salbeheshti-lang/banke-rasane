@@ -9890,11 +9890,15 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
   const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
-  const effectiveDestination = !hasPersonalBot && hasPrimaryBot
-    ? 'official'
-    : !hasPrimaryBot && hasPersonalBot
-      ? 'personal'
-      : destination;
+  // Never let an un-designated admin/viewer fall through to the organisation bot
+  // when they have no personal bot. The central API independently enforces this rule.
+  const effectiveDestination = canPublishOfficial
+    ? (!hasPersonalBot && hasPrimaryBot
+      ? 'official'
+      : !hasPrimaryBot && hasPersonalBot
+        ? 'personal'
+        : destination)
+    : 'personal';
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
 
   useEffect(() => {
@@ -12916,6 +12920,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
   const [jobTitle, setJobTitle] = useState(currentUser.jobTitle || '');
   const [deputy, setDeputy] = useState(currentUser.deputy || '');
   const [avatar, setAvatar] = useState(currentUser.avatar || '');
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', manager: 'مدیر', viewer: 'بیننده' };
@@ -12923,7 +12928,30 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
   const handleSave = async () => {
     setSaving(true);
     try {
-      const savedProfile = await api.updateProfile({ username: username.trim(), name, phone, jobTitle, deputy, avatar });
+      let avatarToSave = avatar;
+      if (avatarFile) {
+        const preparedFile = avatarFile;
+        if (usesCentralApi()) {
+          const formData = new FormData();
+          formData.append('file', preparedFile);
+          const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
+            method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
+          });
+          if (await confirmSessionExpiry(uploadResponse)) return;
+          const uploadResult = await uploadResponse.json().catch(() => ({}));
+          if (!uploadResponse.ok || uploadResult.error) throw new Error(uploadResult.error || 'بارگذاری تصویر پروفایل ناموفق بود.');
+          avatarToSave = String(uploadResult.avatar || '').trim();
+          if (!avatarToSave.startsWith('/api/media/')) throw new Error('نشانی رسانهٔ پروفایل معتبر نیست.');
+        } else {
+          avatarToSave = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.readAsDataURL(preparedFile);
+          });
+        }
+      }
+      const savedProfile = await api.updateProfile({ username: username.trim(), name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
       showToast(t('settings.profile.saved'));
       setEditing(false);
@@ -12935,14 +12963,18 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
     }
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setAvatar(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    try {
+      const prepared = await prepareProfileAvatar(file);
+      setAvatarFile(prepared);
+      setAvatar(URL.createObjectURL(prepared));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'پردازش عکس ناموفق بود');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -12992,7 +13024,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.66-.9l.82-1.2A2 2 0 0110.07 4h3.86a2 2 0 011.66.9l.82 1.2a2 2 0 001.66.9H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
-              <input type="file" accept="image/*" onChange={handleAvatarUpload} style={{ display: 'none' }} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleAvatarUpload} style={{ display: 'none' }} />
             </label>
           )}
         </div>
@@ -13076,7 +13108,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
               {saving ? 'در حال ذخیره...' : '✓ ذخیره'}
             </button>
             <button
-              onClick={() => { setEditing(false); setUsername(currentUser.username || ''); setName(currentUser.name || ''); setPhone(currentUser.phone || ''); setJobTitle(currentUser.jobTitle || ''); setDeputy(currentUser.deputy || ''); setAvatar(currentUser.avatar || ''); }}
+              onClick={() => { setEditing(false); setUsername(currentUser.username || ''); setName(currentUser.name || ''); setPhone(currentUser.phone || ''); setJobTitle(currentUser.jobTitle || ''); setDeputy(currentUser.deputy || ''); setAvatar(currentUser.avatar || ''); setAvatarFile(null); }}
               style={{
                 flex: 1, padding: '12px', borderRadius: '14px',
                 background: 'rgba(255, 255, 255, 0.1)',
