@@ -167,7 +167,7 @@ assert(showImageRouteSource.includes('async function mediaResponse') &&
 
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
 assert(publishRouteSource.includes('preferredArtworkReference') && publishRouteSource.includes('requestedCoverImage') && publishRouteSource.includes('selectedExists'), 'central social publishing must validate and prioritize the exact selected programme gallery image');
-assert(publishRouteSource.includes("? { width: 540, height: 960 }") && publishRouteSource.includes("? { width: 360, height: 640 }") && publishRouteSource.includes(": { width: 960, height: 540 }"), 'central cover rendering must preserve 9:16 portrait and 16:9 landscape while using Worker-safe output dimensions');
+assert(publishRouteSource.includes("? { width: 360, height: 640 }") && publishRouteSource.includes("? { width: 288, height: 512 }") && publishRouteSource.includes(": { width: 960, height: 540 }"), 'central cover rendering must preserve 9:16 portrait and 16:9 landscape while using Worker-safe output dimensions');
 assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('marginLeft: 0') &&
   publishRouteSource.includes("appLogoWidth") &&
   publishRouteSource.includes("orgLogoWidth") &&
