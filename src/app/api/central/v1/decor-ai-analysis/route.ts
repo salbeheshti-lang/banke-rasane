@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { recordCentralAiAttempt, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
 
 export const runtime = 'nodejs';
 
@@ -143,6 +143,7 @@ export async function POST(request: NextRequest) {
       '\nمتن شاهد قابل استفاده:\n' + evidenceText },
   ];
 
+  const actor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
   try {
     let env: Record<string, any> = {};
     try { env = getCloudflareContext().env as Record<string, any>; } catch {}
@@ -151,7 +152,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'اتصال Cloudflare Workers AI در Worker فعال نیست.', code: 'AI_WORKERS_BINDING_MISSING' }, { status: 503 });
     }
 
-    const actor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
     const result = await ai.run(MODEL, {
       messages: aiMessages,
       max_tokens: 3000,
@@ -164,11 +164,14 @@ export async function POST(request: NextRequest) {
       if (/3036|4006|free allocation|quota|neuron/i.test(detail)) throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
       throw new Error('AI_WORKERS_AI_UNAVAILABLE');
     }
-    await recordCentralWorkersAiUsage(db, actor, MODEL, result?.usage, 'decor-qwen-independent');
+    try { await recordCentralWorkersAiUsage(db, actor, MODEL, result?.usage, 'decor-qwen-independent'); }
+    catch (meterError) { console.warn('[decor-qwen-independent] usage metering failed', meterError instanceof Error ? meterError.message : 'unknown'); }
     const raw = typeof result?.response === 'string' ? result.response
       : typeof result?.choices?.[0]?.message?.content === 'string' ? result.choices[0].message.content : '';
     if (!raw.trim()) throw new Error('AI_EMPTY_RESPONSE');
     const parsed = parseJson(raw);
+    try { await recordCentralAiAttempt(db, actor, 'cloudflare-workers-ai', MODEL, 'decor-qwen-independent', 'success'); }
+    catch (meterError) { console.warn('[decor-qwen-independent] attempt metering failed', meterError instanceof Error ? meterError.message : 'unknown'); }
     const proposedFields = (Array.isArray(parsed.proposedFields) ? parsed.proposedFields : [])
       .flatMap((item: any) => {
         if (!item || !FIELDS.includes(item.field)) return [];
@@ -221,6 +224,10 @@ export async function POST(request: NextRequest) {
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
+    try {
+      await recordCentralAiAttempt(db, actor, 'cloudflare-workers-ai', MODEL, 'decor-qwen-independent', 'failed',
+        message.match(/AI_[A-Z0-9_]+/)?.[0] || (/3036|4006|quota|neurons/i.test(message) ? 'CLOUDFLARE_QUOTA' : 'MODEL_REQUEST_FAILED'));
+    } catch (meterError) { console.warn('[decor-qwen-independent] attempt metering failed', meterError instanceof Error ? meterError.message : 'unknown'); }
     console.error('[decor-qwen-independent] failed', message.slice(0, 240));
     const quota = message === 'AI_WORKERS_AI_QUOTA_EXCEEDED';
     return NextResponse.json({
