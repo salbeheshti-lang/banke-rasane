@@ -27,11 +27,6 @@ if (process.env.BANKRESANEH_SMOKE_TEST === '1' && process.env.BANKRESANEH_SMOKE_
   app.setPath('userData', smokeDataDir);
 }
 
-function toPrismaSqliteUrl(filePath) {
-  const normalized = path.resolve(filePath).replace(/\\/g, '/');
-  return `file:${normalized}`;
-}
-
 let mainWindow = null;
 let nextServer = null;
 let manualUpdateCheck = false;
@@ -283,10 +278,6 @@ function startNextServer() {
     log('Next cwd: ' + staticDir);
 
     const userDataDir = app.getPath('userData');
-    const prismaDataDir = path.join(userDataDir, 'db');
-    fs.mkdirSync(prismaDataDir, { recursive: true });
-    const prismaDbPath = path.join(prismaDataDir, 'translation-rate-limit.sqlite');
-
     const env = {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
@@ -298,8 +289,6 @@ function startNextServer() {
       // translate endpoint's rate-limit file) can write to a writable
       // location instead of the (potentially read-only) install dir.
       BANKRESANEH_DATA_DIR: userDataDir,
-      // Prisma's translation rate-limit database lives in the writable user-data directory.
-      DATABASE_URL: toPrismaSqliteUrl(prismaDbPath),
       // Also pass the API base URL so the translate endpoint knows where
       // to proxy auth checks (otherwise it defaults to localhost:3002
       // which is correct in dev but explicit is better).
