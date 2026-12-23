@@ -2568,7 +2568,7 @@ function stripSearchMarkup(value: string): string {
 }
 
 function isSocialDecorTextSourceHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^www\\./, '');
+  const host = hostname.toLowerCase().replace(/^www\./, '');
   return ['instagram.com', 'facebook.com', 'fb.com', 'fb.watch']
     .some(domain => host === domain || host.endsWith('.' + domain));
 }
