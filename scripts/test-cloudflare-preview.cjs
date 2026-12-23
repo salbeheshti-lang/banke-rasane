@@ -51,7 +51,32 @@ async function main() {
   assert.equal(offline.status, 200);
   assert.match(await offline.text(), /بانک رسانه/);
 
-  console.log('PASS Cloudflare Worker preview serves app shell, PWA manifest, service worker, and offline fallback.');
+  const allowedOrigin = 'http://127.0.0.1:3000';
+  const preflight = await fetch(base + '/api/central/v1/health', {
+    method: 'OPTIONS',
+    headers: {
+      Origin: allowedOrigin,
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'authorization,content-type,x-bankresaneh-api-base',
+    },
+  });
+  assert.equal(preflight.status, 204, 'Electron origin must pass the Worker CORS preflight');
+  assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), allowedOrigin);
+  assert.match(preflight.headers.get('Access-Control-Allow-Headers') || '', /Authorization/i);
+
+  const deniedPreflight = await fetch(base + '/api/central/v1/health', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://untrusted.example', 'Access-Control-Request-Method': 'POST' },
+  });
+  assert.equal(deniedPreflight.status, 403, 'untrusted browser origins must not receive Worker CORS access');
+
+  const crossOriginHealth = await fetch(base + '/api/central/v1/health', {
+    headers: { Origin: allowedOrigin },
+  });
+  assert.equal(crossOriginHealth.headers.get('Access-Control-Allow-Origin'), allowedOrigin,
+    'Electron must be able to read Worker API responses even when the API returns a retryable error');
+
+  console.log('PASS Cloudflare Worker preview serves the app/PWA and enforces restricted Electron CORS.');
 }
 
 main().catch(error => {
