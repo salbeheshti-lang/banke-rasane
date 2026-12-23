@@ -376,3 +376,12 @@ PR شمارهٔ 181 هنوز Draft/Open است و شاخهٔ `fix/qa-reports-use
 - [ ] هیچ PR ادغام نشود و هیچ deploy به Worker مشترک انجام نشود مگر پس از تأیید صریح و عبور از کنترل‌های QA.
 
 **قاعدهٔ ایمنی:** تا وقتی feature workflowها روی push به QA مشترک deploy می‌کنند، به آن شاخه‌ها push نمی‌کنیم. این توقف عمدی برای جلوگیری از تغییر ناخواستهٔ Worker/D1 است؛ بررسی کد، diff و مستندات ادامه می‌یابد.
+
+
+### همگام‌سازی canonical QA با main
+مقایسهٔ refهای فعلی نشان داد شاخهٔ canonical QA نسبت به main پنج commit عقب‌تر است و main نسبت به آن جلوتر است؛ فایل‌های تغییرکرده در این پنج commit محدود به موارد زیرند:
+- `.github/workflows/b2-selected-media-migration.yml`
+- `scripts/b2-media-migration.mjs`
+- `scripts/b2-media-migration.test.mjs`
+
+این تفاوت مربوط به اصلاحات ابزار مهاجرت رسانهٔ B2 است که در PR شمارهٔ 303 وارد main شده است. این مورد به معنی نیاز به merge کامل main در QA نیست؛ پس از رفع محدودیت و پیش از هر اجرای workflow، باید همین سه تغییر به‌صورت انتخابی و با بررسی اثر آن‌ها روی مسیر QA منتقل شوند. چون workflow استقرار QA با push به شاخهٔ canonical فعال می‌شود، تا زمان آماده‌بودن تست‌ها هیچ push یا cherry-pick خودکاری انجام نمی‌شود.
