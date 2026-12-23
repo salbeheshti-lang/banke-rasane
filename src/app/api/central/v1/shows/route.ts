@@ -31,45 +31,45 @@ function ftsQuery(value: string): string {
 
 export async function GET(request: Request) {
   try {
-  const db = await getCentralDatabase();
-  if (!db) return jsonError('Central D1 database is not configured', 503);
+    const db = await getCentralDatabase();
+    if (!db) return jsonError('Central D1 database is not configured', 503);
 
-  const user = await authenticateCentralRequest(request);
-  if (!user) return jsonError('Unauthorized', 401);
+    const user = await authenticateCentralRequest(request);
+    if (!user) return jsonError('Unauthorized', 401);
 
-  const url = new URL(request.url);
-  const page = Math.max(1, Math.min(1_000_000, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1));
-  const limit = Math.max(1, Math.min(500, Number.parseInt(url.searchParams.get('limit') || '100', 10) || 100));
-  const offset = (page - 1) * limit;
-  const query = ftsQuery((url.searchParams.get('q') || '').slice(0, 500));
-  const category = (url.searchParams.get('category') || '').trim().slice(0, 200);
-  const where: string[] = [];
-  const values: unknown[] = [];
-  if (query) {
-    where.push('s.num IN (SELECT rowid FROM shows_fts WHERE shows_fts MATCH ?)');
-    values.push(query);
-  }
-  if (category) {
-    where.push('s.category = ?');
-    values.push(category);
-  }
-  const filter = where.length ? ' WHERE ' + where.join(' AND ') : '';
+    const url = new URL(request.url);
+    const page = Math.max(1, Math.min(1_000_000, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1));
+    const limit = Math.max(1, Math.min(500, Number.parseInt(url.searchParams.get('limit') || '100', 10) || 100));
+    const offset = (page - 1) * limit;
+    const query = ftsQuery((url.searchParams.get('q') || '').slice(0, 500));
+    const category = (url.searchParams.get('category') || '').trim().slice(0, 200);
+    const where: string[] = [];
+    const values: unknown[] = [];
+    if (query) {
+      where.push('s.num IN (SELECT rowid FROM shows_fts WHERE shows_fts MATCH ?)');
+      values.push(query);
+    }
+    if (category) {
+      where.push('s.category = ?');
+      values.push(category);
+    }
+    const filter = where.length ? ' WHERE ' + where.join(' AND ') : '';
 
-  try {
-    const result = await db.prepare(`SELECT s.* FROM shows s${filter} ORDER BY COALESCE((SELECT MAX(a.created_at) FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT)), 0) DESC, s.num ASC LIMIT ? OFFSET ?`)
-      .bind(...values, limit + 1, offset)
-      .all<Record<string, unknown>>();
-    const fetchedShows = result.results || [];
-    const hasMore = fetchedShows.length > limit;
-    return NextResponse.json({
-      shows: (hasMore ? fetchedShows.slice(0, limit) : fetchedShows).map(centralRowToShow),
-      pagination: { page, limit, hasMore },
-      backend: 'cloudflare-d1',
-    }, { headers: { 'Cache-Control': 'no-store' } });
-  } catch (error) {
-    console.error('[central-d1] list/search shows failed', error);
-    return jsonError('Central archive is temporarily unavailable', 503);
-  }
+    try {
+      const result = await db.prepare(`SELECT s.* FROM shows s${filter} ORDER BY COALESCE((SELECT MAX(a.created_at) FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT)), 0) DESC, s.num ASC LIMIT ? OFFSET ?`)
+        .bind(...values, limit + 1, offset)
+        .all<Record<string, unknown>>();
+      const fetchedShows = result.results || [];
+      const hasMore = fetchedShows.length > limit;
+      return NextResponse.json({
+        shows: (hasMore ? fetchedShows.slice(0, limit) : fetchedShows).map(centralRowToShow),
+        pagination: { page, limit, hasMore },
+        backend: 'cloudflare-d1',
+      }, { headers: { 'Cache-Control': 'no-store' } });
+    } catch (error) {
+      console.error('[central-d1] list/search shows failed', error);
+      return jsonError('Central archive is temporarily unavailable', 503);
+    }
   } catch (error) {
     console.error('[central-d1] list shows request failed', error);
     return NextResponse.json({ error: 'آرشیو مرکزی موقتاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کنید.', code: 'CENTRAL_ARCHIVE_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
