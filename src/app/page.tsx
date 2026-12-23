@@ -13165,6 +13165,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
   const [report, setReport] = useState<any>(null);
   const [reportLoading, setReportLoading] = useState(true);
   const [days, setDays] = useState(30);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -13217,6 +13218,56 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     }
   };
 
+  const buildAnalyticsRows = () => {
+    if (!report) return [];
+    const rows: Array<Record<string, unknown>> = [];
+    const add = (section: string, metric: string, value: unknown, detail = '') => rows.push({ section, metric, value, detail });
+    add('شاخص‌های کلی', 'کل رویدادهای ثبت‌شده', report.totals?.events || 0);
+    add('شاخص‌های کلی', 'کاربران فعال در بازه', report.activeUsers || 0);
+    add('شاخص‌های کلی', 'کاربران آنلاین اکنون', report.onlineCount || 0);
+    add('شاخص‌های کلی', 'مشاهده برنامه', report.totals?.views || 0);
+    add('شاخص‌های کلی', 'خروجی PDF', report.totals?.pdfExports || 0);
+    add('شاخص‌های کلی', 'خروجی Excel', report.totals?.excelExports || 0);
+    add('شاخص‌های کلی', 'انتشار ثبت‌شده', report.totals?.publishes || 0);
+    add('آرشیو', 'کل برنامه‌ها', report.totalShows || 0);
+    add('آرشیو', 'برنامه‌های ناقص', report.incompleteCount || 0);
+    Object.entries(report.decorStats || {}).forEach(([key, value]) => add('وضعیت دکور', key, value));
+    (report.actionsByType || []).forEach((item: any) => add('نوع فعالیت', item.action, item.count));
+    (report.activityByRole || []).forEach((item: any) => add('فعالیت بر اساس نقش', item.role, item.count));
+    (report.categoryDistribution || []).forEach((item: any) => add('توزیع دسته‌بندی', item.category, item.count));
+    (report.dailyActive || []).forEach((item: any) => add('فعالیت روزانه', item.day, item.users, 'کاربران فعال'));
+    (report.dailyEvents || []).forEach((item: any) => add('رویدادهای روزانه', item.day, item.events));
+    (report.topShows || []).forEach((item: any, index: number) => add('برنامه‌های پربازدید', 'رتبه ' + (index + 1) + ' · شماره ' + item.num, item.views, 'بازدید'));
+    (report.topExports || []).forEach((item: any, index: number) => add('بیشترین خروجی', 'رتبه ' + (index + 1) + ' · شماره ' + item.num, item.exports, 'خروجی'));
+    (report.incompletePrograms || []).forEach((item: any) => add('برنامه‌های نیازمند تکمیل', item.name || ('برنامه ' + item.num), (item.missing || []).join('، '), 'شماره ' + item.num));
+    return rows;
+  };
+
+  const handleAnalyticsExport = async (format: 'pdf' | 'excel') => {
+    if (!report || exporting) return;
+    setExporting(true);
+    try {
+      const { exportRowsToExcel, exportRowsToPdf } = await import('@/lib/activity-report-export');
+      const columns = [
+        { header: 'بخش', key: 'section', width: 24 },
+        { header: 'شاخص / عنوان', key: 'metric', width: 34 },
+        { header: 'مقدار', key: 'value', width: 30 },
+        { header: 'توضیحات', key: 'detail', width: 28 },
+      ];
+      const rows = buildAnalyticsRows();
+      if (format === 'excel') {
+        await exportRowsToExcel('گزارش-فعالیت-و-تحلیل.xlsx', 'تحلیل مدیریتی', columns, rows);
+      } else {
+        await exportRowsToPdf('گزارش-فعالیت-و-تحلیل.pdf', 'گزارش فعالیت و تحلیل', 'خلاصه مدیریتی · ' + days.toLocaleString('fa-IR') + ' روز اخیر', columns, rows);
+      }
+      showToast(format === 'excel' ? 'فایل Excel گزارش تحلیلی آماده شد' : 'فایل PDF گزارش تحلیلی آماده شد');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ساخت خروجی گزارش ناموفق بود');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   if (loading) return null;
 
   const cardStyle: React.CSSProperties = {
@@ -13243,7 +13294,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
         {/* Days selector */}
         <div className="flex items-center gap-2 mb-4" style={{ flexWrap: 'wrap' }}>
           <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)' }}>بازه زمانی:</span>
-          {[7, 30, 90, 365].map(d => (
+          {[1, 7, 30, 90, 365].map(d => (
             <button
               key={d}
               onClick={() => setDays(d)}
@@ -13256,9 +13307,17 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                 border: '1px solid rgba(255,255,255,0.15)',
               }}
             >
-              {d === 365 ? 'یک سال' : d === 90 ? 'سه ماه' : d === 30 ? 'یک ماه' : 'یک هفته'}
+              {d === 365 ? 'یک سال' : d === 90 ? 'سه ماه' : d === 30 ? 'یک ماه' : d === 7 ? 'یک هفته' : 'امروز'}
             </button>
           ))}
+        </div>
+        <div className="flex flex-wrap gap-2 mb-4">
+          <button type="button" onClick={() => void handleAnalyticsExport('pdf')} disabled={!report || reportLoading || exporting} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'rgba(220,38,38,0.16)', border: '1px solid rgba(248,113,113,0.35)', color: '#fecaca' }}>
+            {exporting ? 'در حال آماده‌سازی…' : 'دانلود PDF تحلیل'}
+          </button>
+          <button type="button" onClick={() => void handleAnalyticsExport('excel')} disabled={!report || reportLoading || exporting} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(52,211,153,0.35)', color: '#a7f3d0' }}>
+            {exporting ? 'در حال آماده‌سازی…' : 'دانلود Excel تحلیل'}
+          </button>
         </div>
 
         {reportLoading ? (
@@ -13274,22 +13333,21 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
           <>
             {/* Top stats row */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-              <div style={cardStyle}>
-                <div style={statStyle}>{(report.totals?.views || 0).toLocaleString('fa-IR')}</div>
-                <div style={labelStyle}>👁 مشاهده برنامه</div>
-              </div>
-              <div style={cardStyle}>
-                <div style={statStyle}>{(report.totals?.pdfExports || 0).toLocaleString('fa-IR')}</div>
-                <div style={labelStyle}>📄 خروجی PDF</div>
-              </div>
-              <div style={cardStyle}>
-                <div style={statStyle}>{(report.totals?.publishes || 0).toLocaleString('fa-IR')}</div>
-                <div style={labelStyle}>📤 منتشر شده</div>
-              </div>
-              <div style={cardStyle}>
-                <div style={statStyle}>{(report.onlineCount || 0).toLocaleString('fa-IR')}</div>
-                <div style={labelStyle}>🟢 آنلاین اکنون</div>
-              </div>
+              {[
+                { value: report.totals?.events || 0, label: 'کل رویدادها', icon: '📊' },
+                { value: report.activeUsers || 0, label: 'کاربران فعال در بازه', icon: '👥' },
+                { value: report.onlineCount || 0, label: 'آنلاین اکنون', icon: '🟢' },
+                { value: report.totals?.views || 0, label: 'مشاهده برنامه', icon: '👁' },
+                { value: report.totals?.pdfExports || 0, label: 'خروجی PDF', icon: '📄' },
+                { value: report.totals?.excelExports || 0, label: 'خروجی Excel', icon: '📊' },
+                { value: report.totals?.publishes || 0, label: 'انتشار ثبت‌شده', icon: '📤' },
+                { value: report.incompleteCount || 0, label: 'برنامه ناقص', icon: '⚠️' },
+              ].map((item) => (
+                <div key={item.label} style={cardStyle}>
+                  <div style={statStyle}>{Number(item.value || 0).toLocaleString('fa-IR')}</div>
+                  <div style={labelStyle}>{item.icon} {item.label}</div>
+                </div>
+              ))}
             </div>
 
             {/* Online users list */}
@@ -13380,6 +13438,52 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                 </div>
               </div>
             )}
+
+            {/* Decor archive health */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+              <div style={cardStyle}>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: '#5eead4', marginBottom: '10px' }}>🛋 وضعیت اطلاعات دکور</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    ['خلاصه دکور', report.decorStats?.withSummary],
+                    ['سبک دکور', report.decorStats?.withStyle],
+                    ['ویژگی‌های دکور', report.decorStats?.withFeatures],
+                    ['دارای تصویر', report.decorStats?.withImages],
+                    ['در ژانر دکور', report.decorStats?.markedAsDecor],
+                  ].map(([label, value]) => (
+                    <div key={String(label)} className="rounded-lg p-2" style={{ background: 'rgba(255,255,255,0.05)' }}>
+                      <div className="text-lg font-extrabold" style={{ color: '#a7f3d0' }}>{Number(value || 0).toLocaleString('fa-IR')}</div>
+                      <div className="text-[10px]" style={{ color: 'rgba(255,255,255,0.62)' }}>{label}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div style={cardStyle}>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: '#5eead4', marginBottom: '10px' }}>🏷 توزیع دسته‌بندی برنامه‌ها</div>
+                <div className="space-y-2" style={{ maxHeight: '190px', overflowY: 'auto' }}>
+                  {(report.categoryDistribution || []).slice(0, 12).map((item: any) => (
+                    <div key={item.category} className="flex items-center justify-between gap-2 text-xs">
+                      <span style={{ color: '#f0fdf4' }}>{item.category}</span>
+                      <strong style={{ color: '#a7f3d0' }}>{Number(item.count || 0).toLocaleString('fa-IR')}</strong>
+                    </div>
+                  ))}
+                  {(!report.categoryDistribution || report.categoryDistribution.length === 0) && <div className="text-xs" style={{ color: 'rgba(255,255,255,0.5)' }}>داده‌ای موجود نیست.</div>}
+                </div>
+              </div>
+            </div>
+
+            {/* Activity breakdown */}
+            <div style={{ ...cardStyle, marginBottom: '12px' }}>
+              <div style={{ fontSize: '13px', fontWeight: 700, color: '#5eead4', marginBottom: '8px' }}>🧭 تفکیک نوع فعالیت</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+                {(report.actionsByType || []).slice(0, 12).map((item: any) => (
+                  <div key={item.action} className="flex items-center justify-between py-1.5 text-xs" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                    <span style={{ color: '#f0fdf4' }}>{item.action}</span>
+                    <strong style={{ color: '#5eead4' }}>{Number(item.count || 0).toLocaleString('fa-IR')}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
 
             {/* Top viewed shows */}
             {report.topShows && report.topShows.length > 0 && (
