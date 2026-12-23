@@ -240,12 +240,12 @@ export async function auditB2Bucket(maxPages = 1000): Promise<{
     const timestamp = amzDate(now);
     const payloadHash = await sha256('');
     const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
-    const canonicalHeaders = 'host:' + cfg.endpoint.host + '\\n' +
-      'x-amz-content-sha256:' + payloadHash + '\\n' +
-      'x-amz-date:' + timestamp + '\\n';
-    const canonicalRequest = ['GET', bucketPath, query, canonicalHeaders, signedHeaders, payloadHash].join('\\n');
+    const canonicalHeaders = 'host:' + cfg.endpoint.host + '\n' +
+      'x-amz-content-sha256:' + payloadHash + '\n' +
+      'x-amz-date:' + timestamp + '\n';
+    const canonicalRequest = ['GET', bucketPath, query, canonicalHeaders, signedHeaders, payloadHash].join('\n');
     const scope = dateStamp + '/' + cfg.region + '/s3/aws4_request';
-    const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonicalRequest)].join('\\n');
+    const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonicalRequest)].join('\n');
     const signature = hex(await hmac(await signatureKey(cfg.applicationKey, dateStamp, cfg.region), stringToSign));
     const authorization = 'AWS4-HMAC-SHA256 Credential=' + cfg.keyId + '/' + scope +
       ', SignedHeaders=' + signedHeaders + ', Signature=' + signature;
@@ -262,7 +262,7 @@ export async function auditB2Bucket(maxPages = 1000): Promise<{
     if (!response.ok) {
       throw new Error('B2 bucket listing failed (' + response.status + '): ' + body.slice(0, 300));
     }
-    const contents = body.match(/<Contents>[\\s\\S]*?<\\/Contents>/g) || [];
+    const contents = body.match(/<Contents>[\s\S]*?<\/Contents>/g) || [];
     for (const item of contents) {
       const key = xmlText(item, 'Key');
       const size = Number(xmlText(item, 'Size'));
