@@ -22,7 +22,18 @@ assert.ok(webResearchRoute.includes("mode === 'decorResearch'") && webResearchRo
 assert.ok(route.includes('seasonCoverageNote') && route.includes('missingSeasons'), 'The report discloses which target seasons have verifiable web evidence');
 assert.ok(route.includes("selectedTextProvider = decorImageResult.provider") && route.includes("selectedTextProvider === 'moondream-workers-ai'") && route.includes("selectedTextProvider === 'mistral-workers-ai'"), 'The final synthesis uses the same actual provider that inspected the images');
 assert.ok(route.includes("visionProvider === 'moondream-workers-ai'") && route.includes("visionProvider === 'mistral-workers-ai'") && route.includes('fallbackMode'), 'Moondream and Mistral are sequential technical-failure fallbacks, not parallel reviewers');
-assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Fallback attempts stop when the shared Cloudflare daily quota is exhausted');
+assert.ok(route.includes("sharedCloudflareQuotaExhausted && visionProvider === 'qwen-workers-ai'") &&
+  route.includes("analyzeDecorImages(db, remainingRefs, actor, 'deepseek', remainingMetadata)") &&
+  route.includes("providerOverride?: 'qwen-workers-ai'") && route.includes("'deepseek'"),
+  'When Qwen exhausts the shared quota, only the remaining web images are handed to DeepSeek Vision');
+assert.ok(route.includes("let qwenQuotaFallbackUsed = decorImageResult.provider === 'deepseek'") &&
+  route.includes("qwenQuotaFallbackUsed ? 'manual' : fallbackMode") &&
+  route.includes("!qwenQuotaFallbackUsed && fallbackMode === 'workers-ai'"),
+  'After Qwen quota exhaustion, DeepSeek synthesis runs without any Llama or Cloudflare fallback');
+assert.ok(route.includes("requestAI(input, deepSeekApiKey") && route.includes("requestAI(input, '',") &&
+  route.includes("Qwen با خطای فنی روبه‌رو شد") && route.includes("سهمیهٔ مشترک Qwen"),
+  'Qwen quota exhaustion falls back to DeepSeek; only non-quota technical failures may use Llama');
+assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Cloudflare quota exhaustion is detected before any Cloudflare fallback can run');
 assert.ok(route.includes('mergeAIUsage') && route.includes('visionCalls') && route.includes('synthesisCalls') && route.includes('totalCalls'), 'Per-analysis usage includes vision and synthesis calls rather than undercounting the final stage');
 assert.ok(route.includes('requestDecorClassificationText(db, image, classificationPrompt, usageActor)'), 'The separate gallery-image classification action uses the same selected provider and fallback order');
 assert.ok(legacyAssistant.includes('status: 410') && legacyAssistant.includes('این مسیر قدیمی غیرفعال است') && legacyLocalAssistant.includes('status: 410') && legacyLocalAnalysis.includes('status: 410'), 'All legacy programme-wide and text-only AI routes are disabled');
