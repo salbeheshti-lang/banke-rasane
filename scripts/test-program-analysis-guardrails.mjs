@@ -31,11 +31,11 @@ assert.ok(route.includes("let cloudflareQuotaFallbackUsed = decorImageResult.pro
   route.includes("!cloudflareQuotaFallbackUsed && fallbackMode === 'workers-ai'"),
   'After shared Cloudflare quota exhaustion, DeepSeek synthesis runs without any Llama or Cloudflare fallback');
 assert.ok(route.includes("requestAI(input, deepSeekApiKey") && route.includes("requestAI(input, '',") &&
-  route.includes("Qwen با خطای فنی روبه‌رو شد") && route.includes("سهمیهٔ مشترک Qwen"),
+  route.includes("Qwen با خطای فنی روبه‌رو شد") && route.includes("سهمیهٔ مشترک Cloudflare Workers AI"),
   'Cloudflare quota exhaustion falls back to DeepSeek; only non-quota technical failures may use Llama');
 assert.ok(route.indexOf("if (quota) {") < route.indexOf("if (fallbackMode === 'manual')") &&
   route.includes("requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual')"),
-  'DeepSeek is always attempted after Qwen quota exhaustion, even when technical fallbacks are set to manual');
+  'DeepSeek is always attempted after shared Cloudflare quota exhaustion, even when technical fallbacks are set to manual');
 assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Cloudflare quota exhaustion is detected before any Cloudflare fallback can run');
 assert.ok(route.includes('mergeAIUsage') && route.includes('visionCalls') && route.includes('synthesisCalls') && route.includes('totalCalls'), 'Per-analysis usage includes vision and synthesis calls rather than undercounting the final stage');
 assert.ok(route.includes('requestDecorClassificationText(db, image, classificationPrompt, usageActor)'), 'The separate gallery-image classification action uses the same selected provider and fallback order');
