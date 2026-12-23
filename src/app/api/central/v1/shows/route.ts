@@ -30,6 +30,7 @@ function ftsQuery(value: string): string {
 }
 
 export async function GET(request: Request) {
+  try {
   const db = await getCentralDatabase();
   if (!db) return jsonError('Central D1 database is not configured', 503);
 
@@ -72,6 +73,11 @@ export async function GET(request: Request) {
     return jsonError('Central archive is temporarily unavailable', 503);
   }
 }
+
+  } catch (error) {
+    console.error('[central-d1] list shows request failed', error);
+    return jsonError({ error: 'آرشیو مرکزی موقتاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کنید.', code: 'CENTRAL_ARCHIVE_UNAVAILABLE' }, 503);
+  }
 
 export async function POST(request: Request) {
   const db = await getCentralDatabase();
