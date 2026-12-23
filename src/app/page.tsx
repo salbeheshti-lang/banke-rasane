@@ -2922,17 +2922,25 @@ function UserProfileModal({ user, onClose, showToast }: {
     try {
       let avatarToSave = avatar;
       if (avatarFile) {
-        if (!usesCentralApi()) throw new Error('بارگذاری تصویر پروفایل به فضای مرکزی Cloudflare + B2 نیاز دارد.');
-        const formData = new FormData();
-        formData.append('file', avatarFile);
-        const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
-          method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
-        });
-        if (await confirmSessionExpiry(uploadResponse)) return;
-        const uploadResult = await uploadResponse.json().catch(() => ({}));
-        if (!uploadResponse.ok || uploadResult.error) throw new Error(uploadResult.error || 'بارگذاری تصویر پروفایل ناموفق بود.');
-        avatarToSave = String(uploadResult.avatar || '').trim();
-        if (!avatarToSave.startsWith('/api/media/')) throw new Error('نشانی رسانهٔ پروفایل معتبر نیست.');
+        if (usesCentralApi()) {
+          const formData = new FormData();
+          formData.append('file', avatarFile);
+          const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
+            method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
+          });
+          if (await confirmSessionExpiry(uploadResponse)) return;
+          const uploadResult = await uploadResponse.json().catch(() => ({}));
+          if (!uploadResponse.ok || uploadResult.error) throw new Error(uploadResult.error || 'بارگذاری تصویر پروفایل ناموفق بود.');
+          avatarToSave = String(uploadResult.avatar || '').trim();
+          if (!avatarToSave.startsWith('/api/media/')) throw new Error('نشانی رسانهٔ پروفایل معتبر نیست.');
+        } else {
+          avatarToSave = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.readAsDataURL(avatarFile);
+          });
+        }
       }
       const savedProfile = await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
