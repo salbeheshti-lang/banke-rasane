@@ -319,7 +319,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const [appMark, orgMark] = await getTrimmedBrandedLogos(appLogoSource, orgLogoSource);
   const appLogo = appMark.dataUrl;
   const orgLogo = orgMark.dataUrl;
-  const scale = width / 1280;
+  const scale = width / (height > width ? 960 : 1280);
   const logoHeight = Math.max(1, Math.round(54 * scale));
   const appLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * appMark.width / appMark.height));
   const orgLogoWidth = Math.min(Math.round(150 * scale), Math.round(logoHeight * orgMark.width / orgMark.height));
@@ -330,7 +330,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: hasArtwork ? '#101820' : 'linear-gradient(135deg, #08291e 0%, #0d7c4a 52%, #061a17 100%)', overflow: 'hidden', fontFamily: 'Vazirmatn' }}>
       {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.68, display: 'block' }} /> : null}
       {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} /> : null}
-      {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: 90, right: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: 68, fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
+      {!hasArtwork ? <div style={{ position: 'absolute', top: 0, bottom: 0, left: Math.round(width * 0.08), right: Math.round(width * 0.08), display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#FFF3C4', fontSize: Math.round(Math.min(68, width * 0.07)), fontWeight: 700, lineHeight: 1.35, padding: 24 }}>{title}</div> : null}
       <div style={{ position: 'absolute', left: Math.round(width * 0.0073), top: Math.round(height * 0.013), right: Math.round(width * 0.0073), bottom: Math.round(height * 0.013), border: Math.max(2, Math.round(width * 0.003125)) + 'px solid #D6AE52', display: 'flex' }} />
       <div style={{ position: 'absolute', bottom: Math.round(18 * scale), left: 0, right: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 0 }}>
         <img src={appLogo} style={{ width: appLogoWidth, height: logoHeight, objectFit: 'contain', display: 'block' }} />
@@ -496,7 +496,7 @@ export async function POST(request: Request) {
       // full render after a 5 MiB overflow can exhaust the Worker CPU budget.
       // The 9:16 aspect ratio is preserved and the image is still crisp on mobile.
       const coverDimensions = coverOrientation === 'portrait'
-        ? { width: 540, height: 960 }
+        ? { width: 360, height: 640 }
         : { width: 960, height: 540 };
       let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, coverDimensions.width, coverDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''));
       let cover = coverResult.bytes;
@@ -508,7 +508,7 @@ export async function POST(request: Request) {
         // Re-render the complete branded composition at a smaller resolution
         // while preserving the selected aspect ratio and every brand element.
         const reducedDimensions = coverOrientation === 'portrait'
-          ? { width: 360, height: 640 }
+          ? { width: 288, height: 512 }
           : { width: 720, height: 405 };
         coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, reducedDimensions.width, reducedDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''));
         cover = coverResult.bytes;
