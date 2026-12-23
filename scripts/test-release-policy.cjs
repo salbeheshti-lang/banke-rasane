@@ -193,6 +193,11 @@ assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv'
 
 
 const activityRoute = read('src/app/api/central/v1/activity/route.ts');
+const centralAuthChallenge = read('src/app/api/central/v1/auth/challenge/route.ts');
+const centralAuthLogin = read('src/app/api/central/v1/auth/login/route.ts');
+const centralAuthMe = read('src/app/api/central/v1/auth/me/route.ts');
+const centralShowsRoute = read('src/app/api/central/v1/shows/route.ts');
+const centralFavoritesRoute = read('src/app/api/central/v1/favorites/route.ts');
 const analyticsRoute = read('src/app/api/central/v1/analytics/report/route.ts');
 const activityExport = read('src/lib/activity-report-export.ts');
 const mediaRoute = read('src/app/api/central/v1/media/route.ts');
@@ -211,6 +216,12 @@ assert(activityRoute.includes('pageSize + 1') && activityRoute.includes('hasMore
   activityRoute.includes('a.created_at >= ?') && activityRoute.includes('a.action = ?') &&
   activityRoute.includes('a.user_id = ?') && activityRoute.includes('a.details LIKE ?'),
   'activity log API must use read-budget-safe hasMore pagination while preserving server-side filters');
+assert(centralAuthChallenge.includes('CENTRAL_AUTH_UNAVAILABLE') && centralAuthLogin.includes('CENTRAL_AUTH_UNAVAILABLE') &&
+  centralAuthMe.includes('CENTRAL_SESSION_UNAVAILABLE'),
+  'temporary D1/auth failures must return retryable 503 responses without being mistaken for invalid credentials');
+assert(centralShowsRoute.includes('CENTRAL_ARCHIVE_UNAVAILABLE') &&
+  centralFavoritesRoute.includes('CENTRAL_FAVORITES_UNAVAILABLE'),
+  'archive and saved-programme reads must return retryable 503 responses when central D1/auth queries fail');
 assert(analyticsRoute.includes('activeUsers') && analyticsRoute.includes('excelExports') &&
   analyticsRoute.includes('actionsByType') && analyticsRoute.includes('categoryDistribution') &&
   analyticsRoute.includes('decorStats') && analyticsRoute.includes('dailyEvents') && analyticsRoute.includes('failedEvents') && analyticsRoute.includes('cancelledEvents'),
