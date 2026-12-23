@@ -27,12 +27,12 @@ export async function GET(request: Request) {
     console.error('[central-d1] list user favorites failed', error);
     return jsonError('دریافت برنامه‌های ذخیره‌شده ناموفق بود', 503);
   }
-}
-
   } catch (error) {
     console.error('[central-d1] list favorites request failed', error);
-    return jsonError({ error: 'دریافت برنامه‌های ذخیره‌شده موقتاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کنید.', code: 'CENTRAL_FAVORITES_UNAVAILABLE' }, 503);
+    return NextResponse.json({ error: 'دریافت برنامه‌های ذخیره‌شده موقتاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کنید.', code: 'CENTRAL_FAVORITES_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
   }
+
+}
 
 export async function POST(request: Request) {
   const db = await getCentralDatabase();
