@@ -161,6 +161,9 @@ function writeCentralServerConfig(userDataDir, rawUrl, options = {}) {
   } else {
     const validated = validateCentralServerUrl(trimmed, options);
     if (!validated.ok) return { ok: false, error: validated.error };
+    if (!validated.origin.startsWith('https://')) {
+      return { ok: false, error: 'اتصال مرکزی Cloudflare Worker فقط با HTTPS امن مجاز است' };
+    }
     next = { url: validated.origin, lastCentralUrl: validated.origin, storageRoot: before.storageRoot || null, mode: 'cloudflare-worker', updatedAt: new Date().toISOString() };
   }
   const saved = writeConfigAtomically(userDataDir, next);
