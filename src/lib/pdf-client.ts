@@ -21,6 +21,7 @@ import { resolveReportDate, formatJalaliFull } from './jalali-date';
 import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from './persian-text';
 import { cleanReportCategory } from './report-category';
 import { applyRtlDigitFixToDoc } from './pdf-rtl-digits';
+import { buildPersianReportPublicationText } from './report-publication-text';
 
 export interface PdfShowRow {
   num?: number;
@@ -282,7 +283,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
         // Keep the archive's décor summary distinct from the programme-content summary.
         const decorSummary = normalizePersianDisplay(show.decorSummary || '').trim();
         const description = normalizePersianDisplay(show.descriptionFa || '').trim();
-        const socialPost = normalizePersianDisplay(show.socialPost || '').trim();
+        const socialPost = buildPersianReportPublicationText(show);
         return [
           {
             text: [
