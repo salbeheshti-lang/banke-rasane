@@ -328,3 +328,10 @@ assert.ok(aiUsageMigration.includes('ADD COLUMN provider') && aiUsageMigration.i
 assert.ok(aiUsageRoute.includes('getTavilyUsageSnapshot') && aiUsageRoute.includes('CF_ANALYTICS_TOKEN') && aiUsageRoute.includes("id: 'serper'") && aiUsageRoute.includes("id: 'firecrawl'") && aiUsageRoute.includes("id: 'qwen'"), 'Quota API exposes account-reported Tavily/Cloudflare usage and explicitly scoped app-only counters for other providers');
 assert.ok(page.includes('موتور مستقل بهینه‌سازی متن برنامه') && page.includes('optimizationProvider') && page.includes('پوشش مصرف و سهمیهٔ همهٔ سرویس‌ها'), 'Settings UI separates text optimization provider selection and displays all provider usage coverage');
 console.log('PASS preview output contracts: PDF cover/header, logo fallback, Persian category numbering, social caption, translation fallback, and cache invalidation.');
+
+const b2Library = read('src/lib/central-b2.ts');
+const b2BucketAudit = read('src/app/api/central/v1/media/bucket-audit/route.ts');
+assert.ok(b2Library.includes('export async function auditB2Bucket') && b2Library.includes("[['list-type', '2'], ['max-keys', '1000']]") && b2Library.includes('continuation-token'), 'B2 bucket audit uses paginated S3 ListObjectsV2 requests');
+assert.ok(b2Library.includes("method: 'GET'") && b2Library.includes('complete, byPrefix') && b2Library.includes('safeMaxPages'), 'B2 inventory is read-only, bounded and reports whether pagination completed');
+assert.ok(b2Library.includes('objectCount += 1') && b2Library.includes('totalBytes += size') && b2Library.includes('bucket.totalBytes += size'), 'B2 inventory counts actual objects and bytes by key prefix');
+assert.ok(!b2BucketAudit.includes('PUT') && !b2BucketAudit.includes('DELETE') && b2BucketAudit.includes("user.role !== 'manager'") && b2BucketAudit.includes('readOnly: true'), 'Live B2 bucket audit is manager-only and exposes aggregate read-only results without mutation methods');
