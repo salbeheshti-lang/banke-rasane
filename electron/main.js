@@ -306,8 +306,9 @@ function startNextServer() {
       BANKRESANEH_API_BASE: 'http://127.0.0.1:' + API_PORT,
     };
 
-    // Add the selected shared API origin to the Next.js allow-list so every
-    // authenticated route uses the same backend as the archive UI.
+    // Only legacy Bun/VPS mode needs a remote-origin allowlist for local
+    // Next.js proxy routes. Cloudflare Worker mode is called directly by the
+    // renderer and must not be re-routed through the local Bun API.
     const centralConfig = readCentralServerConfig(userDataDir);
     if (centralConfig.url && centralConfig.mode !== 'cloudflare-worker') {
       const validated = validateCentralServerUrl(centralConfig.url);
