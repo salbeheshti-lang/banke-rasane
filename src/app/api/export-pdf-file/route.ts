@@ -9,7 +9,6 @@ import { resolveReportDate, formatJalaliFull } from '@/lib/jalali-date';
 import { faDigits, faNum, fixZwnj, normalizePersianDisplay } from '@/lib/persian-text';
 import { cleanReportCategory } from '@/lib/report-category';
 import { applyRtlDigitFixToDoc } from '@/lib/pdf-rtl-digits';
-import { buildPersianReportPublicationText } from '@/lib/report-publication-text';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -88,7 +87,6 @@ type ShowRow = {
   name?: string;
   category?: string;
   source?: string;
-  releaseYear?: string;
   size?: string;
   viewers?: string;
   style?: string;
@@ -106,7 +104,6 @@ type ShowRow = {
   youtube?: string;
   imdb?: string;
   wikipedia?: string;
-  socialPost?: string;
   tags?: string[];
   videos?: string[];
   isFilm?: boolean;
@@ -479,7 +476,6 @@ export async function POST(request: NextRequest) {
           const summary = normalizePersianDisplay(show.summary || '').trim();
           const decorSummary = normalizePersianDisplay(show.decorSummary || '').trim();
           const description = normalizePersianDisplay(show.descriptionFa || '').trim();
-          const socialPost = buildPersianReportPublicationText(show);
           return [
             {
               text: [
@@ -520,10 +516,6 @@ export async function POST(request: NextRequest) {
             ...(description ? [
               { text: 'توضیحات کامل', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
               { text: description, fontSize: 9, color: '#334155', lineHeight: 1.25, margin: [0, 0, 0, 6] },
-            ] : []),
-            ...(socialPost ? [
-              { text: 'متن انتشار', bold: true, color: brandGreen, fontSize: 9, margin: [0, 3, 0, 2], keepWithNext: true },
-              { text: socialPost, fontSize: 8, color: '#475569', lineHeight: 1.2, margin: [0, 0, 0, 8] },
             ] : []),
             { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 530, y2: 0, lineWidth: 0.5, lineColor: '#DCE5DF' }], margin: [0, 4, 0, 2] },
           ];
