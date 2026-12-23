@@ -1239,7 +1239,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   // generated query. Read the first two result pages for the base query and
   // separately scoped public Instagram/Facebook results.
   const rawManualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
-  const manualRemainder = rawManualSearchQuery.replace(/\bدکور\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const manualRemainder = rawManualSearchQuery.replace(/(^|\s)دکور(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
   const titleAlreadyIncluded = queryVariants.some(alias =>
     normalizeTitle(manualRemainder).includes(normalizeTitle(alias))
   );
@@ -1258,12 +1258,11 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     let bingCardsRead = 0;
     let bingCandidatesAdded = 0;
     const bingErrors: string[] = [];
-    const perQueryLimit = Math.max(2, Math.ceil(maxCandidates / bingQueries.length));
-    for (let queryIndex = 0; queryIndex < bingQueries.length && candidates.length < maxCandidates; queryIndex += 1) {
+    const perPageLimit = Math.max(1, Math.ceil(maxCandidates / (bingQueries.length * 2)));
+    for (let queryIndex = 0; queryIndex < bingQueries.length; queryIndex += 1) {
       const bingQuery = bingQueries[queryIndex];
-      const candidatesBeforeQuery = candidates.length;
       for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
-        if (candidates.length - candidatesBeforeQuery >= perQueryLimit || candidates.length >= maxCandidates) break;
+        const candidatesBeforePage = candidates.length;
         try {
           const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(bingQuery) + '&form=HDRSC3&first=' + first;
           const response = await fetchRetry(endpoint, {
@@ -1275,6 +1274,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           const html = (await response.text()).slice(0, 2_500_000);
           const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 35);
           for (const match of cards) {
+            if (candidates.length >= maxCandidates) { bingCardsRead += 1; continue; }
             const raw = match[0].match(/\bm=["']([^"']+)["']/i)?.[1];
             if (!raw) continue;
             try {
@@ -1313,8 +1313,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               if (candidates.length > before) bingCandidatesAdded += 1;
               bingCardsRead += 1;
             } catch { /* malformed Bing image metadata */ }
-            if (candidates.length >= maxCandidates ||
-                candidates.length - candidatesBeforeQuery >= perQueryLimit) break;
+            if (candidates.length - candidatesBeforePage >= perPageLimit) break;
           }
         } catch (error) {
           bingErrors.push('BING_IMAGES_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_ERROR:' +
