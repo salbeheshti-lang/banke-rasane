@@ -2893,24 +2893,18 @@ function UserProfileModal({ user, onClose, showToast }: {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await fetch(getApiUrl('api/profile'), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('bankresaneh_token')}` },
-        body: JSON.stringify({ username, name, phone, jobTitle, deputy, avatar }),
-      });
-      if (res.ok) {
-        const savedProfile = await res.clone().json();
-        localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
-        showToast(t('settings.profile.saved'));
-        setEditing(false);
-        window.location.reload();
-      } else {
-        showToast(t('toast.error'));
-      }
-    } catch {
-      showToast(t('toast.networkError'));
+      // Use the shared API client so hosted Cloudflare previews save through
+      // the central D1 profile endpoint instead of the legacy /api/profile route.
+      const savedProfile = await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar });
+      localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
+      showToast(t('settings.profile.saved'));
+      setEditing(false);
+      window.location.reload();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('toast.networkError'));
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
