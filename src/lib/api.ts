@@ -347,18 +347,18 @@ export const api = {
     const params = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (filters.q) params.set('q', filters.q);
     if (filters.category) params.set('category', filters.category);
-    return centralRequest<{ shows: any[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>('/shows?' + params.toString());
+    return centralRequest<{ shows: any[]; pagination: { page: number; limit: number; hasMore: boolean } }>('/shows?' + params.toString());
   },
   async getAllShowsCentral() {
     const all: any[] = [];
-    let page = 1, totalPages = 1;
-    do {
+    let page = 1, hasMore = true;
+    while (hasMore) {
       const params = new URLSearchParams({ page: String(page), limit: '500' });
-      const result = await centralRequest<{ shows: any[]; pagination: { totalPages: number } }>('/shows?' + params.toString());
+      const result = await centralRequest<{ shows: any[]; pagination: { hasMore: boolean } }>('/shows?' + params.toString());
       all.push(...result.shows);
-      totalPages = result.pagination.totalPages;
+      hasMore = result.pagination.hasMore;
       page++;
-    } while (page <= totalPages);
+    }
     return all;
   },
   async searchShowsCentral(query: string, page = 1, limit = 100) {
