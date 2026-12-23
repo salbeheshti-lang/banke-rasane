@@ -14430,8 +14430,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   const [toDate, setToDate] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [users, setUsers] = useState<any[]>([]);
   const [actions, setActions] = useState<string[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -14521,14 +14520,12 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     try {
       const data = await api.getActivityPage({ ...currentFilters(), page, pageSize });
       setLogs(data.logs || []);
-      setTotal(Number(data.total || 0));
-      setTotalPages(Number(data.totalPages || 1));
+      setHasMore(Boolean(data.hasMore ?? (Number(data.totalPages || 1) > page)));
       setUsers(data.users || []);
       setActions(data.actions || []);
     } catch (error) {
       setLogs([]);
-      setTotal(0);
-      setTotalPages(1);
+      setHasMore(false);
       setLoadError(error instanceof Error ? error.message : 'دریافت سوابق فعالیت ناموفق بود');
     } finally {
       setLoading(false);
@@ -14562,12 +14559,15 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     const filters = currentFilters();
     const first = await api.getActivityPage({ ...filters, page: 1, pageSize: 200 });
     const all = [...(first.logs || [])];
-    const pagesToFetch = Math.min(Number(first.totalPages || 1), 50);
-    for (let currentPage = 2; currentPage <= pagesToFetch; currentPage += 1) {
+    let hasMore = Boolean(first.hasMore ?? (Number(first.totalPages || 1) > 1));
+    let currentPage = 1;
+    while (hasMore && currentPage < 50) {
+      currentPage += 1;
       const next = await api.getActivityPage({ ...filters, page: currentPage, pageSize: 200 });
       all.push(...(next.logs || []));
+      hasMore = Boolean(next.hasMore ?? (Number(next.totalPages || 1) > currentPage));
     }
-    return { rows: all, total: Number(first.total || all.length), truncated: Number(first.total || all.length) > 10000 };
+    return { rows: all, total: all.length, truncated: hasMore };
   };
 
   const handleExport = async (format: 'pdf' | 'excel') => {
@@ -14656,13 +14656,13 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>
-          {total.toLocaleString('fa-IR')} رویداد منطبق · صفحه {page.toLocaleString('fa-IR')} از {totalPages.toLocaleString('fa-IR')}
+          نمایش {logs.length.toLocaleString('fa-IR')} رویداد در این صفحه · صفحه {page.toLocaleString('fa-IR')} · {hasMore ? 'صفحهٔ بعد موجود است' : 'پایان نتایج'}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => void handleExport('pdf')} disabled={exporting || loading || total === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(220,38,38,0.16)', border: '1px solid rgba(248,113,113,0.35)', color: '#fecaca' }}>
+          <button type="button" onClick={() => void handleExport('pdf')} disabled={exporting || loading || logs.length === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(220,38,38,0.16)', border: '1px solid rgba(248,113,113,0.35)', color: '#fecaca' }}>
             {exporting ? 'در حال ساخت…' : 'خروجی PDF'}
           </button>
-          <button type="button" onClick={() => void handleExport('excel')} disabled={exporting || loading || total === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(52,211,153,0.35)', color: '#a7f3d0' }}>
+          <button type="button" onClick={() => void handleExport('excel')} disabled={exporting || loading || logs.length === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(52,211,153,0.35)', color: '#a7f3d0' }}>
             {exporting ? 'در حال ساخت…' : 'خروجی Excel'}
           </button>
           <select aria-label="تعداد ردیف در صفحه" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} style={{ ...inputStyle, width: 'auto', minWidth: '92px', colorScheme: 'dark' }}>
@@ -14712,8 +14712,8 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
 
       <div className="flex items-center justify-center gap-3">
         <button type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-35" style={{ background: 'rgba(255,255,255,0.08)', color: '#d1fae5', border: '1px solid rgba(255,255,255,0.12)' }}>صفحه قبل</button>
-        <span className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>{page.toLocaleString('fa-IR')} / {totalPages.toLocaleString('fa-IR')}</span>
-        <button type="button" disabled={loading || page >= totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))} className="rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-35" style={{ background: 'rgba(255,255,255,0.08)', color: '#d1fae5', border: '1px solid rgba(255,255,255,0.12)' }}>صفحه بعد</button>
+        <span className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>صفحه {page.toLocaleString('fa-IR')}</span>
+        <button type="button" disabled={loading || !hasMore} onClick={() => setPage((value) => value + 1)} className="rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-35" style={{ background: 'rgba(255,255,255,0.08)', color: '#d1fae5', border: '1px solid rgba(255,255,255,0.12)' }}>صفحه بعد</button>
       </div>
       <p className="text-[10px]" style={{ color: 'rgba(244,255,255,0.42)' }}>خروجی‌ها حداکثر ۱۰٬۰۰۰ رویداد منطبق با فیلترهای انتخاب‌شده را شامل می‌شوند. سوابق قدیمی‌تر از سقف نمایش نیز در جست‌وجوی سمت سرور قابل فیلتر هستند.</p>
     </div>
