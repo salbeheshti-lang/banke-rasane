@@ -18,7 +18,7 @@ assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('
 assert.ok(handler.includes('decor-web-only-season-aware-v1'), 'the cache version invalidates all older gallery-based analysis results');
 assert.ok(handler.includes("mode: 'decorResearch'") && handler.includes('webResearch') && handler.includes('webImages'), 'the analysis retrieves season-aware web sources and web images before invoking the model');
 assert.ok(handler.includes('name: String(analysisForm.name') && handler.includes('mode: \'decorResearch\'') && !handler.includes('decorImageRefs'), 'the request uses the freshly imported programme name for web discovery and never reads gallery images');
-assert.ok(handler.includes("settingsResponse = await fetchWithSessionRecovery('/api/central/v1/settings/ai'"), 'the cache identity uses the manager-selected AI provider and model');
+assert.ok(handler.includes("settingsResponse = await fetchWithSessionRecovery(getCentralApiUrl('settings/ai')"), 'the cache identity uses the manager-selected AI provider and model');
 assert.ok(handler.includes("settingsData.qwenWorkersAiModel || '@cf/qwen/qwen3.8-27b'"), 'the cache identity uses the configured Qwen model');
 assert.ok(handler.includes("'cloudflare-workers-ai-qwen'"), 'the cache identity supports the actual Qwen provider');
 assert.ok(handler.includes('result.analysisAvailable === false') && handler.includes('منبع معتبر کافی از وب پیدا نشد'), 'the UI refuses to present an analysis when web evidence is unavailable');
