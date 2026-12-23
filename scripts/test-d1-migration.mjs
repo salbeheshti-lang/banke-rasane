@@ -119,6 +119,12 @@ try {
     'programme ordering must use idx_activity_log_show_creation instead of scanning activity_log for every programme'
   );
 
+  const activityPagePlan = db.prepare('EXPLAIN QUERY PLAN SELECT id, user_id, action, created_at FROM activity_log ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?').all(51, 0);
+  assert.ok(activityPagePlan.some((row) => String(row.detail || '').includes('idx_activity_log_created_id')), 'activity page retrieval must use the created_at/id ordering index');
+
+  const viewAnalyticsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT target_id, COUNT(*) FROM activity_log WHERE action = 'view_show' AND created_at >= ? AND created_at <= ? AND target_id <> '' GROUP BY target_id").all(0, 1000);
+  assert.ok(viewAnalyticsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_action_created_target')), 'view analytics must use the action/date/target index');
+
   const activityUserFilterPlan = db.prepare(`EXPLAIN QUERY PLAN SELECT u.id AS userId, u.username, u.name AS userName FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id AND a.action <> 'developer_contact_sent') ORDER BY userName, u.username`).all();
   assert.ok(activityUserFilterPlan.some((row) => String(row.detail || '').includes('idx_activity_log_user_action')), 'activity user dropdown must use the user/action index instead of scanning all activity rows');
   const ordered = db.prepare(orderingSql).all(100, 0).map((row) => row.num);
