@@ -944,6 +944,7 @@ export async function POST(request: NextRequest) {
         await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
         const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
         if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', selectedWorkersModel, 'decor-report-synthesis', 'success');
         synthesisCalls = 1;
         synthesisUsage = result?.usage || null;
         modelExecution = {
@@ -953,6 +954,7 @@ export async function POST(request: NextRequest) {
         };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', selectedWorkersModel, 'decor-report-synthesis', 'failed', error);
         const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
         if (quota) {
@@ -985,6 +987,7 @@ export async function POST(request: NextRequest) {
         await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
         const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
         if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', selectedWorkersModel, 'decor-report-synthesis', 'success');
         synthesisCalls = 1;
         synthesisUsage = result?.usage || null;
         modelExecution = {
@@ -994,6 +997,7 @@ export async function POST(request: NextRequest) {
         };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', selectedWorkersModel, 'decor-report-synthesis', 'failed', error);
         const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
         console.error('[program-analysis] Mistral synthesis request failed', detail.slice(0, 240));
         if (quota) {
@@ -1023,9 +1027,11 @@ export async function POST(request: NextRequest) {
         await recordCentralWorkersAiUsage(db, usageActor, VISION_MODEL, result?.usage, 'decor-report-synthesis');
         const content = typeof result?.answer === 'string' ? result.answer : result?.response;
         if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', VISION_MODEL, 'decor-report-synthesis', 'success');
         modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', VISION_MODEL, 'decor-report-synthesis', 'failed', error);
         const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
         console.error('[program-analysis] Moondream synthesis request failed', detail.slice(0, 240));
         if (quota) {
