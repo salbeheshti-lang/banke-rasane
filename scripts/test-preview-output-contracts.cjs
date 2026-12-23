@@ -341,3 +341,7 @@ const profilePage = read('src/app/page.tsx');
 assert.ok(profileAvatarRoute.includes('verifyB2ObjectSha256') && profileAvatarRoute.includes('media_upload_reservations'), 'profile avatar uploads are checksum-verified and reserve central media quota before B2 writes');
 assert.ok(profileAvatarRoute.includes('validImageSignature') && profileAvatarRoute.includes('MAX_AVATAR_BYTES'), 'profile avatar endpoint validates actual image signatures and enforces a bounded file size');
 assert.ok(profilePage.includes('/api/central/v1/profile/avatar') && profilePage.includes('avatarToSave'), 'profile modal uploads compressed avatar media to B2 and saves only the returned media reference in D1');
+
+const researchUsageRoute = read('src/app/api/central/v1/research-usage/route.ts');
+assert.ok(researchUsageRoute.includes('getTavilyUsageSnapshot') && researchUsageRoute.includes("user.role !== 'manager'") && researchUsageRoute.includes("user.role !== 'admin'"), 'separate research-provider usage is manager/admin-only and uses the read-only provider usage snapshot');
+assert.ok(profilePage.includes('/api/central/v1/research-usage') && profilePage.includes('Tavily · پژوهش متنی دکور') && profilePage.includes('Tavily · جست‌وجوی تصویر'), 'manager/admin quota tab displays separate Tavily text and image key usage');
