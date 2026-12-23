@@ -222,6 +222,9 @@ assert(centralAuthChallenge.includes('CENTRAL_AUTH_UNAVAILABLE') && centralAuthL
 assert(centralShowsRoute.includes('CENTRAL_ARCHIVE_UNAVAILABLE') &&
   centralFavoritesRoute.includes('CENTRAL_FAVORITES_UNAVAILABLE'),
   'archive and saved-programme reads must return retryable 503 responses when central D1/auth queries fail');
+assert(centralShowsRoute.includes('limit + 1') && centralShowsRoute.includes('pagination: { page, limit, hasMore }') &&
+  !centralShowsRoute.includes('SELECT COUNT(*) AS total FROM shows'),
+  'central archive pagination must not count the full shows table on every page request');
 assert(analyticsRoute.includes('activeUsers') && analyticsRoute.includes('excelExports') &&
   analyticsRoute.includes('actionsByType') && analyticsRoute.includes('categoryDistribution') &&
   analyticsRoute.includes('decorStats') && analyticsRoute.includes('dailyEvents') && analyticsRoute.includes('failedEvents') && analyticsRoute.includes('cancelledEvents'),
