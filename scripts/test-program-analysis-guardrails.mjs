@@ -22,17 +22,17 @@ assert.ok(webResearchRoute.includes("mode === 'decorResearch'") && webResearchRo
 assert.ok(route.includes('seasonCoverageNote') && route.includes('missingSeasons'), 'The report discloses which target seasons have verifiable web evidence');
 assert.ok(route.includes("selectedTextProvider = decorImageResult.provider") && route.includes("selectedTextProvider === 'moondream-workers-ai'") && route.includes("selectedTextProvider === 'mistral-workers-ai'"), 'The final synthesis uses the same actual provider that inspected the images');
 assert.ok(route.includes("visionProvider === 'moondream-workers-ai'") && route.includes("visionProvider === 'mistral-workers-ai'") && route.includes('fallbackMode'), 'Moondream and Mistral are sequential technical-failure fallbacks, not parallel reviewers');
-assert.ok(route.includes("sharedCloudflareQuotaExhausted && visionProvider === 'qwen-workers-ai'") &&
+assert.ok(route.includes("if (sharedCloudflareQuotaExhausted) {") &&
   route.includes("analyzeDecorImages(db, remainingRefs, actor, 'deepseek', remainingMetadata)") &&
   route.includes("providerOverride?: 'qwen-workers-ai'") && route.includes("'deepseek'"),
   'When Qwen exhausts the shared quota, only the remaining web images are handed to DeepSeek Vision');
-assert.ok(route.includes("let qwenQuotaFallbackUsed = decorImageResult.provider === 'deepseek'") &&
-  route.includes("qwenQuotaFallbackUsed ? 'manual' : fallbackMode") &&
-  route.includes("!qwenQuotaFallbackUsed && fallbackMode === 'workers-ai'"),
-  'After Qwen quota exhaustion, DeepSeek synthesis runs without any Llama or Cloudflare fallback');
+assert.ok(route.includes("let cloudflareQuotaFallbackUsed = decorImageResult.provider === 'deepseek'") &&
+  route.includes("cloudflareQuotaFallbackUsed ? 'manual' : fallbackMode") &&
+  route.includes("!cloudflareQuotaFallbackUsed && fallbackMode === 'workers-ai'"),
+  'After shared Cloudflare quota exhaustion, DeepSeek synthesis runs without any Llama or Cloudflare fallback');
 assert.ok(route.includes("requestAI(input, deepSeekApiKey") && route.includes("requestAI(input, '',") &&
   route.includes("Qwen با خطای فنی روبه‌رو شد") && route.includes("سهمیهٔ مشترک Qwen"),
-  'Qwen quota exhaustion falls back to DeepSeek; only non-quota technical failures may use Llama');
+  'Cloudflare quota exhaustion falls back to DeepSeek; only non-quota technical failures may use Llama');
 assert.ok(route.indexOf("if (quota) {") < route.indexOf("if (fallbackMode === 'manual')") &&
   route.includes("requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual')"),
   'DeepSeek is always attempted after Qwen quota exhaustion, even when technical fallbacks are set to manual');
