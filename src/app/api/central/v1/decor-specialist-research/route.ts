@@ -127,10 +127,20 @@ function extractImages(html: string, pageUrl: string, title: string): DecorImage
 function extractEvidenceFields(text: string) {
   const fields: Record<string, string> = {};
   const rules: Array<[string, RegExp, string]> = [
+    ['spaceType', /\b(?:broadcast studio|television studio|tv studio|news studio|studio set)\b/i, 'استودیویی'],
+    ['spaceType', /\b(?:theatre stage|theater stage|arena stage|live stage|concert stage)\b/i, 'صحنه‌ای'],
+    ['spaceType', /\b(?:on location|real-world location|outdoor location)\b/i, 'محیط واقعی'],
+    ['colorMood', /\b(?:warm palette|warm tones|amber palette)\b/i, 'گرم'],
+    ['colorMood', /\b(?:cool palette|cool tones|blue palette)\b/i, 'سرد'],
+    ['colorMood', /\b(?:neutral palette|neutral tones|monochrome palette)\b/i, 'خنثی'],
+    ['colorMood', /\b(?:vibrant palette|colorful palette|multicolou?r palette)\b/i, 'رنگارنگ'],
+    ['colorMood', /\b(?:dark palette|dark tones)\b/i, 'تیره'],
+    ['colorMood', /\b(?:light palette|bright tones)\b/i, 'روشن'],
     ['viewers', /\b(?:live studio audience|studio audience|audience seating|with an audience|audience present)\b/i, 'با تماشاگر'],
     ['viewers', /\b(?:without an audience|no studio audience|without audience)\b/i, 'بدون تماشاگر'],
-    ['size', /\b(?:large|spacious|expansive) studio\b/i, 'بزرگ'],
-    ['size', /\b(?:small|compact|intimate) studio\b/i, 'کوچک'],
+    ['size', /\b(?:large|spacious|expansive) studio\b/i, 'بزرگ/لوکس'],
+    ['size', /\b(?:medium|standard-sized|mid-sized) studio\b/i, 'متوسط/استاندارد'],
+    ['size', /\b(?:small|compact|intimate) studio\b/i, 'کوچک/اقتصادی'],
     ['layout', /\b(?:round table|circular seating|in the round)\b/i, 'دایره‌ای'],
     ['layout', /\b(?:u-shaped|horseshoe seating)\b/i, 'نعل‌اسبی'],
     ['layout', /\b(?:panel desk|host desk|news desk)\b/i, 'میزمحور'],
@@ -189,12 +199,12 @@ export async function POST(request: NextRequest) {
       if (finalUrl.protocol !== 'https:' || !(finalUrl.hostname === source.domain || finalUrl.hostname.endsWith('.' + source.domain))) continue;
       const html = (await page.text()).slice(0, 1_500_000);
       const pageTitle = cleanText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || candidate.title).slice(0, 300);
-      const text = cleanText(html).slice(0, 18000);
+      const text = cleanText(html).slice(0, 45000);
       const identity = pageTitle + ' ' + candidate.snippet + ' ' + text.slice(0, 10000);
       if (!matchesProgramIdentity(identity, titleVariants)) continue;
       if (!/(set design|production design|set decoration|studio|stage|lighting|scenography|television|broadcast|طراحی صحنه|دکور)/i.test(text + ' ' + candidate.snippet)) continue;
       const images = extractImages(html, finalUrl.href, pageTitle);
-      const excerpt = text.slice(0, 6500);
+      const excerpt = text.slice(0, 45000);
       const fields = extractEvidenceFields(text + ' ' + candidate.snippet);
       return NextResponse.json({
         found: true, source: source.name, domain: source.domain, title: pageTitle || candidate.title,
