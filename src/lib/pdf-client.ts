@@ -256,6 +256,7 @@ export function buildReportDocDefinition(p: ReportPdfPayload): Record<string, un
         layout: 'lightHorizontalLines',
         margin: [0, 0, 0, 8],
       },
+      // Keep the detailed catalogue off the compact genre-distribution page.
       { text: 'فهرست تفصیلی برنامه‌ها', style: 'section', pageBreak: 'before', keepWithNext: true, margin: [0, 10, 0, 6] },
       ...shows.flatMap((show, index) => {
         const metadata = ([
