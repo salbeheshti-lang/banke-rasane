@@ -54,7 +54,7 @@ assert.match(centralFreeWebGuard, /facebook\.com/);
 assert.match(route, /isPrivateOrReservedHost\(parsed\.hostname\) \|\| isSocialDecorTextSourceHost\(parsed\.hostname\)/,
   'Google/Bing free-web décor text results must also exclude Instagram/Facebook after redirect resolution');
 const decorProviderStart = researchProviders.indexOf('export async function searchDecorResearchSources(');
-const decorProviderEnd = researchProviders.indexOf('\\n}', decorProviderStart) + 2;
+const decorProviderEnd = researchProviders.indexOf('\n}', decorProviderStart) + 2;
 const decorProviderFlow = researchProviders.slice(decorProviderStart, decorProviderEnd);
 assert.match(route, /const requestedTextProvider = \['serper', 'tavily', 'firecrawl'\]/);
 assert.match(route, /searchDecorResearchSources\(db, providerQueries, decorTextProvider\)/,
