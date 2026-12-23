@@ -12591,7 +12591,7 @@ function SettingsResearchProviderUsage() {
   const [snapshot, setSnapshot] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const refresh = useCallback(async () => {
+  const refresh = async () => {
     setLoading(true);
     setError('');
     try {
@@ -12607,8 +12607,27 @@ function SettingsResearchProviderUsage() {
     } finally {
       setLoading(false);
     }
+  };
+  useEffect(() => {
+    let active = true;
+    const loadInitialSnapshot = async () => {
+      try {
+        const response = await fetch('/api/central/v1/research-usage', {
+          headers: authHeaders(),
+          cache: 'no-store',
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'دریافت سهمیهٔ پژوهش وب ناموفق بود.');
+        if (active) setSnapshot(data);
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : 'دریافت سهمیهٔ پژوهش وب ناموفق بود.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void loadInitialSnapshot();
+    return () => { active = false; };
   }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
   const number = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? 'نامشخص' : Number(value).toLocaleString('fa-IR');
   const scopes = snapshot ? [
     { id: 'general', label: 'Tavily · پژوهش متنی عمومی', source: snapshot.keySources?.general, scope: snapshot.general },
