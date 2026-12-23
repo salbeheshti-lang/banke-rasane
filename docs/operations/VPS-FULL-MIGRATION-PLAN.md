@@ -385,3 +385,11 @@ PR شمارهٔ 181 هنوز Draft/Open است و شاخهٔ `fix/qa-reports-use
 - `scripts/b2-media-migration.test.mjs`
 
 این تفاوت مربوط به اصلاحات ابزار مهاجرت رسانهٔ B2 است که در PR شمارهٔ 303 وارد main شده است. این مورد به معنی نیاز به merge کامل main در QA نیست؛ پس از رفع محدودیت و پیش از هر اجرای workflow، باید همین سه تغییر به‌صورت انتخابی و با بررسی اثر آن‌ها روی مسیر QA منتقل شوند. چون workflow استقرار QA با push به شاخهٔ canonical فعال می‌شود، تا زمان آماده‌بودن تست‌ها هیچ push یا cherry-pick خودکاری انجام نمی‌شود.
+
+
+### وضعیت آخرین CI شاخهٔ canonical QA
+برای head شاخهٔ `fix/qa-reports-users-activity-2026-12-09` با SHA `20b7b039e58149bdf7908e70829fd5c225328cc8`، دو workflow آخر بررسی شدند:
+- Deploy central D1 QA Worker: موفق
+- Quality checks: موفق
+
+این نتیجه فقط وضعیت همان SHA را تأیید می‌کند. چون QA پنج commit از main عقب است، موفقیت آن دو workflow به معنی شامل‌شدن اصلاحات B2 ادغام‌شده در main نیست. همچنین deploy موفق قبلی، مجوز deploy مجدد در این مرحله محسوب نمی‌شود.
