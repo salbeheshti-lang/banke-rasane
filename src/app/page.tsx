@@ -14448,11 +14448,49 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     export_excel: 'دریافت گزارش Excel', publish_show: 'انتشار برنامه',
     create: 'ثبت برنامه', update: 'ویرایش برنامه', delete: 'حذف برنامه',
     upload: 'بارگذاری رسانه', upload_failed: 'بارگذاری ناموفق', upload_cancelled: 'لغو بارگذاری',
-    profile_avatar_upload: 'بارگذاری تصویر پروفایل', delete_failed: 'حذف ناموفق',
+    upload_genre_file: 'بارگذاری فایل دسته‌بندی', profile_avatar_upload: 'بارگذاری تصویر پروفایل',
+    delete_failed: 'حذف ناموفق', profile_updated: 'به‌روزرسانی پروفایل',
     publish_social_post_attempt: 'تلاش برای انتشار پست', publish_social_post: 'انتشار موفق پست',
     publish_social_post_failed: 'انتشار ناموفق پست', publish_social_post_cancelled: 'لغو انتشار پست',
     submit_suggestion: 'ثبت پیشنهاد', program_analysis: 'تحلیل برنامه',
+    create_genre: 'ایجاد دسته‌بندی', update_genre: 'ویرایش دسته‌بندی',
+    designate_official_publishers: 'تعیین ادمین‌های مجاز انتشار در کانال رسمی',
+    set_official_social_bot: 'تنظیم ربات شبکه اجتماعی کانال رسمی',
+    save_personal_social_bot: 'ذخیره تنظیمات ربات شخصی شبکه اجتماعی',
+    update_ai_model_settings: 'به‌روزرسانی تنظیمات مدل هوش مصنوعی',
+    update_report_logo: 'به‌روزرسانی نشان گزارش‌ها',
+    update_report_settings: 'به‌روزرسانی تنظیمات گزارش‌ها',
+    update_settings: 'به‌روزرسانی تنظیمات سامانه',
+    change_password: 'تغییر رمز عبور',
     developer_contact_sent: 'ارسال پیام محرمانه به توسعه‌دهنده',
+  };
+  const actionWordLabels: Record<string, string> = {
+    create: 'ایجاد', created: 'ایجاد', update: 'ویرایش', updated: 'ویرایش',
+    delete: 'حذف', deleted: 'حذف', upload: 'بارگذاری', uploaded: 'بارگذاری',
+    download: 'دریافت', export: 'خروجی', import: 'درون‌ریزی', login: 'ورود',
+    logout: 'خروج', user: 'کاربر', users: 'کاربران', profile: 'پروفایل',
+    avatar: 'تصویر پروفایل', password: 'رمز عبور', reset: 'بازنشانی',
+    change: 'تغییر', restore: 'بازیابی', show: 'برنامه', shows: 'برنامه‌ها',
+    field: 'فیلد', view: 'مشاهده', open: 'بازکردن', details: 'جزئیات',
+    pdf: 'پی‌دی‌اف', excel: 'اکسل', report: 'گزارش', media: 'رسانه',
+    failed: 'ناموفق', failure: 'ناموفق', cancelled: 'لغوشده', cancel: 'لغو',
+    attempt: 'تلاش', publish: 'انتشار', published: 'منتشرشده', social: 'شبکه اجتماعی',
+    post: 'پست', suggestion: 'پیشنهاد', submit: 'ثبت', analysis: 'تحلیل',
+    program: 'برنامه', genre: 'دسته‌بندی', file: 'فایل', official: 'رسمی',
+    designate: 'تعیین', designated: 'تعیین‌شده', publishers: 'منتشرکنندگان',
+    bot: 'ربات', personal: 'شخصی', save: 'ذخیره', settings: 'تنظیمات',
+    ai: 'هوش مصنوعی', model: 'مدل', logo: 'نشان', contact: 'ارتباط',
+    developer: 'توسعه‌دهنده', sent: 'ارسال‌شده', send: 'ارسال',
+    request: 'درخواست', status: 'وضعیت', activity: 'فعالیت', track: 'ثبت',
+    success: 'موفق', successfull: 'موفق',
+  };
+  const actionLabel = (value: unknown) => {
+    const key = String(value || '').trim();
+    if (!key) return 'فعالیت ثبت‌شده';
+    if (actionLabels[key]) return actionLabels[key];
+    // Older and newly-added event codes are rendered with Persian words too;
+    // unknown technical fragments are intentionally not exposed in the UI.
+    return key.split(/[_-]+/).filter(Boolean).map((part) => actionWordLabels[part] || 'سایر').join(' ');
   };
 
   useEffect(() => {
@@ -14548,7 +14586,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
         username: log.username || '—',
         role: roleLabel(log.userRole || log.user_role || ''),
         status: statusFor(log),
-        action: actionLabels[log.action] || log.action || '—',
+        action: actionLabel(log.action),
         target: [log.targetType || log.target_type, log.targetName || log.targetId || log.target_id].filter(Boolean).join(' · ') || '—',
         details: log.details || '—',
       }));
@@ -14604,7 +14642,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
         <input type="search" value={activityQuery} onChange={(e) => { setActivityQuery(e.target.value); setPage(1); }} placeholder="جست‌وجو در نام کاربر، عملیات، جزئیات یا شناسه…" style={inputStyle} />
         <select value={actionFilter} onChange={(e) => { setActionFilter(e.target.value); setPage(1); }} style={inputStyle}>
           <option value="" style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>همهٔ عملیات</option>
-          {actions.map((action) => <option key={action} value={action} style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>{actionLabels[action] || action}</option>)}
+          {actions.map((action) => <option key={action} value={action} style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>{actionLabel(action)}</option>)}
         </select>
         <select value={userFilter} onChange={(e) => { setUserFilter(e.target.value); setPage(1); }} style={inputStyle}>
           <option value="" style={{ backgroundColor: '#07372f', color: '#f0fdf4' }}>همهٔ کاربران</option>
