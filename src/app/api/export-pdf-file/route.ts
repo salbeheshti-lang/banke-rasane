@@ -88,6 +88,7 @@ type ShowRow = {
   name?: string;
   category?: string;
   source?: string;
+  releaseYear?: string;
   size?: string;
   viewers?: string;
   style?: string;
