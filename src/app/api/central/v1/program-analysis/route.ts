@@ -335,7 +335,7 @@ async function analyzeDecorImages(
           return fallback;
         }
       }
-      if (sharedCloudflareQuotaExhausted && visionProvider === 'qwen-workers-ai') {
+      if (sharedCloudflareQuotaExhausted) {
         const remaining = resolved.slice(offset);
         if (remaining.length) {
           const remainingRefs = remaining.map((item) => item.imageReference);
@@ -351,7 +351,7 @@ async function analyzeDecorImages(
           fallback.warnings = [...new Set([
             ...warnings,
             ...fallback.warnings,
-            'سهمیهٔ Qwen تمام شد؛ فقط تصاویر باقی‌مانده به DeepSeek Flash Vision سپرده شدند و مدل‌های Cloudflare پس از اتمام سهمیه فراخوانی نشدند.',
+            'سهمیهٔ مشترک Cloudflare Workers AI تمام شد؛ فقط تصاویر باقی‌مانده به DeepSeek Flash Vision سپرده شدند و مدل‌های Cloudflare دیگری فراخوانی نشدند.',
           ])];
           return fallback;
         }
@@ -855,10 +855,10 @@ export async function POST(request: NextRequest) {
     } catch { /* stable defaults */ }
     // Qwen quota exhaustion hands the remaining image work and text synthesis to DeepSeek.
     // Do not fall back to another Cloudflare model after the shared Workers AI quota is exhausted.
-    let qwenQuotaFallbackUsed = decorImageResult.provider === 'deepseek';
+    let cloudflareQuotaFallbackUsed = decorImageResult.provider === 'deepseek';
     if (decorImageResult.provider === 'deepseek') selectedTextProvider = 'deepseek';
     else if (decorImageEvidence && decorImageResult.provider && decorImageResult.provider !== 'none') selectedTextProvider = decorImageResult.provider;
-    if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && (qwenQuotaFallbackUsed || fallbackMode !== 'workers-ai')) throw new Error('AI_DEEPSEEK_KEY_MISSING');
+    if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && (cloudflareQuotaFallbackUsed || fallbackMode !== 'workers-ai')) throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
       'تو پژوهشگر و تحلیلگر تخصصی دکور و طراحی صحنه برنامه‌های تلویزیونی هستی؛ فقط دکور را بررسی کن و درباره محتوا، ژانر، فرمت یا ساختار برنامه تحلیل نده.',
@@ -925,9 +925,9 @@ export async function POST(request: NextRequest) {
         const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
         if (quota) {
-          qwenQuotaFallbackUsed = true;
+          cloudflareQuotaFallbackUsed = true;
           modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual');
-          modelExecution.providerWarning = 'سهمیهٔ مشترک Qwen در Cloudflare به پایان رسید؛ ادامهٔ تحلیل فقط با DeepSeek انجام شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
+          modelExecution.providerWarning = 'سهمیهٔ مشترک Cloudflare Workers AI به پایان رسید؛ ادامهٔ تحلیل فقط با DeepSeek Flash انجام شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
         } else {
           if (fallbackMode === 'manual') {
             throw new Error(/timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
@@ -997,7 +997,7 @@ export async function POST(request: NextRequest) {
       };
     } else {
       modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash',
-        qwenQuotaFallbackUsed ? 'manual' : fallbackMode);
+        cloudflareQuotaFallbackUsed ? 'manual' : fallbackMode);
     }
     if (synthesisCalls === 0) {
       synthesisCalls = 1;
@@ -1007,7 +1007,7 @@ export async function POST(request: NextRequest) {
     try {
       parsed = parseResponse(modelExecution.result);
     } catch (error) {
-      const canFallbackToLlama = !qwenQuotaFallbackUsed && fallbackMode === 'workers-ai' &&
+      const canFallbackToLlama = !cloudflareQuotaFallbackUsed && fallbackMode === 'workers-ai' &&
         modelExecution.provider !== 'cloudflare-workers-ai' &&
         ['qwen-workers-ai', 'mistral-workers-ai', 'moondream-workers-ai'].includes(selectedTextProvider);
       if (!canFallbackToLlama) throw error;
