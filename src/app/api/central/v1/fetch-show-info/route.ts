@@ -549,6 +549,7 @@ type DecorImageCandidate = {
   licenseUrl?: string;
   creator?: string;
   date?: string;
+  provider?: string;
 };
 
 function isReusableDecorLicense(license: string, licenseUrl: string): boolean {
@@ -1180,7 +1181,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const query = cleanQuery(title);
   const imdbId = /^tt\d+$/i.test(expectedImdbId) ? expectedImdbId.toLowerCase() : '';
   const searchHints = buildDecorSearchHints(searchContext);
-  const maxCandidates = Math.min(12, Math.max(1, Number(searchContext.maxCandidates) || 12));
+  const maxCandidates = Math.min(20, Math.max(1, Number(searchContext.maxCandidates) || 20));
   const fastMode = searchContext.fastMode === true;
   // IMDb/Wikipedia title is authoritative; the form title is retained as a
   // secondary alias so localized and broadcaster titles can both be found.
@@ -1223,68 +1224,109 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const addCandidate = (candidate: DecorImageCandidate | null) => {
     if (!candidate || candidates.length >= maxCandidates || seen.has(candidate.url)) return;
     if (fastMode) {
-      try { if (isLowTrustDecorSourceHost(new URL(candidate.sourceUrl).hostname)) return; } catch { return; }
+      try {
+        const host = new URL(candidate.sourceUrl).hostname.toLowerCase();
+        const approvedSocialBingResult = candidate.provider === 'bing-images' &&
+          ['instagram.com', 'facebook.com'].some(domain => host === domain || host.endsWith('.' + domain));
+        if (isLowTrustDecorSourceHost(host) && !approvedSocialBingResult) return;
+      } catch { return; }
     }
     seen.add(candidate.url);
     candidates.push(candidate);
   };
 
-  // Manual search is authoritative: query Bing Images with the exact text
-  // entered by the manager BEFORE broad Commons/title-hint discovery. This
-  // prevents generic Commons hits from crowding out the
-  // user's exact query. Each result must identify both the programme and decor.
-  const manualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
-  const directSpecialistPromise = fetchDirectSpecialistDecorSources(queryVariants, manualSearchQuery, matchesProgrammeTitle);
-  const duckDuckGoPromise = fetchDuckDuckGoDecorSources(queryVariants, manualSearchQuery, matchesProgrammeTitle);
-  if (manualSearchQuery) {
-    try {
-      const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(manualSearchQuery) + '&form=HDRSC3&first=1';
-      const response = await fetchRetry(endpoint, {
-        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml' },
-        signal: AbortSignal.timeout(8000),
-      }, 0);
-      if (response) {
-        const html = (await response.text()).slice(0, 2_500_000);
-        const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 20);
-        for (const match of cards) {
-          const raw = match[0].match(/\bm=["']([^"']+)["']/i)?.[1];
-          if (!raw) continue;
-          try {
-            const metadata = JSON.parse(decodeHtml(raw));
-            const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' '));
-            const imageUrl = new URL(String(metadata.murl || ''));
-            const sourceUrl = new URL(String(metadata.purl || ''));
-            if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
-                isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
-            let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
-            let combinedEvidence = metadataText;
-            let titleMatched = matchesProgrammeTitle(combinedEvidence);
-            let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
-            if (!titleMatched || !decorContext) {
-              if (inspectedImageSourcePages >= 16) continue;
-              inspectedImageSourcePages += 1;
-              page = await scrapeGenericPage(sourceUrl);
-              combinedEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
-              titleMatched = matchesProgrammeTitle(combinedEvidence);
-              decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting)\b|استودیو|دکور|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
-            }
-            const imagePath = decodeURIComponent(imageUrl.pathname);
-            const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image)\b|پوستر|لوگو/i.test(
-              combinedEvidence + ' ' + String(page.imageAlt || '') + ' ' + imagePath
-            );
-            if (!titleMatched || !decorContext || posterLike) continue;
-            addCandidate({
-              url: imageUrl.href,
-              sourceUrl: sourceUrl.href,
-              description: String([metadataText, page.title, page.description].filter(Boolean).join(' — ')).slice(0, 1200),
-              licenseStatus: 'unknown',
-              license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
-            });
-          } catch { /* malformed manual-search result */ }
-          if (candidates.length >= maxCandidates) break;
+  // Manual Bing Images search always keeps the complete programme name in every
+  // generated query. Read the first two result pages for the base query and
+  // separately scoped public Instagram/Facebook results.
+  const rawManualSearchQuery = cleanQuery(String(searchContext.manualSearchQuery || '')).slice(0, 320);
+  const manualRemainder = rawManualSearchQuery.replace(/\bدکور\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const titleAlreadyIncluded = queryVariants.some(alias =>
+    normalizeTitle(manualRemainder).includes(normalizeTitle(alias))
+  );
+  const effectiveManualSearchQuery = rawManualSearchQuery
+    ? (titleAlreadyIncluded ? manualRemainder : [queryVariants[0], manualRemainder].filter(Boolean).join(' ')).slice(0, 1000)
+    : '';
+  const directSpecialistPromise = fetchDirectSpecialistDecorSources(queryVariants, effectiveManualSearchQuery, matchesProgrammeTitle);
+  const duckDuckGoPromise = fetchDuckDuckGoDecorSources(queryVariants, effectiveManualSearchQuery, matchesProgrammeTitle);
+  if (effectiveManualSearchQuery) {
+    const bingQueries = [...new Set([
+      effectiveManualSearchQuery,
+      'site:instagram.com ' + effectiveManualSearchQuery + ' (studio OR set OR stage OR interior OR filming OR behind the scenes)',
+      'site:facebook.com ' + effectiveManualSearchQuery + ' (studio OR set OR stage OR interior OR filming OR behind the scenes)',
+    ])];
+    let bingPagesFetched = 0;
+    let bingCardsRead = 0;
+    let bingCandidatesAdded = 0;
+    const bingErrors: string[] = [];
+    const perQueryLimit = Math.max(2, Math.ceil(maxCandidates / bingQueries.length));
+    for (let queryIndex = 0; queryIndex < bingQueries.length && candidates.length < maxCandidates; queryIndex += 1) {
+      const bingQuery = bingQueries[queryIndex];
+      const candidatesBeforeQuery = candidates.length;
+      for (const [pageNumber, first] of [[1, 1], [2, 36]] as const) {
+        if (candidates.length - candidatesBeforeQuery >= perQueryLimit || candidates.length >= maxCandidates) break;
+        try {
+          const endpoint = 'https://www.bing.com/images/search?q=' + encodeURIComponent(bingQuery) + '&form=HDRSC3&first=' + first;
+          const response = await fetchRetry(endpoint, {
+            headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+            signal: AbortSignal.timeout(10000),
+          }, 1);
+          if (!response) { bingErrors.push('BING_IMAGES_PAGE_' + pageNumber + '_UNAVAILABLE'); continue; }
+          bingPagesFetched += 1;
+          const html = (await response.text()).slice(0, 2_500_000);
+          const cards = [...html.matchAll(/<a\b[^>]*class=["'][^"']*\biusc\b[^"']*["'][^>]*>/gi)].slice(0, 35);
+          for (const match of cards) {
+            const raw = match[0].match(/\bm=["']([^"']+)["']/i)?.[1];
+            if (!raw) continue;
+            try {
+              const metadata = JSON.parse(decodeHtml(raw));
+              const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' '));
+              const imageUrl = new URL(String(metadata.murl || metadata.imgurl || metadata.mediaUrl || ''));
+              const sourceUrl = new URL(String(metadata.purl || metadata.sourceUrl || metadata.pageUrl || ''));
+              if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
+                  isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
+              let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
+              let combinedEvidence = metadataText;
+              let titleMatched = matchesProgrammeTitle(combinedEvidence);
+              let decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting|furniture|behind the scenes)\b|استودیو|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
+              if (!titleMatched || !decorContext) {
+                if (inspectedImageSourcePages >= 16) continue;
+                inspectedImageSourcePages += 1;
+                page = await scrapeGenericPage(sourceUrl);
+                combinedEvidence += ' ' + [page.title, page.description, page.text].filter(Boolean).join(' ');
+                titleMatched = matchesProgrammeTitle(combinedEvidence);
+                decorContext = /\b(?:studio|stage|set|decor|interior|audience|filming|location|villa|castle|house|room|kitchen|ballroom|production design|production designer|interior design|set supplier|lighting|furniture|behind the scenes)\b|استودیو|صحنه|دکوراسیون|تماشاگر|لوکیشن|ویلا|قلعه|خانه|آشپزخانه|تالار/i.test(combinedEvidence);
+              }
+              const imagePath = decodeURIComponent(imageUrl.pathname);
+              const posterLike = /\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|promo(?:tional)?[ -]?image|favicon|avatar|icon|sprite|tracking)\b|پوستر|لوگو/i.test(
+                combinedEvidence + ' ' + String(page.imageAlt || '') + ' ' + imagePath
+              );
+              if (!titleMatched || !decorContext || posterLike) continue;
+              const before = candidates.length;
+              addCandidate({
+                url: imageUrl.href,
+                sourceUrl: sourceUrl.href,
+                description: String([metadataText, page.title, page.description, 'Bing Images page ' + pageNumber].filter(Boolean).join(' — ')).slice(0, 1200),
+                licenseStatus: 'unknown',
+                license: 'مجوز بازنشر از منبع تصویر تأیید نشده است',
+                provider: 'bing-images',
+              });
+              if (candidates.length > before) bingCandidatesAdded += 1;
+              bingCardsRead += 1;
+            } catch { /* malformed Bing image metadata */ }
+            if (candidates.length >= maxCandidates ||
+                candidates.length - candidatesBeforeQuery >= perQueryLimit) break;
+          }
+        } catch (error) {
+          bingErrors.push('BING_IMAGES_QUERY_' + (queryIndex + 1) + '_PAGE_' + pageNumber + '_ERROR:' +
+            String(error instanceof Error ? error.message : error).slice(0, 100));
         }
       }
-    } catch { /* continue with the secondary discovery sources */ }
+    }
+    console.info('[fetch-show-info] two_page_bing_images', {
+      provider: 'bing-images', query: effectiveManualSearchQuery, queries: bingQueries,
+      pagesPerQuery: 2, pagesRequested: bingQueries.length * 2, pagesFetched: bingPagesFetched,
+      imageCardsRead: bingCardsRead, candidatesAdded: bingCandidatesAdded, errors: bingErrors,
+    });
   }
 
 
