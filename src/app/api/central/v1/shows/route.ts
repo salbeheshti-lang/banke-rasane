@@ -56,16 +56,14 @@ export async function GET(request: Request) {
   const filter = where.length ? ' WHERE ' + where.join(' AND ') : '';
 
   try {
-    const [countRow, result] = await Promise.all([
-      db.prepare('SELECT COUNT(*) AS total FROM shows s' + filter).bind(...values).first<{ total: number }>(),
-      db.prepare(`SELECT s.* FROM shows s${filter} ORDER BY COALESCE((SELECT MAX(a.created_at) FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT)), 0) DESC, s.num ASC LIMIT ? OFFSET ?`)
-        .bind(...values, limit, offset)
-        .all<Record<string, unknown>>(),
-    ]);
-    const total = Number(countRow?.total || 0);
+    const result = await db.prepare(`SELECT s.* FROM shows s${filter} ORDER BY COALESCE((SELECT MAX(a.created_at) FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT)), 0) DESC, s.num ASC LIMIT ? OFFSET ?`)
+      .bind(...values, limit + 1, offset)
+      .all<Record<string, unknown>>();
+    const fetchedShows = result.results || [];
+    const hasMore = fetchedShows.length > limit;
     return NextResponse.json({
-      shows: (result.results || []).map(centralRowToShow),
-      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      shows: (hasMore ? fetchedShows.slice(0, limit) : fetchedShows).map(centralRowToShow),
+      pagination: { page, limit, hasMore },
       backend: 'cloudflare-d1',
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
