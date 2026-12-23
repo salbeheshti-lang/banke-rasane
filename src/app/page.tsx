@@ -2870,6 +2870,30 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
     </div>
   );
 }
+// Compress profile photos before the authenticated B2 upload. D1 stores only the verified media URL.
+async function prepareProfileAvatar(file: File): Promise<File> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('لطفاً عکس را با فرمت JPG، PNG یا WebP انتخاب کنید.');
+  if (file.size > 15 * 1024 * 1024) throw new Error('حجم عکس اولیه نباید بیشتر از ۱۵ مگابایت باشد.');
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) { bitmap.close(); throw new Error('پردازش تصویر در این مرورگر امکان‌پذیر نیست.'); }
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  let blob: Blob | null = null;
+  for (const quality of [0.86, 0.78, 0.7, 0.62]) {
+    blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (blob && blob.size <= 600_000) break;
+  }
+  if (!blob || blob.size > 600_000) throw new Error('حجم عکس پس از فشرده‌سازی هنوز زیاد است؛ عکس دیگری انتخاب کنید.');
+  return new File([blob], 'profile-avatar.jpg', { type: 'image/jpeg', lastModified: Date.now() });
+}
+
 // USER PROFILE MODAL — iPhone Contacts style (for all users)
 // ============================================
 function UserProfileModal({ user, onClose, showToast }: {
@@ -2886,6 +2910,7 @@ function UserProfileModal({ user, onClose, showToast }: {
   const [jobTitle, setJobTitle] = useState(user.jobTitle || '');
   const [deputy, setDeputy] = useState(user.deputy || '');
   const [avatar, setAvatar] = useState(user.avatar || '');
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', manager: 'مدیر', viewer: 'بیننده' };
@@ -2893,9 +2918,21 @@ function UserProfileModal({ user, onClose, showToast }: {
   const handleSave = async () => {
     setSaving(true);
     try {
-      // Use the shared API client so hosted Cloudflare previews save through
-      // the central D1 profile endpoint instead of the legacy /api/profile route.
-      const savedProfile = await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar });
+      let avatarToSave = avatar;
+      if (avatarFile) {
+        if (!usesCentralApi()) throw new Error('بارگذاری تصویر پروفایل به فضای مرکزی Cloudflare + B2 نیاز دارد.');
+        const formData = new FormData();
+        formData.append('file', avatarFile);
+        const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
+          method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
+        });
+        if (await confirmSessionExpiry(uploadResponse)) return;
+        const uploadResult = await uploadResponse.json().catch(() => ({}));
+        if (!uploadResponse.ok || uploadResult.error) throw new Error(uploadResult.error || 'بارگذاری تصویر پروفایل ناموفق بود.');
+        avatarToSave = String(uploadResult.avatar || '').trim();
+        if (!avatarToSave.startsWith('/api/media/')) throw new Error('نشانی رسانهٔ پروفایل معتبر نیست.');
+      }
+      const savedProfile = await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
       showToast(t('settings.profile.saved'));
       setEditing(false);
@@ -2907,12 +2944,18 @@ function UserProfileModal({ user, onClose, showToast }: {
     }
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setAvatar(reader.result as string);
-    reader.readAsDataURL(file);
+    try {
+      const prepared = await prepareProfileAvatar(file);
+      setAvatarFile(prepared);
+      setAvatar(URL.createObjectURL(prepared));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'پردازش عکس ناموفق بود');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -2973,7 +3016,7 @@ function UserProfileModal({ user, onClose, showToast }: {
             </button>
             {editing ? (
               <button
-                onClick={() => { setEditing(false); setName(user.name || ''); setPhone(user.phone || ''); setJobTitle(user.jobTitle || ''); setDeputy(user.deputy || ''); setAvatar(user.avatar || ''); }}
+                onClick={() => { setEditing(false); setName(user.name || ''); setPhone(user.phone || ''); setJobTitle(user.jobTitle || ''); setDeputy(user.deputy || ''); setAvatar(user.avatar || ''); setAvatarFile(null); }}
                 style={{
                   padding: '6px 16px', borderRadius: '999px',
                   background: 'rgba(0, 0, 0, 0.4)', backdropFilter: 'blur(8px)',
