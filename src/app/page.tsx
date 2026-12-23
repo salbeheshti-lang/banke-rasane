@@ -14452,6 +14452,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     publish_social_post_attempt: 'تلاش برای انتشار پست', publish_social_post: 'انتشار موفق پست',
     publish_social_post_failed: 'انتشار ناموفق پست', publish_social_post_cancelled: 'لغو انتشار پست',
     submit_suggestion: 'ثبت پیشنهاد', program_analysis: 'تحلیل برنامه',
+    developer_contact_sent: 'ارسال پیام محرمانه به توسعه‌دهنده',
   };
 
   useEffect(() => {
