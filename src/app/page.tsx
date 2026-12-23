@@ -7,6 +7,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
 import { BrandFooter } from '@/components/brand/BrandFooter';
+import { DeveloperSignature } from '@/components/brand/DeveloperSignature';
 import { CLIENT_BRANDING } from '@/lib/branding';
 import { composeSocialCover16x9, composeSocialCoverDataUrl } from '@/lib/social-cover';
 import {
@@ -2475,6 +2476,8 @@ function DrawerMenu({
               <span className="font-medium text-sm">⚙ {t('settings.title')}</span>
             </button>
           )}
+
+          <DeveloperSignature />
 
           <button
             onClick={onLogout}
