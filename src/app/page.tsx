@@ -13490,6 +13490,19 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                 ))}
               </div>
             </div>
+            {report.activityByRole && report.activityByRole.length > 0 && (
+              <div style={{ ...cardStyle, marginBottom: '12px' }}>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: '#5eead4', marginBottom: '8px' }}>👤 تفکیک فعالیت بر اساس نقش</div>
+                <div className="flex flex-wrap gap-2">
+                  {report.activityByRole.map((item: any) => (
+                    <div key={item.role} className="rounded-lg px-3 py-2" style={{ background: 'rgba(255,255,255,0.05)', minWidth: '100px' }}>
+                      <div className="text-sm font-bold" style={{ color: '#a7f3d0' }}>{Number(item.count || 0).toLocaleString('fa-IR')}</div>
+                      <div className="text-[10px]" style={{ color: 'rgba(255,255,255,0.62)' }}>{item.role === 'manager' ? 'مدیر' : item.role === 'admin' ? 'ادمین' : item.role === 'viewer' ? 'بیننده' : item.role}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Top viewed shows */}
             {report.topShows && report.topShows.length > 0 && (
@@ -14359,7 +14372,6 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
 
 // --- Tab: Activity Log ---
 function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }) {
-  const { t } = useLang();
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activityQuery, setActivityQuery] = useState('');
