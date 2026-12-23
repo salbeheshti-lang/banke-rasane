@@ -1,5 +1,6 @@
 /* eslint @typescript-eslint/no-require-imports: off */
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('@playwright/test');
@@ -184,10 +185,35 @@ let browser;
     const previewPassword = process.env.BANKRESANEH_ADMIN_PASSWORD || process.env.PREVIEW_ADMIN_PASSWORD;
     const credentialSource = process.env.BANKRESANEH_ADMIN_PASSWORD ? 'BANKRESANEH_ADMIN_PASSWORD' : 'PREVIEW_ADMIN_PASSWORD';
     if (previewPassword) {
-      const loginResponse = await fetch(baseURL + '/api/auth/login', {
+      const challengeResponse = await fetch(baseURL + '/api/central/v1/auth/challenge', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username: previewUsername, password: previewPassword }),
+        body: JSON.stringify({ username: previewUsername }),
+      });
+      const challengeData = await challengeResponse.json().catch(() => ({}));
+      if (!challengeResponse.ok || !challengeData.challengeId) {
+        throw new Error('Central D1 login challenge failed: HTTP ' + challengeResponse.status + '; ' + (challengeData.error || 'missing challenge'));
+      }
+      let derivedKey;
+      if (challengeData.scheme === 'scrypt') {
+        const verifier = crypto.scryptSync(
+          previewPassword,
+          Buffer.from(challengeData.salt, 'hex'),
+          32,
+          { N: challengeData.n, r: challengeData.r, p: challengeData.p, maxmem: 256 * 1024 * 1024 },
+        );
+        derivedKey = verifier.toString('hex');
+      } else if (challengeData.scheme === 'sha256-salted') {
+        derivedKey = crypto.createHash('sha256').update(String(challengeData.salt) + previewPassword).digest('hex');
+      } else if (challengeData.scheme === 'sha256-legacy') {
+        derivedKey = crypto.createHash('sha256').update(previewPassword).digest('hex');
+      } else {
+        throw new Error('Unsupported central D1 password proof scheme: ' + String(challengeData.scheme));
+      }
+      const loginResponse = await fetch(baseURL + '/api/central/v1/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: previewUsername, challengeId: challengeData.challengeId, derivedKey }),
       });
       const loginData = await loginResponse.json().catch(() => ({}));
       if (loginResponse.status !== 200 || !loginData.token) {
@@ -207,7 +233,7 @@ let browser;
       let totalPages = 1;
       const loadedNumbers = new Set();
       for (let archivePage = 1; archivePage <= totalPages; archivePage += 1) {
-        const response = await fetch(baseURL + '/api/shows?page=' + archivePage + '&limit=500', { headers: archiveHeaders });
+        const response = await fetch(baseURL + '/api/central/v1/shows?page=' + archivePage + '&limit=500', { headers: archiveHeaders });
         assert.equal(response.status, 200, 'Authenticated preview archive page ' + archivePage + ' must return HTTP 200');
         const payload = await response.json();
         assert.ok(Array.isArray(payload.shows), 'Archive page must contain a shows array');
@@ -217,18 +243,16 @@ let browser;
         assert.ok(archivePage <= 10, 'Archive pagination exceeded the safety limit');
       }
       assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
-      const apiBase = (process.env.API_BASE || '').replace(/\/$/, '');
-      assert.ok(apiBase, 'API_BASE must identify the connected QA API health endpoint');
-      const healthResponse = await fetch(apiBase + '/api/health');
-      assert.equal(healthResponse.status, 200, 'Connected QA API health must return HTTP 200');
+      const healthResponse = await fetch(baseURL + '/api/central/v1/health');
+      assert.equal(healthResponse.status, 200, 'Connected Main/QA API health must return HTTP 200');
       const health = await healthResponse.json();
-      assert.equal(health.status, 'ok', 'Connected QA API must report healthy status');
-      assert.equal(totalShows, Number(health.showsCount), 'Preview archive count must match the connected QA API health count');
+      assert.equal(health.status, 'ok', 'Connected Main/QA API must report healthy status');
+      assert.equal(totalShows, Number(health.showsCount), 'Preview archive count must match the connected Main/QA API health count');
       await page.evaluate(token => localStorage.setItem('bankresaneh_token', token), loginData.token);
       const uiPageResponses = Array.from({ length: totalPages }, (_, index) =>
         page.waitForResponse(response => {
           const url = new URL(response.url());
-          return url.pathname === '/api/shows' && url.searchParams.get('page') === String(index + 1)
+          return url.pathname === '/api/central/v1/shows' && url.searchParams.get('page') === String(index + 1)
             && url.searchParams.get('limit') === '500';
         }, { timeout: 45_000 })
       );

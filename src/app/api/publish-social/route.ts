@@ -43,11 +43,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: 'پلتفرم، مقصد یا برنامه‌های انتخاب‌شده معتبر نیستند' }, { status: 400 });
   }
 
-  // Session validity and publishing credentials both belong to the backend
-  // that owns the session. An untrusted/stale client-selected origin is never
-  // fetched; the route falls back to the configured backend instead of a
-  // phantom 403 (the same policy the auth gate uses behind preview gateways).
+  // This is a legacy proxy for local/Electron or an explicitly selected,
+  // allow-listed VPS. Hosted Cloudflare publishing uses /api/central/v1/social-bot/publish.
   const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
+  if (!apiBase) {
+    return NextResponse.json({ ok: false, error: 'مسیر انتشار مرکزی در این Worker فعال نیست' }, { status: 503 });
+  }
   try {
     const upstream = await fetch(apiBase.replace(/\/+$/, '') + '/api/social-bot/publish', {
       method: 'POST',

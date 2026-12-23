@@ -86,8 +86,16 @@ test('rejects symlinked category directories that escape the storage root', asyn
   }
 });
 
-test('uses local storage only when no B2 configuration is supplied', () => {
-  assert.equal(resolveMediaStorageProvider({}), 'local');
+test('uses local storage only for explicit non-production environments', () => {
+  assert.equal(resolveMediaStorageProvider({ NODE_ENV: 'development' }), 'local');
+  assert.equal(resolveMediaStorageProvider({ NODE_ENV: 'test' }), 'local');
+});
+
+test('fails closed in production instead of writing to ephemeral local disk', () => {
+  assert.throws(
+    () => resolveMediaStorageProvider({ NODE_ENV: 'production' }),
+    /Production media storage requires Backblaze B2/
+  );
 });
 
 test('rejects partial B2 configuration instead of silently falling back to local disk', () => {

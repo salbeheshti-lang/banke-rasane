@@ -22,6 +22,7 @@ const apiDockerfile = read('mini-services/api-service/Dockerfile');
 const publish = read('src/app/api/publish-social/route.ts');
 const serverAuth = read('src/lib/server-auth.ts');
 const wranglerConfig = read('wrangler.jsonc');
+const cloudflareWorkflow = read('.github/workflows/cloudflare-preview.yml');
 assert(api.includes("user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS))"));
 assert(api.includes("admin.role === 'admin' && target.role === 'manager'"));
 assert(api.includes("admin.role === 'manager' || isSuperAdmin(admin)"));
@@ -30,6 +31,8 @@ assert(api.includes('mustChangePassword: false'));
 assert(!/user\.must_change_password/.test(api), 'legacy password flag must not gate a signed-in session');
 assert(!serverAuth.includes('password-change-required') && !/if\s*\(user\.mustChangePassword\)/.test(serverAuth), 'legacy mustChangePassword flag must not block authenticated feature permissions');
 assert(!fs.existsSync(path.join(__dirname, '..', 'render.yaml')), 'Render deployment configuration must remain removed');
+assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'Main and QA Workers must not proxy application traffic to Render');
+assert(!cloudflareWorkflow.includes('onrender.com'), 'Cloudflare deployment workflow must not depend on a Render API origin');
 assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.includes('BANKRESANEH_DB'), 'QA Worker must bind directly to central QA D1');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
@@ -241,5 +244,21 @@ assert(page.includes('settings.analyticsTitle') && page.includes('settings.activ
 assert(activityExport.includes('exportRowsToExcel') && activityExport.includes('exportRowsToPdf') &&
   activityExport.includes('@digicole/pdfmake-rtl') && activityExport.includes('exceljs'),
   'activity and analytics exports must use real XLSX and Persian RTL PDF generation');
+
+// Main/QA integration safeguards: explicit env, backup and checksum-gated B2 migration.
+const b2MigrationWorkflow = read('.github/workflows/b2-selected-media-migration.yml');
+const b2ManifestExporter = read('scripts/export-b2-media-manifest.mjs');
+assert(b2MigrationWorkflow.includes("if: github.ref == 'refs/heads/main'") && b2MigrationWorkflow.includes('default: dry-run') && b2MigrationWorkflow.includes('b2-production-migration'), 'production B2 media copy must be manually dispatched from Main and protected by its dedicated environment');
+assert(b2MigrationWorkflow.includes('B2_SOURCE_BUCKET: bankresaneh-media-test') && b2MigrationWorkflow.includes('B2_DESTINATION_BUCKET: bankresaneh-media-prod') && b2MigrationWorkflow.includes('--database bankresaneh-central') && b2MigrationWorkflow.includes('--database bankresaneh-central-qa') && b2MigrationWorkflow.includes('--object-id 61153a46-2af6-460c-ae85-1c376cc86e82') && b2MigrationWorkflow.includes('--supplement-manifest tool-results/b2-media-manifest-qa-show-1.json') && !b2MigrationWorkflow.includes('--show-nums'), 'B2 migration must cover every active Main D1 media reference plus only the one audited QA supplement');
+assert(b2MigrationWorkflow.includes('B2_MIGRATION_CONFIRM: copy-missing-only') && b2MigrationWorkflow.includes('B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE: YES') && b2MigrationWorkflow.includes('--apply'), 'B2 writes must require both explicit no-overwrite migration acknowledgements');
+assert(b2ManifestExporter.includes('--show-nums') && b2ManifestExporter.includes('json_each(s.images)') && b2ManifestExporter.includes('json_each(s.program_images)'), 'B2 manifest export must be based on exact media references in both programme image fields');
+for (const secret of ['B2_KEY_ID','B2_APPLICATION_KEY','BANKRESANEH_AUTH_PEPPER','BANKRESANEH_SOCIAL_ENCRYPTION_KEY','BANKRESANEH_AI_ENCRYPTION_KEY','TAVILY_API_KEY','TAVILY_DECOR_API_KEY','TAVILY_SEARCH_API_KEY','SERPER_API_KEY','FIRECRAWL_API_KEY','DEEPSEEK_TEXT_API_KEY','DEEPSEEK_VISION_API_KEY']) assert(cloudflareWorkflow.includes(secret), `Main deployment must block until required production secret ${secret} exists`);
+assert(cloudflareWorkflow.includes("github.event_name == 'workflow_dispatch' && inputs.deploy_main == true"), 'Main Worker deployment and migrations must require an explicit manual dispatch approval');
+assert(cloudflareWorkflow.includes('inputs.confirm_main_d1_backup == true') && cloudflareWorkflow.includes('inputs.confirm_main_media_copy == true'), 'Main deployment must require explicit D1 backup and B2 checksum-copy confirmations');
+assert(cloudflareWorkflow.includes('bankresaneh-central-qa') && cloudflareWorkflow.includes('bankresaneh-central'), 'QA and Main D1 targets must remain distinct in deployment workflow');
+const qaDeployWorkflow = read('.github/workflows/deploy-central-qa.yml');
+assert(!cloudflareWorkflow.includes('refs/heads/fix/qa-reports-users-activity-2026-12-09') && !cloudflareWorkflow.includes("github.ref != 'refs/heads/main' && steps.config.outputs.ready == 'true'"), 'Cloudflare Preview must never deploy QA; the dedicated QA workflow owns the QA Worker');
+assert(cloudflareWorkflow.includes('bunx wrangler deploy --config wrangler.jsonc') && !cloudflareWorkflow.includes('wrangler deploy --env=\"\"'), 'Main Worker must deploy through the root Wrangler environment without an empty env selector');
+assert(qaDeployWorkflow.includes('wrangler secret list --env qa --config wrangler.jsonc') && qaDeployWorkflow.includes('wrangler d1 migrations apply bankresaneh-central-qa --env qa --remote --config wrangler.jsonc') && qaDeployWorkflow.includes('wrangler deploy --env qa --config wrangler.jsonc'), 'QA secrets, migrations and deployment must explicitly target env.qa');
 
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');

@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/fix/qa-reports-users-activity-2026-12-09"
           test -n "$CLOUDFLARE_API_TOKEN"
-          node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));if(c.name!=='bankresaneh-visual-preview-qa'||c.d1_databases?.[0]?.database_name!=='bankresaneh-central-qa'||c.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733')throw Error('Refusing deployment: Wrangler config is not the approved isolated QA target');console.log('Verified QA Worker and QA D1 target.');"
+          node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));const q=c.env?.qa;if(c.name!=='bankresaneh-visual-preview'||q?.name!=='bankresaneh-visual-preview-qa'||q?.d1_databases?.[0]?.database_name!=='bankresaneh-central-qa'||q?.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733'||q?.vars?.B2_BUCKET!=='bankresaneh-media-test')throw Error('Refusing deployment: Wrangler env.qa is not the approved isolated QA Worker/D1/B2 target');console.log('Verified QA Worker, QA D1 and test B2 target.');"
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -92,12 +92,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          existing="$(bunx wrangler secret list --config wrangler.jsonc)"
+          existing="$(bunx wrangler secret list --env qa --config wrangler.jsonc)"
           if printf '%s' "$existing" | grep -q 'BANKRESANEH_SOCIAL_ENCRYPTION_KEY'; then
             echo "Social encryption secret already exists; preserving it."
           else
             key="$(openssl rand -hex 32)"
-            printf '%s' "$key" | bunx wrangler secret put BANKRESANEH_SOCIAL_ENCRYPTION_KEY --config wrangler.jsonc
+            printf '%s' "$key" | bunx wrangler secret put BANKRESANEH_SOCIAL_ENCRYPTION_KEY --env qa --config wrangler.jsonc
             unset key
             echo "Created a new 256-bit QA-only social encryption secret."
           fi
@@ -106,21 +106,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          existing="$(bunx wrangler secret list --config wrangler.jsonc)"
+          existing="$(bunx wrangler secret list --env qa --config wrangler.jsonc)"
           if printf '%s' "$existing" | grep -q 'BANKRESANEH_AI_ENCRYPTION_KEY'; then
             echo "AI provider encryption secret already exists; preserving it."
           else
             key="$(openssl rand -hex 32)"
-            printf '%s' "$key" | bunx wrangler secret put BANKRESANEH_AI_ENCRYPTION_KEY --config wrangler.jsonc
+            printf '%s' "$key" | bunx wrangler secret put BANKRESANEH_AI_ENCRYPTION_KEY --env qa --config wrangler.jsonc
             unset key
             echo "Created a QA-only 256-bit AI provider encryption secret."
           fi
 
       - name: Apply additive migrations to isolated QA D1 only
-        run: bunx wrangler d1 migrations apply bankresaneh-central-qa --remote --config wrangler.jsonc
+        run: bunx wrangler d1 migrations apply bankresaneh-central-qa --env qa --remote --config wrangler.jsonc
 
       - name: Deploy QA Worker only
-        run: bunx wrangler deploy --config wrangler.jsonc
+        run: bunx wrangler deploy --env qa --config wrangler.jsonc
 
       - name: Verify live QA Worker and D1 health
         shell: bash

@@ -4,7 +4,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { getAiProviderKey, requestExternalAiJson, requestExternalAiVisionJson } from '@/lib/ai-provider-secrets';
 import { presignB2 } from '@/lib/central-b2';
-import { recordCentralProviderUsage, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
+import { recordCentralAiAttempt, recordCentralProviderUsage, recordCentralWorkersAiUsage } from '@/lib/central-ai-usage';
 
 export const runtime = 'nodejs';
 
@@ -15,6 +15,42 @@ const WORKERS_AI_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 const MAX_DECOR_ANALYSIS_IMAGES = 3;
 
 type DecorAnalysisDatabase = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
+type DecorAnalysisActor = { id: number; username: string; role: 'manager' | 'admin' };
+
+async function recordAiAttemptSafe(
+  db: DecorAnalysisDatabase,
+  actor: DecorAnalysisActor,
+  provider: string,
+  model: string,
+  operation: string,
+  outcome: 'success' | 'failed',
+  error?: unknown,
+): Promise<void> {
+  const detail = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const statusMatch = detail.match(/HTTP\s*(\d{3})/i) || detail.match(/\b(402|403|408|429|500|502|503|504)\b/);
+  const codeMatch = detail.match(/AI_[A-Z0-9_]+/);
+  const quotaCode = /3036|4006|quota|billing|payment|neurons/i.test(detail) ? 'CLOUDFLARE_OR_PROVIDER_QUOTA' : undefined;
+  const errorCode = outcome === 'failed' ? codeMatch?.[0] || quotaCode || (statusMatch ? `HTTP_${statusMatch[1]}` : 'MODEL_REQUEST_FAILED') : undefined;
+  try {
+    await recordCentralAiAttempt(db, actor, provider, model, operation, outcome, errorCode,
+      statusMatch ? Number(statusMatch[1]) : undefined);
+  } catch (meterError) {
+    console.warn('[program-analysis] AI attempt metering failed', meterError instanceof Error ? meterError.message : 'unknown');
+  }
+}
+
+async function recordWorkersUsageSafe(
+  db: DecorAnalysisDatabase,
+  actor: DecorAnalysisActor,
+  model: string,
+  usage: unknown,
+  operation: string,
+): Promise<void> {
+  try { await recordCentralWorkersAiUsage(db, actor, model, usage, operation); }
+  catch (meterError) {
+    console.warn('[program-analysis] Workers AI usage metering failed', meterError instanceof Error ? meterError.message : 'unknown');
+  }
+}
 
 /** Reject hostnames that point at private / loopback / reserved addresses (SSRF guard). */
 function isPrivateOrReservedHost(hostname: string): boolean {
@@ -135,8 +171,8 @@ async function analyzeDecorImages(
   db: DecorAnalysisDatabase,
   imageRefs: string[],
   actor: { id: number; username: string; role: 'manager' | 'admin' },
-  providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai',
-  imageMetadata: Array<{ sourceUrl?: string; description?: string; seasonLabel?: string }> = [],
+  providerOverride?: 'qwen-workers-ai' | 'workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai' | 'gemini' | 'openai' | 'deepseek',
+  imageMetadata: Array<{ sourceUrl?: string; description?: string; seasonLabel?: string; imageNumber?: number }> = [],
 ): Promise<{ analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'web-visual' }>; warnings: string[]; provider: string; usage?: any; modelCalls?: number }> {
   const refs = imageRefs.slice(0, MAX_DECOR_ANALYSIS_IMAGES);
   const analyses: Array<{ imageNumber: number; imageReference: string; description: string; evidenceOrigin: 'web-visual' }> = [];
@@ -166,6 +202,10 @@ async function analyzeDecorImages(
   const apiKey = visionProvider === 'deepseek' ? getDeepSeekVisionApiKey()
     : visionProvider === 'workers-ai' || visionProvider === 'qwen-workers-ai' || visionProvider === 'moondream-workers-ai' || visionProvider === 'mistral-workers-ai' ? ''
       : await getAiProviderKey(db, visionProvider);
+  if (visionProvider === 'deepseek' && !apiKey) {
+    await recordAiAttemptSafe(db, actor, 'deepseek', 'deepseek-flash', 'decor-image-review', 'failed', 'AI_DEEPSEEK_VISION_KEY_MISSING');
+    return { analyses, warnings: ['کلید DeepSeek Vision برای ادامهٔ تصاویر پس از اتمام سهمیهٔ Qwen در Worker تنظیم نشده است.'], provider: 'deepseek', usage, modelCalls };
+  }
   if (!['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) && !apiKey) {
     const providerName = visionProvider === 'gemini' ? 'Gemini' : visionProvider === 'openai' ? 'OpenAI' : visionProvider === 'qwen' ? 'Qwen' : 'DeepSeek Vision';
     if (savedVisionSettings.fallbackMode !== 'manual') {
@@ -195,7 +235,7 @@ async function analyzeDecorImages(
         warnings.push('تصویر وب شماره ' + (index + 1) + ' از منبع معتبر دریافت نشد و از تحلیل کنار گذاشته شد.');
         return null;
       }
-      return { imageNumber: index + 1, imageReference: reference, dataUrl,
+      return { imageNumber: Number(imageMetadata[index]?.imageNumber || index + 1), imageReference: reference, dataUrl,
         sourceUrl: imageMetadata[index]?.sourceUrl || '',
         seasonLabel: imageMetadata[index]?.seasonLabel || '' };
     } catch (error) {
@@ -222,6 +262,12 @@ async function analyzeDecorImages(
       'خروجی فقط JSON معتبر با این ساختار باشد: {"images":[{"imageNumber":1,"classification":"decor|event|person|poster|unknown","confidence":"high|medium|low","description":"Persian visual analysis"}]}. هیچ متن بیرون JSON ننویس.',
     ].join('\n\n');
     const content: any[] = [{ type: 'text', text: prompt }];
+    const attemptProvider = visionProvider === 'deepseek' ? 'deepseek'
+      : ['gemini', 'openai', 'qwen'].includes(visionProvider) ? visionProvider : 'cloudflare-workers-ai';
+    const attemptModel = visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL
+      : visionProvider === 'moondream-workers-ai' ? VISION_MODEL
+        : visionProvider === 'deepseek' ? 'deepseek-flash'
+          : visionProvider === 'workers-ai' || visionProvider === 'mistral-workers-ai' ? WORKERS_AI_VISION_MODEL : visionModel;
     for (const item of batch) {
       content.push({ type: 'text', text: 'تصویر وب شماره ' + item.imageNumber + '؛ صفحه ناشر: ' + item.sourceUrl + '؛ فصل منسوب‌شده: ' + (item.seasonLabel || 'نامشخص') + '. اطلاعات متنی فقط برای بررسی انتساب و فصل است، نه استنباط ویژگی بصری.' });
       content.push({ type: 'image_url', image_url: { url: item.dataUrl, detail: 'high' } });
@@ -241,19 +287,21 @@ async function analyzeDecorImages(
           temperature: 0.1,
         });
         modelCalls += 1;
-        await recordCentralWorkersAiUsage(db, actor, selectedVisionModel, result?.usage, 'decor-image-review');
+        await recordWorkersUsageSafe(db, actor, selectedVisionModel, result?.usage, 'decor-image-review');
         usage = mergeAIUsage(usage, result?.usage);
         parsed = parseResponse(result);
+        await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'success');
       } else if (visionProvider === 'moondream-workers-ai') {
         if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
         const imageResults: any[] = [];
         for (const item of batch) {
           const result = await workersAI.binding.run(VISION_MODEL, { task: 'query', image: item.dataUrl, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 2200, stream: false });
           modelCalls += 1;
-          await recordCentralWorkersAiUsage(db, actor, VISION_MODEL, result?.usage, 'decor-image-review');
+          await recordWorkersUsageSafe(db, actor, VISION_MODEL, result?.usage, 'decor-image-review');
           usage = mergeAIUsage(usage, result?.usage);
           const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
           const one = parseResponse(answer);
+          await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'success');
           if (Array.isArray(one?.images)) imageResults.push(...one.images);
         }
         parsed = { images: imageResults };
@@ -279,6 +327,7 @@ async function analyzeDecorImages(
           else if (response.status === 401 || response.status === 403) warnings.push('کلید یا مجوز DeepSeek برای تحلیل تصویر پذیرفته نشد (HTTP ' + response.status + ')؛ موتور تصویری جایگزین به‌صورت خودکار فعال نشد.');
           else warnings.push('سرویس بینایی DeepSeek پاسخ‌گو نبود (HTTP ' + response.status + ')؛ تحلیل تصویر انجام نشد.');
           console.error('[program-analysis] DeepSeek vision request failed', ('HTTP ' + response.status + ' ' + detail).slice(0, 240));
+          await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'failed', new Error('HTTP ' + response.status));
           break;
         }
         const payload = await response.json();
@@ -287,6 +336,7 @@ async function analyzeDecorImages(
         try { await recordCentralProviderUsage(db, actor, 'deepseek', String(payload?.model || 'deepseek-flash'), payload?.usage, 'decor-image-review'); }
         catch (meterError) { console.warn('[program-analysis] DeepSeek vision metering failed', meterError instanceof Error ? meterError.message : 'unknown'); }
         parsed = parseResponse(payload);
+        await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'success');
       } else if (visionProvider === 'gemini' || visionProvider === 'openai' || visionProvider === 'qwen') {
         const external = await requestExternalAiVisionJson(visionProvider, apiKey, visionModel, prompt, batch.map(item => item.dataUrl), 4200, String(savedVisionSettings.qwenEndpoint || ''));
         modelCalls += 1;
@@ -316,6 +366,7 @@ async function analyzeDecorImages(
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'unknown';
+      await recordAiAttemptSafe(db, actor, attemptProvider, attemptModel, 'decor-image-review', 'failed', error);
       console.error('[program-analysis] Vision request failed', visionProvider, detail.slice(0, 240));
       const sharedCloudflareQuotaExhausted =
         ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) &&
@@ -329,6 +380,27 @@ async function analyzeDecorImages(
           fallback.usage = mergeAIUsage(fallback.usage, usage);
           fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
           fallback.warnings = [...fallback.warnings, 'مدل اصلی با خطای فنی روبه‌رو شد؛ تلاش بعدی با ' + nextProvider + ' انجام شد.'];
+          return fallback;
+        }
+      }
+      if (sharedCloudflareQuotaExhausted) {
+        const remaining = resolved.slice(offset);
+        if (remaining.length) {
+          const remainingRefs = remaining.map((item) => item.imageReference);
+          const remainingMetadata = remaining.map((item) => ({
+            sourceUrl: item.sourceUrl,
+            seasonLabel: item.seasonLabel,
+            imageNumber: item.imageNumber,
+          }));
+          const fallback = await analyzeDecorImages(db, remainingRefs, actor, 'deepseek', remainingMetadata);
+          fallback.analyses = [...analyses, ...fallback.analyses];
+          fallback.usage = mergeAIUsage(usage, fallback.usage);
+          fallback.modelCalls = (fallback.modelCalls || 0) + modelCalls;
+          fallback.warnings = [...new Set([
+            ...warnings,
+            ...fallback.warnings,
+            'سهمیهٔ مشترک Cloudflare Workers AI تمام شد؛ فقط تصاویر باقی‌مانده به DeepSeek Flash Vision سپرده شدند و مدل‌های Cloudflare دیگری فراخوانی نشدند.',
+          ])];
           return fallback;
         }
       }
@@ -384,15 +456,17 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
         if (!key) throw new Error(provider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
         const model = provider === 'gemini' ? String(settings.geminiModel || 'gemini-2.5-flash') : String(settings.openaiModel || 'gpt-4.1-mini');
         const result = await requestExternalAiVisionJson(provider, key, model, prompt, [image], 900);
+        await recordAiAttemptSafe(db, actor, provider, model, 'decor-image-classification', 'success');
         return result.content;
       }
       const workers = getWorkersAI();
       if (!workers) throw new Error('AI_WORKERS_BINDING_MISSING');
       if (provider === 'moondream-workers-ai') {
         const result = await workers.binding.run(VISION_MODEL, { task: 'query', image, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 600, stream: false });
-        await recordCentralWorkersAiUsage(db, actor, VISION_MODEL, result?.usage, 'decor-image-classification');
+        await recordWorkersUsageSafe(db, actor, VISION_MODEL, result?.usage, 'decor-image-classification');
         const answer = typeof result?.answer === 'string' ? result.answer : result?.response;
         if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        await recordAiAttemptSafe(db, actor, 'cloudflare-workers-ai', VISION_MODEL, 'decor-image-classification', 'success');
         return answer;
       }
       const model = provider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
@@ -400,7 +474,7 @@ async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: 
         messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: image, detail: 'high' } }] }],
         max_tokens: 900, temperature: 0.1, reasoning_effort: 'low',
       });
-      await recordCentralWorkersAiUsage(db, actor, model, result?.usage, 'decor-image-classification');
+      await recordWorkersUsageSafe(db, actor, model, result?.usage, 'decor-image-classification');
       const answer = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
       if (typeof answer !== 'string' || !answer.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       return answer;
@@ -549,24 +623,32 @@ async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string,
     if (!result?.choices?.[0]?.message?.content) throw new Error('AI_DEEPSEEK_UNAVAILABLE');
     try { await recordCentralProviderUsage(db, actor, 'deepseek', String(result.model || selectedModel), result.usage, 'decor-report-synthesis'); }
     catch (meterError) { console.warn('[program-analysis] DeepSeek text metering failed', meterError instanceof Error ? meterError.message : 'unknown'); }
+    await recordAiAttemptSafe(db, actor, 'deepseek', String(result.model || selectedModel), 'decor-report-synthesis', 'success');
     return { result, provider: 'deepseek', model: String(result.model || selectedModel) };
   } catch (error) {
     primaryFailure = error instanceof Error && /^AI_DEEPSEEK_/.test(error.message) ? error.message : 'AI_DEEPSEEK_UNAVAILABLE';
+    await recordAiAttemptSafe(db, actor, 'deepseek', selectedModel, 'decor-report-synthesis', 'failed', error);
     if (fallbackMode !== 'workers-ai') throw new Error(primaryFailure);
   }
   const workersAI = getWorkersAI();
-  if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+  if (!workersAI) {
+    const missingBinding = new Error('AI_WORKERS_BINDING_MISSING');
+    await recordAiAttemptSafe(db, actor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'failed', missingBinding);
+    throw missingBinding;
+  }
   try {
     const fallbackResult = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
       messages: input.messages, max_tokens: 10000, temperature: 0.15, response_format: { type: 'json_object' },
     });
-    await recordCentralWorkersAiUsage(db, actor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
+    await recordWorkersUsageSafe(db, actor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
     const content = typeof fallbackResult?.response === 'string' ? fallbackResult.response : fallbackResult?.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+    await recordAiAttemptSafe(db, actor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'success');
     return { result: { choices: [{ message: { content } }], model: WORKERS_AI_TEXT_MODEL, usage: fallbackResult?.usage || null },
       provider: 'cloudflare-workers-ai', model: WORKERS_AI_TEXT_MODEL,
       providerWarning: 'DeepSeek در دسترس نبود (' + primaryFailure + ')؛ این درخواست با Cloudflare Llama 3.3 70B انجام شد.' };
   } catch (error) {
+    await recordAiAttemptSafe(db, actor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'failed', error);
     if (error instanceof Error && /^AI_WORKERS_/.test(error.message)) throw error;
     console.error('[program-analysis] Workers AI fallback failed', error instanceof Error ? error.message.slice(0, 240) : 'unknown');
     throw new Error('AI_WORKERS_AI_UNAVAILABLE');
@@ -817,25 +899,24 @@ export async function POST(request: NextRequest) {
     };
     const deepSeekApiKey = getDeepSeekApiKey();
     const aiModelRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
-    let selectedDeepSeekModel = 'deepseek-v4-pro';
     let selectedTextProvider = 'qwen-workers-ai';
     let selectedGeminiModel = 'gemini-2.5-flash';
     let selectedOpenAiModel = 'gpt-4.1-mini';
     let fallbackMode = 'workers-ai';
     try {
       const saved = aiModelRow?.setting_json ? JSON.parse(aiModelRow.setting_json) : {};
-      if (saved?.deepSeekModel === 'deepseek-flash' || saved?.deepSeekModel === 'deepseek-v4-pro') selectedDeepSeekModel = saved.deepSeekModel;
       const savedDecorProvider = saved?.decorProvider || saved?.visionProvider || saved?.textProvider;
       if (['gemini', 'openai', 'qwen-workers-ai'].includes(savedDecorProvider)) selectedTextProvider = savedDecorProvider;
       if (['gemini-2.5-flash', 'gemini-2.5-pro'].includes(saved?.geminiModel)) selectedGeminiModel = saved.geminiModel;
       if (['gpt-4.1-mini', 'gpt-4.1'].includes(saved?.openaiModel)) selectedOpenAiModel = saved.openaiModel;
       if (saved?.fallbackMode === 'workers-ai' || saved?.fallbackMode === 'manual') fallbackMode = saved.fallbackMode;
     } catch { /* stable defaults */ }
-    // Reuse the vision provider for synthesis only when it produced accepted decor evidence.
-    // A failed/empty image pass must not route a text-only request through Moondream,
-    // which requires an image input; keep the configured text-capable provider instead.
-    if (decorImageEvidence && decorImageResult.provider && decorImageResult.provider !== 'none') selectedTextProvider = decorImageResult.provider;
-    if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && fallbackMode !== 'workers-ai') throw new Error('AI_DEEPSEEK_KEY_MISSING');
+    // Qwen quota exhaustion hands the remaining image work and text synthesis to DeepSeek.
+    // Do not fall back to another Cloudflare model after the shared Workers AI quota is exhausted.
+    let cloudflareQuotaFallbackUsed = decorImageResult.provider === 'deepseek';
+    if (decorImageResult.provider === 'deepseek') selectedTextProvider = 'deepseek';
+    else if (decorImageEvidence && decorImageResult.provider && decorImageResult.provider !== 'none') selectedTextProvider = decorImageResult.provider;
+    if (selectedTextProvider === 'deepseek' && !deepSeekApiKey && (cloudflareQuotaFallbackUsed || fallbackMode !== 'workers-ai')) throw new Error('AI_DEEPSEEK_KEY_MISSING');
 
     const system = [
       'تو پژوهشگر و تحلیلگر تخصصی دکور و طراحی صحنه برنامه‌های تلویزیونی هستی؛ فقط دکور را بررسی کن و درباره محتوا، ژانر، فرمت یا ساختار برنامه تحلیل نده.',
@@ -872,56 +953,142 @@ export async function POST(request: NextRequest) {
       max_tokens: 3500,
     };
     let modelExecution: { result: any; provider: string; model: string; providerWarning?: string };
-    if (selectedTextProvider === 'qwen-workers-ai' || selectedTextProvider === 'workers-ai' || selectedTextProvider === 'mistral-workers-ai') {
-      const workersAI = getWorkersAI();
-      if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
-      let result: any;
-      const selectedWorkersModel = selectedTextProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
+    let synthesisCalls = 0;
+    let synthesisUsage: any = null;
+    if (selectedTextProvider === 'qwen-workers-ai') {
+      const selectedWorkersModel = WORKERS_AI_QWEN_MODEL;
       try {
-        result = await workersAI.binding.run(selectedWorkersModel, {
+        const workersAI = getWorkersAI();
+        if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+        const result = await workersAI.binding.run(selectedWorkersModel, {
           messages: input.messages,
           max_tokens: 4500,
           reasoning_effort: 'medium',
           temperature: 0.1,
           response_format: { type: 'json_object' },
         });
+        if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
+        await recordWorkersUsageSafe(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
+        const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+        if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', selectedWorkersModel, 'decor-report-synthesis', 'success');
+        synthesisCalls = 1;
+        synthesisUsage = result?.usage || null;
+        modelExecution = {
+          result: { choices: [{ message: { content } }], model: selectedWorkersModel, usage: result?.usage || null },
+          provider: 'cloudflare-workers-ai-qwen',
+          model: selectedWorkersModel,
+        };
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error || '');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', selectedWorkersModel, 'decor-report-synthesis', 'failed', error);
+        const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
-        if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
-          throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
+        if (quota) {
+          cloudflareQuotaFallbackUsed = true;
+          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual');
+          modelExecution.providerWarning = 'سهمیهٔ مشترک Cloudflare Workers AI به پایان رسید؛ ادامهٔ تحلیل فقط با DeepSeek Flash انجام شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
+        } else {
+          if (fallbackMode === 'manual') {
+            throw new Error(/timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
+          }
+          modelExecution = await requestAI(input, '', String(user.id), db, usageActor, 'deepseek-flash', 'workers-ai');
+          modelExecution.providerWarning = 'Qwen با خطای فنی روبه‌رو شد؛ به‌دلیل باقی‌بودن سهمیه، این نوبت با Llama 3.3 70B جایگزین شد.';
         }
-        if (/timeout|timed out|abort/i.test(detail)) throw new Error('AI_WORKERS_AI_TIMEOUT');
-        throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        synthesisCalls = 2;
+        synthesisUsage = modelExecution.result?.usage || null;
       }
-      await recordCentralWorkersAiUsage(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
-      const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
-      if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
-      modelExecution = {
-        result: { choices: [{ message: { content } }], model: selectedWorkersModel, usage: result?.usage || null },
-        provider: selectedTextProvider === 'qwen-workers-ai' ? 'cloudflare-workers-ai-qwen' : 'cloudflare-workers-ai-mistral',
-        model: selectedWorkersModel,
-      };
+    } else if (selectedTextProvider === 'workers-ai' || selectedTextProvider === 'mistral-workers-ai') {
+      const selectedWorkersModel = WORKERS_AI_VISION_MODEL;
+      try {
+        const workersAI = getWorkersAI();
+        if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+        const result = await workersAI.binding.run(selectedWorkersModel, {
+          messages: input.messages,
+          max_tokens: 4500,
+          reasoning_effort: 'medium',
+          temperature: 0.1,
+          response_format: { type: 'json_object' },
+        });
+        if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
+        await recordWorkersUsageSafe(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
+        const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
+        if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', selectedWorkersModel, 'decor-report-synthesis', 'success');
+        synthesisCalls = 1;
+        synthesisUsage = result?.usage || null;
+        modelExecution = {
+          result: { choices: [{ message: { content } }], model: selectedWorkersModel, usage: result?.usage || null },
+          provider: 'cloudflare-workers-ai-mistral',
+          model: selectedWorkersModel,
+        };
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error || '');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', selectedWorkersModel, 'decor-report-synthesis', 'failed', error);
+        const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
+        console.error('[program-analysis] Mistral synthesis request failed', detail.slice(0, 240));
+        if (quota) {
+          cloudflareQuotaFallbackUsed = true;
+          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual');
+          modelExecution.providerWarning = 'سهمیهٔ مشترک Cloudflare Workers AI به پایان رسید؛ گزارش متنی فقط با DeepSeek Flash تولید شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
+        } else {
+          if (fallbackMode === 'manual') throw new Error(/timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
+          modelExecution = await requestAI(input, '', String(user.id), db, usageActor, 'deepseek-flash', 'workers-ai');
+          modelExecution.providerWarning = 'مدل تصویری Cloudflare با خطای فنی روبه‌رو شد؛ به‌دلیل باقی‌بودن سهمیه، گزارش متنی با Llama 3.3 70B تکمیل شد.';
+        }
+        synthesisCalls = 2;
+        synthesisUsage = modelExecution.result?.usage || null;
+      }
     } else if (selectedTextProvider === 'moondream-workers-ai') {
-      const workersAI = getWorkersAI();
-      if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
-      const synthesisImage = await resolveDecorImageInput(webImageRefs[0], db);
-      if (!synthesisImage) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
-      const question = input.messages.map((message: any) => message.content).join('\n\n');
-      const result = await workersAI.binding.run(VISION_MODEL, {
-        task: 'query', image: synthesisImage, question, reasoning: false,
-        temperature: 0.1, max_tokens: 4500, stream: false,
-      });
-      await recordCentralWorkersAiUsage(db, usageActor, VISION_MODEL, result?.usage, 'decor-report-synthesis');
-      const content = typeof result?.answer === 'string' ? result.answer : result?.response;
-      if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
-      modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
+      try {
+        const workersAI = getWorkersAI();
+        if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+        const synthesisImage = await resolveDecorImageInput(webImageRefs[0], db);
+        if (!synthesisImage) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        const question = input.messages.map((message: any) => message.content).join('\n\n');
+        const result = await workersAI.binding.run(VISION_MODEL, {
+          task: 'query', image: synthesisImage, question, reasoning: false,
+          temperature: 0.1, max_tokens: 4500, stream: false,
+        });
+        if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
+        await recordWorkersUsageSafe(db, usageActor, VISION_MODEL, result?.usage, 'decor-report-synthesis');
+        const content = typeof result?.answer === 'string' ? result.answer : result?.response;
+        if (typeof content !== 'string' || !content.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', VISION_MODEL, 'decor-report-synthesis', 'success');
+        modelExecution = { result: { choices: [{ message: { content } }], model: VISION_MODEL, usage: result?.usage || null }, provider: 'cloudflare-workers-ai-moondream', model: VISION_MODEL };
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error || '');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', VISION_MODEL, 'decor-report-synthesis', 'failed', error);
+        const quota = /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit|3036|4006|free allocation/i.test(detail);
+        console.error('[program-analysis] Moondream synthesis request failed', detail.slice(0, 240));
+        if (quota) {
+          cloudflareQuotaFallbackUsed = true;
+          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual');
+          modelExecution.providerWarning = 'سهمیهٔ مشترک Cloudflare Workers AI به پایان رسید؛ گزارش متنی فقط با DeepSeek Flash تولید شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
+        } else {
+          if (fallbackMode === 'manual') throw new Error(/timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
+          modelExecution = await requestAI(input, '', String(user.id), db, usageActor, 'deepseek-flash', 'workers-ai');
+          modelExecution.providerWarning = 'Moondream با خطای فنی روبه‌رو شد؛ به‌دلیل باقی‌بودن سهمیه، گزارش متنی با Llama 3.3 70B تکمیل شد.';
+        }
+        synthesisCalls = 2;
+        synthesisUsage = modelExecution.result?.usage || null;
+      }
     } else if (selectedTextProvider === 'gemini' || selectedTextProvider === 'openai') {
       const providerKey = await getAiProviderKey(db, selectedTextProvider);
-      if (!providerKey) throw new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
-      const external = await requestExternalAiJson(selectedTextProvider, providerKey,
-        selectedTextProvider === 'gemini' ? selectedGeminiModel : selectedOpenAiModel,
-        input.messages as Array<{ role: 'system' | 'user' | 'assistant'; content: string }>, 10000);
+      const externalModel = selectedTextProvider === 'gemini' ? selectedGeminiModel : selectedOpenAiModel;
+      if (!providerKey) {
+        await recordAiAttemptSafe(db, usageActor, selectedTextProvider, externalModel, 'decor-report-synthesis', 'failed', new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING'));
+        throw new Error(selectedTextProvider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING');
+      }
+      let external: Awaited<ReturnType<typeof requestExternalAiJson>>;
+      try {
+        external = await requestExternalAiJson(selectedTextProvider, providerKey,
+          externalModel, input.messages as Array<{ role: 'system' | 'user' | 'assistant'; content: string }>, 10000);
+        await recordAiAttemptSafe(db, usageActor, selectedTextProvider, external.model, 'decor-report-synthesis', 'success');
+      } catch (error) {
+        await recordAiAttemptSafe(db, usageActor, selectedTextProvider, externalModel, 'decor-report-synthesis', 'failed', error);
+        throw error;
+      }
       try { await recordCentralProviderUsage(db, usageActor, selectedTextProvider, external.model, external.usage, 'decor-report-synthesis'); }
       catch (meterError) { console.warn('[program-analysis] external text metering failed', selectedTextProvider, meterError instanceof Error ? meterError.message : 'unknown'); }
       modelExecution = {
@@ -930,13 +1097,19 @@ export async function POST(request: NextRequest) {
         model: external.model,
       };
     } else {
-      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, selectedDeepSeekModel, fallbackMode);
+      modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash',
+        cloudflareQuotaFallbackUsed ? 'manual' : fallbackMode);
+    }
+    if (synthesisCalls === 0) {
+      synthesisCalls = 1;
+      synthesisUsage = modelExecution.result?.usage || null;
     }
     let parsed: any;
     try {
       parsed = parseResponse(modelExecution.result);
     } catch (error) {
-      const canFallbackToLlama = fallbackMode === 'workers-ai' &&
+      const canFallbackToLlama = !cloudflareQuotaFallbackUsed && fallbackMode === 'workers-ai' &&
+        modelExecution.provider !== 'cloudflare-workers-ai' &&
         ['qwen-workers-ai', 'mistral-workers-ai', 'moondream-workers-ai'].includes(selectedTextProvider);
       if (!canFallbackToLlama) throw error;
 
@@ -948,7 +1121,11 @@ export async function POST(request: NextRequest) {
         detail: error instanceof Error ? error.message.slice(0, 160) : 'unknown',
       });
       const workersAI = getWorkersAI();
-      if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
+      if (!workersAI) {
+        const missingBinding = new Error('AI_WORKERS_BINDING_MISSING');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'failed', missingBinding);
+        throw missingBinding;
+      }
       try {
         const fallbackResult = await workersAI.binding.run(WORKERS_AI_TEXT_MODEL, {
           messages: input.messages,
@@ -956,11 +1133,14 @@ export async function POST(request: NextRequest) {
           temperature: 0.1,
           response_format: { type: 'json_object' },
         });
-        await recordCentralWorkersAiUsage(db, usageActor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
+        await recordWorkersUsageSafe(db, usageActor, WORKERS_AI_TEXT_MODEL, fallbackResult?.usage, 'decor-report-synthesis-fallback');
+        synthesisCalls += 1;
+        synthesisUsage = mergeAIUsage(synthesisUsage, fallbackResult?.usage);
         const fallbackContent = typeof fallbackResult?.response === 'string'
           ? fallbackResult.response
           : fallbackResult?.choices?.[0]?.message?.content;
         if (typeof fallbackContent !== 'string' || !fallbackContent.trim()) throw new Error('AI_WORKERS_AI_UNAVAILABLE');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'success');
         modelExecution = {
           result: {
             choices: [{ message: { content: fallbackContent } }],
@@ -974,15 +1154,16 @@ export async function POST(request: NextRequest) {
         parsed = parseResponse(modelExecution.result);
       } catch (fallbackError) {
         const detail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError || '');
+        await recordAiAttemptSafe(db, usageActor, 'cloudflare-workers-ai', WORKERS_AI_TEXT_MODEL, 'decor-report-synthesis-fallback', 'failed', fallbackError);
         console.error('[program-analysis] Llama synthesis fallback failed', detail.slice(0, 200));
-        if (/HTTP\\s*(?:402|429)|\\b(?:402|429)\\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
+        if (/HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail)) {
           throw new Error('AI_WORKERS_AI_QUOTA_EXCEEDED');
         }
         throw new Error('AI_WORKERS_AI_UNAVAILABLE');
       }
     }
-    // Keep normal analysis to one model request. A malformed structured response
-    // may use one bounded Llama fallback; no repair loop or repeated retries are allowed.
+    // Normal synthesis uses one model request; a single approved fallback may add one more.
+    // No repair loop or repeated retries are allowed.
     const nonPersianOutputRecovered = containsCjkText(parsed);
     if (nonPersianOutputRecovered) parsed = stripCjkText(parsed);
     const acceptedImageNumbers = new Set<number>(decorImageAssessments.map((item: any) => Number(item.imageNumber)));
@@ -1103,8 +1284,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'مدل نتوانست از اطلاعات فعلی تحلیل مستدل و قابل استفاده‌ای ارائه کند؛ اطلاعات برنامه تغییر نکرد.' }, { status: 422 });
     }
     const suggestions = Object.fromEntries(fieldReviews.filter(item => item.suggestion).map(item => [item.field, item.suggestion]));
-    const totalUsage = mergeAIUsage(decorImageResult.usage, modelExecution.result?.usage);
-    const totalModelCalls = (decorImageResult.modelCalls || 0) + 1;
+    const totalUsage = mergeAIUsage(decorImageResult.usage, synthesisUsage || modelExecution.result?.usage);
+    const totalModelCalls = (decorImageResult.modelCalls || 0) + synthesisCalls;
     return NextResponse.json({
       analysisAvailable: true,
       sources: sourceCatalog.map((item: any) => ({ title: item.title, url: item.url, sourceType: item.sourceType, seasonLabel: item.seasonLabel })),
@@ -1123,7 +1304,7 @@ export async function POST(request: NextRequest) {
         totalTokens: Number(totalUsage?.total_tokens || 0),
         usageAvailable: !!totalUsage,
         visionCalls: Number(decorImageResult.modelCalls || 0),
-        synthesisCalls: 1,
+        synthesisCalls,
         totalCalls: totalModelCalls,
       },
       note: 'مبنای این تحلیل فقط وب و تصاویر یافت‌شده در وب است؛ گالری داخلی بانک رسانه در تحلیل استفاده نشده است. پیشنهادها فقط برای فیلدهای خالی دکور هستند و اعمال آن‌ها نیازمند تأیید مدیر یا ادمین است.',
@@ -1153,7 +1334,7 @@ export async function POST(request: NextRequest) {
         { status: 502, headers: { 'Cache-Control': 'no-store, private' } });
     }
     if (message === 'AI_DEEPSEEK_KEY_MISSING') {
-      return NextResponse.json({ error: 'کلید DeepSeek در محیط اجرای Cloudflare برای مسیر تحلیل تنظیم نشده است. DEEPSEEK_TEXT_API_KEY را در Secrets مربوط به Worker QA ثبت کنید یا جایگزینی Llama را فعال کنید.', code: message, provider: 'none' },
+      return NextResponse.json({ error: 'کلید DeepSeek برای مسیر جایگزین تحلیل تنظیم نشده است. DEEPSEEK_TEXT_API_KEY و DEEPSEEK_VISION_API_KEY را در Secrets مربوط به Worker ثبت کنید؛ پس از اتمام سهمیهٔ Qwen هیچ مدل Cloudflare دیگری اجرا نمی‌شود.', code: message, provider: 'none' },
         { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
     }
     if (message === 'AI_DEEPSEEK_QUOTA_EXCEEDED' || message === 'AI_DEEPSEEK_AUTH_FAILED' || message === 'AI_WORKERS_BINDING_MISSING' || message === 'AI_WORKERS_AI_QUOTA_EXCEEDED' || message === 'AI_WORKERS_AI_TIMEOUT' || message === 'AI_WORKERS_AI_UNAVAILABLE') {

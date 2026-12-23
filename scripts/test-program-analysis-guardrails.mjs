@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
+const independentQwenRoute = readFileSync(new URL('../src/app/api/central/v1/decor-ai-analysis/route.ts', import.meta.url), 'utf8');
 const webResearchRoute = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const aiSettings = readFileSync(new URL('../src/app/api/central/v1/settings/ai/route.ts', import.meta.url), 'utf8');
@@ -22,12 +23,35 @@ assert.ok(webResearchRoute.includes("mode === 'decorResearch'") && webResearchRo
 assert.ok(route.includes('seasonCoverageNote') && route.includes('missingSeasons'), 'The report discloses which target seasons have verifiable web evidence');
 assert.ok(route.includes("selectedTextProvider = decorImageResult.provider") && route.includes("selectedTextProvider === 'moondream-workers-ai'") && route.includes("selectedTextProvider === 'mistral-workers-ai'"), 'The final synthesis uses the same actual provider that inspected the images');
 assert.ok(route.includes("visionProvider === 'moondream-workers-ai'") && route.includes("visionProvider === 'mistral-workers-ai'") && route.includes('fallbackMode'), 'Moondream and Mistral are sequential technical-failure fallbacks, not parallel reviewers');
-assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Fallback attempts stop when the shared Cloudflare daily quota is exhausted');
+assert.ok(route.includes("if (sharedCloudflareQuotaExhausted) {") &&
+  route.includes("analyzeDecorImages(db, remainingRefs, actor, 'deepseek', remainingMetadata)") &&
+  route.includes("providerOverride?: 'qwen-workers-ai'") && route.includes("'deepseek'"),
+  'When Qwen exhausts the shared quota, only the remaining web images are handed to DeepSeek Vision');
+assert.ok(route.includes("let cloudflareQuotaFallbackUsed = decorImageResult.provider === 'deepseek'") &&
+  route.includes("cloudflareQuotaFallbackUsed ? 'manual' : fallbackMode") &&
+  route.includes("!cloudflareQuotaFallbackUsed && fallbackMode === 'workers-ai'"),
+  'After shared Cloudflare quota exhaustion, DeepSeek synthesis runs without any Llama or Cloudflare fallback');
+assert.ok(route.includes("requestAI(input, deepSeekApiKey") && route.includes("requestAI(input, '',") &&
+  route.includes("Qwen با خطای فنی روبه‌رو شد") && route.includes("سهمیهٔ مشترک Cloudflare Workers AI"),
+  'Cloudflare quota exhaustion falls back to DeepSeek; only non-quota technical failures may use Llama');
+assert.ok(route.indexOf("if (quota) {") < route.indexOf("if (fallbackMode === 'manual')") &&
+  route.includes("requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual')"),
+  'DeepSeek is always attempted after shared Cloudflare quota exhaustion, even when technical fallbacks are set to manual');
+assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Cloudflare quota exhaustion is detected before any Cloudflare fallback can run');
 assert.ok(route.includes('mergeAIUsage') && route.includes('visionCalls') && route.includes('synthesisCalls') && route.includes('totalCalls'), 'Per-analysis usage includes vision and synthesis calls rather than undercounting the final stage');
+assert.ok(route.includes('recordAiAttemptSafe') && route.includes('recordCentralAiAttempt') &&
+  route.includes("'decor-image-review'") && route.includes("'decor-report-synthesis'"),
+  'Decor analysis records successful and failed provider attempts for manager/admin usage reporting');
+assert.ok(independentQwenRoute.includes('recordCentralAiAttempt') &&
+  independentQwenRoute.includes("'decor-qwen-independent', 'success'") &&
+  independentQwenRoute.includes("'decor-qwen-independent', 'failed'"),
+  'The separate Qwen-only decor analysis path records both successful and failed attempts');
 assert.ok(route.includes('requestDecorClassificationText(db, image, classificationPrompt, usageActor)'), 'The separate gallery-image classification action uses the same selected provider and fallback order');
 assert.ok(legacyAssistant.includes('status: 410') && legacyAssistant.includes('این مسیر قدیمی غیرفعال است') && legacyLocalAssistant.includes('status: 410') && legacyLocalAnalysis.includes('status: 410'), 'All legacy programme-wide and text-only AI routes are disabled');
 assert.ok(!legacyAssistant.includes('operationalCapacity') && !legacyAssistant.includes('descriptionFa') && !legacyLocalAssistant.includes('operationalCapacity') && !legacyLocalAssistant.includes('descriptionFa') && !legacyLocalAnalysis.includes('operationalCapacity') && !legacyLocalAnalysis.includes('descriptionFa'), 'Legacy AI endpoints contain no executable programme-wide or capacity analysis');
-assert.ok(page.includes('مدل اصلی تحلیل دکور (تمام مراحل با همین مدل)') && page.includes('setVisionProvider(provider); setTextProvider(provider)'), 'The settings UI exposes one model selector for the full decor workflow');
+assert.ok(page.includes('مدل اصلی تحلیل دکور') && page.includes('setVisionProvider(provider); setTextProvider(provider)') &&
+  page.includes('DeepSeek Flash Vision') && page.includes('DeepSeek Flash برای گزارش متنی'),
+  'The settings UI exposes one primary model and documents the DeepSeek quota handoff');
 assert.ok(page.includes("body: JSON.stringify({ action: 'classify-image', imageReference })"), 'Image classification sends only the selected image, never programme identity, descriptions or external source text');
 assert.ok(page.includes("const applyProgramAnalysisSection = (section: 'decor')") && page.includes('const alreadyFilled =') && page.includes('if (alreadyFilled) { existingFieldSkipped = true; continue; }'), 'The approval UI only applies decor proposals and rechecks that each field is still empty');
 assert.ok(route.includes('max_tokens: 1800') && route.includes("reasoning_effort: 'low'"), 'Each Qwen image batch has a bounded output budget and low reasoning effort');

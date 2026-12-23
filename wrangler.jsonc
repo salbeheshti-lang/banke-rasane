@@ -1,14 +1,17 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "bankresaneh-visual-preview-qa",
+  "name": "bankresaneh-visual-preview",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-14",
-  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+  "compatibility_flags": [
+    "nodejs_compat",
+    "nodejs_compat_populate_process_env"
+  ],
   "d1_databases": [
     {
       "binding": "BANKRESANEH_DB",
-      "database_name": "bankresaneh-central-qa",
-      "database_id": "aba67e74-fc32-4d6c-b24e-d63df652d733",
+      "database_name": "bankresaneh-central",
+      "database_id": "4ee05a5f-ae95-4113-8b50-fc12e7b803ea",
       "migrations_dir": "migrations"
     }
   ],
@@ -19,13 +22,46 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
-  "vars": {
-    "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
-    "B2_BUCKET": "bankresaneh-media-test",
-    "B2_REGION": "us-east-005"
-  },
   "workers_dev": true,
   "preview_urls": true,
+  "vars": {
+    "BANKRESANEH_ALLOWED_API_ORIGINS": "",
+    "BANKRESANEH_DB_NAME": "bankresaneh-central",
+    "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
+    "B2_BUCKET": "bankresaneh-media-prod",
+    "B2_REGION": "us-east-005"
+  },
+  "env": {
+    "qa": {
+      "name": "bankresaneh-visual-preview-qa",
+      "d1_databases": [
+        {
+          "binding": "BANKRESANEH_DB",
+          "database_name": "bankresaneh-central-qa",
+          "database_id": "aba67e74-fc32-4d6c-b24e-d63df652d733",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "ai": {
+        "binding": "AI"
+      },
+      "assets": {
+        "directory": ".open-next/assets",
+        "binding": "ASSETS"
+      },
+      "workers_dev": true,
+      "preview_urls": true,
+      "observability": {
+        "enabled": true
+      },
+      "vars": {
+        "BANKRESANEH_DB_NAME": "bankresaneh-central-qa",
+        "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
+        "B2_BUCKET": "bankresaneh-media-test",
+        "B2_REGION": "us-east-005"
+      }
+    }
+  },
   "observability": {
     "enabled": true
   }

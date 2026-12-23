@@ -294,12 +294,17 @@ const B2_REQUIRED_ENV = Object.freeze([
   'B2_APPLICATION_KEY',
 ]);
 
-// Local storage remains the explicit default when no B2 setting is supplied.
-// A partial B2 configuration is an error: silently falling back to local disk
-// could split the archive across ephemeral and durable storage without warning.
+// Local filesystem storage is permitted only for explicit non-production use.
+// Production must fail closed instead of silently writing user data to an
+// ephemeral container filesystem when durable Backblaze B2 is unavailable.
 export function resolveMediaStorageProvider(env = process.env) {
   const configured = B2_REQUIRED_ENV.filter(key => String(env[key] || '').trim());
-  if (configured.length === 0) return 'local';
+  if (configured.length === 0) {
+    if (String(env.NODE_ENV || '').trim().toLowerCase() === 'production') {
+      throw new Error('Production media storage requires Backblaze B2. Local filesystem storage is disabled.');
+    }
+    return 'local';
+  }
   const missing = B2_REQUIRED_ENV.filter(key => !String(env[key] || '').trim());
   if (missing.length) {
     throw new Error('Incomplete Backblaze B2 configuration. Missing: ' + missing.join(', '));
