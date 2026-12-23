@@ -14397,7 +14397,10 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     open_show_details: 'مشاهده جزئیات برنامه', export_pdf: 'دریافت گزارش PDF',
     export_excel: 'دریافت گزارش Excel', publish_show: 'انتشار برنامه',
     create: 'ثبت برنامه', update: 'ویرایش برنامه', delete: 'حذف برنامه',
-    upload: 'بارگذاری رسانه', profile_avatar_upload: 'بارگذاری تصویر پروفایل',
+    upload: 'بارگذاری رسانه', upload_failed: 'بارگذاری ناموفق', upload_cancelled: 'لغو بارگذاری',
+    profile_avatar_upload: 'بارگذاری تصویر پروفایل', delete_failed: 'حذف ناموفق',
+    publish_social_post_attempt: 'تلاش برای انتشار پست', publish_social_post: 'انتشار موفق پست',
+    publish_social_post_failed: 'انتشار ناموفق پست',
     submit_suggestion: 'ثبت پیشنهاد', program_analysis: 'تحلیل برنامه',
   };
 
@@ -14443,6 +14446,15 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   };
 
   const roleLabel = (role: string) => role === 'manager' ? 'مدیر' : role === 'admin' ? 'ادمین' : role === 'viewer' ? 'بیننده' : 'نامشخص';
+  const statusFor = (log: any) => {
+    const action = String(log.action || '');
+    const details = String(log.details || '');
+    if (action.endsWith('_failed') || /status=failed/.test(details)) return 'ناموفق';
+    if (action.endsWith('_cancelled') || /status=cancelled/.test(details)) return 'لغوشده';
+    if (action.endsWith('_attempt') || /status=attempt/.test(details)) return 'در حال انجام';
+    if (action === 'upload' || action === 'publish_social_post') return 'موفق';
+    return 'ثبت‌شده';
+  };
 
   const fetchAllFilteredLogs = async () => {
     const filters = currentFilters();
@@ -14471,6 +14483,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
         user: log.userName || log.user_name || log.username || '—',
         username: log.username || '—',
         role: roleLabel(log.userRole || log.user_role || ''),
+        status: statusFor(log),
         action: actionLabels[log.action] || log.action || '—',
         target: [log.targetType || log.target_type, log.targetId || log.target_id].filter(Boolean).join(' · ') || '—',
         details: log.details || '—',
@@ -14480,6 +14493,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
         { header: 'نام کاربر', key: 'user', width: 22 },
         { header: 'نام کاربری', key: 'username', width: 18 },
         { header: 'نقش', key: 'role', width: 14 },
+        { header: 'وضعیت', key: 'status', width: 14 },
         { header: 'عملیات', key: 'action', width: 22 },
         { header: 'موضوع / شناسه', key: 'target', width: 24 },
         { header: 'جزئیات', key: 'details', width: 42 },
@@ -14570,7 +14584,13 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
                   {action.includes('delete') ? '🗑' : action.includes('create') ? '➕' : action.includes('upload') ? '⬆' : action.includes('publish') ? '📤' : action.includes('login') ? '🔐' : '✏'}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{actionLabels[action] || action || 'فعالیت ثبت‌شده'}</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>{actionLabels[action] || action || 'فعالیت ثبت‌شده'}</div>
+                    <span className="text-[10px] rounded-full px-2 py-0.5" style={{
+                      color: statusFor(log) === 'ناموفق' ? '#fecaca' : statusFor(log) === 'لغوشده' ? '#fde68a' : statusFor(log) === 'در حال انجام' ? '#bfdbfe' : '#a7f3d0',
+                      background: statusFor(log) === 'ناموفق' ? 'rgba(220,38,38,0.14)' : statusFor(log) === 'لغوشده' ? 'rgba(245,158,11,0.14)' : statusFor(log) === 'در حال انجام' ? 'rgba(59,130,246,0.14)' : 'rgba(16,185,129,0.12)',
+                    }}>{statusFor(log)}</span>
+                  </div>
                   <div className="text-xs break-words mt-1" style={{ color: 'rgba(244, 255, 255, 0.68)' }}>{log.details || '—'}</div>
                   <div className="text-[10px] mt-2 flex flex-wrap items-center gap-x-2 gap-y-1" style={{ color: 'rgba(244, 255, 255, 0.45)' }}>
                     {log.userAvatar || log.user_avatar ? <img src={log.userAvatar || log.user_avatar} alt="" className="w-5 h-5 rounded-full object-cover" /> : null}
