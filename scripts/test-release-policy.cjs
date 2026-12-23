@@ -195,6 +195,7 @@ const activityExport = read('src/lib/activity-report-export.ts');
 const mediaRoute = read('src/app/api/central/v1/media/route.ts');
 const mediaImportRoute = read('src/app/api/central/v1/media/import-image/route.ts');
 const socialPublishRoute = read('src/app/api/central/v1/social-bot/publish/route.tsx');
+const reportSettingsRoute = read('src/app/api/central/v1/settings/report/route.ts');
 assert(!pdfFile.includes('متن انتشار') && !pdfClient.includes('متن انتشار') &&
   !pdfFile.includes('show.socialPost') && !pdfClient.includes('show.socialPost'),
   'archive PDF must never include the social-media publication caption or a publication-text section');
@@ -227,6 +228,13 @@ assert(socialPublishRoute.includes('publish_social_post_failed') &&
 assert(page.includes('const statusFor = (log: any)') && page.includes('status: statusFor(log)') &&
   page.includes('upload_cancelled') && page.includes('publish_social_post_failed') && page.includes('publish_social_post_cancelled'),
   'activity log must display and export recorded operation outcomes without inventing statuses');
+
+assert(reportSettingsRoute.includes('analyticsTitle') && reportSettingsRoute.includes('analyticsSubtitle') &&
+  reportSettingsRoute.includes('activityTitle') && reportSettingsRoute.includes('activitySubtitle'),
+  'analytics and activity report models must persist independent PDF titles and subtitles');
+assert(page.includes('settings.analyticsTitle') && page.includes('settings.activityTitle') &&
+  page.includes('activitySubtitle +') && page.includes('analyticsSubtitle +'),
+  'each report model must use its own persisted PDF title and subtitle');
 
 assert(activityExport.includes('exportRowsToExcel') && activityExport.includes('exportRowsToPdf') &&
   activityExport.includes('@digicole/pdfmake-rtl') && activityExport.includes('exceljs'),
