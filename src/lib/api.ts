@@ -657,7 +657,7 @@ export const api = {
   async downloadGenreFile(genreId: string) {
     const id = encodeURIComponent(genreId);
     const url = usesCentralApi()
-      ? '/api/central/v1/genres/' + id + '/file?download=1'
+      ? getCentralApiUrl('genres/' + id + '/file?download=1')
       : getApiUrl('api/genres/' + id + '/file?download=1');
     const response = await fetch(url, { headers: authHeaders(), cache: 'no-store' });
     if (!response.ok) {
