@@ -497,11 +497,21 @@ export async function searchDecorImagesWithTavily(
 }
 
 function isAllowedDecorTextSource(url: string): boolean {
-  // Social networks are valid discovery sources for décor research too.
-  // Keep the HTTPS/URL safety check, but do not suppress Instagram or Facebook.
+  // Text evidence must come from inspectable editorial, broadcaster, studio,
+  // production-vendor or specialist pages. Social networks remain available
+  // to the separate image-discovery lane, but are not accepted as documentary
+  // text evidence: captions, reposts and profile snippets are too easy to
+  // misattribute across programmes and seasons.
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const socialHosts = [
+      'instagram.com', 'facebook.com', 'fb.com', 'tiktok.com',
+      'x.com', 'twitter.com', 'threads.net', 'pinterest.com',
+    ];
+    if (socialHosts.some(domain => host === domain || host.endsWith('.' + domain))) return false;
+    return true;
   } catch { return false; }
 }
 
