@@ -11,6 +11,7 @@ const mediaImportRoute = readFileSync('src/app/api/central/v1/media/import-image
 const attributionMigration = readFileSync('migrations/0015_media_attributions.sql', 'utf8');
 const sourceReviewRoute = readFileSync('src/app/api/central/v1/decor-source-reviews/route.ts', 'utf8');
 const sourceReviewMigration = readFileSync('migrations/0020_decor_source_reviews.sql', 'utf8');
+const researchOrchestrator = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
 
 
 const start = route.indexOf('async function fetchDecorImage(');
@@ -187,6 +188,14 @@ assert.match(route, /const rawManualSearchQuery = cleanQuery\(String\(searchCont
 assert.ok(discovery.includes('queryVariants[0]') && discovery.includes('titleAlreadyIncluded') && discovery.includes('effectiveManualSearchQuery'), 'every generated image query must retain the complete programme title');
 assert.ok(discovery.includes('[[1, 1], [2, 36]]') && discovery.includes("'&form=HDRSC3&first=' + first"), 'Bing Images must scan the first and second result pages');
 assert.ok(discovery.includes('site:instagram.com') && discovery.includes('site:facebook.com'), 'Bing Images must include separate public Instagram and Facebook discovery queries');
+const textSourceFilterStart = researchOrchestrator.indexOf('function isAllowedDecorTextSource(');
+const textSourceFilterEnd = researchOrchestrator.indexOf('async function callTavilyDecorText(', textSourceFilterStart);
+const textSourceFilter = researchOrchestrator.slice(textSourceFilterStart, textSourceFilterEnd);
+assert.ok(textSourceFilter.includes('instagram.com') && textSourceFilter.includes('facebook.com') && textSourceFilter.includes('!isSocial'), 'text research must reject Instagram/Facebook publisher URLs');
+assert.ok(researchOrchestrator.includes("callTavily(apiKey, query, [], ['instagram.com', 'facebook.com']"), 'Tavily decor text search must exclude Instagram/Facebook at the provider request');
+assert.ok(researchOrchestrator.includes("excludeDomains: ['instagram.com', 'facebook.com'"), 'Firecrawl decor text search must exclude Instagram/Facebook at the provider request');
+assert.ok(researchOrchestrator.includes("-site:instagram.com -site:facebook.com"), 'Serper and free text search lanes must exclude Instagram/Facebook query results');
+assert.ok(researchOrchestrator.includes("provider: 'bing-images'") && researchOrchestrator.includes('approvedSocialBingResult'), 'social-domain exclusion must not remove title-verified Instagram/Facebook image candidates');
 assert.ok(discovery.includes("provider: 'bing-images'") && discovery.includes('approvedSocialBingResult'), 'title-verified Instagram/Facebook Bing image candidates must survive fast-mode low-trust filtering');
 assert.match(page, /international_decor_image_candidate: 0/, 'assistant source context must retain decor image evidence before lower-priority snippets');
 assert.match(page, /sources\.sort\(\(a: any, b: any\) => sourceRank\(a\) - sourceRank\(b\)\)/, 'topic-based source priority must remain in force after structured evidence is appended');
