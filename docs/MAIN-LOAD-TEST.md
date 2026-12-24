@@ -66,6 +66,15 @@ Each stage prints one JSON record with:
 
 This is a concurrency burst against one read-only route, not a full production workload or a claim that the system supports that many sustained active users. A later phase should add separately approved scenarios for login, dashboard, reports, media and writes, using isolated test data and a known D1 budget. Never add write scenarios to this runner.
 
+## Static D1 query review before live testing
+
+- The Main shows-list query orders by the latest create event in `activity_log`. The D1 migration test checks that its query plan uses `idx_activity_log_show_creation`; this is the route selected for the initial low-volume read-only test.
+- Both central health routes contain `COUNT(*)` queries over application tables. They are intentionally excluded from load testing because they can scan large tables and distort the baseline.
+- The activity route already avoids a full-history `COUNT(*)` and limits its action-filter sample to the newest 1,000 indexed events.
+- Analytics/report aggregation reads activity events over a requested time window. It is not part of the first test stage; include it only in a later, separately budgeted scenario after D1 usage has been measured.
+
+Do not change production SQL based only on static inspection. Compare actual D1 rows-read deltas and query metrics after the first low-volume run before deciding which query needs optimization.
+
 ## Current restriction
 
 Cloudflare D1 Main previously returned the Free daily read-limit error. Do not execute this runner until the quota has reset and a fresh, low-impact health check has confirmed service recovery. This repository change itself does not contact Main.
