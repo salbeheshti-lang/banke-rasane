@@ -41,7 +41,7 @@ assert.match(signature, /window\.setInterval/);
 assert.match(signature, /open \? 15000 : 30000/);
 assert.match(signature, /unreadCount > 0/);
 assert.match(signature, /api\.getDeveloperInbox\(markRead\)/);
-assert.match(page, /currentUser\.role === 'viewer' \|\| \(currentUser\.role === 'admin' && currentUser\.username\.trim\(\)\.toLowerCase\(\) === 'admin'\)/);
+assert.match(page, /currentUser\.role === 'viewer' \|\| \(currentUser\.isSuperAdmin && currentUser\.username\.trim\(\)\.toLowerCase\(\) === 'admin'\)/);
 
 assert.match(sendRoute, /DEVELOPER_TELEGRAM_BOT_TOKEN/);
 assert.match(webhookRoute, /DEVELOPER_TELEGRAM_WEBHOOK_SECRET/);
