@@ -505,7 +505,7 @@ function isAllowedDecorTextSource(url: string): boolean {
   // Social platforms are reserved for image discovery/review; they are not documentary text evidence.
   try {
     const parsed = new URL(url);
-    const hostname = parsed.hostname.toLowerCase().replace(/^www\\./, '');
+    const hostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
     const isSocialSource = [...BLOCKED_DECOR_TEXT_SOURCE_HOSTS].some((host) => hostname === host || hostname.endsWith('.' + host));
     return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !isSocialSource;
   } catch { return false; }
