@@ -58,7 +58,7 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
 
     stage = 'reserve-d1';
     const reservation = await db.prepare(
-      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM media_objects WHERE deleted_at IS NULL) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
+      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT used_bytes FROM media_storage_usage WHERE id = 1) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
     ).bind(id, key, category, mime, bytes.byteLength, checksum, user.id, now, now + 900, now, bytes.byteLength, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
     if (!Number(reservation.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
 
@@ -160,16 +160,16 @@ export async function POST(request: Request) {
 
     try {
       const now = Math.floor(Date.now() / 1000);
-      const usage = await db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS used FROM media_objects WHERE deleted_at IS NULL')
-        .first<{ used: number }>();
-      const reservedUsage = await db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS reserved FROM media_upload_reservations WHERE expires_at > ?')
-        .bind(now).first<{ reserved: number }>();
+      const usage = await db.prepare(`SELECT
+          (SELECT used_bytes FROM media_storage_usage WHERE id = 1) AS used,
+          (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) AS reserved`)
+        .bind(now).first<{ used: number; reserved: number }>();
       const usedBytes = Number(usage?.used || 0);
-      const reservedBytes = Number(reservedUsage?.reserved || 0);
+      const reservedBytes = Number(usage?.reserved || 0);
       const id = crypto.randomUUID();
       const key = 'media/' + category + '/' + id + '.' + extension;
       const reserveResult = await db.prepare(
-        'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM media_objects WHERE deleted_at IS NULL) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
+        'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT used_bytes FROM media_storage_usage WHERE id = 1) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
       ).bind(id, key, category, mime, size, checksum, user.id, now, now + 900, now, size, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
       if (!Number(reserveResult.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
       try {
