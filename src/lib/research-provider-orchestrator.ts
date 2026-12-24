@@ -293,7 +293,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   const generalKey = dedicatedSearchKey;
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
   const dedicatedDecorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
-  const decorImageKey = dedicatedDecorImageKey || legacyGeneralKey;
+  const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;
   const serperConfigured = Boolean(readKey(env, ['SERPER_API_KEY']));
   const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
     if (!apiKey) return { configured: false, ok: false };
@@ -368,7 +368,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
     keySources: {
       general: dedicatedSearchKey ? 'TAVILY_SEARCH_API_KEY' : 'not-configured',
       decor: decorKey ? 'TAVILY_DECOR_API_KEY' : 'not-configured',
-      decorImages: dedicatedDecorImageKey ? 'TAVILY_DECOR_IMAGE_API_KEY' : legacyGeneralKey ? 'TAVILY_API_KEY' : 'not-configured',
+      decorImages: legacyGeneralKey ? 'TAVILY_API_KEY' : dedicatedDecorImageKey ? 'TAVILY_DECOR_IMAGE_API_KEY' : 'not-configured',
     },
     localDaily: {
       general: { used: dailyGeneralUsed, limit: generalLimit, remaining: Math.max(0, generalLimit - dailyGeneralUsed) },
@@ -425,7 +425,7 @@ export async function searchDecorImagesWithTavily(
   const isTavily = selectedProvider === 'tavily';
   const isFirecrawl = selectedProvider === 'firecrawl';
   const apiKey = isTavily
-    ? readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])
+    ? readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])
     : isFirecrawl ? readKey(env, ['FIRECRAWL_API_KEY']) : readKey(env, ['SERPER_API_KEY']);
   const usageKey = isTavily ? 'tavily_decor_images' : isFirecrawl ? 'firecrawl_decor_images' : 'serper_images';
   const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v3::' + clean);
