@@ -29,6 +29,9 @@ assert.ok(route.includes("if (sharedCloudflareQuotaExhausted) {") &&
   route.includes("analyzeDecorImages(db, remainingRefs, actor, 'deepseek', remainingMetadata)") &&
   route.includes("providerOverride?: 'qwen-workers-ai'") && route.includes("'deepseek'"),
   'When Qwen exhausts the shared quota, only the remaining web images are handed to DeepSeek Vision');
+const qwenSynthesisStart = route.indexOf("if (selectedTextProvider === 'qwen-workers-ai')");
+const qwenSynthesisEnd = route.indexOf("} else if (selectedTextProvider === 'workers-ai'", qwenSynthesisStart);
+const qwenSynthesisBlock = route.slice(qwenSynthesisStart, qwenSynthesisEnd);
 const quotaFallbackStart = route.indexOf("if (quota) {", qwenSynthesisStart);
 const quotaFallbackEnd = route.indexOf("} else {", quotaFallbackStart);
 const quotaFallbackBlock = route.slice(quotaFallbackStart, quotaFallbackEnd);
@@ -39,9 +42,6 @@ assert.ok(route.includes("let cloudflareQuotaFallbackUsed = decorImageResult.pro
   quotaFallbackBlock.includes("'manual', 20_000") &&
   !quotaFallbackBlock.includes("WORKERS_AI_TEXT_MODEL"),
   'After shared Cloudflare quota exhaustion, only bounded DeepSeek synthesis runs; no Llama or Cloudflare fallback is allowed');
-const qwenSynthesisStart = route.indexOf("if (selectedTextProvider === 'qwen-workers-ai')");
-const qwenSynthesisEnd = route.indexOf("} else if (selectedTextProvider === 'workers-ai'", qwenSynthesisStart);
-const qwenSynthesisBlock = route.slice(qwenSynthesisStart, qwenSynthesisEnd);
 assert.ok(qwenSynthesisStart >= 0 && qwenSynthesisEnd > qwenSynthesisStart &&
   qwenSynthesisBlock.includes("requestAI(input, deepSeekApiKey") &&
   qwenSynthesisBlock.includes("Qwen با خطای فنی روبه‌رو شد") &&
