@@ -5,7 +5,7 @@ This harness prepares a controlled concurrency test for the Main Cloudflare Work
 ## Safety guarantees
 
 - Dry-run is the default. Without `--execute`, the runner prints a plan and sends **zero** HTTP requests.
-- Execution requires all of: an exact Main origin, a matching `BANKRESANEH_LOAD_TEST_MAIN_ORIGIN`, `--confirm-main`, the explicit confirmation environment value, and a bearer token.
+- Execution requires `--confirm-main`, the explicit confirmation environment value, and a bearer token. The origin is pinned in code; any environment override must match it exactly.
 - The runner is pinned to the verified Main Worker origin `https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev`; QA-looking hostnames and any other origin are rejected.
 - The only request is a read-only archive listing:
   `GET /api/central/v1/shows?page=1&limit=10`.
@@ -24,7 +24,7 @@ These tests are offline and never call Main.
 
 ## Dry-run
 
-Set the two origin variables to the **same exact Main Worker origin**. Do not include a path or trailing route.
+The Main origin is pinned in the runner. No URL variables are needed.
 
 PowerShell:
 
