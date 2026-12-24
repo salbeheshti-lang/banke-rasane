@@ -61,7 +61,7 @@ assert.match(route, /searchDecorResearchSources\(db, providerQueries, decorTextP
 assert.match(decorProviderFlow, /const isSerper = selectedProvider === 'serper'/);
 assert.match(decorProviderFlow, /SERPER_API_KEY/);
 assert.match(decorProviderFlow, /TAVILY_DECOR_API_KEY/);
-assert.match(decorProviderFlow, /callSerper\(serperKey, query, page\)/);
+assert.match(decorProviderFlow, /callSerper\(serperKey, query \+ ' -site:instagram\\.com -site:facebook\\.com', page\)/, 'Serper décor text research must exclude Instagram/Facebook');
 assert.match(decorProviderFlow, /callTavilyDecorText\(tavilyKey, queries\[index\]\)/);
 assert.match(page, /decorTextProvider/);
 assert.ok(decorProviderStart >= 0, 'independent Serper/Tavily décor text provider flow must remain testable');
