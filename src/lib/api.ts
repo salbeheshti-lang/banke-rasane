@@ -434,7 +434,13 @@ export const api = {
     return centralRequest('/suggestions', { method: 'POST', body: JSON.stringify(data) });
   },
   async submitDeveloperContactCentral(message: string) {
-    return centralRequest<{ success: boolean }>('/developer-contact', { method: 'POST', body: JSON.stringify({ message }) });
+    return centralRequest<{ success: boolean; threadId?: number }>('/developer-contact', { method: 'POST', body: JSON.stringify({ message }) });
+  },
+  async getDeveloperInboxCentral(markRead = false) {
+    return centralRequest<{ success: boolean; threadId: number | null; unreadCount: number; messages: Array<{ id: number; direction: 'user' | 'developer'; text: string; status: string; read: boolean; createdAt: number }> }>(
+      '/developer-contact/inbox' + (markRead ? '?markRead=1' : ''),
+      { cache: 'no-store' },
+    );
   },
   async getSuggestionsCentral(limit = 100) {
     return centralRequest<{ suggestions: any[] }>('/suggestions?limit=' + limit);
@@ -763,6 +769,10 @@ export const api = {
   async submitDeveloperContact(message: string) {
     if (usesCentralApi()) return api.submitDeveloperContactCentral(message);
     return request<{ success: boolean }>(getApiUrl('api/central/v1/developer-contact'), { method: 'POST', body: JSON.stringify({ message }) });
+  },
+  async getDeveloperInbox(markRead = false) {
+    if (usesCentralApi()) return api.getDeveloperInboxCentral(markRead);
+    return { success: true, threadId: null, unreadCount: 0, messages: [] as Array<{ id: number; direction: 'user' | 'developer'; text: string; status: string; read: boolean; createdAt: number }> };
   },
   async getSuggestions(limit = 100) {
     if (usesCentralApi()) return api.getSuggestionsCentral(limit);
