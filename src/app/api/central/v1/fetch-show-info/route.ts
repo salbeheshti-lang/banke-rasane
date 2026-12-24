@@ -877,7 +877,7 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
     sources: [] as Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>,
     searchTerms: [] as string[],
     diagnostics: {
-      seasonCatalogueFound: false, providerCandidates: 0, providerAttempts: [],
+      seasonCatalogueFound: false, providerCandidates: 0, providerAttempts: [] as Array<{ provider: string; results: number; pagesRequested: number; pagesFetched: number; errors: string[] }>,
       publisherPagesInspected: 0,
       publisherPagesAccepted: 0, rejectedLowTrust: 0, rejectedFetch: 0,
       rejectedTitleMismatch: 0, rejectedNoDecorContext: 0,
