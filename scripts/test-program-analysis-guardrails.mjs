@@ -72,7 +72,7 @@ assert.ok(route.includes('max_tokens: 1800') && route.includes("reasoning_effort
 assert.ok(route.includes('runWorkersAiWithTimeout') && route.includes("'decor-report-synthesis', 35_000") &&
   route.includes("'decor-image-review', 30_000") && route.includes("AbortSignal.timeout(timeoutMs)"),
   'Qwen image and synthesis stages have bounded timeouts and emit stage-level diagnostics');
-assert.ok(page.includes("currentUser.role === 'viewer' || (currentUser.role === 'admin' && currentUser.username.trim().toLowerCase() === 'admin')") &&
+assert.ok(page.includes("currentUser.role === 'viewer' || (currentUser.isSuperAdmin && currentUser.username.trim().toLowerCase() === 'admin')") &&
   page.includes('<DeveloperSignature />'),
   'Developer contact shortcut is visible only to @admin and viewers, not other admins/managers');
 assert.ok(developerContactRoute.includes("user.role === 'viewer' || (user.role === 'admin' && user.username.trim().toLowerCase() === 'admin')") && developerContactRoute.includes('403'), 'Developer contact API is restricted to @admin and viewers only');
