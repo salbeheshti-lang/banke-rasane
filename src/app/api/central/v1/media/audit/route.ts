@@ -31,15 +31,16 @@ export async function GET(request: Request) {
   const offset = Number.isSafeInteger(requestedOffset) ? Math.max(0, requestedOffset) : 0;
   const requestedId = (url.searchParams.get('id') || '').trim();
 
-  const [countRow, result] = await Promise.all([
-    db.prepare('SELECT COUNT(*) AS total FROM media_objects WHERE deleted_at IS NULL').first<{ total: number }>(),
-    requestedId
-      ? db.prepare('SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num, created_at FROM media_objects WHERE deleted_at IS NULL AND id = ? LIMIT 1')
-          .bind(requestedId).all<MediaAuditRow>()
-      : db.prepare('SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num, created_at FROM media_objects WHERE deleted_at IS NULL ORDER BY created_at, id LIMIT ? OFFSET ?')
-          .bind(limit, offset).all<MediaAuditRow>(),
-  ]);
-  const rows = result.results || [];
+  // Do not COUNT the entire active-media table for each audit page.
+  // Read one extra indexed row to determine whether another page exists.
+  const result = requestedId
+    ? await db.prepare('SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num, created_at FROM media_objects WHERE deleted_at IS NULL AND id = ? LIMIT 1')
+        .bind(requestedId).all<MediaAuditRow>()
+    : await db.prepare('SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num, created_at FROM media_objects WHERE deleted_at IS NULL ORDER BY created_at, id LIMIT ? OFFSET ?')
+        .bind(limit + 1, offset).all<MediaAuditRow>();
+  const fetchedRows = result.results || [];
+  const hasMore = !requestedId && fetchedRows.length > limit;
+  const rows = requestedId ? fetchedRows.slice(0, 1) : fetchedRows.slice(0, limit);
   const checks = await Promise.all(rows.map(async (row) => {
     try {
       const head = await b2Head(row.object_key);
@@ -80,15 +81,16 @@ export async function GET(request: Request) {
       };
     }
   }));
-  const total = Number(countRow?.total || 0);
   return NextResponse.json({
-    total,
+    total: null,
+    totalKnown: false,
+    hasMore,
     offset: requestedId ? null : offset,
     requestedId: requestedId || null,
     limit: requestedId ? 1 : limit,
     verifyActualSha256: verify,
     checked: checks.length,
-    nextOffset: offset + checks.length < total ? offset + checks.length : null,
+    nextOffset: hasMore ? offset + checks.length : null,
     checks,
   }, { headers: { 'Cache-Control': 'no-store, private' } });
 }
