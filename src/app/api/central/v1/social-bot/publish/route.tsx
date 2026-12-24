@@ -182,19 +182,26 @@ async function fetchStaticAsset(path: string, baseUrl: string): Promise<Response
   let response: Response | null = null;
   try {
     const env = getCloudflareContext().env as { ASSETS?: { fetch: (request: Request) => Promise<Response> } };
-    if (env.ASSETS) response = await env.ASSETS.fetch(new Request(assetUrl));
-  } catch { /* retry through the request's real origin below */ }
-  // The old fallback used the reserved .invalid hostname, so it could never
-  // recover when the ASSETS binding failed. baseUrl is now the actual Worker
-  // origin, allowing the normal static-asset route to serve the same file.
-  if (!response?.ok) response = await fetch(assetUrl).catch(() => null);
+    if (env.ASSETS) response = await env.ASSETS.fetch(new Request(assetUrl, { signal: AbortSignal.timeout(8000) }));
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') throw new Error('brand_asset_timeout:' + path);
+  }
+  // The fallback uses the actual Worker origin, but is bounded so a static
+  // asset stall cannot leave a publish attempt stuck in cover generation.
+  if (!response?.ok) response = await fetch(assetUrl, { signal: AbortSignal.timeout(8000), cache: 'no-store' }).catch(error => {
+    if (error instanceof Error && error.name === 'TimeoutError') throw new Error('brand_asset_timeout:' + path);
+    return null;
+  });
   if (!response?.ok) throw new Error('brand_asset_unavailable:' + path + ':' + (response?.status || 'network'));
+  const contentLength = Number(response.headers.get('content-length') || 0);
+  if (contentLength > 8 * 1024 * 1024) throw new Error('brand_asset_too_large:' + path);
   return response;
 }
 async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
   const response = await fetchStaticAsset(path, baseUrl);
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.byteLength) throw new Error('brand_asset_empty:' + path);
+  if (bytes.byteLength > 8 * 1024 * 1024) throw new Error('brand_asset_too_large:' + path);
   return toDataUrl(bytes, mime);
 }
 async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540, preferredArtworkReference = '', onProgress?: (stage: string, details?: string) => Promise<void>): Promise<{ bytes: Uint8Array; mime: string; artworkSource: string }> {
@@ -311,6 +318,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   await onProgress?.('load-brand-assets-complete');
   if (!fontResponse.ok) throw new Error('brand_font_unavailable');
   const fontBytes = new Uint8Array(await fontResponse.arrayBuffer());
+  if (fontBytes.byteLength > 8 * 1024 * 1024) throw new Error('brand_font_too_large');
   const fontSignature = [...fontBytes.subarray(0, 4)].map(value => value.toString(16).padStart(2, '0')).join('');
   if (fontSignature !== '00010000' && fontSignature !== '4f54544f' && fontSignature !== '74727565' && fontSignature !== '74797031') {
     throw new Error('brand_font_invalid_opentype_signature:' + (fontSignature || 'empty'));
