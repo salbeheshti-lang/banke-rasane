@@ -760,7 +760,7 @@ export async function searchDecorResearchSources(
       if (outcome.status === 'rejected') {
         const error = outcome.reason;
         const message = error instanceof Error ? error.message : String(error);
-        providerErrors.push(message.match(/FIRECRAWL_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_TIMEOUT' : 'FIRECRAWL_REQUEST_FAILED'));
+        providerErrors.push(message.match(/FIRECRAWL_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_TIMEOUT' : 'FIRECRAWL_REQUEST_FAILED'));
         continue;
       }
       pagesFetched += 1;
@@ -772,7 +772,7 @@ export async function searchDecorResearchSources(
     }
     const result: ResearchSearchResult = {
       items: items.slice(0, 24), provider: 'firecrawl-decor', cached: false, fallbackUsed: false,
-      quotaBlocked, configuredProviders: [apiKey ? 'firecrawl-api-key' : 'firecrawl-not-configured'],
+      quotaBlocked, configuredProviders: apiKey ? ['firecrawl-api-key'] : [],
       providerErrors, pagesRequested: allowedQueries.length, pagesFetched, resultWindow: 24,
     };
     if (db) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
