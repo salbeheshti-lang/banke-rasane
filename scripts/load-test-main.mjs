@@ -48,14 +48,14 @@ export function validateMainTarget(baseValue, mainOriginValue) {
   if (base.protocol !== 'https:' || main.protocol !== 'https:') {
     throw new Error('Load testing requires HTTPS.');
   }
-  if (base.origin !== main.origin || main.origin !== MAIN_WORKER_ORIGIN) {
-    throw new Error('Target origin must exactly match the verified BankResaneh Main Worker origin.');
+  if (/(^|[.-])qa([.-]|$)/i.test(base.hostname) || /preview-qa/i.test(base.hostname)) {
+    throw new Error('QA hosts are not accepted by the Main load-test runner.');
   }
   if (base.username || base.password || base.search || base.hash || (base.pathname !== '/' && base.pathname !== '')) {
     throw new Error('Configure an origin only; credentials, paths, query strings and fragments are not allowed.');
   }
-  if (/(^|[.-])qa([.-]|$)/i.test(base.hostname) || /preview-qa/i.test(base.hostname)) {
-    throw new Error('QA hosts are not accepted by the Main load-test runner.');
+  if (base.origin !== main.origin || main.origin !== MAIN_WORKER_ORIGIN) {
+    throw new Error('Target origin must exactly match the verified BankResaneh Main Worker origin.');
   }
   return base.origin;
 }
