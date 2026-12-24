@@ -5463,6 +5463,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextStatus, setDecorTextStatus] = useState('');
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; provider?: string; seasonLabel?: string }>>([]);
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; domain?: string; snippet: string; reason: string; status?: string; decision?: 'approved_for_recheck' | 'rejected' }>>([]);
+  const [decorTextOptimizationLoading, setDecorTextOptimizationLoading] = useState(false);
+  const [decorTextOptimizationPreview, setDecorTextOptimizationPreview] = useState<{
+    model: string; originalDecorDescription: string; originalDecorSummary: string;
+    decorDescription: string; decorSummary: string; usedSourceUrls: string[];
+    changes: string[]; warnings: string[];
+  } | null>(null);
   const [translating, setTranslating] = useState(false);
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
@@ -6189,6 +6195,88 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     } finally {
       setDecorTextLoading(false);
     }
+  };
+
+  const handleOptimizeDecorText = async () => {
+    const acceptedSources = decorTextSuggestions.filter(item =>
+      typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
+      String(item.excerpt || item.originalExcerpt || '').trim().length >= 80
+    );
+    if (!acceptedSources.length) {
+      showToast('ابتدا جست‌وجو کنید و دست‌کم یک منبع پذیرفته‌شده داشته باشید.');
+      return;
+    }
+    if (!usesCentralApi()) {
+      showToast('بهینه‌سازی متن دکور فقط از طریق سرور مرکزی Cloudflare در دسترس است.');
+      return;
+    }
+    setDecorTextOptimizationLoading(true);
+    setDecorTextOptimizationPreview(null);
+    try {
+      const originalDecorDescription = String(form.decorDescription || '').trim();
+      const originalDecorSummary = String(form.decorSummary || '').trim();
+      const response = await fetchWithSessionRecovery('/api/central/v1/optimize-decor-text', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          current: {
+            name: String(form.name || ''),
+            category: String(form.category || ''),
+            format: String(form.format || ''),
+            source: String(form.source || ''),
+            country: String(form.country || ''),
+            releaseYear: String(form.releaseYear || ''),
+            decorDescription: originalDecorDescription,
+            decorSummary: originalDecorSummary,
+            sources: acceptedSources.map(item => ({
+              title: item.title, url: item.url, excerpt: item.excerpt || item.originalExcerpt,
+              provider: item.provider || item.sourceType,
+            })),
+          },
+        }),
+        signal: AbortSignal.timeout(120000),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن دکور ناموفق بود.');
+      const decorDescription = String(result.decorDescription || '').trim();
+      const decorSummary = String(result.decorSummary || '').trim();
+      if (!decorDescription && !decorSummary) throw new Error('شواهد منابع برای ساخت توضیح اختصاصی دکور کافی نبود؛ متن اصلی تغییر نکرد.');
+      const usedSourceUrls = Array.isArray(result.usedSourceUrls)
+        ? result.usedSourceUrls.filter((url: unknown) => acceptedSources.some(item => item.url === url))
+        : [];
+      if (!usedSourceUrls.length) throw new Error('مدل منبع قابل استنادی برای متن پیشنهادی برنگرداند؛ متن اصلی حفظ شد.');
+      setDecorTextOptimizationPreview({
+        model: String(result.model || '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
+        originalDecorDescription, originalDecorSummary, decorDescription, decorSummary, usedSourceUrls,
+        changes: Array.isArray(result.changes) ? result.changes.filter((item: unknown) => typeof item === 'string').slice(0, 8) : [],
+        warnings: Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string').slice(0, 8) : [],
+      });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'بهینه‌سازی متن دکور انجام نشد.');
+    } finally {
+      setDecorTextOptimizationLoading(false);
+    }
+  };
+
+  const applyDecorTextOptimization = () => {
+    if (!decorTextOptimizationPreview) return;
+    const preview = decorTextOptimizationPreview;
+    setForm(current => ({
+      ...current,
+      ...(String(current.decorDescription || '').trim() === preview.originalDecorDescription ? { decorDescription: preview.decorDescription } : {}),
+      ...(String(current.decorSummary || '').trim() === preview.originalDecorSummary ? { decorSummary: preview.decorSummary } : {}),
+      decorSources: [...(Array.isArray(current.decorSources) ? current.decorSources : []),
+        ...decorTextSuggestions.filter(item => preview.usedSourceUrls.includes(item.url)).map(item => ({
+          title: String(item.title || 'منبع پژوهش دکور').slice(0, 300),
+          url: String(item.url), sourceType: String(item.sourceType || item.provider || 'web'),
+          seasonLabel: String(item.seasonLabel || ''),
+        })).filter(source => !(Array.isArray(current.decorSources) ? current.decorSources : []).some(existing => existing.url === source.url))
+      ].slice(0, 40),
+    }));
+    setDecorTextOptimizationPreview(null);
+    showToast('پیشنهاد بهینه‌سازی دکور در فیلدهای خالی/بدون تغییر اعمال شد؛ متن‌های ویرایش‌شده حفظ شدند.');
   };
 
   // Automatic web décor research runs independent providers in a bounded fallback chain.
@@ -7349,7 +7437,30 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           {decorTextStatus ? <p className="text-xs leading-6" style={{ color: '#bae6fd' }}>{decorTextStatus}</p> : null}
           {decorTextSuggestions.length ? (
             <div className="space-y-2">
-              <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>منابع پذیرفته‌شده برای بررسی</div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>منابع پذیرفته‌شده برای بررسی</div>
+                <button type="button" onClick={handleOptimizeDecorText} disabled={decorTextOptimizationLoading || !decorTextSuggestions.length} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>
+                  {decorTextOptimizationLoading ? 'در حال بهینه‌سازی مستند…' : 'بهینه‌سازی متن دکور با منابع'}
+                </button>
+              </div>
+              {decorTextOptimizationPreview ? (
+                <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(56,169,177,0.35)' }}>
+                  <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>پیش‌نمایش متن پیشنهادی — مدل {decorTextOptimizationPreview.model}</div>
+                  <div>
+                    <div className="text-xs font-bold mb-1" style={{ color: '#bae6fd' }}>خلاصه دکور</div>
+                    <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: '#f0fdfa' }}>{decorTextOptimizationPreview.decorSummary || 'شواهد کافی برای خلاصه مستقل پیدا نشد.'}</p>
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold mb-1" style={{ color: '#bae6fd' }}>توضیحات تفصیلی دکور</div>
+                    <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: '#f0fdfa' }}>{decorTextOptimizationPreview.decorDescription || 'شواهد کافی برای توضیح تفصیلی پیدا نشد.'}</p>
+                  </div>
+                  {decorTextOptimizationPreview.warnings.length ? <ul className="list-disc pr-5 text-[11px] leading-5" style={{ color: '#fcd34d' }}>{decorTextOptimizationPreview.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul> : null}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={applyDecorTextOptimization} className="rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>تأیید و اعمال متن</button>
+                    <button type="button" onClick={() => setDecorTextOptimizationPreview(null)} className="rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.08)', color: '#e2e8f0' }}>رد پیشنهاد</button>
+                  </div>
+                </div>
+              ) : null}
               {decorTextSuggestions.map((item, index) => (
                 <div key={item.url + '-' + index} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.18)' }}>
                   <a href={item.url} target="_blank" rel="noreferrer" className="text-xs font-bold underline break-all" style={{ color: '#7dd3fc' }}>{item.title || item.url}</a>
