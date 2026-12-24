@@ -35,6 +35,7 @@
     "test:translation-pipeline": "bun run scripts/test-translation-pipeline.mjs",
     "test:google-translate-live": "bun run scripts/test-google-translate-live.mjs",
     "test:program-analysis-guardrails": "bun run scripts/test-program-analysis-guardrails.mjs",
+    "test:developer-contact-inbox": "bun run scripts/test-developer-contact-inbox.mjs",
     "test:rate-limit": "bun scripts/test-rate-limit-atomic.mjs",
     "test:cloudflare-preview": "node scripts/test-cloudflare-preview.cjs",
     "test:electron-navigation": "node scripts/test-electron-navigation.cjs",
