@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
-import { b2Head, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
+import { b2Head, CENTRAL_MEDIA_LIMIT_BYTES, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -79,6 +79,12 @@ export async function POST(request: Request) {
   let settingSaved = false;
   const now = Math.floor(Date.now() / 1000);
   try {
+    // Reserve against the shared 100 GiB quota before writing to B2.
+    const reservation = await db.prepare(
+      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT used_bytes FROM media_storage_usage WHERE id = 1) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
+    ).bind(id, objectKey, 'images', mime, bytes.byteLength, checksum, user.id, now, now + 900, now, bytes.byteLength, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
+    if (!Number(reservation.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
+
     const uploadUrl = await presignB2('PUT', objectKey, mime, checksum, 300);
     const upload = await fetch(uploadUrl, {
       method: 'PUT',
@@ -86,11 +92,12 @@ export async function POST(request: Request) {
       body: bytes.buffer as ArrayBuffer,
       signal: AbortSignal.timeout(15000),
     });
-    if (!upload.ok) return fail('بارگذاری لوگو در B2 ناموفق بود', 502);
+    if (!upload.ok) { await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {}); return fail('بارگذاری لوگو در B2 ناموفق بود', 502); }
     const head = await b2Head(objectKey);
     if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
         !(await verifyB2ObjectSha256(objectKey, bytes.byteLength, checksum))) {
       await deleteB2Object(objectKey).catch(() => {});
+      await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
       return fail('تطبیق محتوای لوگوی بارگذاری‌شده ناموفق بود', 422);
     }
     const oldSetting = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'report_logo_media'").first<{ setting_json: string }>();
@@ -100,6 +107,7 @@ export async function POST(request: Request) {
       "INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, 'images', ?, ?, ?, ?, ?, NULL)",
     ).bind(id, objectKey, mime, bytes.byteLength, checksum, user.id, now).run();
     mediaRegistered = true;
+    await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
     const saved = {
       mediaId: id,
       contentType: mime,
@@ -111,6 +119,7 @@ export async function POST(request: Request) {
       VALUES ('report_logo_media', ?, ?, ?)
       ON CONFLICT(setting_key) DO UPDATE SET setting_json=excluded.setting_json,
       updated_by=excluded.updated_by, updated_at=excluded.updated_at`).bind(JSON.stringify(saved), user.id, now).run();
+    settingSaved = true;
     await db.prepare(
       "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'update_report_logo', 'settings', 'report_logo', ?, ?)",
     ).bind(user.id, user.username, 'Updated shared report logo: ' + mime + ' (' + bytes.byteLength + ' bytes)', now).run().catch(() => {});
@@ -124,6 +133,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error('[central-report-logo] upload failed', error);
+    await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
     if (!settingSaved && mediaRegistered) {
       await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').bind(now, id).run().catch(() => {});
     }
