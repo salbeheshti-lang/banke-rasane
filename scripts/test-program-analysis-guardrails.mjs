@@ -75,7 +75,7 @@ assert.ok(route.includes('runWorkersAiWithTimeout') && route.includes("'decor-re
 assert.ok(page.includes("currentUser.role === 'viewer' || (currentUser.isSuperAdmin && currentUser.username.trim().toLowerCase() === 'admin')") &&
   page.includes('<DeveloperSignature />'),
   'Developer contact shortcut is visible only to @admin and viewers, not other admins/managers');
-assert.ok(developerContactRoute.includes("user.role === 'viewer' || (user.role === 'admin' && user.username.trim().toLowerCase() === 'admin')") && developerContactRoute.includes('403'), 'Developer contact API is restricted to @admin and viewers only');
+assert.ok(developerContactRoute.includes("user.role === 'viewer' || (user.isSuperAdmin && user.username.trim().toLowerCase() === 'admin')") && developerContactRoute.includes('403'), 'Developer contact API is restricted to @admin and viewers only');
 assert.ok(route.includes('hasDocumentaryDecorSupport') && route.includes('نبود تصویر دکور نباید مانع تحلیل منابع متنی معتبر شود') && route.includes('acceptedDocumentarySources') && !route.includes('webImageRefs.length === 0 && webResearchSources.length === 0'), 'Documentary web sources can support a limited report without images; an empty discovery result returns diagnostics instead of an early generic error');
 assert.ok(route.includes('تو پژوهشگر و تحلیلگر تخصصی دکور') && route.includes('فقط دکور را بررسی کن') && route.includes('ابعاد دقیق، مساحت، تعداد صندلی') && route.includes('sourceIds'), 'The model prompt is decor-only, web-grounded and forbids unsupported exact specifications');
 assert.ok(route.includes('فقط فیلدهای خالی دکور را پیشنهاد کن') && route.includes('مقادیر موجود را بازنویسی یا جایگزین نکن'), 'Only empty decor fields may be proposed; existing values are preserved');
