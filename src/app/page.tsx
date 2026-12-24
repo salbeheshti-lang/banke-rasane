@@ -13412,9 +13412,15 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
   };
 
   const analyticsFieldLabels: Record<string, string> = {
-    name: 'نام برنامه', summary: 'خلاصه دکور', descriptionFa: 'توضیحات فارسی',
-    materials: 'متریال', style: 'سبک دکور', colors: 'رنگ‌بندی',
-    layout: 'چیدمان', lighting: 'نورپردازی', elements: 'عناصر صحنه',
+    name: 'نام برنامه', summary: 'خلاصه برنامه', descriptionFa: 'توضیحات برنامه',
+    decor_summary: 'خلاصه دکور', decor_description: 'توضیحات تفصیلی دکور',
+    style: 'سبک دکور', size: 'مقیاس فضا', viewers: 'وضعیت تماشاگر',
+    space_type: 'نوع فضا', color_mood: 'حال‌وهوای رنگی', effects: 'افکت‌ها', lighting: 'نورپردازی',
+  };
+  const analyticsDecorStatLabels: Record<string, string> = {
+    withSummary: 'دارای خلاصه دکور', withDescription: 'دارای توضیحات دکور',
+    withStyle: 'دارای سبک دکور', withDetails: 'دارای جزئیات دکور',
+    withImages: 'دارای تصویر', markedAsDecor: 'ثبت‌شده در ژانر دکور',
   };
 
   const buildAnalyticsRows = () => {
@@ -13432,7 +13438,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     add('شاخص‌های کلی', 'عملیات لغوشده', report.totals?.cancelledEvents || 0);
     add('آرشیو', 'کل برنامه‌ها', report.totalShows || 0);
     add('آرشیو', 'برنامه‌های ناقص', report.incompleteCount || 0);
-    Object.entries(report.decorStats || {}).forEach(([key, value]) => add('وضعیت دکور', key, value));
+    Object.entries(report.decorStats || {}).forEach(([key, value]) => add('وضعیت دکور', analyticsDecorStatLabels[key] || key, value));
     (report.actionsByType || []).forEach((item: any) => add('نوع فعالیت', analyticsActionLabels[item.action] || item.action, item.count));
     (report.activityByRole || []).forEach((item: any) => add('فعالیت بر اساس نقش', item.role, item.count));
     (report.categoryDistribution || []).forEach((item: any) => add('توزیع دسته‌بندی', item.category, item.count));
@@ -13654,8 +13660,9 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     ['خلاصه دکور', report.decorStats?.withSummary],
+                    ['توضیحات تفصیلی دکور', report.decorStats?.withDescription],
                     ['سبک دکور', report.decorStats?.withStyle],
-                    ['ویژگی‌های دکور', report.decorStats?.withFeatures],
+                    ['جزئیات دکور', report.decorStats?.withDetails],
                     ['دارای تصویر', report.decorStats?.withImages],
                     ['در ژانر دکور', report.decorStats?.markedAsDecor],
                   ].map(([label, value]) => (
