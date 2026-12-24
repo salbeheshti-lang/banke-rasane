@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Image from 'next/image';
 import { api } from '@/lib/api';
 
 type InboxMessage = {
@@ -88,7 +89,7 @@ export function DeveloperSignature() {
           <span className="absolute right-3 left-[calc(50%+27px)] h-px" style={{ top: '50%', background: 'linear-gradient(90deg, rgba(255,255,255,.04), rgba(255,255,255,.76))' }} />
           <span className="absolute left-3 right-[calc(50%+27px)] h-px" style={{ top: '50%', background: 'linear-gradient(270deg, rgba(255,255,255,.04), rgba(255,255,255,.76))' }} />
           <span className="relative flex h-11 w-12 items-center justify-center">
-            <img src="/developer-dove.png" alt="" className="h-10 w-10 object-contain transition-transform group-hover:-translate-y-0.5" />
+            <Image src="/developer-dove.png" alt="" width={40} height={40} className="h-10 w-10 object-contain transition-transform group-hover:-translate-y-0.5" />
             {unreadCount > 0 && (
               <span className="absolute -right-1 -top-1 flex min-h-[19px] min-w-[19px] items-center justify-center rounded-full px-1 text-[10px] font-extrabold"
                 style={{ color: '#052b28', background: '#a7f3d0', border: '2px solid #073f3b', boxShadow: '0 0 12px rgba(167,243,208,.42)' }}>
@@ -127,7 +128,7 @@ export function DeveloperSignature() {
             <div className="mb-4 flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span className="relative flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: 'linear-gradient(145deg,rgba(56,169,177,.22),rgba(56,169,177,.06))', border: '1px solid rgba(139,232,216,.24)' }}>
-                  <img src="/developer-dove.png" alt="" className="h-9 w-9 object-contain" />
+                  <Image src="/developer-dove.png" alt="" width={36} height={36} className="h-9 w-9 object-contain" />
                   {unreadCount > 0 && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full" style={{ background: '#a7f3d0', boxShadow: '0 0 10px rgba(167,243,208,.8)' }} />}
                 </span>
                 <div>
