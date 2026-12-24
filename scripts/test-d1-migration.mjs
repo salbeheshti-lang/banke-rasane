@@ -41,9 +41,12 @@ try {
   // Seed one pre-existing active object before 0029 to verify the one-time backfill.
   db.prepare('INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)')
     .run('legacy-media', 'media/images/legacy.jpg', 'images', 'image/jpeg', 1024, 'a'.repeat(64), 0, 1);
-  db.exec(readFileSync(new URL('../migrations/0029_media_storage_usage_counter.sql', import.meta.url), 'utf8'));
+  const mediaUsageMigration = readFileSync(new URL('../migrations/0029_media_storage_usage_counter.sql', import.meta.url), 'utf8');
+  db.exec(mediaUsageMigration);
   const mediaUsage = () => Number(db.prepare('SELECT used_bytes FROM media_storage_usage WHERE id = 1').get()?.used_bytes || 0);
   assert.equal(mediaUsage(), 1024, 'migration 0029 must backfill the active-media byte total once');
+  db.exec(mediaUsageMigration);
+  assert.equal(mediaUsage(), 1024, 'migration 0029 must be idempotent and must not double-count on retry');
 
   db.prepare('INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)')
     .run('trigger-media', 'media/images/trigger.jpg', 'images', 'image/jpeg', 2048, 'b'.repeat(64), 0, 2);
