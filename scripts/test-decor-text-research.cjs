@@ -1,0 +1,30 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const read = file => fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+const research = read('src/app/api/central/v1/fetch-show-info/route.ts');
+const optimizer = read('src/app/api/central/v1/optimize-decor-text/route.ts');
+const page = read('src/app/page.tsx');
+const providers = read('src/lib/research-provider-orchestrator.ts');
+
+assert.ok(research.includes('const exactTitleQuery = \'"\' + titleQuery + \'"\''), 'Every décor text query must preserve the complete programme title as a quoted phrase.');
+assert.ok(research.includes('titleEvidence.includes(identity) || bodyEvidence.includes(identity)'), 'Programme relevance must use a complete title/alias match.');
+assert.ok(!research.includes('tokens.filter(token => evidence.includes(token))'), 'Partial token overlap must not identify an unrelated programme.');
+assert.ok(research.includes('employmentListing') && research.includes('vacanc(?:y|ies)'), 'Job listings must be rejected as décor evidence.');
+assert.ok(research.includes("source.extractionStatus === 'article_text'"), 'Free web results are accepted only after full publisher text is read.');
+assert.ok(research.includes("entry.status === 'full_text'"), 'Paid-provider results are accepted only after full publisher text is available.');
+assert.ok(research.includes('sourceGroups: [\'Google/Bing؛ نام کامل برنامه همراه با اصطلاحات طراحی صحنه و استودیو\']'), 'The search diagnostics retain the independent web text-search lane.');
+
+assert.ok(optimizer.includes('current.sources') && optimizer.includes('usedSourceUrls'), 'The dedicated décor optimizer must consume source evidence and return source attribution.');
+assert.ok(optimizer.includes('AI_SOURCE_ATTRIBUTION_FAILED'), 'A generated décor text without a source URL must be rejected.');
+assert.ok(optimizer.includes('AI_UNSUPPORTED_NUMERIC_FACT'), 'Numeric claims not present in the sources must be rejected.');
+assert.ok(optimizer.includes('decor-text-optimization'), 'Décor text optimization must have separate usage telemetry.');
+assert.ok(!optimizer.includes('@cf/qwen/'), 'The source-text optimizer must not replace the dedicated Qwen décor-analysis model.');
+
+assert.ok(page.includes('/api/central/v1/optimize-decor-text'), 'The UI must call the dedicated décor text optimizer.');
+assert.ok(page.includes('بهینه‌سازی متن دکور با منابع') && page.includes('تأیید و اعمال متن'), 'The UI must provide a reviewable optimization preview and explicit apply action.');
+assert.ok(page.includes('decorTextSuggestions.filter'), 'Only accepted search results may be sent to the optimizer.');
+assert.ok(providers.includes('selectedProvider') && providers.includes('searchDecorResearchSources'), 'Text search providers remain selected/independent rather than being merged with Qwen analysis.');
+
+console.log('Décor text research and optimizer contracts passed.');
