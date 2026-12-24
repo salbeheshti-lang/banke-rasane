@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_STAGES,
   MAIN_READ_PATH,
+  MAIN_WORKER_ORIGIN,
   parseArgs,
   parseStages,
   percentile,
@@ -27,23 +28,23 @@ test('stages must be increasing and capped at 1000 users', () => {
 
 test('Main target must exactly match an explicitly configured HTTPS origin', () => {
   assert.equal(
-    validateMainTarget('https://main.example.workers.dev', 'https://main.example.workers.dev'),
-    'https://main.example.workers.dev',
+    validateMainTarget(MAIN_WORKER_ORIGIN, MAIN_WORKER_ORIGIN),
+    MAIN_WORKER_ORIGIN,
   );
   assert.throws(
-    () => validateMainTarget('https://qa.example.workers.dev', 'https://qa.example.workers.dev'),
+    () => validateMainTarget('https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev', 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev'),
     /QA hosts/,
   );
   assert.throws(
-    () => validateMainTarget('https://main.example.workers.dev', 'https://other.example.workers.dev'),
+    () => validateMainTarget(MAIN_WORKER_ORIGIN, 'https://other.example.workers.dev'),
     /does not exactly match/,
   );
   assert.throws(
-    () => validateMainTarget('http://main.example.workers.dev', 'http://main.example.workers.dev'),
+    () => validateMainTarget('http://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev', 'http://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev'),
     /HTTPS/,
   );
   assert.throws(
-    () => validateMainTarget('https://main.example.workers.dev/api', 'https://main.example.workers.dev'),
+    () => validateMainTarget(MAIN_WORKER_ORIGIN + '/api', MAIN_WORKER_ORIGIN),
     /origin only/,
   );
 });
@@ -79,8 +80,8 @@ test('runner dry-run prints a plan and sends no requests', () => {
   const result = spawnSync(process.execPath, [
     script,
     '--dry-run',
-    '--base-url', 'https://main.example.workers.dev',
-    '--main-origin', 'https://main.example.workers.dev',
+    '--base-url', MAIN_WORKER_ORIGIN,
+    '--main-origin', MAIN_WORKER_ORIGIN,
   ], {
     encoding: 'utf8',
     env: { ...process.env, BANKRESANEH_LOAD_TEST_TOKEN: '', BANKRESANEH_LOAD_TEST_CONFIRM_MAIN: '' },
@@ -88,7 +89,7 @@ test('runner dry-run prints a plan and sends no requests', () => {
   assert.equal(result.status, 0, result.stderr);
   const plan = JSON.parse(result.stdout);
   assert.equal(plan.mode, 'DRY-RUN');
-  assert.equal(plan.target, 'https://main.example.workers.dev');
+  assert.equal(plan.target, MAIN_WORKER_ORIGIN);
   assert.equal(plan.endpoint, MAIN_READ_PATH);
   assert.equal(plan.maximumPlannedRequests, 175);
   assert.equal(plan.writes, 0);
