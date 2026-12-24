@@ -280,7 +280,7 @@ async function analyzeDecorImages(
           ? { type: 'image_url', image_url: { url: part.image_url.url } }
           : part);
         const selectedVisionModel = visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
-        const result = await runWorkersAiWithTimeout(workersAI.binding, selectedVisionModel, {
+        const result = await runWorkersAiWithTimeout<Record<string, any>>(workersAI.binding, selectedVisionModel, {
           messages: [{ role: 'user', content: workerContent }],
           max_tokens: 1800,
           reasoning_effort: 'low',
@@ -295,7 +295,7 @@ async function analyzeDecorImages(
         if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
         const imageResults: any[] = [];
         for (const item of batch) {
-          const result = await runWorkersAiWithTimeout(workersAI.binding, VISION_MODEL, { task: 'query', image: item.dataUrl, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 2200, stream: false }, 'decor-image-review-moondream', 25_000);
+          const result = await runWorkersAiWithTimeout<Record<string, any>>(workersAI.binding, VISION_MODEL, { task: 'query', image: item.dataUrl, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 2200, stream: false }, 'decor-image-review-moondream', 25_000);
           modelCalls += 1;
           await recordWorkersUsageSafe(db, actor, VISION_MODEL, result?.usage, 'decor-image-review');
           usage = mergeAIUsage(usage, result?.usage);
@@ -989,7 +989,7 @@ export async function POST(request: NextRequest) {
       try {
         const workersAI = getWorkersAI();
         if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
-        const result = await runWorkersAiWithTimeout(workersAI.binding, selectedWorkersModel, {
+        const result = await runWorkersAiWithTimeout<Record<string, any>>(workersAI.binding, selectedWorkersModel, {
           messages: input.messages,
           max_tokens: 4500,
           reasoning_effort: 'medium',
