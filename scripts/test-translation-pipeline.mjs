@@ -59,6 +59,10 @@ assert.ok(legacyRoute.includes('authorizeOnly'), 'legacy route authenticates and
 assert.ok(page.includes('translateWithGoogleFromBrowser') && page.includes('authorizeOnly: true'), 'show editor uses authenticated preflight then translates in the user browser');
 assert.ok(googleTransport.includes('translateWithGoogleFromBrowser') && googleTransport.includes("mode: 'cors'") && googleTransport.includes("credentials: 'omit'") && googleTransport.includes('translate.googleapis.com'), 'browser transport calls Google GTX directly without server egress or alternate providers');
 assert.ok(!centralRoute.includes('env.AI') && !centralRoute.includes('translateWithCloudflareAI') && !centralRoute.includes('translateWithMyMemory'));
+assert.ok(page.includes('const translateFieldsToPersianInBrowser') && page.includes('ZXQKEEPTERM'), 'automatic Persian translation protects names and numeric facts and runs through the authenticated browser transport');
+assert.ok(page.includes('metadataTranslations') && page.includes('finalMetadataTranslations'), 'programme import translates metadata and late Wikipedia/Wikidata fallback descriptions before filling the form');
+assert.ok(page.includes('browserTranslations') && page.includes('automaticTranslations'), 'manual and automatic decor research translate untranslated source excerpts in the browser');
+assert.ok(page.includes('decorOutputTranslations') && page.includes('programmeOutputTranslations'), 'both decor and programme text optimization previews are normalized to Persian before display');
 const centralMetadata = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const legacyMetadata = readFileSync(new URL('../src/app/api/fetch-show-info/route.ts', import.meta.url), 'utf8');
 for (const route of [centralMetadata, legacyMetadata]) {
