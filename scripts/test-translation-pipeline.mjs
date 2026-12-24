@@ -52,6 +52,13 @@ const centralRoute = readFileSync(new URL('../src/app/api/central/v1/translate/r
 const legacyRoute = readFileSync(new URL('../src/app/api/translate/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const googleTransport = readFileSync(new URL('../src/lib/translation-fallback.ts', import.meta.url), 'utf8');
+const decorOptimizer = readFileSync(new URL('../src/app/api/central/v1/optimize-decor-text/route.ts', import.meta.url), 'utf8');
+const programmeOptimizer = readFileSync(new URL('../src/app/api/central/v1/optimize-program-text/route.ts', import.meta.url), 'utf8');
+assert.ok(decorOptimizer.includes("aiSettings.optimizationProvider || 'auto'") && programmeOptimizer.includes("aiSettings.optimizationProvider || 'auto'"), 'decor and programme text optimization read the same configured optimization provider/key');
+assert.ok(decorOptimizer.includes("const providerOrder = selectedProvider === 'auto'") && programmeOptimizer.includes("const providerOrder = selectedProvider === 'auto'"), 'decor and programme optimization use the same provider fallback order');
+for (const route of [decorOptimizer, programmeOptimizer]) {
+  assert.ok(route.includes("user.role !== 'manager'") && route.includes("hasCentralPermission(user, 'edit_shows')"), 'manager and authorized admin share the same optimization permission');
+}
 assert.ok(centralRoute.includes('authenticateCentralRequest') && centralRoute.includes("hasCentralPermission(user, 'edit_shows')"));
 assert.ok(centralRoute.includes('translation_rate_buckets') && centralRoute.includes('RETURNING count, reset_at'));
 assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('authorizeOnly'), 'central route authenticates and rate-limits browser translation preflight');
