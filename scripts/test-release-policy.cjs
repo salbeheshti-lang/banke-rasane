@@ -193,6 +193,11 @@ assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv'
 
 
 const activityRoute = read('src/app/api/central/v1/activity/route.ts');
+const centralAuthChallenge = read('src/app/api/central/v1/auth/challenge/route.ts');
+const centralAuthLogin = read('src/app/api/central/v1/auth/login/route.ts');
+const centralAuthMe = read('src/app/api/central/v1/auth/me/route.ts');
+const centralShowsRoute = read('src/app/api/central/v1/shows/route.ts');
+const centralFavoritesRoute = read('src/app/api/central/v1/favorites/route.ts');
 const analyticsRoute = read('src/app/api/central/v1/analytics/report/route.ts');
 const activityExport = read('src/lib/activity-report-export.ts');
 const mediaRoute = read('src/app/api/central/v1/media/route.ts');
@@ -206,10 +211,23 @@ assert(centralPublish.includes("import { buildProgramPostText } from '@/lib/soci
   centralPublish.includes('buildProgramPostText({') && centralPublish.includes('socialPost: row.socialPost') &&
   page.includes("'/api/central/v1/social-bot/publish'"),
   'removing publication captions from archive PDFs must not remove the Cloudflare D1 social publishing pipeline');
-assert(activityRoute.includes('pageSize') && activityRoute.includes('totalPages') &&
+assert(activityRoute.includes('FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id') &&
+  activityRoute.includes('activityVisibility') && !activityRoute.includes('SELECT DISTINCT a.user_id AS userId'),
+  'activity user filter metadata must use indexed per-user existence checks, not a full DISTINCT scan of activity history');
+assert(activityRoute.includes('pageSize + 1') && activityRoute.includes('hasMore') &&
+  !activityRoute.includes('SELECT COUNT(*) AS total FROM activity_log') &&
   activityRoute.includes('a.created_at >= ?') && activityRoute.includes('a.action = ?') &&
   activityRoute.includes('a.user_id = ?') && activityRoute.includes('a.details LIKE ?'),
-  'activity log API must support server-side pagination, date, action, user and text filters');
+  'activity log API must use read-budget-safe hasMore pagination while preserving server-side filters');
+assert(centralAuthChallenge.includes('CENTRAL_AUTH_UNAVAILABLE') && centralAuthLogin.includes('CENTRAL_AUTH_UNAVAILABLE') &&
+  centralAuthMe.includes('CENTRAL_SESSION_UNAVAILABLE'),
+  'temporary D1/auth failures must return retryable 503 responses without being mistaken for invalid credentials');
+assert(centralShowsRoute.includes('CENTRAL_ARCHIVE_UNAVAILABLE') &&
+  centralFavoritesRoute.includes('CENTRAL_FAVORITES_UNAVAILABLE'),
+  'archive and saved-programme reads must return retryable 503 responses when central D1/auth queries fail');
+assert(centralShowsRoute.includes('limit + 1') && centralShowsRoute.includes('pagination: { page, limit, hasMore }') &&
+  !centralShowsRoute.includes('SELECT COUNT(*) AS total FROM shows'),
+  'central archive pagination must not count the full shows table on every page request');
 assert(analyticsRoute.includes('activeUsers') && analyticsRoute.includes('excelExports') &&
   analyticsRoute.includes('actionsByType') && analyticsRoute.includes('categoryDistribution') &&
   analyticsRoute.includes('decorStats') && analyticsRoute.includes('dailyEvents') && analyticsRoute.includes('failedEvents') && analyticsRoute.includes('cancelledEvents'),
@@ -219,8 +237,8 @@ assert(page.includes('function SettingsReportTab') && page.includes('handleAnaly
   'analytics dashboard must provide independent PDF and Excel exports');
 assert(page.includes('function SettingsActivityTab') && page.includes('api.getActivityPage') &&
   page.includes('actionFilter') && page.includes('userFilter') && page.includes('fromDate') &&
-  page.includes('toDate') && page.includes('صفحه بعد') && page.includes('handleExport'),
-  'activity log UI must provide server-side filters, date range, pagination and exports');
+  page.includes('toDate') && page.includes('hasMore') && page.includes('صفحه بعد') && page.includes('handleExport'),
+  'activity log UI must provide server-side filters, hasMore pagination and exports without a full-table count');
 assert(mediaRoute.includes('upload_failed') && mediaRoute.includes('upload_cancelled') &&
   mediaRoute.includes('delete_failed') && mediaImportRoute.includes('upload_failed') &&
   mediaImportRoute.includes('upload_cancelled'),
