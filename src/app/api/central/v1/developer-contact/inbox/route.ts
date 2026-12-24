@@ -9,7 +9,7 @@ function fail(error: string, status: number) {
 }
 
 function canUseInbox(user: { role: string; id: number; isSuperAdmin?: boolean }) {
-  return user.isSuperAdmin === true || user.role === 'viewer' || (user.role === 'manager' && user.id === 1);
+  return user.isSuperAdmin === true || user.role === 'viewer' || user.role === 'manager';
 }
 
 export async function GET(request: Request) {
