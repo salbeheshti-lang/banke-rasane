@@ -171,7 +171,7 @@ export async function POST(request: Request) {
   const messages = [
     { role: 'system' as const, content: system },
     { role: 'user' as const, content:
-      'نام برنامه و زمینه فقط برای شناسایی صحیح است. منابع زیر تنها مبنای تولید متن هستند. متن فعلی فقط برای حفظ یا بهبود مطالب موجود است؛ منبع جدیدی فرض نکن.\\n' +
+      'نام برنامه و زمینه فقط برای شناسایی صحیح است. منابع زیر تنها مبنای تولید متن هستند. متن فعلی فقط برای حفظ یا بهبود مطالب موجود است؛ منبع جدیدی فرض نکن.\n' +
       JSON.stringify({
         programme: {
           name: context.programmeName, category: context.category, format: context.format,
@@ -258,8 +258,8 @@ export async function POST(request: Request) {
       if (combinedOriginal.trim() && !preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
         throw new Error('AI_FACT_PRESERVATION_FAILED');
       }
-      const evidenceText = sources.map((source: any) => source.title + '\\n' + source.excerpt).join('\\n') +
-        '\\n' + [context.programmeName, context.network, context.productionYear].filter(Boolean).join(' ');
+      const evidenceText = sources.map((source: any) => source.title + '\n' + source.excerpt).join('\n') +
+        '\n' + [context.programmeName, context.network, context.productionYear].filter(Boolean).join(' ');
       const evidenceNumbers = new Set(numericTokens(evidenceText));
       if (numericTokens(combinedOptimized).some(token => !evidenceNumbers.has(token))) {
         throw new Error('AI_UNSUPPORTED_NUMERIC_FACT');
