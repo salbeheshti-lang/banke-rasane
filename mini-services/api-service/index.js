@@ -3135,6 +3135,16 @@ const server = Bun.serve({
       if (role === 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
         return json({ error: 'فقط ادمین مجاز به ایجاد حساب مدیر است' }, 403, req);
       }
+      const requestedPermissions = role === 'admin'
+        ? (Array.isArray(body.permissions)
+          ? body.permissions.filter(permission => typeof permission === 'string' && Object.prototype.hasOwnProperty.call(ALL_PERMISSIONS, permission))
+          : [])
+        : role === 'viewer' ? ['export_reports'] : Object.keys(ALL_PERMISSIONS);
+      if (role === 'admin' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
+        const elevated = requestedPermissions.filter(permission => !hasPermission(admin, permission));
+        if (elevated.length) return json({ error: 'ادمین نمی‌تواند اختیاراتی فراتر از دسترسی‌های خودش به مدیر جدید بدهد' }, 403, req);
+      }
+      const storedPermissions = requestedPermissions.join(',') || 'NONE';
       const username = String(body?.username || '').trim();
       const password = String(body?.password || '');
       const phone = String(body?.phone || '').trim();
@@ -3146,8 +3156,8 @@ const server = Bun.serve({
       const passwordHash = await hashPassword(password);
       let result;
       try {
-        result = db.prepare('INSERT INTO users (username, password_hash, role, name, job_title, deputy, phone) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-          username, passwordHash, role, body.name || '', body.jobTitle || '', body.deputy || '', phone
+        result = db.prepare('INSERT INTO users (username, password_hash, role, name, job_title, deputy, phone, permissions) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+          username, passwordHash, role, body.name || '', body.jobTitle || '', body.deputy || '', phone, storedPermissions
         );
       } catch (error) {
         // The UNIQUE index is the final guard against concurrent duplicate creates.
@@ -3204,6 +3214,9 @@ const server = Bun.serve({
         return json({ error: 'مدیر اصلی قابل تنزل سطح دسترسی نیست' }, 403, req);
       }
 
+      if (body.role && !['admin', 'manager', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
+      const newRole = body.role || target.role;
+
       // If upgrading a user TO admin role, check create_admins permission
       if (body.role === 'admin' && target.role !== 'admin') {
         if (!hasPermission(admin, 'create_admins')) {
@@ -3218,27 +3231,33 @@ const server = Bun.serve({
         }
       }
 
-      // Managers may restrict admin accounts; admins and managers may grant viewers PDF export.
+      // Managers control admin grants; an admin may only pass on permissions they already hold.
       let newPerms = target.permissions || '';
       if (Array.isArray(body.permissions)) {
-        const canEditTargetPermissions =
-          target.role === 'admin'
-            ? (admin.role === 'manager' || isSuperAdmin(admin))
-            : target.role === 'viewer'
-              ? (admin.role === 'admin' || admin.role === 'manager' || isSuperAdmin(admin))
-              : false;
+        const canEditTargetPermissions = newRole === 'admin'
+          ? admin.role === 'manager' || isSuperAdmin(admin) ||
+            (target.role !== 'admin' && admin.role === 'admin' && hasPermission(admin, 'create_admins'))
+          : newRole === 'viewer'
+            ? admin.role === 'admin' || admin.role === 'manager' || isSuperAdmin(admin)
+            : admin.role === 'manager' || isSuperAdmin(admin);
         if (!canEditTargetPermissions) return json({ error: 'اجازه تغییر اختیارات این نقش را ندارید' }, 403, req);
-        const allowedPermissions = target.role === 'viewer' ? ['export_reports'] : Object.keys(ALL_PERMISSIONS);
-        newPerms = body.permissions.filter(permission => allowedPermissions.includes(permission)).join(',');
-        if (target.role === 'admin' && newPerms === '') newPerms = 'NONE';
+        const allowedPermissions = newRole === 'viewer' ? ['export_reports'] : Object.keys(ALL_PERMISSIONS);
+        const requestedPermissions = body.permissions.filter(permission =>
+          typeof permission === 'string' && allowedPermissions.includes(permission));
+        if (newRole === 'admin' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
+          const elevated = requestedPermissions.filter(permission => !hasPermission(admin, permission));
+          if (elevated.length) return json({ error: 'ادمین نمی‌تواند اختیاراتی فراتر از دسترسی‌های خودش اعطا کند' }, 403, req);
+        }
+        newPerms = requestedPermissions.join(',') || 'NONE';
         logActivity(admin, 'update_permissions', 'user', id, `Changed permissions for "${target.username}" to: ${newPerms || 'NONE'}`);
+      } else if (target.role !== 'admin' && newRole === 'admin') {
+        // A promoted viewer must start with no admin privileges until an authorized creator grants them.
+        newPerms = 'NONE';
       }
 
-      if (body.role && !['admin', 'manager', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
       if (body.role && body.role !== target.role && target.role === 'admin' && admin.role !== 'manager' && !isSuperAdmin(admin)) return json({ error: 'فقط مدیر می‌تواند نقش ادمین را تغییر دهد' }, 403, req);
 
       // Update name, role, isActive, and permissions
-      const newRole = body.role || target.role;
       const newName = body.name ?? target.name;
       const newActive = body.isActive !== undefined ? (body.isActive ? 1 : 0) : target.is_active;
       db.prepare('UPDATE users SET name = ?, role = ?, is_active = ?, permissions = ? WHERE id = ?').run(newName, newRole, newActive, newPerms, id);
