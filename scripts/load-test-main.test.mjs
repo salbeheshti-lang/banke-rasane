@@ -37,7 +37,7 @@ test('Main target must exactly match an explicitly configured HTTPS origin', () 
   );
   assert.throws(
     () => validateMainTarget(MAIN_WORKER_ORIGIN, 'https://other.example.workers.dev'),
-    /does not exactly match/,
+    /verified BankResaneh Main Worker origin/,
   );
   assert.throws(
     () => validateMainTarget('http://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev', 'http://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev'),
@@ -100,8 +100,8 @@ test('execution is blocked without the explicit Main confirmation switches', () 
   const result = spawnSync(process.execPath, [
     script,
     '--execute',
-    '--base-url', 'https://main.example.workers.dev',
-    '--main-origin', 'https://main.example.workers.dev',
+    '--base-url', MAIN_WORKER_ORIGIN,
+    '--main-origin', MAIN_WORKER_ORIGIN,
   ], {
     encoding: 'utf8',
     env: {
