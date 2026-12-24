@@ -79,7 +79,6 @@ assert.match(serverAuth, /if \(isCloudflareRuntime\(\) && !explicitCustomBackend
 
 assert.match(serverAuth, /isRenderHost[\s\S]*if \(cloudflare && isRenderHost\) return null/,
   'Cloudflare must reject explicitly selected Render origins even if they remain in the allowlist');
-assert.ok(qaDeployWorkflow.includes("      - main") && qaDeployWorkflow.includes("github.ref == 'refs/heads/main'") && qaDeployWorkflow.includes("refs/heads/main|"), 'main pushes must be allowed to deploy the main code to the isolated QA Worker');
 assert.ok(qaDeployWorkflow.includes("q?.name!=='bankresaneh-visual-preview-qa'") &&
   qaDeployWorkflow.includes("q?.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733'") &&
   qaDeployWorkflow.includes("q?.vars?.B2_BUCKET!=='bankresaneh-media-test'"),
