@@ -496,15 +496,20 @@ export async function searchDecorImagesWithTavily(
   }
 }
 
+const BLOCKED_DECOR_TEXT_SOURCE_HOSTS = new Set([
+  'instagram.com', 'facebook.com', 'fb.com', 'tiktok.com',
+  'x.com', 'twitter.com', 'threads.net', 'pinterest.com',
+]);
+
 function isAllowedDecorTextSource(url: string): boolean {
-  // Social networks are valid discovery sources for décor research too.
-  // Keep the HTTPS/URL safety check, but do not suppress Instagram or Facebook.
+  // Social platforms are reserved for image discovery/review; they are not documentary text evidence.
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+    const hostname = parsed.hostname.toLowerCase().replace(/^www\\./, '');
+    const isSocialSource = [...BLOCKED_DECOR_TEXT_SOURCE_HOSTS].some((host) => hostname === host || hostname.endsWith('.' + host));
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !isSocialSource;
   } catch { return false; }
 }
-
 async function callTavilyDecorText(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
   // Do not exclude social networks: public Instagram/Facebook pages can contain
   // production stills, studio tours and behind-the-scenes décor references.
@@ -626,7 +631,7 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-free-public-search-v3-social-inclusive::' + cleanQueries.join(' || '));
+  const cacheKey = await hashQuery('decor-free-public-search-v4-text-social-excluded::' + cleanQueries.join(' || '));
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
