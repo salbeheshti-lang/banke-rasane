@@ -11,7 +11,7 @@ This harness prepares a controlled concurrency test for the Main Cloudflare Work
   `GET /api/central/v1/shows?page=1&limit=10`.
 - No login, write, update, delete, upload, publish, report export, or health endpoint is invoked. The health endpoint is deliberately excluded because it performs full-table counts.
 - One request per virtual user is the default. Default stages are only 25, 50 and 100 users (175 total requests).
-- The runner stops before the next stage when it sees 401/403/429, an error rate of 5% or more (after at least 10 requests), or P95 latency of 8 seconds or more (after at least 10 requests).
+- The runner stops before the next stage when it sees 401/403/429, any 5xx response, an error rate of 5% or more (after at least 10 requests), or P95 latency of 8 seconds or more (after at least 10 requests).
 - It does not change Worker settings, D1 data, B2 objects, or deploy anything.
 
 ## CI / local safety tests
