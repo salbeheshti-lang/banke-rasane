@@ -6233,7 +6233,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             decorDescription: originalDecorDescription,
             decorSummary: originalDecorSummary,
             sources: acceptedSources.map(item => ({
-              title: item.title, url: item.url, excerpt: item.excerpt || item.originalExcerpt,
+              title: item.title, url: item.url, originalExcerpt: item.originalExcerpt || item.excerpt,
+              translatedExcerpt: item.translationStatus === 'translated' ? item.excerpt : '',
               provider: item.provider || item.sourceType,
             })),
           },
