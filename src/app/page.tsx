@@ -5807,7 +5807,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const text = String(value || '').trim();
       const persianCount = (text.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
       const latinCount = (text.match(/[A-Za-z]/g) || []).length;
-      return text.length >= 8 && latinCount >= 4 && !(persianCount >= 3 && persianCount >= latinCount * 0.25);
+      return text.length >= 8 && latinCount >= 4 && !(persianCount >= 3 && persianCount >= latinCount * 1.25);
     });
     if (!candidates.length || typeof window === 'undefined') return { translations: {}, failed: [] };
 
@@ -6316,17 +6316,22 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const rawSuggestions = Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [];
       const untranslatedFields: Record<string, string> = {};
       rawSuggestions.slice(0, 4).forEach((item: any, index: number) => {
-        if (item?.translationStatus !== 'translated') untranslatedFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
+        untranslatedFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
       });
       const browserTranslations = await translateFieldsToPersianInBrowser(untranslatedFields, [
         title, String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || []),
       ]);
-      const suggestions = rawSuggestions.map((item: any, index: number) => ({
-        ...item,
-        ...(browserTranslations.translations['source_' + index]
-          ? { excerpt: browserTranslations.translations['source_' + index], translationStatus: 'translated' }
-          : {}),
-      }));
+      const suggestions = rawSuggestions.map((item: any, index: number) => {
+        const excerpt = String(item?.excerpt || item?.originalExcerpt || '');
+        const persianCount = (excerpt.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+        const latinCount = (excerpt.match(/[A-Za-z]/g) || []).length;
+        const translated = browserTranslations.translations['source_' + index] || '';
+        return {
+          ...item,
+          ...(translated ? { excerpt: translated, translationStatus: 'translated' }
+            : persianCount >= 3 && persianCount >= latinCount * 1.25 ? { translationStatus: 'translated' } : {}),
+        };
+      });
       const reviewCandidates = Array.isArray(info.decorResearch?.reviewCandidates) ? info.decorResearch.reviewCandidates : [];
       const diagnostics = info.decorResearch?.diagnostics || {};
       setDecorTextSuggestions(suggestions);
@@ -6517,17 +6522,22 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const rawUniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
       const automaticTranslationFields: Record<string, string> = {};
       rawUniqueSources.slice(0, 4).forEach((item: any, index: number) => {
-        if (item?.translationStatus !== 'translated') automaticTranslationFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
+        automaticTranslationFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
       });
       const automaticTranslations = await translateFieldsToPersianInBrowser(automaticTranslationFields, [
         title, String(researchForm.source || ''), ...(researchForm.keyCredits?.hosts || []), ...(researchForm.keyCredits?.cast || []),
       ]);
-      const uniqueSources = rawUniqueSources.map((item: any, index: number) => ({
-        ...item,
-        ...(automaticTranslations.translations['source_' + index]
-          ? { excerpt: automaticTranslations.translations['source_' + index], translationStatus: 'translated' }
-          : {}),
-      }));
+      const uniqueSources = rawUniqueSources.map((item: any, index: number) => {
+        const excerpt = String(item?.excerpt || item?.originalExcerpt || '');
+        const persianCount = (excerpt.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+        const latinCount = (excerpt.match(/[A-Za-z]/g) || []).length;
+        const translated = automaticTranslations.translations['source_' + index] || '';
+        return {
+          ...item,
+          ...(translated ? { excerpt: translated, translationStatus: 'translated' }
+            : persianCount >= 3 && persianCount >= latinCount * 1.25 ? { translationStatus: 'translated' } : {}),
+        };
+      });
       const uniqueReviews = [...new Map(collectedReviews.filter(item => item?.url).map(item => [item.url, item])).values()].slice(0, 72);
       setDecorTextSuggestions(uniqueSources);
       setDecorTextReviewCandidates(uniqueReviews);
