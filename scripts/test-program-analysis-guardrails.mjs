@@ -32,10 +32,15 @@ assert.ok(route.includes("let cloudflareQuotaFallbackUsed = decorImageResult.pro
   route.includes("cloudflareQuotaFallbackUsed ? 'manual' : fallbackMode") &&
   route.includes("!cloudflareQuotaFallbackUsed && fallbackMode === 'workers-ai'"),
   'After shared Cloudflare quota exhaustion, DeepSeek synthesis runs without any Llama or Cloudflare fallback');
-assert.ok(route.includes("requestAI(input, deepSeekApiKey") &&
-  route.includes("Qwen با خطای فنی روبه‌رو شد") &&
-  !route.includes("requestAI(input, '', String(user.id), db, usageActor, 'deepseek-flash', 'workers-ai')"),
-  'Qwen technical failures use the configured DeepSeek fallback and do not silently switch to Llama');
+const qwenSynthesisStart = route.indexOf("if (selectedTextProvider === 'qwen-workers-ai')");
+const qwenSynthesisEnd = route.indexOf("} else if (selectedTextProvider === 'workers-ai'", qwenSynthesisStart);
+const qwenSynthesisBlock = route.slice(qwenSynthesisStart, qwenSynthesisEnd);
+assert.ok(qwenSynthesisStart >= 0 && qwenSynthesisEnd > qwenSynthesisStart &&
+  qwenSynthesisBlock.includes("requestAI(input, deepSeekApiKey") &&
+  qwenSynthesisBlock.includes("Qwen با خطای فنی روبه‌رو شد") &&
+  !qwenSynthesisBlock.includes("requestAI(input, '',") &&
+  !qwenSynthesisBlock.includes("Llama 3.3 70B جایگزین شد"),
+  'Qwen technical failures use only the configured DeepSeek fallback and do not silently switch to Llama');
 assert.ok(route.indexOf("if (quota) {") < route.indexOf("if (fallbackMode === 'manual')") &&
   route.includes("requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual', 20_000)"),
   'DeepSeek fallback after Qwen quota exhaustion is bounded to 20 seconds and never invokes Llama');
