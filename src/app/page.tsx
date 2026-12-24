@@ -6112,6 +6112,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (updated.name && !updated.socialPost) {
         updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
       }
+      // Re-check the final text after structured fallbacks (Wikipedia/Wikidata may
+      // populate summary after the initial metadata translation step).
+      const finalMetadataTranslations = await translateFieldsToPersianInBrowser({
+        descriptionFa: String(updated.descriptionFa || ''),
+        summary: String(updated.summary || ''),
+      }, [
+        String(updated.name || info.title || lookupName || ''),
+        String(updated.source || info.source || ''),
+        ...(updated.keyCredits?.hosts || []),
+        ...(updated.keyCredits?.cast || []),
+        String(updated.releaseYear || ''),
+      ]);
+      if (finalMetadataTranslations.translations.descriptionFa) updated.descriptionFa = finalMetadataTranslations.translations.descriptionFa;
+      if (finalMetadataTranslations.translations.summary) updated.summary = finalMetadataTranslations.translations.summary;
+
       // Apply metadata first; automatic web décor research runs afterward using the final programme title.
       setForm(updated);
 
