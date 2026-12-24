@@ -6,6 +6,7 @@ import {
   parseCentralPermissions,
   CENTRAL_PERMISSION_KEYS,
   type CentralUser,
+  type CentralPermission,
 } from '@/lib/central-d1';
 import { getCentralAuthPepper, hmacHex } from '@/lib/central-auth';
 
@@ -142,7 +143,7 @@ export async function PUT(request: Request, context: RouteContext) {
     const requestedPermissions = body.permissions.filter((permission): permission is string =>
       typeof permission === 'string' && allowed.includes(permission as typeof allowed[number]));
     if (newRole === 'admin' && actor.role !== 'manager' && !actor.isSuperAdmin) {
-      const elevated = requestedPermissions.filter((permission) => !actor.permissions.includes(permission as any));
+      const elevated = requestedPermissions.filter((permission) => !actor.permissions.includes(permission as CentralPermission));
       if (elevated.length) return jsonError('ادمین نمی‌تواند اختیاراتی فراتر از دسترسی‌های خودش اعطا کند', 403);
     }
     newPermissions = requestedPermissions.join(',') || 'NONE';
