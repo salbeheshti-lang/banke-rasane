@@ -6323,7 +6323,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       ]);
       const suggestions = rawSuggestions.map((item: any, index: number) => {
         const excerpt = String(item?.excerpt || item?.originalExcerpt || '');
-        const persianCount = (excerpt.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+        const persianCount = (excerpt.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
         const latinCount = (excerpt.match(/[A-Za-z]/g) || []).length;
         const translated = browserTranslations.translations['source_' + index] || '';
         return {
@@ -6529,7 +6529,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       ]);
       const uniqueSources = rawUniqueSources.map((item: any, index: number) => {
         const excerpt = String(item?.excerpt || item?.originalExcerpt || '');
-        const persianCount = (excerpt.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+        const persianCount = (excerpt.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
         const latinCount = (excerpt.match(/[A-Za-z]/g) || []).length;
         const translated = automaticTranslations.translations['source_' + index] || '';
         return {
