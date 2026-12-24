@@ -5,6 +5,7 @@ const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/r
 const independentQwenRoute = readFileSync(new URL('../src/app/api/central/v1/decor-ai-analysis/route.ts', import.meta.url), 'utf8');
 const webResearchRoute = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const specialistResearchRoute = readFileSync(new URL('../src/app/api/central/v1/decor-specialist-research/route.ts', import.meta.url), 'utf8');
+const developerContactRoute = readFileSync(new URL('../src/app/api/central/v1/developer-contact/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const aiSettings = readFileSync(new URL('../src/app/api/central/v1/settings/ai/route.ts', import.meta.url), 'utf8');
 const legacyAssistant = readFileSync(new URL('../src/app/api/central/v1/smart-assistant/route.ts', import.meta.url), 'utf8');
@@ -68,6 +69,7 @@ assert.ok(route.includes('runWorkersAiWithTimeout') && route.includes("'decor-re
 assert.ok(page.includes("currentUser.role === 'viewer' || (currentUser.role === 'manager' && currentUser.id === 1)") &&
   page.includes('<DeveloperSignature />'),
   'Developer contact shortcut is visible only to regular viewers and the owner manager account, not other admins/managers');
+assert.ok(developerContactRoute.includes("user.role !== 'viewer'") && developerContactRoute.includes("user.role === 'manager' && user.id === 1") && developerContactRoute.includes('403'), 'Developer contact API is restricted to regular viewers and the owner manager account');
 assert.ok(route.includes('hasDocumentaryDecorSupport') && route.includes('نبود تصویر دکور نباید مانع تحلیل منابع متنی معتبر شود') && route.includes('acceptedDocumentarySources') && !route.includes('webImageRefs.length === 0 && webResearchSources.length === 0'), 'Documentary web sources can support a limited report without images; an empty discovery result returns diagnostics instead of an early generic error');
 assert.ok(route.includes('تو پژوهشگر و تحلیلگر تخصصی دکور') && route.includes('فقط دکور را بررسی کن') && route.includes('ابعاد دقیق، مساحت، تعداد صندلی') && route.includes('sourceIds'), 'The model prompt is decor-only, web-grounded and forbids unsupported exact specifications');
 assert.ok(route.includes('فقط فیلدهای خالی دکور را پیشنهاد کن') && route.includes('مقادیر موجود را بازنویسی یا جایگزین نکن'), 'Only empty decor fields may be proposed; existing values are preserved');
