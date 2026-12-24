@@ -373,7 +373,7 @@ async function analyzeDecorImages(
         /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail);
       if (!sharedCloudflareQuotaExhausted && savedVisionSettings.fallbackMode !== 'manual') {
         const nextProvider = visionProvider === 'qwen-workers-ai' ? 'deepseek'
-          : !providerOverride && visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai'
+          : !providerOverride ? 'qwen-workers-ai'
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
         if (nextProvider) {
           const fallback = await analyzeDecorImages(db, imageRefs, actor, nextProvider, imageMetadata);
