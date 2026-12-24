@@ -6315,7 +6315,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const info = payload.info || {};
       const rawSuggestions = Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [];
       const untranslatedFields: Record<string, string> = {};
-      rawSuggestions.forEach((item: any, index: number) => {
+      rawSuggestions.slice(0, 4).forEach((item: any, index: number) => {
         if (item?.translationStatus !== 'translated') untranslatedFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
       });
       const browserTranslations = await translateFieldsToPersianInBrowser(untranslatedFields, [
