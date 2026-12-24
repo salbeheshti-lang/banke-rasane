@@ -94,7 +94,7 @@ assert.match(quotaRoute, /credit-usage\/historical/);
 assert.match(researchProviders, /const tavilyKey = readKey\(env, \['TAVILY_SEARCH_API_KEY'\]\)/, 'general Tavily text research must use only its dedicated search key, never the image key');
 assert.match(researchProviders, /readKey\(env, \['TAVILY_SEARCH_API_KEY'\]\)/, 'general Tavily text research must meter only its dedicated search key');
 assert.match(researchProviders, /readKey\(env, \['TAVILY_DECOR_API_KEY'\]\)/, 'decor text usage must remain on its own Tavily key');
-assert.match(researchProviders, /readKey\(env, \['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'\]\)/, 'Tavily image usage must remain on its image key');
+assert.match(researchProviders, /readKey\(env, \['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'\]\)/, 'TAVILY_API_KEY must be the primary image key, with the dedicated image key as fallback');
 assert.match(researchProviders, /keySources:/, 'Tavily usage must disclose which separate key is actually active');
 assert.match(quotaRoute, /unmeteredCalls === 0/, 'full-analysis estimates must be hidden when some inference usage is unmetered');
 assert.match(quotaRoute, /analysisAssumption/);
