@@ -4,7 +4,7 @@ import { Database } from 'bun:sqlite';
 
 const db = new Database(':memory:');
 try {
-  for (const migration of [
+  const migrations = [
     '0001_initial.sql',
     '0002_central_import_parity.sql',
     '0003_add_program_analysis.sql',
@@ -33,8 +33,47 @@ try {
     '0026_ai_provider_usage_and_attempts.sql',
     '0027_activity_log_pagination_indexes.sql',
     '0028_activity_log_user_action_index.sql',
-  ]) {
+  ];
+  for (const migration of migrations) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
+  }
+
+  // Seed one pre-existing active object before 0029 to verify the one-time backfill.
+  db.prepare('INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)')
+    .run('legacy-media', 'media/images/legacy.jpg', 'images', 'image/jpeg', 1024, 'a'.repeat(64), 0, 1);
+  const mediaUsageMigration = readFileSync(new URL('../migrations/0029_media_storage_usage_counter.sql', import.meta.url), 'utf8');
+  db.exec(mediaUsageMigration);
+  const mediaUsage = () => Number(db.prepare('SELECT used_bytes FROM media_storage_usage WHERE id = 1').get()?.used_bytes || 0);
+  assert.equal(mediaUsage(), 1024, 'migration 0029 must backfill the active-media byte total once');
+  db.exec(mediaUsageMigration);
+  assert.equal(mediaUsage(), 1024, 'migration 0029 must be idempotent and must not double-count on retry');
+
+  db.prepare('INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)')
+    .run('trigger-media', 'media/images/trigger.jpg', 'images', 'image/jpeg', 2048, 'b'.repeat(64), 0, 2);
+  assert.equal(mediaUsage(), 3072, 'active media inserts must increment the storage counter');
+  db.prepare('UPDATE media_objects SET size_bytes = 4096 WHERE id = ?').run('trigger-media');
+  assert.equal(mediaUsage(), 5120, 'active media size updates must adjust the storage counter');
+  db.prepare('UPDATE media_objects SET deleted_at = 123 WHERE id = ?').run('trigger-media');
+  assert.equal(mediaUsage(), 1024, 'soft-deleting media must decrement the storage counter');
+  db.prepare('UPDATE media_objects SET deleted_at = NULL WHERE id = ?').run('trigger-media');
+  assert.equal(mediaUsage(), 5120, 'restoring media must increment the storage counter');
+  db.prepare('DELETE FROM media_objects WHERE id = ?').run('trigger-media');
+  assert.equal(mediaUsage(), 1024, 'hard-deleting active media must decrement the storage counter');
+  db.prepare('DELETE FROM media_objects WHERE id = ?').run('legacy-media');
+  assert.equal(mediaUsage(), 0, 'deleting the last active media object must return the counter to zero');
+
+  const mediaQuotaRoutes = [
+    'src/app/api/central/v1/media/route.ts',
+    'src/app/api/central/v1/profile/avatar/route.ts',
+    'src/app/api/central/v1/genres/[id]/file/route.ts',
+    'src/app/api/central/v1/media/import-image/route.ts',
+    'src/app/api/central/v1/settings/logo/route.ts',
+    'src/app/api/genres/[id]/file/route.ts',
+  ];
+  for (const routePath of mediaQuotaRoutes) {
+    const source = readFileSync(new URL('../' + routePath, import.meta.url), 'utf8');
+    assert.ok(source.includes('media_storage_usage'), routePath + ' must use the incremental media quota counter');
+    assert.doesNotMatch(source, /SUM\(size_bytes\)\s+FROM media_objects/, routePath + ' must not SUM-scan all media_objects during quota checks');
   }
 
   const columns = (table) => new Set(
@@ -101,6 +140,10 @@ try {
 
   const mediaAuditIndexes = new Set(db.prepare('PRAGMA index_list(media_objects)').all().map((row) => row.name));
   assert.ok(mediaAuditIndexes.has('idx_media_objects_active_created_id'), 'B2 media audit pagination must use an active-media ordering index');
+  const mediaAuditPagePlan = db.prepare("EXPLAIN QUERY PLAN SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num, created_at FROM media_objects WHERE deleted_at IS NULL ORDER BY created_at, id LIMIT 11 OFFSET 0").all();
+  assert.ok(mediaAuditPagePlan.some((row) => String(row.detail || '').includes('idx_media_objects_active_created_id')), 'B2 media audit pages must use the active-media index rather than count the whole table');
+  const mediaAuditRoute = readFileSync(new URL('../src/app/api/central/v1/media/audit/route.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(mediaAuditRoute, /SELECT COUNT\(\*\) AS total FROM media_objects/, 'B2 media audit must not run a full active-media count on every page');
 
   db.exec("INSERT INTO shows (num, name) VALUES (1, 'One'), (2, 'Two'), (3, 'Three')");
   const metadataDefaults = db.prepare('SELECT release_year, runtime, broadcast_status, key_credits, decor_summary FROM shows WHERE num = 1').get();
@@ -125,8 +168,8 @@ try {
   const viewAnalyticsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT target_id, COUNT(*) FROM activity_log WHERE action = 'view_show' AND created_at >= ? AND created_at <= ? AND target_id <> '' GROUP BY target_id").all(0, 1000);
   assert.ok(viewAnalyticsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_action_created_target')), 'view analytics must use the action/date/target index');
 
-  const activityActionsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT DISTINCT action FROM activity_log WHERE action IS NOT NULL AND action <> '' ORDER BY action").all();
-  assert.ok(activityActionsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_action_created_target')), 'activity action dropdown must use the covering action index');
+  const activityActionsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT DISTINCT action FROM (SELECT action FROM activity_log ORDER BY created_at DESC, id DESC LIMIT 1000) recent WHERE action IS NOT NULL AND action <> '' ORDER BY action").all();
+  assert.ok(activityActionsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_created_id')), 'activity action dropdown must read only the newest 1,000 events through the created_at/id index');
 
   const activityUserFilterPlan = db.prepare(`EXPLAIN QUERY PLAN SELECT u.id AS userId, u.username, u.name AS userName FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id AND a.action <> 'developer_contact_sent') ORDER BY userName, u.username`).all();
   assert.ok(activityUserFilterPlan.some((row) => String(row.detail || '').includes('idx_activity_log_user_action')), 'activity user dropdown must use the user/action index instead of scanning all activity rows');
