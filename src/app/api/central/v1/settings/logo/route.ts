@@ -119,6 +119,7 @@ export async function POST(request: Request) {
       VALUES ('report_logo_media', ?, ?, ?)
       ON CONFLICT(setting_key) DO UPDATE SET setting_json=excluded.setting_json,
       updated_by=excluded.updated_by, updated_at=excluded.updated_at`).bind(JSON.stringify(saved), user.id, now).run();
+    settingSaved = true;
     await db.prepare(
       "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'update_report_logo', 'settings', 'report_logo', ?, ?)",
     ).bind(user.id, user.username, 'Updated shared report logo: ' + mime + ' (' + bytes.byteLength + ' bytes)', now).run().catch(() => {});
