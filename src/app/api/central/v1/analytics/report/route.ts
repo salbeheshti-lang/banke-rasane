@@ -100,13 +100,15 @@ export async function GET(request: Request) {
     const trimmed = value.trim();
     return trimmed !== '' && trimmed !== '[]' && trimmed !== 'null';
   };
+  const decorShows = shows.filter((show) => Number(show.decor_included || 0) === 1);
   const decorStats = {
-    withSummary: shows.filter((show) => Boolean(show.decor_summary?.trim())).length,
-    withDescription: shows.filter((show) => Boolean(show.decor_description?.trim())).length,
-    withStyle: shows.filter((show) => Boolean(show.style?.trim())).length,
-    withDetails: shows.filter((show) => Boolean(show.size?.trim() || show.viewers?.trim() || show.space_type?.trim() || show.color_mood?.trim() || show.effects?.trim() || show.lighting?.trim())).length,
-    withImages: shows.filter((show) => hasImages(show.program_images) || hasImages(show.images)).length,
-    markedAsDecor: shows.filter((show) => Number(show.decor_included || 0) === 1).length,
+    withSummary: decorShows.filter((show) => Boolean(show.decor_summary?.trim())).length,
+    withDescription: decorShows.filter((show) => Boolean(show.decor_description?.trim())).length,
+    withStyle: decorShows.filter((show) => Boolean(show.style?.trim())).length,
+    withDetails: decorShows.filter((show) => Boolean(show.size?.trim() || show.viewers?.trim() || show.space_type?.trim() || show.color_mood?.trim() || show.effects?.trim() || show.lighting?.trim())).length,
+    // This card is about décor references, not programme posters.
+    withImages: decorShows.filter((show) => hasImages(show.images)).length,
+    markedAsDecor: decorShows.length,
   };
 
   const onlineUsers = (onlineResult.results || []).map((online) => ({
