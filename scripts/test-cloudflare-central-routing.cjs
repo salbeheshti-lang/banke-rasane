@@ -20,6 +20,7 @@ const docs = read('docs/BACKBLAZE-B2-SETUP.md');
 const cloudflareWorkflow = read('.github/workflows/cloudflare-preview.yml');
 const centralUsersRoute = read('src/app/api/central/v1/users/route.ts');
 const centralUserUpdateRoute = read('src/app/api/central/v1/users/[id]/route.ts');
+const localApiService = read('mini-services/api-service/index.js');
 const qaDeployWorkflow = read('.github/workflows/deploy-central-qa.yml');
 
 assert.match(api, /const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source'/,
