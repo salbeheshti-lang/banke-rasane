@@ -110,22 +110,25 @@ function isProgrammeSpecificDecorSource(
   item: { title?: string; snippet?: string; url?: string; pageTitle?: string; pageText?: string },
   programmeNames: string[],
 ): boolean {
-  const rawEvidence = [item.title, item.snippet, item.url, item.pageTitle, item.pageText]
-    .map(value => String(value || '')).join(' ').slice(0, 12000);
-  const evidence = normalizeDecorResearchText(rawEvidence);
-  const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(Boolean))];
-  const celebrityTraitorsEdition = normalizedNames.some(name => /\bcelebrity\s+traitors?\b/i.test(name));
-  const traitorsLocationEvidence = /\b(?:ardross\s+castle|round\s+table|cloister|banquet\s+hall|castle\s+interiors?|library)\b/i.test(rawEvidence);
-  const franchiseIdentityMatch = celebrityTraitorsEdition &&
-    /\bthe\s+traitors?\b/i.test(rawEvidence) && traitorsLocationEvidence;
-  const identityMatch = normalizedNames.some(identity => {
-    if (identity.length >= 3 && evidence.includes(identity)) return true;
-    const tokens = identity.split(' ').filter(token => token.length > 1 && !['the', 'a', 'an', 'of'].includes(token));
-    const matched = tokens.filter(token => evidence.includes(token)).length;
-    return tokens.length >= 2 && matched >= Math.max(2, Math.ceil(tokens.length * 0.6));
-  }) || franchiseIdentityMatch;
-  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|behind the scenes|filming location|location scout|طراحی تولید|طراح تولید|طراحی دکور|دکوراتور صحنه|طراحی صحنه|ساخت دکور|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence);
-  return identityMatch && (designEvidence || franchiseIdentityMatch);
+  // A programme is identified by its complete normalized title or a complete,
+  // explicitly supplied alias. Token overlap is unsafe for generic titles
+  // (e.g. "Today" must never identify "We Got Time Today").
+  const titleEvidence = normalizeDecorResearchText([item.title, item.pageTitle].map(value => String(value || '')).join(' '));
+  const bodyEvidence = normalizeDecorResearchText([item.snippet, item.pageText].map(value => String(value || '')).join(' ').slice(0, 24000));
+  const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(name => name.length >= 4))];
+  const identityMatch = normalizedNames.some(identity =>
+    titleEvidence.includes(identity) || bodyEvidence.includes(identity)
+  );
+  if (!identityMatch) return false;
+
+  const rawEvidence = [item.title, item.pageTitle, item.snippet, item.pageText]
+    .map(value => String(value || '')).join(' ').slice(0, 24000);
+  const employmentListing = /\\b(?:jobs?\\s+(?:for|in)|careers?\\s+(?:at|in)|vacanc(?:y|ies)|job\\s+description|apply\\s+now|salary\\s+range|hiring\\s+now|open\\s+positions?)\\b/i.test(rawEvidence);
+  if (employmentListing) return false;
+
+  // "Behind the scenes" and "filming location" alone are not set-design evidence.
+  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|lighting scheme|set architecture|interior design|طراحی تولید|طراح تولید|دکوراتور صحنه|طراحی صحنه|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence);
+  return designEvidence;
 }
 
 async function translateDecorFields(fields: Record<string, string>) {
@@ -2786,17 +2789,19 @@ if (mode === 'decorTextOnly') {
         ? rawDecorSearchContext.textKeywords.map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10)
         : [];
       const manualTextQuery = cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420);
-      // Keep the complete programme name in every query, but avoid an exact-phrase
-      // requirement that hides articles using aliases, network names or production terminology.
-      const titleQuery = cleanQuery(decorTitle).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim();
-      const baseDecorQuery = [titleQuery, 'television programme set design studio production design'].join(' ');
+      // Keep the complete programme title as an exact phrase in every lane.
+      // Search terms are broad across programme types; the full-page relevance
+      // gate decides whether a result is actually about this programme.
+      const titleQuery = cleanQuery(decorTitle).replace(/["']/g, ' ').replace(/\\s+/g, ' ').trim();
+      const exactTitleQuery = '"' + titleQuery + '"';
+      const contextualTerms = [String(rawDecorSearchContext.category || ''), String(rawDecorSearchContext.format || '')]
+        .map(value => cleanDecorTextQuery(value)).filter(Boolean).join(' ');
+      const baseDecorQuery = [exactTitleQuery, '("production designer" OR "set designer" OR "set design" OR "set decoration")'].join(' ');
       const apiDecorQueries = [...new Set([
         baseDecorQuery,
-        [titleQuery, '"set design"', '"behind the scenes"'].join(' '),
-        [titleQuery, '"studio set"', 'lighting production design'].join(' '),
-        ...selectedTextKeywords.map(keyword => [titleQuery, keyword].join(' ')),
-        manualTextQuery ? [titleQuery, manualTextQuery].join(' ') : '',
-      ].map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 3).map(value => value.slice(0, 1000));
+        [exactTitleQuery, '("studio set" OR "studio interior" OR "stage design" OR "lighting design" OR "set tour")'].join(' '),
+        [exactTitleQuery, contextualTerms, manualTextQuery || selectedTextKeywords.slice(0, 2).join(' '), 'television production design'].filter(Boolean).join(' '),
+      ].map(value => String(value || '').replace(/\\s+/g, ' ').trim()).filter(Boolean))].slice(0, 3).map(value => value.slice(0, 1000));
       const apiDecorQuery = apiDecorQueries.join(' || ').slice(0, 1200);
       const freeWebQueries = apiDecorQueries.slice(0, 2);
       if (decorTextProvider === 'web') {
@@ -2938,10 +2943,13 @@ if (mode === 'decorTextOnly') {
         });
         const webProgrammeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
           .map((value: unknown) => String(value || '').trim()).filter(Boolean);
-        const acceptedTextSources = translatedSources.filter(source => isProgrammeSpecificDecorSource({
-          title: source.title, snippet: source.excerpt, url: source.url,
-          pageTitle: source.title, pageText: source.originalExcerpt || source.excerpt,
-        }, webProgrammeNames)).slice(0, 20);
+        const acceptedTextSources = translatedSources.filter(source =>
+          source.extractionStatus === 'article_text' &&
+          isProgrammeSpecificDecorSource({
+            title: source.title, snippet: source.originalExcerpt || source.excerpt,
+            pageTitle: source.title, pageText: source.originalExcerpt || source.excerpt,
+          }, webProgrammeNames)
+        ).slice(0, 20);
         const acceptedUrls = new Set(acceptedTextSources.map(source => source.url));
         const rejectedForRelevance = translatedSources.filter(source => !acceptedUrls.has(source.url));
         for (const source of rejectedForRelevance) reviewCandidates.push({
@@ -3015,8 +3023,8 @@ if (mode === 'decorTextOnly') {
       }));
       const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
         .map((value: unknown) => String(value || '').trim()).filter(Boolean);
-      const relevantInspected = inspected.filter(entry => entry.status !== 'not_inspected' && entry.url && isProgrammeSpecificDecorSource({
-        title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet, url: entry.url,
+      const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource({
+        title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
         pageTitle: entry.pageTitle, pageText: entry.pageText,
       }, programmeNames));
       const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry));
