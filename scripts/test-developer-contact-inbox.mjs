@@ -39,7 +39,7 @@ assert.match(clientApi, /getDeveloperInbox\(markRead = false\)/);
 assert.match(signature, /window\.setInterval/);
 assert.match(signature, /open \? 15000 : 30000/);
 assert.match(signature, /unreadCount > 0/);
-assert.match(signature, /api\.getDeveloperInbox\(open\)/);
+assert.match(signature, /api\.getDeveloperInbox\(markRead\)/);
 assert.match(page, /currentUser\.role === 'viewer'.*currentUser\.id === 1/s);
 
 console.log('Developer-contact inbox guardrails passed.');
