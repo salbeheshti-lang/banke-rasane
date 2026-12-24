@@ -850,7 +850,7 @@ function isLowTrustDecorSourceHost(hostname: string): boolean {
  * Independent web-first decor research. This is a temporary analysis payload:
  * it never writes to the programme record or the user's decor gallery.
  */
-async function fetchDecorWebResearch(title: string): Promise<{
+async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, title: string): Promise<{
   seasonCount: number | null;
   seasons: Array<{ number: number; premiereDate: string; endDate: string; label: string }>;
   strategy: 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified';
@@ -859,9 +859,9 @@ async function fetchDecorWebResearch(title: string): Promise<{
   sources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>;
   searchTerms: string[];
   diagnostics: {
-    seasonCatalogueFound: boolean; bingResponses: number; googleNewsResponses: number;
-    bingCandidates: number; googleNewsCandidates: number; bingHtmlResponses: number; bingHtmlCandidates: number;
-    duckDuckGoResponses: number; duckDuckGoCandidates: number; publisherPagesInspected: number;
+    seasonCatalogueFound: boolean; providerCandidates: number;
+    providerAttempts: Array<{ provider: string; results: number; pagesRequested: number; pagesFetched: number; errors: string[] }>;
+    publisherPagesInspected: number;
     publisherPagesAccepted: number; rejectedLowTrust: number; rejectedFetch: number;
     rejectedTitleMismatch: number; rejectedNoDecorContext: number;
     imageCandidates?: number; imageSearchStatus?: string;
@@ -877,9 +877,8 @@ async function fetchDecorWebResearch(title: string): Promise<{
     sources: [] as Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>,
     searchTerms: [] as string[],
     diagnostics: {
-      seasonCatalogueFound: false, bingResponses: 0, googleNewsResponses: 0,
-      bingCandidates: 0, googleNewsCandidates: 0, bingHtmlResponses: 0, bingHtmlCandidates: 0,
-      duckDuckGoResponses: 0, duckDuckGoCandidates: 0, publisherPagesInspected: 0,
+      seasonCatalogueFound: false, providerCandidates: 0, providerAttempts: [],
+      publisherPagesInspected: 0,
       publisherPagesAccepted: 0, rejectedLowTrust: 0, rejectedFetch: 0,
       rejectedTitleMismatch: 0, rejectedNoDecorContext: 0,
     },
@@ -968,159 +967,40 @@ async function fetchDecorWebResearch(title: string): Promise<{
   ].slice(0, 5);
 
   const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
-  await Promise.all(queries.map(async query => {
+  for (const provider of ['tavily', 'serper', 'firecrawl'] as const) {
     try {
-      const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query);
-      const response = await fetch(endpoint, {
-        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
-        signal: AbortSignal.timeout(5500),
+      const providerResult = await searchDecorResearchSources(db, queries.slice(0, 3), provider);
+      result.diagnostics.providerCandidates += providerResult.items.length;
+      result.diagnostics.providerAttempts.push({
+        provider,
+        results: providerResult.items.length,
+        pagesRequested: Number(providerResult.pagesRequested || 0),
+        pagesFetched: Number(providerResult.pagesFetched || 0),
+        errors: (providerResult.providerErrors || []).map(String),
       });
-      if (!response.ok) return;
-      result.diagnostics.bingResponses += 1;
-      const xml = (await response.text()).slice(0, 120000);
-      for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
-        const field = (name: string) => {
-          const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-          return decodeHtml(raw.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+      for (const item of providerResult.items) {
+        const candidate = {
+          title: String(item.title || '').trim(),
+          url: String(item.url || '').trim(),
+          snippet: String(item.snippet || '').trim(),
         };
-        const item = { title: field('title'), url: field('link'), snippet: field('description') };
-        if (!item.url || !matchesTitle(item.title + ' ' + item.snippet)) continue;
-        if (!/^https:\/\//i.test(item.url)) continue;
-        if (!rssItems.some(existing => existing.url === item.url)) {
-          rssItems.push(item);
-          result.diagnostics.bingCandidates += 1;
-        }
+        if (!candidate.title || !/^https:\/\//i.test(candidate.url) ||
+            !matchesTitle(candidate.title + ' ' + candidate.snippet) ||
+            rssItems.some(existing => existing.url === candidate.url)) continue;
+        rssItems.push(candidate);
       }
-    } catch {
-      // A search engine failure is isolated; other queries may still succeed.
+      // A paid, keyed provider found enough candidates; avoid spending on later providers.
+      if (rssItems.length >= 8) break;
+    } catch (error) {
+      result.diagnostics.providerAttempts.push({
+        provider, results: 0, pagesRequested: 0, pagesFetched: 0,
+        errors: [error instanceof Error ? error.message.slice(0, 120) : 'PROVIDER_REQUEST_FAILED'],
+      });
     }
-  }));
-
-  // Bing RSS can return HTTP 200 with an empty feed from Worker egress. Use Google News RSS
-  // as a no-key fallback, then inspect the publisher page before accepting any evidence.
-  if (rssItems.length < 8) {
-    const googleNewsQueries = queries.slice(0, 3);
-    await Promise.all(googleNewsQueries.map(async query => {
-      try {
-        const endpoint = 'https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=en-US&gl=US&ceid=US:en';
-        const response = await fetchRetry(endpoint, {
-          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
-          signal: AbortSignal.timeout(6500),
-        }, 0);
-        if (!response?.ok) return;
-        result.diagnostics.googleNewsResponses += 1;
-        const xml = (await response.text()).slice(0, 140000);
-        for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
-          const field = (name: string) => {
-            const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-            return decodeHtml(raw.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
-          };
-          const item = { title: field('title'), url: field('link'), snippet: [field('description'), field('source')].filter(Boolean).join(' — ') };
-          if (!item.url || !matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
-          if (!rssItems.some(existing => existing.url === item.url)) {
-            rssItems.push(item);
-            result.diagnostics.googleNewsCandidates += 1;
-          }
-        }
-      } catch {
-        // Google News is a fallback only; a single blocked query must not abort research.
-      }
-    }));
-  }
-  // Search-engine RSS feeds are frequently empty or blocked from Worker egress.
-  // Fall back to public HTML result pages, then inspect publisher pages using the
-  // same title, trust and decor-context checks used for RSS candidates.
-  if (rssItems.length < 8) {
-    const fallbackQueries = queries.slice(0, 3);
-    await Promise.all(fallbackQueries.map(async query => {
-      try {
-        const endpoint = 'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&count=10';
-        const response = await fetchRetry(endpoint, {
-          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
-          signal: AbortSignal.timeout(7000),
-        }, 0);
-        if (!response?.ok) return;
-        result.diagnostics.bingHtmlResponses += 1;
-        const html = (await response.text()).slice(0, 1_500_000);
-        const blocks = [...html.matchAll(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][\s\S]*?<\/li>/gi)];
-        for (const block of blocks) {
-          const anchor = block[0].match(/<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
-          if (!anchor) continue;
-          let resultUrl = decodeHtml(anchor[1]).trim();
-          try {
-            const parsedResultUrl = new URL(resultUrl);
-            if (/(^|\.)bing\.com$/i.test(parsedResultUrl.hostname)) {
-              const encodedDestination = parsedResultUrl.searchParams.get('u') || '';
-              if (!encodedDestination.startsWith('a1')) continue;
-              const base64Url = encodedDestination.slice(2).replace(/-/g, '+').replace(/_/g, '/');
-              const paddedBase64 = base64Url.padEnd(Math.ceil(base64Url.length / 4) * 4, '=');
-              const decodedDestination = atob(paddedBase64);
-              if (!/^https:\/\//i.test(decodedDestination)) continue;
-              resultUrl = decodedDestination;
-            }
-          } catch { continue; }
-          const item = {
-            title: decodeHtml(anchor[2].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()),
-            url: resultUrl,
-            snippet: decodeHtml((block[0].match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()),
-          };
-          if (!item.url || !matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
-          if (!rssItems.some(existing => existing.url === item.url)) {
-            rssItems.push(item);
-            result.diagnostics.bingHtmlCandidates += 1;
-          }
-        }
-      } catch {
-        // Continue with the independent DuckDuckGo HTML fallback.
-      }
-    }));
   }
 
-  if (rssItems.length < 8) {
-    const fallbackQueries = queries.slice(0, 3);
-    await Promise.all(fallbackQueries.map(async query => {
-      try {
-        const endpoint = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
-        const response = await fetchRetry(endpoint, {
-          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
-          signal: AbortSignal.timeout(7000),
-        }, 0);
-        if (!response?.ok) return;
-        result.diagnostics.duckDuckGoResponses += 1;
-        const html = (await response.text()).slice(0, 1_500_000);
-        const anchors = [...html.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)];
-        for (const match of anchors) {
-          const tag = match[0].match(/^<a\b[^>]*>/i)?.[0] || '';
-          if (!/result__a/i.test(tag)) continue;
-          const href = tag.match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
-          const title = decodeHtml(match[0].replace(/^<a\b[^>]*>/i, '').replace(/<\/a>$/i, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
-          let url = decodeHtml(href).trim();
-          try {
-            const parsed = new URL(url, 'https://html.duckduckgo.com');
-            const redirect = parsed.searchParams.get('uddg');
-            if (redirect) url = redirect;
-            else url = parsed.href;
-          } catch { continue; }
-          const tail = html.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 1000);
-          const snippetMatch = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|span)>/i);
-          const snippet = decodeHtml((snippetMatch?.[1] || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
-          if (!url || !matchesTitle(title + ' ' + snippet) || !/^https:\/\//i.test(url)) continue;
-          if (!rssItems.some(existing => existing.url === url)) {
-            rssItems.push({ title, url, snippet });
-            result.diagnostics.duckDuckGoCandidates += 1;
-          }
-        }
-      } catch {
-        // A blocked HTML endpoint is isolated and does not abort research.
-      }
-    }));
-  }
-
-  console.info('[fetch-show-info] decor_web_search_results', {
-    bingRss: result.diagnostics.bingCandidates,
-    googleNewsRss: result.diagnostics.googleNewsCandidates,
-    bingHtml: result.diagnostics.bingHtmlCandidates,
-    duckDuckGoHtml: result.diagnostics.duckDuckGoCandidates,
+  console.info('[fetch-show-info] decor_provider_search_results', {
+    providers: result.diagnostics.providerAttempts,
     acceptedCandidates: rssItems.length,
   });
 
@@ -1166,7 +1046,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
         title: title || candidate.title,
         url: finalUrl.href,
         excerpt: (year ? 'سال/دورهٔ اشاره‌شده: ' + year + '. ' : '') + excerpt,
-        sourceType: 'web-article',
+        sourceType: 'provider-indexed-article',
         seasonLabel,
       };
     } catch {
@@ -2786,8 +2666,8 @@ if (mode === 'decorTextOnly') {
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
       const requestedTextProvider = ['serper', 'tavily', 'firecrawl'].includes(String(requestBody?.decorTextProvider || ''))
-        ? requestBody.decorTextProvider as 'serper' | 'tavily' | 'firecrawl' : 'web';
-      const decorTextProvider: 'web' | 'serper' | 'tavily' | 'firecrawl' = requestedTextProvider;
+        ? requestBody.decorTextProvider as 'serper' | 'tavily' | 'firecrawl' : 'tavily';
+      const decorTextProvider: 'serper' | 'tavily' | 'firecrawl' = requestedTextProvider;
       const selectedTextKeywords: string[] = Array.isArray(rawDecorSearchContext.textKeywords)
         ? rawDecorSearchContext.textKeywords.map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10)
         : [];
@@ -3135,7 +3015,7 @@ if (mode === 'decorTextOnly') {
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       failureStage = 'decor_web_research';
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(decorTitle) : null;
+      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(db, decorTitle) : null;
       const searchTerms = [...new Set([
         ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
         ...(decorResearch?.searchTerms || []),
