@@ -13,12 +13,12 @@ const sourceReviewRoute = readFileSync('src/app/api/central/v1/decor-source-revi
 const sourceReviewMigration = readFileSync('migrations/0020_decor_source_reviews.sql', 'utf8');
 
 const researchOrchestrator = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
-assert.match(researchOrchestrator, /BLOCKED_DECOR_TEXT_SOURCE_HOSTS = new Set\\(\\[/, 'social platforms must be explicitly excluded from décor text research');
+assert.match(researchOrchestrator, /BLOCKED_DECOR_TEXT_SOURCE_HOSTS = new Set\(\[/, 'social platforms must be explicitly excluded from décor text research');
 for (const domain of ['instagram.com', 'facebook.com', 'fb.com', 'tiktok.com', 'x.com', 'twitter.com', 'threads.net', 'pinterest.com']) {
   assert.ok(researchOrchestrator.includes("'" + domain + "'"), 'décor text research must block social source ' + domain);
 }
-assert.match(researchOrchestrator, /hostname === host \\|\\| hostname\\.endsWith\\('\\.' \\+ host\\)/, 'social host matching must include subdomains');
-assert.match(researchOrchestrator, /return parsed\\.protocol === 'https:' && !parsed\\.username && !parsed\\.password && !isSocialSource/, 'text evidence must remain HTTPS-only and reject social platforms');
+assert.match(researchOrchestrator, /hostname === host \|\| hostname\.endsWith\('\.' \+ host\)/, 'social host matching must include subdomains');
+assert.match(researchOrchestrator, /return parsed\.protocol === 'https:' && !parsed\.username && !parsed\.password && !isSocialSource/, 'text evidence must remain HTTPS-only and reject social platforms');
 assert.ok(researchOrchestrator.includes('decor-free-public-search-v4-text-social-excluded::'), 'old social-inclusive text-search cache entries must not be reused');
 
 
