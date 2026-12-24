@@ -4,7 +4,7 @@ import { Database } from 'bun:sqlite';
 
 const db = new Database(':memory:');
 try {
-  for (const migration of [
+  const migrations = [
     '0001_initial.sql',
     '0002_central_import_parity.sql',
     '0003_add_program_analysis.sql',
@@ -33,8 +33,43 @@ try {
     '0026_ai_provider_usage_and_attempts.sql',
     '0027_activity_log_pagination_indexes.sql',
     '0028_activity_log_user_action_index.sql',
-  ]) {
+  ];
+  for (const migration of migrations) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
+  }
+
+  // Seed one pre-existing active object before 0029 to verify the one-time backfill.
+  db.prepare('INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)')
+    .run('legacy-media', 'media/images/legacy.jpg', 'images', 'image/jpeg', 1024, 'a'.repeat(64), 0, 1);
+  db.exec(readFileSync(new URL('../migrations/0029_media_storage_usage_counter.sql', import.meta.url), 'utf8'));
+  const mediaUsage = () => Number(db.prepare('SELECT used_bytes FROM media_storage_usage WHERE id = 1').get()?.used_bytes || 0);
+  assert.equal(mediaUsage(), 1024, 'migration 0029 must backfill the active-media byte total once');
+
+  db.prepare('INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)')
+    .run('trigger-media', 'media/images/trigger.jpg', 'images', 'image/jpeg', 2048, 'b'.repeat(64), 0, 2);
+  assert.equal(mediaUsage(), 3072, 'active media inserts must increment the storage counter');
+  db.prepare('UPDATE media_objects SET size_bytes = 4096 WHERE id = ?').run('trigger-media');
+  assert.equal(mediaUsage(), 5120, 'active media size updates must adjust the storage counter');
+  db.prepare('UPDATE media_objects SET deleted_at = 123 WHERE id = ?').run('trigger-media');
+  assert.equal(mediaUsage(), 1024, 'soft-deleting media must decrement the storage counter');
+  db.prepare('UPDATE media_objects SET deleted_at = NULL WHERE id = ?').run('trigger-media');
+  assert.equal(mediaUsage(), 5120, 'restoring media must increment the storage counter');
+  db.prepare('DELETE FROM media_objects WHERE id = ?').run('trigger-media');
+  assert.equal(mediaUsage(), 1024, 'hard-deleting active media must decrement the storage counter');
+  db.prepare('DELETE FROM media_objects WHERE id = ?').run('legacy-media');
+  assert.equal(mediaUsage(), 0, 'deleting the last active media object must return the counter to zero');
+
+  const mediaQuotaRoutes = [
+    'src/app/api/central/v1/media/route.ts',
+    'src/app/api/central/v1/profile/avatar/route.ts',
+    'src/app/api/central/v1/genres/[id]/file/route.ts',
+    'src/app/api/central/v1/media/import-image/route.ts',
+    'src/app/api/genres/[id]/file/route.ts',
+  ];
+  for (const routePath of mediaQuotaRoutes) {
+    const source = readFileSync(new URL('../' + routePath, import.meta.url), 'utf8');
+    assert.ok(source.includes('media_storage_usage'), routePath + ' must use the incremental media quota counter');
+    assert.doesNotMatch(source, /SUM\\(size_bytes\\)\\s+FROM media_objects/, routePath + ' must not SUM-scan all media_objects during quota checks');
   }
 
   const columns = (table) => new Set(
