@@ -116,6 +116,8 @@ const hydrated = centralRowToShow({
   decor_sources: JSON.stringify([{ title: 'آرشیو طراح صحنه', url: 'https://example.com/set-design', sourceType: 'specialist-archive', seasonLabel: 'فصل اول' }]),
   cover_image: 'https://example.invalid/decor-cover.jpg',
 });
+assert.equal(hydrated.category, 'مستند');
+assert.equal(centralRowToShow({ num: 2049, name: 'برنامه', category: '۱۳. تاک‌شوی تخصصی و سبک زندگی' }).category, 'تاک‌شوی تخصصی و سبک زندگی');
 assert.equal(hydrated.spaceType, 'استودیویی');
 assert.equal(hydrated.colorMood, 'گرم');
 assert.equal(hydrated.coverImageReference, 'https://example.invalid/decor-cover.jpg');
