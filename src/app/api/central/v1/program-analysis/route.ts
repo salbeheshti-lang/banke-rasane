@@ -771,14 +771,14 @@ export async function POST(request: NextRequest) {
     };
     const researchDiagnostics = {
       seasonCatalogueFound: rawDiagnostics.seasonCatalogueFound === true,
-      bingResponses: diagnosticNumber('bingResponses'),
-      googleNewsResponses: diagnosticNumber('googleNewsResponses'),
-      bingCandidates: diagnosticNumber('bingCandidates'),
-      googleNewsCandidates: diagnosticNumber('googleNewsCandidates'),
-      bingHtmlResponses: diagnosticNumber('bingHtmlResponses'),
-      bingHtmlCandidates: diagnosticNumber('bingHtmlCandidates'),
-      duckDuckGoResponses: diagnosticNumber('duckDuckGoResponses'),
-      duckDuckGoCandidates: diagnosticNumber('duckDuckGoCandidates'),
+      providerCandidates: diagnosticNumber('providerCandidates'),
+      providerAttempts: (Array.isArray(rawDiagnostics.providerAttempts) ? rawDiagnostics.providerAttempts : []).slice(0, 3).map((item: any) => ({
+        provider: safeText(item?.provider, 40),
+        results: Math.min(1000, Math.max(0, Number(item?.results || 0))),
+        pagesRequested: Math.min(1000, Math.max(0, Number(item?.pagesRequested || 0))),
+        pagesFetched: Math.min(1000, Math.max(0, Number(item?.pagesFetched || 0))),
+        errors: (Array.isArray(item?.errors) ? item.errors : []).slice(0, 6).map((value: unknown) => safeText(value, 120)),
+      })),
       publisherPagesInspected: diagnosticNumber('publisherPagesInspected'),
       publisherPagesAccepted: diagnosticNumber('publisherPagesAccepted'),
       rejectedLowTrust: diagnosticNumber('rejectedLowTrust'),
