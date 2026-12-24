@@ -30,7 +30,7 @@
     "cloudflare:deploy": "bun run cloudflare:build && opennextjs-cloudflare deploy",
     "test:export": "node scripts/test-export-formats.cjs",
     "test:pdf-client": "bun run scripts/test-pdf-client-real.mjs",
-    "test:preview-output-contracts": "node scripts/test-preview-output-contracts.cjs",
+    "test:preview-output-contracts": "node scripts/test-preview-output-contracts.cjs && node scripts/test-decor-text-research.cjs",
     "test:translation-provider": "bun run scripts/test-translation-provider.mjs",
     "test:translation-pipeline": "bun run scripts/test-translation-pipeline.mjs",
     "test:google-translate-live": "bun run scripts/test-google-translate-live.mjs",
