@@ -150,7 +150,7 @@ async function callFirecrawlDecorText(query: string, apiKey = ''): Promise<Resea
       query,
       limit: 12,
       sources: ['web'],
-      excludeDomains: ['etsy.com', 'amazon.com', 'ebay.com', 'walmart.com', 'target.com', 'temu.com', 'aliexpress.com'],
+      excludeDomains: ['instagram.com', 'facebook.com', 'etsy.com', 'amazon.com', 'ebay.com', 'walmart.com', 'target.com', 'temu.com', 'aliexpress.com'],
       scrapeOptions: { formats: ['markdown'] },
     }),
     signal: AbortSignal.timeout(25000),
@@ -221,7 +221,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
     catch { /* discard malformed cache row */ }
   }
   const env = getResearchEnv();
-  const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY']);
+  const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY']);
   const serperKey = readKey(env, ['SERPER_API_KEY']);
   const quotaBlocked: string[] = [];
   const providerErrors: string[] = [];
@@ -290,10 +290,10 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   // DECOR for specialist décor text, and API_KEY (or its dedicated override) for images.
   const dedicatedSearchKey = readKey(env, ['TAVILY_SEARCH_API_KEY']);
   const legacyGeneralKey = readKey(env, ['TAVILY_API_KEY']);
-  const generalKey = dedicatedSearchKey || legacyGeneralKey;
+  const generalKey = dedicatedSearchKey;
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
   const dedicatedDecorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
-  const decorImageKey = dedicatedDecorImageKey || legacyGeneralKey;
+  const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;
   const serperConfigured = Boolean(readKey(env, ['SERPER_API_KEY']));
   const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
     if (!apiKey) return { configured: false, ok: false };
@@ -366,9 +366,9 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   return {
     general, decor, decorImages,
     keySources: {
-      general: dedicatedSearchKey ? 'TAVILY_SEARCH_API_KEY' : legacyGeneralKey ? 'TAVILY_API_KEY (fallback)' : 'not-configured',
+      general: dedicatedSearchKey ? 'TAVILY_SEARCH_API_KEY' : 'not-configured',
       decor: decorKey ? 'TAVILY_DECOR_API_KEY' : 'not-configured',
-      decorImages: dedicatedDecorImageKey ? 'TAVILY_DECOR_IMAGE_API_KEY' : legacyGeneralKey ? 'TAVILY_API_KEY' : 'not-configured',
+      decorImages: legacyGeneralKey ? 'TAVILY_API_KEY' : dedicatedDecorImageKey ? 'TAVILY_DECOR_IMAGE_API_KEY' : 'not-configured',
     },
     localDaily: {
       general: { used: dailyGeneralUsed, limit: generalLimit, remaining: Math.max(0, generalLimit - dailyGeneralUsed) },
@@ -425,7 +425,7 @@ export async function searchDecorImagesWithTavily(
   const isTavily = selectedProvider === 'tavily';
   const isFirecrawl = selectedProvider === 'firecrawl';
   const apiKey = isTavily
-    ? readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])
+    ? readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])
     : isFirecrawl ? readKey(env, ['FIRECRAWL_API_KEY']) : readKey(env, ['SERPER_API_KEY']);
   const usageKey = isTavily ? 'tavily_decor_images' : isFirecrawl ? 'firecrawl_decor_images' : 'serper_images';
   const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v3::' + clean);
@@ -496,24 +496,23 @@ export async function searchDecorImagesWithTavily(
   }
 }
 
-const BLOCKED_DECOR_TEXT_SOURCE_HOSTS = new Set([
-  'instagram.com', 'facebook.com', 'fb.com', 'tiktok.com',
-  'x.com', 'twitter.com', 'threads.net', 'pinterest.com',
-]);
-
 function isAllowedDecorTextSource(url: string): boolean {
-  // Social platforms are reserved for image discovery/review; they are not documentary text evidence.
+  // Text research uses publisher, broadcaster and specialist-design evidence.
+  // Instagram/Facebook remain available only in the separate image-discovery path.
   try {
     const parsed = new URL(url);
     const hostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
-    const isSocialSource = [...BLOCKED_DECOR_TEXT_SOURCE_HOSTS].some((host) => hostname === host || hostname.endsWith('.' + host));
-    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !isSocialSource;
+    const isSocialNetwork = hostname === 'instagram.com' || hostname.endsWith('.instagram.com') ||
+      hostname === 'facebook.com' || hostname.endsWith('.facebook.com') ||
+      hostname === 'fb.com' || hostname.endsWith('.fb.com') ||
+      hostname === 'fb.watch' || hostname.endsWith('.fb.watch');
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !isSocialNetwork;
   } catch { return false; }
 }
 async function callTavilyDecorText(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
   // Do not exclude social networks: public Instagram/Facebook pages can contain
   // production stills, studio tours and behind-the-scenes décor references.
-  return callTavily(apiKey, query, [], [], { searchDepth: 'advanced', maxResults: 20, includeRawContent: true });
+  return callTavily(apiKey, query, [], ['instagram.com', 'facebook.com'], { searchDepth: 'advanced', maxResults: 20, includeRawContent: true });
 }
 
 const PUBLIC_SEARXNG_DIRECTORY_URL = 'https://searx.space/data/instances.json';
@@ -707,7 +706,7 @@ export async function searchSearxngDecorFallbackSources(db: ResearchDatabase, qu
 export async function searchDecorResearchSources(
   db: ResearchDatabase,
   generalQuery: string | string[],
-  selectedProvider: 'web' | 'serper' | 'tavily' | 'firecrawl' = 'web',
+  selectedProvider: 'serper' | 'tavily' | 'firecrawl' = 'tavily',
 ): Promise<ResearchSearchResult> {
   // The six lanes are preserved, but the selected provider is the only one called.
   const queries = [...new Set((Array.isArray(generalQuery) ? generalQuery : [generalQuery]).map((value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 1000)).filter(Boolean))].slice(0, 3);
@@ -718,7 +717,7 @@ export async function searchDecorResearchSources(
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const env = getResearchEnv();
-  const cacheVersion = selectedProvider === 'firecrawl' ? 'v9' : 'v8';
+  const cacheVersion = selectedProvider === 'firecrawl' ? 'v10' : 'v9';
   const cacheKey = await hashQuery('decor-text-exact-two-pages-' + cacheVersion + '-' + selectedProvider + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
@@ -729,45 +728,44 @@ export async function searchDecorResearchSources(
     } catch { /* discard malformed provider-specific cache */ }
   }
 
-  if (selectedProvider === 'web') {
-    return {
-      items: [], provider: 'web', cached: false, fallbackUsed: false,
-      quotaBlocked: [], configuredProviders: ['google-direct-html', 'bing-direct-html'],
-      providerErrors: [],
-    };
-  }
-
   if (selectedProvider === 'firecrawl') {
     const apiKey = readKey(env, ['FIRECRAWL_API_KEY']);
     const quotaBlocked: string[] = [];
     const providerErrors: string[] = [];
-    if (db && !(await reserveDailyCall(db, 'firecrawl_decor', now))) {
-      quotaBlocked.push('firecrawl_decor_daily_limit');
-    }
-    let items: ResearchSearchItem[] = [];
-    if (!quotaBlocked.length) {
-      try {
-        const firecrawlJobs = await Promise.allSettled(queries.map(query => callFirecrawlDecorText(query, apiKey)));
-        for (const outcome of firecrawlJobs) {
-          if (outcome.status === 'fulfilled') {
-            for (const item of outcome.value) {
-              if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
-            }
-          } else {
-            const error = outcome.reason;
-            const message = error instanceof Error ? error.message : String(error);
-            providerErrors.push(message.match(/FIRECRAWL_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_TIMEOUT' : 'FIRECRAWL_REQUEST_FAILED'));
-          }
+    const allowedQueries: Array<{ query: string; index: number }> = [];
+    if (!apiKey) {
+      providerErrors.push('FIRECRAWL_NOT_CONFIGURED');
+    } else {
+      for (let index = 0; index < queries.length; index += 1) {
+        if (await reserveDailyCall(db, 'firecrawl_decor', now)) {
+          allowedQueries.push({ query: queries[index], index });
+        } else {
+          quotaBlocked.push('firecrawl_decor_query_' + String(index + 1));
         }
-      } catch (error) {
+      }
+    }
+    const items: ResearchSearchItem[] = [];
+    let pagesFetched = 0;
+    const jobs = await Promise.allSettled(allowedQueries.map(({ query }) => callFirecrawlDecorText(query, apiKey)));
+    for (let jobIndex = 0; jobIndex < jobs.length; jobIndex += 1) {
+      const outcome = jobs[jobIndex];
+      if (outcome.status === 'rejected') {
+        const error = outcome.reason;
         const message = error instanceof Error ? error.message : String(error);
         providerErrors.push(message.match(/FIRECRAWL_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_TIMEOUT' : 'FIRECRAWL_REQUEST_FAILED'));
+        continue;
+      }
+      pagesFetched += 1;
+      for (const item of outcome.value) {
+        if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) {
+          items.push({ ...item, lane: allowedQueries[jobIndex].index });
+        }
       }
     }
     const result: ResearchSearchResult = {
-      items: items.slice(0, 12), provider: 'firecrawl-decor', cached: false, fallbackUsed: false,
-      quotaBlocked, configuredProviders: [apiKey ? 'firecrawl-api-key' : 'firecrawl-keyless'],
-      providerErrors, pagesRequested: 1, pagesFetched: (!quotaBlocked.length && !providerErrors.length) ? 1 : 0, resultWindow: 12,
+      items: items.slice(0, 24), provider: 'firecrawl-decor', cached: false, fallbackUsed: false,
+      quotaBlocked, configuredProviders: apiKey ? ['firecrawl-api-key'] : [],
+      providerErrors, pagesRequested: allowedQueries.length, pagesFetched, resultWindow: 24,
     };
     if (db) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
       .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
@@ -788,7 +786,7 @@ export async function searchDecorResearchSources(
     else {
       const jobs = await Promise.allSettled(queries.flatMap((query, queryIndex) => [1, 2].map(async page => {
         await recordProviderCall(db, 'serper_decor', now);
-        return { queryIndex, page, items: await callSerper(serperKey, query, page) };
+        return { queryIndex, page, items: await callSerper(serperKey, query + ' -site:instagram.com -site:facebook.com', page) };
       })));
       for (let index = 0; index < jobs.length; index += 1) {
         const outcome = jobs[index];
