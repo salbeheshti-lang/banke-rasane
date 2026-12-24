@@ -5,7 +5,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 type D1Result = { count: number };
-type CentralEnv = { BANKRESANEH_DB?: {
+type CentralEnv = { BANKRESANEH_DB_NAME?: string; BANKRESANEH_DB?: {
   prepare: (sql: string) => { first: <T>() => Promise<T | null> };
 } };
 
@@ -27,7 +27,7 @@ export async function GET() {
     return NextResponse.json({
       status: 'ok',
       provider: 'cloudflare-d1',
-      database: 'bankresaneh-central-qa',
+      database: env.BANKRESANEH_DB_NAME || 'unknown',
       showsCount: Number(shows?.count || 0),
       usersCount: Number(users?.count || 0),
       applicationTables: Number(schema?.count || 0),
