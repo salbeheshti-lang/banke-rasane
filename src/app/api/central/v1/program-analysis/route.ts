@@ -280,12 +280,12 @@ async function analyzeDecorImages(
           ? { type: 'image_url', image_url: { url: part.image_url.url } }
           : part);
         const selectedVisionModel = visionProvider === 'qwen-workers-ai' ? WORKERS_AI_QWEN_MODEL : WORKERS_AI_VISION_MODEL;
-        const result = await workersAI.binding.run(selectedVisionModel, {
+        const result = await runWorkersAiWithTimeout<Record<string, any>>(workersAI.binding, selectedVisionModel, {
           messages: [{ role: 'user', content: workerContent }],
           max_tokens: 1800,
           reasoning_effort: 'low',
           temperature: 0.1,
-        });
+        }, 'decor-image-review', 30_000);
         modelCalls += 1;
         await recordWorkersUsageSafe(db, actor, selectedVisionModel, result?.usage, 'decor-image-review');
         usage = mergeAIUsage(usage, result?.usage);
@@ -295,7 +295,7 @@ async function analyzeDecorImages(
         if (!workersAI) throw new Error('WORKERS_AI_VISION_UNAVAILABLE');
         const imageResults: any[] = [];
         for (const item of batch) {
-          const result = await workersAI.binding.run(VISION_MODEL, { task: 'query', image: item.dataUrl, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 2200, stream: false });
+          const result = await runWorkersAiWithTimeout<Record<string, any>>(workersAI.binding, VISION_MODEL, { task: 'query', image: item.dataUrl, question: prompt, reasoning: false, temperature: 0.1, max_tokens: 2200, stream: false }, 'decor-image-review-moondream', 25_000);
           modelCalls += 1;
           await recordWorkersUsageSafe(db, actor, VISION_MODEL, result?.usage, 'decor-image-review');
           usage = mergeAIUsage(usage, result?.usage);
@@ -318,7 +318,7 @@ async function analyzeDecorImages(
             max_tokens: 4200,
             stream: false,
           }),
-          signal: AbortSignal.timeout(105_000),
+          signal: AbortSignal.timeout(20_000),
           cache: 'no-store',
         });
         if (!response.ok) {
@@ -372,8 +372,8 @@ async function analyzeDecorImages(
         ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) &&
         /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail);
       if (!sharedCloudflareQuotaExhausted && savedVisionSettings.fallbackMode !== 'manual') {
-        const nextProvider = !providerOverride && visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai'
-          : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
+        const nextProvider = visionProvider === 'qwen-workers-ai' ? 'deepseek'
+          : !providerOverride ? 'qwen-workers-ai'
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
         if (nextProvider) {
           const fallback = await analyzeDecorImages(db, imageRefs, actor, nextProvider, imageMetadata);
@@ -436,6 +436,35 @@ function getWorkersAI() {
     const env = getCloudflareContext().env as Record<string, any>;
     return env.AI && typeof env.AI.run === 'function' ? { kind: 'workers-ai' as const, binding: env.AI } : null;
   } catch { return null; }
+}
+
+/** Bound each Workers AI stage so one stalled provider cannot consume the whole Worker request window. */
+async function runWorkersAiWithTimeout<T>(
+  binding: { run: (model: string, input: any) => Promise<T> },
+  model: string,
+  input: any,
+  stage: string,
+  timeoutMs = 35_000,
+): Promise<T> {
+  const startedAt = Date.now();
+  console.info('[program-analysis] ' + stage + '_started', { model, timeoutMs });
+  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutHandle = setTimeout(() => reject(new Error('AI_WORKERS_AI_TIMEOUT')), timeoutMs);
+    });
+    const result = await Promise.race([binding.run(model, input), timeout]);
+    console.info('[program-analysis] ' + stage + '_completed', { model, durationMs: Date.now() - startedAt });
+    return result;
+  } catch (error) {
+    console.warn('[program-analysis] ' + stage + '_failed', {
+      model, durationMs: Date.now() - startedAt,
+      error: error instanceof Error ? error.message.slice(0, 180) : 'unknown',
+    });
+    throw error;
+  } finally {
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+  }
 }
 async function requestDecorClassificationText(db: DecorAnalysisDatabase, image: string, prompt: string, actor: { id: number; username: string; role: 'manager' | 'admin' }): Promise<string> {
   const row = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
@@ -600,7 +629,7 @@ function aiUnavailableMessage(code: string) {
   return 'تحلیل با Cloudflare Workers AI انجام نشد؛ وضعیت سرویس را بررسی کنید. اطلاعات برنامه تغییر نکرد.';
 }
 
-async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string, userId: string, db: DecorAnalysisDatabase, actor: { id: number; username: string; role: 'manager' | 'admin' }, selectedModel = 'deepseek-v4-pro', fallbackMode = 'manual'): Promise<{ result: any; provider: string; model: string; providerWarning?: string }> {
+async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string, userId: string, db: DecorAnalysisDatabase, actor: { id: number; username: string; role: 'manager' | 'admin' }, selectedModel = 'deepseek-v4-pro', fallbackMode = 'manual', timeoutMs = 105_000): Promise<{ result: any; provider: string; model: string; providerWarning?: string }> {
   let primaryFailure = 'AI_DEEPSEEK_UNAVAILABLE';
   try {
     if (!deepSeekApiKey) throw new Error('AI_DEEPSEEK_KEY_MISSING');
@@ -610,7 +639,7 @@ async function requestAI(input: Record<string, unknown>, deepSeekApiKey: string,
         reasoning_effort: selectedModel === 'deepseek-v4-pro' ? 'max' : 'high',
         response_format: { type: 'json_object' }, max_tokens: 10000,
         user_id: String(userId || 'bankresaneh').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120), stream: false }),
-      signal: AbortSignal.timeout(105_000), cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs), cache: 'no-store',
     });
     if (!response.ok) {
       const failure = 'HTTP ' + response.status + ' ' + (await response.text()).slice(0, 500);
@@ -771,14 +800,14 @@ export async function POST(request: NextRequest) {
     };
     const researchDiagnostics = {
       seasonCatalogueFound: rawDiagnostics.seasonCatalogueFound === true,
-      bingResponses: diagnosticNumber('bingResponses'),
-      googleNewsResponses: diagnosticNumber('googleNewsResponses'),
-      bingCandidates: diagnosticNumber('bingCandidates'),
-      googleNewsCandidates: diagnosticNumber('googleNewsCandidates'),
-      bingHtmlResponses: diagnosticNumber('bingHtmlResponses'),
-      bingHtmlCandidates: diagnosticNumber('bingHtmlCandidates'),
-      duckDuckGoResponses: diagnosticNumber('duckDuckGoResponses'),
-      duckDuckGoCandidates: diagnosticNumber('duckDuckGoCandidates'),
+      providerCandidates: diagnosticNumber('providerCandidates'),
+      providerAttempts: (Array.isArray(rawDiagnostics.providerAttempts) ? rawDiagnostics.providerAttempts : []).slice(0, 3).map((item: any) => ({
+        provider: safeText(item?.provider, 40),
+        results: Math.min(1000, Math.max(0, Number(item?.results || 0))),
+        pagesRequested: Math.min(1000, Math.max(0, Number(item?.pagesRequested || 0))),
+        pagesFetched: Math.min(1000, Math.max(0, Number(item?.pagesFetched || 0))),
+        errors: (Array.isArray(item?.errors) ? item.errors : []).slice(0, 6).map((value: unknown) => safeText(value, 120)),
+      })),
       publisherPagesInspected: diagnosticNumber('publisherPagesInspected'),
       publisherPagesAccepted: diagnosticNumber('publisherPagesAccepted'),
       rejectedLowTrust: diagnosticNumber('rejectedLowTrust'),
@@ -832,13 +861,13 @@ export async function POST(request: NextRequest) {
     const hasDecorEvidence = decorImageEvidence || documentaryDecorSources.length > 0;
     const discoveryWarnings: string[] = [];
     if (!documentaryDecorSources.length) {
-      const candidateCount = researchDiagnostics.bingCandidates + researchDiagnostics.googleNewsCandidates + researchDiagnostics.bingHtmlCandidates + researchDiagnostics.duckDuckGoCandidates;
-      discoveryWarnings.push('جست‌وجوی متنی: ' + candidateCount + ' نتیجه اولیه از موتورهای جست‌وجو دریافت شد؛ ' + researchDiagnostics.publisherPagesInspected + ' صفحه ناشر بررسی شد و هیچ منبع متنی معتبر و مرتبط با دکور پذیرفته نشد.');
+      const candidateCount = researchDiagnostics.providerCandidates;
+      discoveryWarnings.push('جست‌وجوی متنی: ' + candidateCount + ' نامزد از سرویس‌های پژوهش دارای کلید دریافت شد؛ ' + researchDiagnostics.publisherPagesInspected + ' صفحه ناشر بررسی شد و هیچ منبع متنی معتبر و مرتبط با دکور پذیرفته نشد.');
       if (researchDiagnostics.rejectedLowTrust) discoveryWarnings.push(researchDiagnostics.rejectedLowTrust + ' نتیجه به‌دلیل دامنه نامعتبر یا کم‌اعتماد کنار گذاشته شد.');
       if (researchDiagnostics.rejectedFetch) discoveryWarnings.push(researchDiagnostics.rejectedFetch + ' صفحه به‌دلیل خطای دسترسی، پاسخ نامعتبر یا مهلت دریافت کنار گذاشته شد.');
       if (researchDiagnostics.rejectedTitleMismatch) discoveryWarnings.push(researchDiagnostics.rejectedTitleMismatch + ' صفحه به‌دلیل تطبیق نداشتن عنوان برنامه رد شد.');
       if (researchDiagnostics.rejectedNoDecorContext) discoveryWarnings.push(researchDiagnostics.rejectedNoDecorContext + ' صفحه به‌دلیل نداشتن شاهد مرتبط با استودیو، صحنه یا طراحی دکور رد شد.');
-      if (!candidateCount && !researchDiagnostics.bingResponses && !researchDiagnostics.googleNewsResponses && !researchDiagnostics.bingHtmlResponses && !researchDiagnostics.duckDuckGoResponses) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ قابل پردازشی ندادند؛ Bing RSS/HTML، Google News و DuckDuckGo در دسترس نبودند.');
+      if (!candidateCount && !researchDiagnostics.providerAttempts.some((item: any) => item.pagesFetched > 0)) discoveryWarnings.push('سرویس‌های پژوهش متنی Tavily، Serper و Firecrawl پاسخ قابل پردازشی ندادند؛ وضعیت کلیدها و سهمیه‌ها را بررسی کنید.');
       else if (!candidateCount) discoveryWarnings.push('موتورهای جست‌وجوی متنی پاسخ دادند، اما نتیجه‌ای با تطبیق کافی عنوان برنامه و زمینه دکور پیدا نشد.');
     }
     if (!decorImageEvidence) discoveryWarnings.push(researchDiagnostics.imageCandidates
@@ -960,13 +989,13 @@ export async function POST(request: NextRequest) {
       try {
         const workersAI = getWorkersAI();
         if (!workersAI) throw new Error('AI_WORKERS_BINDING_MISSING');
-        const result = await workersAI.binding.run(selectedWorkersModel, {
+        const result = await runWorkersAiWithTimeout<Record<string, any>>(workersAI.binding, selectedWorkersModel, {
           messages: input.messages,
           max_tokens: 4500,
           reasoning_effort: 'medium',
           temperature: 0.1,
           response_format: { type: 'json_object' },
-        });
+        }, 'decor-report-synthesis', 35_000);
         if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
         await recordWorkersUsageSafe(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
         const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
@@ -986,14 +1015,14 @@ export async function POST(request: NextRequest) {
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
         if (quota) {
           cloudflareQuotaFallbackUsed = true;
-          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual');
+          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual', 20_000);
           modelExecution.providerWarning = 'سهمیهٔ مشترک Cloudflare Workers AI به پایان رسید؛ ادامهٔ تحلیل فقط با DeepSeek Flash انجام شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
         } else {
           if (fallbackMode === 'manual') {
             throw new Error(/timeout|timed out|abort/i.test(detail) ? 'AI_WORKERS_AI_TIMEOUT' : 'AI_WORKERS_AI_UNAVAILABLE');
           }
-          modelExecution = await requestAI(input, '', String(user.id), db, usageActor, 'deepseek-flash', 'workers-ai');
-          modelExecution.providerWarning = 'Qwen با خطای فنی روبه‌رو شد؛ به‌دلیل باقی‌بودن سهمیه، این نوبت با Llama 3.3 70B جایگزین شد.';
+          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual', 25_000);
+          modelExecution.providerWarning = 'Qwen با خطای فنی روبه‌رو شد؛ فقط یک تلاش محدود با DeepSeek Flash انجام شد و مدل Cloudflare دیگری فراخوانی نشد.';
         }
         synthesisCalls = 2;
         synthesisUsage = modelExecution.result?.usage || null;

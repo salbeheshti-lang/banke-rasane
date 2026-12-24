@@ -7,7 +7,9 @@ export const dynamic = 'force-dynamic';
 type DailyRow = { day: string; users: number; events?: number };
 type ShowRow = {
   num: number; name: string; category: string; summary: string; descriptionFa: string;
-  materials: string; style: string; colors: string; layout: string;
+  size: string; viewers: string; style: string; effects: string; lighting: string;
+  decor_summary: string; decor_description: string; space_type: string; color_mood: string;
+  release_year: string; runtime: string; broadcast_status: string; source: string; country: string; format: string;
   program_images: string; images: string; decor_included: number | string | null;
 };
 type OnlineRow = { id: number; username: string; name: string; role: string; last_seen: number };
@@ -60,7 +62,7 @@ export async function GET(request: Request) {
       "SELECT a.target_id AS num, COALESCE(s.name, 'برنامه شماره ' || a.target_id) AS name, COUNT(*) AS exports FROM activity_log a LEFT JOIN shows s ON CAST(s.num AS TEXT) = a.target_id WHERE a.action IN ('export_pdf', 'export_excel') AND a.created_at >= ? AND a.created_at <= ? AND a.target_id <> '' GROUP BY a.target_id, s.name ORDER BY exports DESC LIMIT 10",
     ).bind(since, until).all<{ num: string; exports: number }>(),
     db.prepare(
-      'SELECT num, name, category, summary, descriptionFa, materials, style, colors, layout, program_images, images, decor_included FROM shows ORDER BY num',
+      'SELECT num, name, category, summary, descriptionFa, size, viewers, style, effects, lighting, decor_summary, decor_description, space_type, color_mood, release_year, runtime, broadcast_status, source, country, format, program_images, images, decor_included FROM shows ORDER BY num',
     ).all<ShowRow>(),
     db.prepare(
       'SELECT id, username, name, role, last_seen FROM users WHERE is_active = 1 AND last_seen > ? ORDER BY last_seen DESC',
@@ -85,10 +87,11 @@ export async function GET(request: Request) {
     if (!show.name?.trim()) missing.push('name');
     if (!show.summary?.trim()) missing.push('summary');
     if (!show.descriptionFa?.trim()) missing.push('descriptionFa');
-    if (!show.materials?.trim()) missing.push('materials');
-    if (!show.style?.trim()) missing.push('style');
-    if (!show.colors?.trim()) missing.push('colors');
-    if (!show.layout?.trim()) missing.push('layout');
+    if (Number(show.decor_included || 0) === 1) {
+      if (!show.decor_summary?.trim()) missing.push('decor_summary');
+      if (!show.decor_description?.trim()) missing.push('decor_description');
+      if (!show.style?.trim()) missing.push('style');
+    }
     return missing.length ? [{ num: show.num, name: show.name, category: show.category, missing }] : [];
   });
 
@@ -97,12 +100,15 @@ export async function GET(request: Request) {
     const trimmed = value.trim();
     return trimmed !== '' && trimmed !== '[]' && trimmed !== 'null';
   };
+  const decorShows = shows.filter((show) => Number(show.decor_included || 0) === 1);
   const decorStats = {
-    withSummary: shows.filter((show) => Boolean(show.summary?.trim())).length,
-    withStyle: shows.filter((show) => Boolean(show.style?.trim())).length,
-    withFeatures: shows.filter((show) => Boolean(show.materials?.trim() || show.colors?.trim() || show.layout?.trim())).length,
-    withImages: shows.filter((show) => hasImages(show.program_images) || hasImages(show.images)).length,
-    markedAsDecor: shows.filter((show) => Number(show.decor_included || 0) === 1).length,
+    withSummary: decorShows.filter((show) => Boolean(show.decor_summary?.trim())).length,
+    withDescription: decorShows.filter((show) => Boolean(show.decor_description?.trim())).length,
+    withStyle: decorShows.filter((show) => Boolean(show.style?.trim())).length,
+    withDetails: decorShows.filter((show) => Boolean(show.size?.trim() || show.viewers?.trim() || show.space_type?.trim() || show.color_mood?.trim() || show.effects?.trim() || show.lighting?.trim())).length,
+    // This card is about décor references, not programme posters.
+    withImages: decorShows.filter((show) => hasImages(show.images)).length,
+    markedAsDecor: decorShows.length,
   };
 
   const onlineUsers = (onlineResult.results || []).map((online) => ({

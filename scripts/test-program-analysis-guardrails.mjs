@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
 const independentQwenRoute = readFileSync(new URL('../src/app/api/central/v1/decor-ai-analysis/route.ts', import.meta.url), 'utf8');
 const webResearchRoute = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
+const specialistResearchRoute = readFileSync(new URL('../src/app/api/central/v1/decor-specialist-research/route.ts', import.meta.url), 'utf8');
+const developerContactRoute = readFileSync(new URL('../src/app/api/central/v1/developer-contact/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const aiSettings = readFileSync(new URL('../src/app/api/central/v1/settings/ai/route.ts', import.meta.url), 'utf8');
 const legacyAssistant = readFileSync(new URL('../src/app/api/central/v1/smart-assistant/route.ts', import.meta.url), 'utf8');
@@ -27,16 +29,28 @@ assert.ok(route.includes("if (sharedCloudflareQuotaExhausted) {") &&
   route.includes("analyzeDecorImages(db, remainingRefs, actor, 'deepseek', remainingMetadata)") &&
   route.includes("providerOverride?: 'qwen-workers-ai'") && route.includes("'deepseek'"),
   'When Qwen exhausts the shared quota, only the remaining web images are handed to DeepSeek Vision');
+const qwenSynthesisStart = route.indexOf("if (selectedTextProvider === 'qwen-workers-ai')");
+const qwenSynthesisEnd = route.indexOf("} else if (selectedTextProvider === 'workers-ai'", qwenSynthesisStart);
+const qwenSynthesisBlock = route.slice(qwenSynthesisStart, qwenSynthesisEnd);
+const quotaFallbackStart = route.indexOf("if (quota) {", qwenSynthesisStart);
+const quotaFallbackEnd = route.indexOf("} else {", quotaFallbackStart);
+const quotaFallbackBlock = route.slice(quotaFallbackStart, quotaFallbackEnd);
 assert.ok(route.includes("let cloudflareQuotaFallbackUsed = decorImageResult.provider === 'deepseek'") &&
-  route.includes("cloudflareQuotaFallbackUsed ? 'manual' : fallbackMode") &&
-  route.includes("!cloudflareQuotaFallbackUsed && fallbackMode === 'workers-ai'"),
-  'After shared Cloudflare quota exhaustion, DeepSeek synthesis runs without any Llama or Cloudflare fallback');
-assert.ok(route.includes("requestAI(input, deepSeekApiKey") && route.includes("requestAI(input, '',") &&
-  route.includes("Qwen با خطای فنی روبه‌رو شد") && route.includes("سهمیهٔ مشترک Cloudflare Workers AI"),
-  'Cloudflare quota exhaustion falls back to DeepSeek; only non-quota technical failures may use Llama');
+  quotaFallbackStart > qwenSynthesisStart && quotaFallbackEnd > quotaFallbackStart &&
+  quotaFallbackBlock.includes("cloudflareQuotaFallbackUsed = true") &&
+  quotaFallbackBlock.includes("requestAI(input, deepSeekApiKey") &&
+  quotaFallbackBlock.includes("'manual', 20_000") &&
+  !quotaFallbackBlock.includes("WORKERS_AI_TEXT_MODEL"),
+  'After shared Cloudflare quota exhaustion, only bounded DeepSeek synthesis runs; no Llama or Cloudflare fallback is allowed');
+assert.ok(qwenSynthesisStart >= 0 && qwenSynthesisEnd > qwenSynthesisStart &&
+  qwenSynthesisBlock.includes("requestAI(input, deepSeekApiKey") &&
+  qwenSynthesisBlock.includes("Qwen با خطای فنی روبه‌رو شد") &&
+  !qwenSynthesisBlock.includes("requestAI(input, '',") &&
+  !qwenSynthesisBlock.includes("Llama 3.3 70B جایگزین شد"),
+  'Qwen technical failures use only the configured DeepSeek fallback and do not silently switch to Llama');
 assert.ok(route.indexOf("if (quota) {") < route.indexOf("if (fallbackMode === 'manual')") &&
-  route.includes("requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual')"),
-  'DeepSeek is always attempted after shared Cloudflare quota exhaustion, even when technical fallbacks are set to manual');
+  route.includes("requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual', 20_000)"),
+  'DeepSeek fallback after Qwen quota exhaustion is bounded to 20 seconds and never invokes Llama');
 assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Cloudflare quota exhaustion is detected before any Cloudflare fallback can run');
 assert.ok(route.includes('mergeAIUsage') && route.includes('visionCalls') && route.includes('synthesisCalls') && route.includes('totalCalls'), 'Per-analysis usage includes vision and synthesis calls rather than undercounting the final stage');
 assert.ok(route.includes('recordAiAttemptSafe') && route.includes('recordCentralAiAttempt') &&
@@ -55,6 +69,13 @@ assert.ok(page.includes('مدل اصلی تحلیل دکور') && page.includes(
 assert.ok(page.includes("body: JSON.stringify({ action: 'classify-image', imageReference })"), 'Image classification sends only the selected image, never programme identity, descriptions or external source text');
 assert.ok(page.includes("const applyProgramAnalysisSection = (section: 'decor')") && page.includes('const alreadyFilled =') && page.includes('if (alreadyFilled) { existingFieldSkipped = true; continue; }'), 'The approval UI only applies decor proposals and rechecks that each field is still empty');
 assert.ok(route.includes('max_tokens: 1800') && route.includes("reasoning_effort: 'low'"), 'Each Qwen image batch has a bounded output budget and low reasoning effort');
+assert.ok(route.includes('runWorkersAiWithTimeout') && route.includes("'decor-report-synthesis', 35_000") &&
+  route.includes("'decor-image-review', 30_000") && route.includes("AbortSignal.timeout(timeoutMs)"),
+  'Qwen image and synthesis stages have bounded timeouts and emit stage-level diagnostics');
+assert.ok(page.includes("currentUser.role === 'viewer' || (currentUser.role === 'admin' && currentUser.username.trim().toLowerCase() === 'admin')") &&
+  page.includes('<DeveloperSignature />'),
+  'Developer contact shortcut is visible only to @admin and viewers, not other admins/managers');
+assert.ok(developerContactRoute.includes("user.role === 'viewer' || (user.role === 'admin' && user.username.trim().toLowerCase() === 'admin')") && developerContactRoute.includes('403'), 'Developer contact API is restricted to @admin and viewers only');
 assert.ok(route.includes('hasDocumentaryDecorSupport') && route.includes('نبود تصویر دکور نباید مانع تحلیل منابع متنی معتبر شود') && route.includes('acceptedDocumentarySources') && !route.includes('webImageRefs.length === 0 && webResearchSources.length === 0'), 'Documentary web sources can support a limited report without images; an empty discovery result returns diagnostics instead of an early generic error');
 assert.ok(route.includes('تو پژوهشگر و تحلیلگر تخصصی دکور') && route.includes('فقط دکور را بررسی کن') && route.includes('ابعاد دقیق، مساحت، تعداد صندلی') && route.includes('sourceIds'), 'The model prompt is decor-only, web-grounded and forbids unsupported exact specifications');
 assert.ok(route.includes('فقط فیلدهای خالی دکور را پیشنهاد کن') && route.includes('مقادیر موجود را بازنویسی یا جایگزین نکن'), 'Only empty decor fields may be proposed; existing values are preserved');
@@ -72,12 +93,24 @@ assert.ok(manualAnalysis.includes('name: String(analysisForm.name') && manualAna
 assert.ok(!page.includes('structured_research_enrichment_failed'), 'IMDb/Wikipedia metadata import no longer launches a hidden duplicate AI analysis request');
 assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور') && page.includes('منابع وب بررسی‌شده'), 'The user-facing action, preview and source list clearly identify web-first decor analysis');
 assert.ok(page.includes("setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }))") && !page.includes('const evaluation = String(programAnalysisPreview.overview'), 'Approving the report does not rewrite the programme description');
-assert.ok(webResearchRoute.includes("https://www.bing.com/search?q=") && webResearchRoute.includes("bingHtmlResponses") && webResearchRoute.includes("bingHtmlCandidates"), 'decor text research must fall back from Bing RSS to bounded Bing HTML search');
-assert.ok(webResearchRoute.includes("searchParams.get('u')") && webResearchRoute.includes('atob(paddedBase64)'), 'Bing HTML tracking URLs must be decoded to the publisher URL before trust and content checks');
-assert.ok(webResearchRoute.includes("https://html.duckduckgo.com/html/?q=") && webResearchRoute.includes("duckDuckGoResponses") && webResearchRoute.includes("duckDuckGoCandidates"), 'decor text research must have an independent DuckDuckGo HTML fallback');
-assert.ok(webResearchRoute.includes("result__a") && webResearchRoute.includes("uddg"), 'DuckDuckGo redirect URLs must be resolved before publisher inspection');
-assert.ok(webResearchRoute.includes("matchesTitle(item.title + ' ' + item.snippet)") && webResearchRoute.includes("isLowTrustDecorSourceHost"), 'HTML search candidates must retain programme-title and low-trust publisher checks');
-assert.ok(route.includes("bingHtmlCandidates: diagnosticNumber('bingHtmlCandidates')") && route.includes("duckDuckGoCandidates: diagnosticNumber('duckDuckGoCandidates')"), 'analysis diagnostics must include all fallback search candidates');
-assert.ok(route.includes('Bing RSS/HTML، Google News و DuckDuckGo'), 'no-result diagnostics must identify the complete set of failed search paths');
+const decorResearchStart = webResearchRoute.indexOf('async function fetchDecorWebResearch');
+const decorResearchEnd = webResearchRoute.indexOf('async function fetchDecorImage', decorResearchStart);
+const decorResearchBlock = webResearchRoute.slice(decorResearchStart, decorResearchEnd);
+assert.ok(decorResearchBlock.includes("searchDecorResearchSources(db, queries.slice(0, 3), provider)") &&
+  decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
+  !decorResearchBlock.includes('www.bing.com/search') &&
+  !decorResearchBlock.includes('news.google.com/rss') &&
+  !decorResearchBlock.includes('html.duckduckgo.com/html'),
+  'Qwen décor analysis source discovery must use keyed providers only, with no free Bing/Google/DuckDuckGo fallback');
+assert.ok(decorResearchBlock.includes("matchesTitle(candidate.title + ' ' + candidate.snippet)") &&
+  decorResearchBlock.includes('isLowTrustDecorSourceHost'),
+  'provider search candidates must still pass programme-title and low-trust publisher checks');
+assert.ok(specialistResearchRoute.includes('searchDecorResearchSources') &&
+  !specialistResearchRoute.includes('www.bing.com/search'),
+  'specialist décor source discovery must use the keyed research provider pipeline instead of Bing RSS');
+assert.ok(route.includes("providerCandidates: diagnosticNumber('providerCandidates')") &&
+  route.includes('providerAttempts') &&
+  route.includes('سرویس‌های پژوهش متنی Tavily، Serper و Firecrawl'),
+  'analysis diagnostics must report the actual keyed research providers and their failures');
 assert.ok(route.includes('if (!hasDecorEvidence)'), 'the synthesis model must still be skipped when no documentary or verified visual evidence exists');
-console.log('PASS web-first decor analysis guardrails: no gallery dependency, season-aware web research, source citations, one selected provider, and empty-field-only proposals.');
+console.log('PASS keyed-provider decor analysis guardrails: no gallery dependency, season-aware web research, source citations, one selected provider, and empty-field-only proposals.');

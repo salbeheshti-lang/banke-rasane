@@ -182,22 +182,29 @@ async function fetchStaticAsset(path: string, baseUrl: string): Promise<Response
   let response: Response | null = null;
   try {
     const env = getCloudflareContext().env as { ASSETS?: { fetch: (request: Request) => Promise<Response> } };
-    if (env.ASSETS) response = await env.ASSETS.fetch(new Request(assetUrl));
-  } catch { /* retry through the request's real origin below */ }
-  // The old fallback used the reserved .invalid hostname, so it could never
-  // recover when the ASSETS binding failed. baseUrl is now the actual Worker
-  // origin, allowing the normal static-asset route to serve the same file.
-  if (!response?.ok) response = await fetch(assetUrl).catch(() => null);
+    if (env.ASSETS) response = await env.ASSETS.fetch(new Request(assetUrl, { signal: AbortSignal.timeout(8000) }));
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') throw new Error('brand_asset_timeout:' + path);
+  }
+  // The fallback uses the actual Worker origin, but is bounded so a static
+  // asset stall cannot leave a publish attempt stuck in cover generation.
+  if (!response?.ok) response = await fetch(assetUrl, { signal: AbortSignal.timeout(8000), cache: 'no-store' }).catch(error => {
+    if (error instanceof Error && error.name === 'TimeoutError') throw new Error('brand_asset_timeout:' + path);
+    return null;
+  });
   if (!response?.ok) throw new Error('brand_asset_unavailable:' + path + ':' + (response?.status || 'network'));
+  const contentLength = Number(response.headers.get('content-length') || 0);
+  if (contentLength > 8 * 1024 * 1024) throw new Error('brand_asset_too_large:' + path);
   return response;
 }
 async function loadStaticAsset(path: string, mime: string, baseUrl: string) {
   const response = await fetchStaticAsset(path, baseUrl);
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.byteLength) throw new Error('brand_asset_empty:' + path);
+  if (bytes.byteLength > 8 * 1024 * 1024) throw new Error('brand_asset_too_large:' + path);
   return toDataUrl(bytes, mime);
 }
-async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540, preferredArtworkReference = ''): Promise<{ bytes: Uint8Array; mime: string; artworkSource: string }> {
+async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, show: any, baseUrl: string, width = 960, height = 540, preferredArtworkReference = '', onProgress?: (stage: string, details?: string) => Promise<void>): Promise<{ bytes: Uint8Array; mime: string; artworkSource: string }> {
   let artwork: { bytes: Uint8Array; mime: string } | null = null;
   let artworkSource = 'default-no-programme-image';
   const candidates: string[] = [];
@@ -230,6 +237,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   };
   const programCandidates = parseImageList(rawProgramImages);
   const decorCandidates = parseImageList(show.images);
+  await onProgress?.('resolve-artwork-start', 'program_candidates=' + programCandidates.length + '; decor_candidates=' + decorCandidates.length);
   const persistedCoverReference = typeof show.cover_image === 'string' ? show.cover_image.trim() : '';
   const loadArtworkCandidate = async (candidate: string) => {
     const mediaId = mediaReferenceId(candidate);
@@ -295,18 +303,22 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   if (!artwork && (programCandidates.length > 0 || decorCandidates.length > 0 || (typeof show.image_key === 'string' && show.image_key.trim()))) {
     throw new Error('programme_artwork_unavailable');
   }
+  await onProgress?.('resolve-artwork-complete', 'source=' + artworkSource + '; bytes=' + (artwork?.bytes.byteLength || 0));
 
   // Compose real programme artwork and the image-less fallback through the same
   // official cover renderer so the published image always carries the gold frame
   // and the two official logos. Only the fallback receives the programme name.
   const artworkData = artwork ? toDataUrl(artwork.bytes, artwork.mime) : '';
+  await onProgress?.('load-brand-assets-start');
   const [appLogoSource, orgLogoSource, fontResponse] = await Promise.all([
     loadStaticAsset('/banke-rasane-logo.png', 'image/png', baseUrl),
     loadStaticAsset('/client-logo-white.png', 'image/png', baseUrl),
     fetchStaticAsset('/fonts/social-cover-vazirmatn-bold-v1.ttf', baseUrl),
   ]);
+  await onProgress?.('load-brand-assets-complete');
   if (!fontResponse.ok) throw new Error('brand_font_unavailable');
   const fontBytes = new Uint8Array(await fontResponse.arrayBuffer());
+  if (fontBytes.byteLength > 8 * 1024 * 1024) throw new Error('brand_font_too_large');
   const fontSignature = [...fontBytes.subarray(0, 4)].map(value => value.toString(16).padStart(2, '0')).join('');
   if (fontSignature !== '00010000' && fontSignature !== '4f54544f' && fontSignature !== '74727565' && fontSignature !== '74797031') {
     throw new Error('brand_font_invalid_opentype_signature:' + (fontSignature || 'empty'));
@@ -316,7 +328,9 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   // not the separately configurable report-export logo.
   // Crop transparent PNG canvas padding before placing the marks: zero CSS gap alone
   // still leaves a visible gap when the source files contain transparent margins.
+  await onProgress?.('trim-logos-start');
   const [appMark, orgMark] = await getTrimmedBrandedLogos(appLogoSource, orgLogoSource);
+  await onProgress?.('trim-logos-complete', 'app=' + appMark.width + 'x' + appMark.height + '; org=' + orgMark.width + 'x' + orgMark.height);
   const appLogo = appMark.dataUrl;
   const orgLogo = orgMark.dataUrl;
   const scale = width / (height > width ? 960 : 1280);
@@ -326,6 +340,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
 
   const title = String(show.name || 'برنامه منتخب').slice(0, 160);
   const hasArtwork = Boolean(artworkData);
+  await onProgress?.('render-cover-start', width + 'x' + height);
   const image = new ImageResponse(
     <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: hasArtwork ? '#101820' : 'linear-gradient(135deg, #08291e 0%, #0d7c4a 52%, #061a17 100%)', overflow: 'hidden', fontFamily: 'Vazirmatn' }}>
       {hasArtwork ? <img src={artworkData} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.68, display: 'block' }} /> : null}
@@ -339,7 +354,9 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
     </div>,
     { width, height, fonts: [{ name: 'Vazirmatn', data: fontData, weight: 700, style: 'normal' }] },
   );
-  return { bytes: new Uint8Array(await image.arrayBuffer()), mime: 'image/png', artworkSource };
+  const renderedBytes = new Uint8Array(await image.arrayBuffer());
+  await onProgress?.('render-cover-complete', 'bytes=' + renderedBytes.byteLength);
+  return { bytes: renderedBytes, mime: 'image/png', artworkSource };
 }
 
 export async function POST(request: Request) {
@@ -501,7 +518,10 @@ export async function POST(request: Request) {
       const coverDimensions = coverOrientation === 'portrait'
         ? { width: 360, height: 640 }
         : { width: 960, height: 540 };
-      let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, coverDimensions.width, coverDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''));
+      let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, coverDimensions.width, coverDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''), async (stage, details = '') => {
+        publishStage = 'create-official-cover:' + stage;
+        await markAuditStage(publishStage, details + (details ? '; ' : '') + 'video=' + Boolean(videoId));
+      });
       let cover = coverResult.bytes;
       let coverMime = coverResult.mime;
       coverSource = coverResult.artworkSource;
@@ -514,7 +534,10 @@ export async function POST(request: Request) {
         const reducedDimensions = coverOrientation === 'portrait'
           ? { width: 288, height: 512 }
           : { width: 720, height: 405 };
-        coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, reducedDimensions.width, reducedDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''));
+        coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, reducedDimensions.width, reducedDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''), async (stage, details = '') => {
+          publishStage = 'create-official-cover-retry:' + stage;
+          await markAuditStage(publishStage, details + (details ? '; ' : '') + 'video=' + Boolean(videoId));
+        });
         cover = coverResult.bytes;
         coverMime = coverResult.mime;
         coverSource = coverResult.artworkSource;
@@ -601,6 +624,11 @@ export async function POST(request: Request) {
       'send-video-and-cover-to-platform': 'ارسال ویدئو و کاور به سرویس انتشار',
       'send-text-to-platform': 'ارسال متن به سرویس انتشار',
     };
-    return fail('انتشار در مرحلهٔ «' + (stageLabels[publishStage] || 'ارتباط با سرویس انتشار') + '» ناموفق بود. جزئیات فنی در گزارش فعالیت ثبت شد.', 502);
+    const stageLabel = publishStage.startsWith('create-official-cover:')
+      ? 'ساخت کاور رسمی — ' + publishStage.slice('create-official-cover:'.length)
+      : publishStage.startsWith('create-official-cover-retry:')
+        ? 'ساخت مجدد کاور رسمی — ' + publishStage.slice('create-official-cover-retry:'.length)
+        : stageLabels[publishStage] || 'ارتباط با سرویس انتشار';
+    return fail('انتشار در مرحلهٔ «' + stageLabel + '» ناموفق بود. جزئیات فنی در گزارش فعالیت ثبت شد.', 502);
   }
 }

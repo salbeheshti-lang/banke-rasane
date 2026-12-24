@@ -52,13 +52,28 @@ const centralRoute = readFileSync(new URL('../src/app/api/central/v1/translate/r
 const legacyRoute = readFileSync(new URL('../src/app/api/translate/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const googleTransport = readFileSync(new URL('../src/lib/translation-fallback.ts', import.meta.url), 'utf8');
+const decorOptimizer = readFileSync(new URL('../src/app/api/central/v1/optimize-decor-text/route.ts', import.meta.url), 'utf8');
+const programmeOptimizer = readFileSync(new URL('../src/app/api/central/v1/optimize-program-text/route.ts', import.meta.url), 'utf8');
+assert.ok(decorOptimizer.includes("aiSettings.optimizationProvider || 'auto'") && programmeOptimizer.includes("aiSettings.optimizationProvider || 'auto'"), 'decor and programme text optimization read the same configured optimization provider/key');
+assert.ok(decorOptimizer.includes("const providerOrder = selectedProvider === 'auto'") && programmeOptimizer.includes("const providerOrder = selectedProvider === 'auto'"), 'decor and programme optimization use the same provider fallback order');
+for (const route of [decorOptimizer, programmeOptimizer]) {
+  assert.ok(route.includes("user.role !== 'manager'") && route.includes("hasCentralPermission(user, 'edit_shows')"), 'manager and authorized admin share the same optimization permission');
+}
 assert.ok(centralRoute.includes('authenticateCentralRequest') && centralRoute.includes("hasCentralPermission(user, 'edit_shows')"));
 assert.ok(centralRoute.includes('translation_rate_buckets') && centralRoute.includes('RETURNING count, reset_at'));
-assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('authorizeOnly'), 'central route authenticates and rate-limits browser translation preflight');
+assert.ok(centralRoute.includes('translateWithGoogle') && centralRoute.includes('authorizeOnly'), 'central route authenticates browser translation preflight');
+assert.ok(centralRoute.indexOf('if (body.authorizeOnly === true)') < centralRoute.indexOf('translation_rate_buckets'), 'authorization preflight does not consume the per-user translation quota');
 assert.ok(legacyRoute.includes('authorizeOnly'), 'legacy route authenticates and rate-limits browser translation preflight');
 assert.ok(page.includes('translateWithGoogleFromBrowser') && page.includes('authorizeOnly: true'), 'show editor uses authenticated preflight then translates in the user browser');
 assert.ok(googleTransport.includes('translateWithGoogleFromBrowser') && googleTransport.includes("mode: 'cors'") && googleTransport.includes("credentials: 'omit'") && googleTransport.includes('translate.googleapis.com'), 'browser transport calls Google GTX directly without server egress or alternate providers');
+assert.ok(googleTransport.includes('attempt < 4') && googleTransport.includes('Math.random()') && googleTransport.includes('retry-after'), 'browser translation retries transient Google throttling with exponential jitter');
 assert.ok(!centralRoute.includes('env.AI') && !centralRoute.includes('translateWithCloudflareAI') && !centralRoute.includes('translateWithMyMemory'));
+assert.ok(page.includes('const translateFieldsToPersianInBrowser') && page.includes('ZXQKEEPTERM'), 'automatic Persian translation protects names and numeric facts and runs through the authenticated browser transport');
+const suggestionsView = page.slice(page.indexOf('function SuggestionsView'));
+assert.ok(!suggestionsView.includes('submitToDeveloper') && !suggestionsView.includes('ارسال مستقیم به توسعه‌دهنده'), 'manager message inbox does not expose a separate developer-contact action');
+assert.ok(page.includes('metadataTranslations') && page.includes('finalMetadataTranslations'), 'programme import translates metadata and late Wikipedia/Wikidata fallback descriptions before filling the form');
+assert.ok(page.includes('browserTranslations') && page.includes('automaticTranslations'), 'manual and automatic decor research translate untranslated source excerpts in the browser');
+assert.ok(page.includes('decorOutputTranslations') && page.includes('programmeOutputTranslations'), 'both decor and programme text optimization previews are normalized to Persian before display');
 const centralMetadata = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const legacyMetadata = readFileSync(new URL('../src/app/api/fetch-show-info/route.ts', import.meta.url), 'utf8');
 for (const route of [centralMetadata, legacyMetadata]) {

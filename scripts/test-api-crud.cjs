@@ -403,7 +403,7 @@ async function main() {
 
     const limitedAdminCreated = await request('/api/users', {
       method: 'POST', token,
-      body: JSON.stringify({ username: 'phone_limited_admin', password: 'PhoneAdmin!2026', role: 'admin', name: 'Phone Limited Admin', phone: '09120000003' }),
+      body: JSON.stringify({ username: 'phone_limited_admin', password: 'PhoneAdmin!2026', role: 'admin', permissions: ['manage_users'], name: 'Phone Limited Admin', phone: '09120000003' }),
     });
     assert(limitedAdminCreated.status === 200, 'super admin can create a regular admin for phone-visibility tests');
     const limitedAdminLogin = await request('/api/auth/login', {
