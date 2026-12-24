@@ -19,9 +19,8 @@ export async function POST(request: Request) {
   if (!db) return fail('پایگاه مرکزی در دسترس نیست', 503);
   const user = await authenticateCentralRequest(request);
   if (!user) return fail('برای ارسال پیام ابتدا وارد حساب شوید', 401);
-  if (user.isSuperAdmin !== true && user.role !== 'viewer' && user.role !== 'manager') {
-    return fail('این مسیر فقط برای کاربران عادی و حساب مالک توسعه‌دهنده در دسترس است', 403);
-  }
+  const canContactDeveloper = user.role === 'viewer' || (user.role === 'admin' && user.username.trim().toLowerCase() === 'admin');
+  if (!canContactDeveloper) return fail('این مسیر فقط برای حساب @admin و کاربران مشاهده‌کننده در دسترس است', 403);
 
   let body: Record<string, unknown>;
   try {

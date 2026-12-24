@@ -2488,7 +2488,7 @@ function DrawerMenu({
             </button>
           )}
 
-          {currentUser && (currentUser.isSuperAdmin === true || currentUser.role === 'viewer' || currentUser.role === 'manager') && <DeveloperSignature />}
+          {currentUser && (currentUser.role === 'viewer' || (currentUser.role === 'admin' && currentUser.username.trim().toLowerCase() === 'admin')) && <DeveloperSignature />}
 
           <button
             onClick={onLogout}
