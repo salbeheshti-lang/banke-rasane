@@ -9,6 +9,7 @@ import {
   parseStages,
   percentile,
   summarize,
+  shouldStopStage,
   validateMainTarget,
 } from './load-test-main.mjs';
 
@@ -63,6 +64,14 @@ test('latency percentiles and summary metrics are deterministic', () => {
   assert.equal(summary.statusCounts['503'], 1);
   assert.equal(summary.statusCounts.network_error, 1);
   assert.equal(summary.p95Ms, 1200);
+});
+
+test('stop policy halts on any 5xx, auth/rate-limit response, high error rate or slow P95', () => {
+  assert.match(shouldStopStage({ statusCounts: { '503': 1 }, requests: 1, errorRatePercent: 100, p95Ms: 9000 }) || '', /5xx/);
+  assert.match(shouldStopStage({ statusCounts: { '401': 1 }, requests: 1, errorRatePercent: 100, p95Ms: 10 }) || '', /Authentication/);
+  assert.match(shouldStopStage({ statusCounts: { '200': 9, '500': 1 }, requests: 10, errorRatePercent: 10, p95Ms: 100 }) || '', /5xx/);
+  assert.match(shouldStopStage({ statusCounts: { '200': 9, '404': 1 }, requests: 10, errorRatePercent: 10, p95Ms: 100 }) || '', /5%/);
+  assert.match(shouldStopStage({ statusCounts: { '200': 10 }, requests: 10, errorRatePercent: 0, p95Ms: 8000 }) || '', /P95/);
 });
 
 test('runner dry-run prints a plan and sends no requests', () => {
