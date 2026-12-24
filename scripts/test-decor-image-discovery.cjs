@@ -182,6 +182,7 @@ assert.match(page, /تصاویر پیدا‌شده فقط نامزد پژوهش�
 assert.match(page, /if \(info\.titleMismatch\)/, 'a mismatched IMDb identity must be reported before any source image is accepted');
 assert.doesNotMatch(page, /جست‌وجوی تصاویر دکور در پس‌زمینه ادامه دارد/, 'automatic background decor discovery must not run after metadata import');
 assert.match(route, /manualSearchQuery: cleanQuery\(String\(rawDecorSearchContext\.manualSearchQuery \|\| ''\)\)/, 'the manual query must be validated and passed to the image search');
+assert.ok(route.includes('function cleanDecorTextQuery') && route.includes("replace(/دکور/g, ' ')") && route.includes('manualTextQuery: cleanDecorTextQuery') && route.includes('textKeywords.slice(0, 12).map((value: unknown) => cleanDecorTextQuery'), 'generated décor text queries must not contain the Persian word دکور');
 assert.match(route, /skipDecorSearch = true/, 'web decor search must be opt-in and never run automatically during metadata import');
 assert.match(route, /Array\.isArray\(rawDecorSearchContext\.searchTerms\)/, 'operator-selected English search terms must reach the image discovery service');
 assert.match(route, /const rawManualSearchQuery = cleanQuery\(String\(searchContext\.manualSearchQuery \|\| ''\)\)/, 'the exact operator-edited query must be validated before title scoping');
@@ -193,6 +194,8 @@ const textSourceFilterEnd = researchOrchestrator.indexOf('async function callTav
 const textSourceFilter = researchOrchestrator.slice(textSourceFilterStart, textSourceFilterEnd);
 assert.ok(textSourceFilter.includes('instagram.com') && textSourceFilter.includes('facebook.com') && textSourceFilter.includes('!isSocial'), 'text research must reject Instagram/Facebook publisher URLs');
 assert.ok(researchOrchestrator.includes("callTavily(apiKey, query, [], ['instagram.com', 'facebook.com']"), 'Tavily decor text search must exclude Instagram/Facebook at the provider request');
+assert.ok(researchOrchestrator.includes("readKey(env, ['TAVILY_SEARCH_API_KEY'])") && !researchOrchestrator.includes("readKey(env, ['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY'])"), 'general Tavily research must use only its dedicated key and never reuse the image key');
+assert.ok(researchOrchestrator.includes('const generalKey = dedicatedSearchKey;') && researchOrchestrator.includes("decorImages: dedicatedDecorImageKey ? 'TAVILY_DECOR_IMAGE_API_KEY' : legacyGeneralKey ? 'TAVILY_API_KEY'"), 'usage reporting must keep the general-search and image keys independently attributed');
 assert.ok(researchOrchestrator.includes("excludeDomains: ['instagram.com', 'facebook.com'"), 'Firecrawl decor text search must exclude Instagram/Facebook at the provider request');
 assert.ok(researchOrchestrator.includes("-site:instagram.com -site:facebook.com"), 'Serper and free text search lanes must exclude Instagram/Facebook query results');
 assert.ok(route.includes("provider: 'bing-images'") && route.includes('approvedSocialBingResult'), 'social-domain exclusion must not remove title-verified Instagram/Facebook image candidates');
