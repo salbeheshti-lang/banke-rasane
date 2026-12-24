@@ -21,6 +21,7 @@ test('stages must be increasing and capped at 1000 users', () => {
   assert.deepEqual(parseStages('25,50,100,250,500,750,1000'), [25, 50, 100, 250, 500, 750, 1000]);
   assert.throws(() => parseStages('25,25,50'), /strictly increasing/);
   assert.throws(() => parseStages('1001'), /between 1 and 1000/);
+  assert.throws(() => parseArgs(['--stages', '25,50,100,250,500,750,1000', '--requests-per-user', '2'], {}), /hard limit of 5000/);
 });
 
 test('Main target must exactly match an explicitly configured HTTPS origin', () => {
