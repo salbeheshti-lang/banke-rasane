@@ -45,8 +45,8 @@ assert.match(researchProviders, /BLOCKED_DECOR_TEXT_SOURCE_HOSTS = new Set\(\[/,
 for (const domain of ['instagram.com', 'facebook.com', 'fb.com', 'tiktok.com', 'x.com', 'twitter.com', 'threads.net', 'pinterest.com']) {
   assert.ok(researchProviders.includes("'" + domain + "'"), 'décor text research must block social source ' + domain);
 }
-assert.match(decorTextSourceGuard, /isSocialSource/);
-assert.match(decorTextSourceGuard, /!isSocialSource/, 'social sources must be excluded from text research');
+assert.match(decorTextSourceGuard, /isSocialNetwork/);
+assert.match(decorTextSourceGuard, /!isSocialNetwork/, 'social sources must be excluded from text research');
 assert.ok(researchProviders.includes('decor-free-public-search-v4-text-social-excluded::'), 'old social-inclusive text-search cache entries must not be reused');
 assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separate image-search path must remain able to discover public Instagram/Facebook images');
 const lowTrustGuardStart = route.indexOf('function isLowTrustDecorSourceHost(');
