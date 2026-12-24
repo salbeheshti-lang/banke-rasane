@@ -16,6 +16,7 @@ export const DEFAULT_STAGES = Object.freeze([25, 50, 100]);
 export const MAX_VIRTUAL_USERS = 1000;
 export const MAX_REQUESTS_PER_USER = 5;
 export const MAX_TOTAL_REQUESTS = 5000;
+export const MAIN_WORKER_ORIGIN = 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev';
 export const MAIN_READ_PATH = '/api/central/v1/shows?page=1&limit=10';
 export const CONFIRMATION_VALUE = 'I_ACCEPT_READ_ONLY_MAIN_LOAD';
 
@@ -47,8 +48,8 @@ export function validateMainTarget(baseValue, mainOriginValue) {
   if (base.protocol !== 'https:' || main.protocol !== 'https:') {
     throw new Error('Load testing requires HTTPS.');
   }
-  if (base.origin !== main.origin) {
-    throw new Error('Target origin does not exactly match the explicitly configured Main origin.');
+  if (base.origin !== main.origin || main.origin !== MAIN_WORKER_ORIGIN) {
+    throw new Error('Target origin must exactly match the verified BankResaneh Main Worker origin.');
   }
   if (base.username || base.password || base.search || base.hash || (base.pathname !== '/' && base.pathname !== '')) {
     throw new Error('Configure an origin only; credentials, paths, query strings and fragments are not allowed.');
@@ -95,8 +96,8 @@ export function parseArgs(argv, env = process.env) {
   const options = {
     execute: false,
     confirmMain: false,
-    baseUrl: env.BANKRESANEH_LOAD_TEST_BASE_URL || '',
-    mainOrigin: env.BANKRESANEH_LOAD_TEST_MAIN_ORIGIN || '',
+    baseUrl: env.BANKRESANEH_LOAD_TEST_BASE_URL || MAIN_WORKER_ORIGIN,
+    mainOrigin: env.BANKRESANEH_LOAD_TEST_MAIN_ORIGIN || MAIN_WORKER_ORIGIN,
     stages: DEFAULT_STAGES,
     requestsPerUser: 1,
     rampUpMs: 1000,
