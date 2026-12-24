@@ -4,6 +4,7 @@ import {
   getCentralDatabase,
   hasCentralPermission,
   parseCentralPermissions,
+  CENTRAL_PERMISSION_KEYS,
   type CentralUser,
 } from '@/lib/central-d1';
 import { getCentralAuthPepper, hmacHex } from '@/lib/central-auth';
@@ -130,17 +131,24 @@ export async function PUT(request: Request, context: RouteContext) {
 
   let newPermissions = String(target.permissions || '');
   if (Array.isArray(body.permissions)) {
-    const canEditTargetPermissions = targetRole === 'admin'
-      ? actor.role === 'manager' || actor.isSuperAdmin
-      : targetRole === 'viewer'
+    const canEditTargetPermissions = newRole === 'admin'
+      ? actor.role === 'manager' || actor.isSuperAdmin ||
+        (targetRole !== 'admin' && actor.role === 'admin' && hasCentralPermission(actor, 'create_admins'))
+      : newRole === 'viewer'
         ? actor.role === 'admin' || actor.role === 'manager' || actor.isSuperAdmin
-        : false;
+        : actor.role === 'manager' || actor.isSuperAdmin;
     if (!canEditTargetPermissions) return jsonError('اجازه تغییر اختیارات این نقش را ندارید', 403);
-    const allowed = targetRole === 'viewer'
-      ? ['export_reports']
-      : ['manage_users', 'create_admins', 'suspend_users', 'add_shows', 'edit_shows', 'delete_shows', 'manage_genres', 'manage_settings', 'manage_ai_models', 'view_activity', 'view_user_phone', 'view_user_details', 'export_reports'];
-    newPermissions = body.permissions.filter((permission): permission is string => typeof permission === 'string' && allowed.includes(permission)).join(',');
-    if (targetRole === 'admin' && !newPermissions) newPermissions = 'NONE';
+    const allowed = newRole === 'viewer' ? ['export_reports'] : [...CENTRAL_PERMISSION_KEYS];
+    const requestedPermissions = body.permissions.filter((permission): permission is string =>
+      typeof permission === 'string' && allowed.includes(permission as typeof allowed[number]));
+    if (newRole === 'admin' && actor.role !== 'manager' && !actor.isSuperAdmin) {
+      const elevated = requestedPermissions.filter((permission) => !actor.permissions.includes(permission as any));
+      if (elevated.length) return jsonError('ادمین نمی‌تواند اختیاراتی فراتر از دسترسی‌های خودش اعطا کند', 403);
+    }
+    newPermissions = requestedPermissions.join(',') || 'NONE';
+  } else if (targetRole !== 'admin' && newRole === 'admin') {
+    // A promoted viewer must start with no admin privileges until the manager grants them.
+    newPermissions = 'NONE';
   }
 
   const newName = body.name === undefined ? String(target.name || '') : String(body.name || '').trim();
