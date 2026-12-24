@@ -221,7 +221,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
     catch { /* discard malformed cache row */ }
   }
   const env = getResearchEnv();
-  const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY']);
+  const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY']);
   const serperKey = readKey(env, ['SERPER_API_KEY']);
   const quotaBlocked: string[] = [];
   const providerErrors: string[] = [];
@@ -290,7 +290,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   // DECOR for specialist décor text, and API_KEY (or its dedicated override) for images.
   const dedicatedSearchKey = readKey(env, ['TAVILY_SEARCH_API_KEY']);
   const legacyGeneralKey = readKey(env, ['TAVILY_API_KEY']);
-  const generalKey = dedicatedSearchKey || legacyGeneralKey;
+  const generalKey = dedicatedSearchKey;
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
   const dedicatedDecorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
   const decorImageKey = dedicatedDecorImageKey || legacyGeneralKey;
@@ -366,7 +366,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   return {
     general, decor, decorImages,
     keySources: {
-      general: dedicatedSearchKey ? 'TAVILY_SEARCH_API_KEY' : legacyGeneralKey ? 'TAVILY_API_KEY (fallback)' : 'not-configured',
+      general: dedicatedSearchKey ? 'TAVILY_SEARCH_API_KEY' : 'not-configured',
       decor: decorKey ? 'TAVILY_DECOR_API_KEY' : 'not-configured',
       decorImages: dedicatedDecorImageKey ? 'TAVILY_DECOR_IMAGE_API_KEY' : legacyGeneralKey ? 'TAVILY_API_KEY' : 'not-configured',
     },
