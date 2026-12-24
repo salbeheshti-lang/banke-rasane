@@ -6,7 +6,7 @@ This harness prepares a controlled concurrency test for the Main Cloudflare Work
 
 - Dry-run is the default. Without `--execute`, the runner prints a plan and sends **zero** HTTP requests.
 - Execution requires all of: an exact Main origin, a matching `BANKRESANEH_LOAD_TEST_MAIN_ORIGIN`, `--confirm-main`, the explicit confirmation environment value, and a bearer token.
-- QA-looking hostnames are rejected.
+- The runner is pinned to the verified Main Worker origin `https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev`; QA-looking hostnames and any other origin are rejected.
 - The only request is a read-only archive listing:
   `GET /api/central/v1/shows?page=1&limit=10`.
 - No login, write, update, delete, upload, publish, report export, or health endpoint is invoked. The health endpoint is deliberately excluded because it performs full-table counts.
@@ -29,8 +29,6 @@ Set the two origin variables to the **same exact Main Worker origin**. Do not in
 PowerShell:
 
 ```powershell
-$env:BANKRESANEH_LOAD_TEST_BASE_URL = "https://<main-worker-origin>"
-$env:BANKRESANEH_LOAD_TEST_MAIN_ORIGIN = "https://<main-worker-origin>"
 bun run load:test:main --dry-run
 ```
 
@@ -38,13 +36,11 @@ The dry-run prints the endpoint, stages and maximum request count. It does not r
 
 ## Controlled execution (only after D1 quota is available)
 
-First confirm that the daily D1 read budget has reset and that the application is healthy. Use a short-lived token for a dedicated account with permission to view the archive; never put the token in source control or command-line arguments.
+First confirm that the daily D1 read budget has reset and that the application is healthy. The Main Worker origin is pinned in the runner; do not override it. Use a short-lived token for a dedicated account with permission to view the archive; never put the token in source control or command-line arguments.
 
 PowerShell:
 
 ```powershell
-$env:BANKRESANEH_LOAD_TEST_BASE_URL = "https://<main-worker-origin>"
-$env:BANKRESANEH_LOAD_TEST_MAIN_ORIGIN = "https://<main-worker-origin>"
 $env:BANKRESANEH_LOAD_TEST_TOKEN = "<short-lived-bearer-token>"
 $env:BANKRESANEH_LOAD_TEST_CONFIRM_MAIN = "I_ACCEPT_READ_ONLY_MAIN_LOAD"
 
