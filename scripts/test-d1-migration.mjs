@@ -69,7 +69,7 @@ try {
   for (const routePath of mediaQuotaRoutes) {
     const source = readFileSync(new URL('../' + routePath, import.meta.url), 'utf8');
     assert.ok(source.includes('media_storage_usage'), routePath + ' must use the incremental media quota counter');
-    assert.doesNotMatch(source, /SUM\\(size_bytes\\)\\s+FROM media_objects/, routePath + ' must not SUM-scan all media_objects during quota checks');
+    assert.doesNotMatch(source, /SUM\(size_bytes\)\s+FROM media_objects/, routePath + ' must not SUM-scan all media_objects during quota checks');
   }
 
   const columns = (table) => new Set(
