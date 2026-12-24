@@ -285,7 +285,7 @@ async function analyzeDecorImages(
           max_tokens: 1800,
           reasoning_effort: 'low',
           temperature: 0.1,
-        }, 'decor-image-review', 32_000);
+        }, 'decor-image-review', 30_000);
         modelCalls += 1;
         await recordWorkersUsageSafe(db, actor, selectedVisionModel, result?.usage, 'decor-image-review');
         usage = mergeAIUsage(usage, result?.usage);
@@ -318,7 +318,7 @@ async function analyzeDecorImages(
             max_tokens: 4200,
             stream: false,
           }),
-          signal: AbortSignal.timeout(105_000),
+          signal: AbortSignal.timeout(20_000),
           cache: 'no-store',
         });
         if (!response.ok) {
@@ -372,8 +372,8 @@ async function analyzeDecorImages(
         ['workers-ai', 'qwen-workers-ai', 'moondream-workers-ai', 'mistral-workers-ai'].includes(visionProvider) &&
         /HTTP\s*(?:402|429)|\b(?:402|429)\b|quota|billing|payment|neurons|daily limit/i.test(detail);
       if (!sharedCloudflareQuotaExhausted && savedVisionSettings.fallbackMode !== 'manual') {
-        const nextProvider = !providerOverride && visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai'
-          : visionProvider === 'qwen-workers-ai' ? 'moondream-workers-ai'
+        const nextProvider = visionProvider === 'qwen-workers-ai' ? 'deepseek'
+          : !providerOverride && visionProvider !== 'qwen-workers-ai' ? 'qwen-workers-ai'
             : visionProvider === 'moondream-workers-ai' ? 'mistral-workers-ai' : null;
         if (nextProvider) {
           const fallback = await analyzeDecorImages(db, imageRefs, actor, nextProvider, imageMetadata);
@@ -995,7 +995,7 @@ export async function POST(request: NextRequest) {
           reasoning_effort: 'medium',
           temperature: 0.1,
           response_format: { type: 'json_object' },
-        }, 'decor-report-synthesis', 42_000);
+        }, 'decor-report-synthesis', 35_000);
         if (result?.success === false) throw new Error(JSON.stringify(result.errors || []));
         await recordWorkersUsageSafe(db, usageActor, selectedWorkersModel, result?.usage, 'decor-report-synthesis');
         const content = typeof result?.response === 'string' ? result.response : result?.choices?.[0]?.message?.content;
@@ -1015,7 +1015,7 @@ export async function POST(request: NextRequest) {
         console.error('[program-analysis] Qwen Workers AI request failed', detail.slice(0, 240));
         if (quota) {
           cloudflareQuotaFallbackUsed = true;
-          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual', 25_000);
+          modelExecution = await requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual', 20_000);
           modelExecution.providerWarning = 'سهمیهٔ مشترک Cloudflare Workers AI به پایان رسید؛ ادامهٔ تحلیل فقط با DeepSeek Flash انجام شد و هیچ مدل Cloudflare دیگری فراخوانی نشد.';
         } else {
           if (fallbackMode === 'manual') {
