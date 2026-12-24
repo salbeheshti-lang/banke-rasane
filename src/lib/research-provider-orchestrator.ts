@@ -501,7 +501,7 @@ function isAllowedDecorTextSource(url: string): boolean {
   // Text research must use publisher/editorial sources rather than social posts.
   try {
     const parsed = new URL(url);
-    const host = parsed.hostname.toLowerCase().replace(/^www\\./, '');
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
     const socialDomains = ['instagram.com', 'facebook.com'];
     const isSocial = socialDomains.some(domain => host === domain || host.endsWith('.' + domain));
     return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !isSocial;
