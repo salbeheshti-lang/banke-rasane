@@ -150,7 +150,7 @@ async function callFirecrawlDecorText(query: string, apiKey = ''): Promise<Resea
       query,
       limit: 12,
       sources: ['web'],
-      excludeDomains: ['etsy.com', 'amazon.com', 'ebay.com', 'walmart.com', 'target.com', 'temu.com', 'aliexpress.com'],
+      excludeDomains: ['instagram.com', 'facebook.com', 'etsy.com', 'amazon.com', 'ebay.com', 'walmart.com', 'target.com', 'temu.com', 'aliexpress.com'],
       scrapeOptions: { formats: ['markdown'] },
     }),
     signal: AbortSignal.timeout(25000),
@@ -221,7 +221,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
     catch { /* discard malformed cache row */ }
   }
   const env = getResearchEnv();
-  const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY', 'TAVILY_API_KEY']);
+  const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY']);
   const serperKey = readKey(env, ['SERPER_API_KEY']);
   const quotaBlocked: string[] = [];
   const providerErrors: string[] = [];
@@ -290,10 +290,10 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   // DECOR for specialist décor text, and API_KEY (or its dedicated override) for images.
   const dedicatedSearchKey = readKey(env, ['TAVILY_SEARCH_API_KEY']);
   const legacyGeneralKey = readKey(env, ['TAVILY_API_KEY']);
-  const generalKey = dedicatedSearchKey || legacyGeneralKey;
+  const generalKey = dedicatedSearchKey;
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
   const dedicatedDecorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
-  const decorImageKey = dedicatedDecorImageKey || legacyGeneralKey;
+  const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;
   const serperConfigured = Boolean(readKey(env, ['SERPER_API_KEY']));
   const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
     if (!apiKey) return { configured: false, ok: false };
@@ -366,9 +366,9 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   return {
     general, decor, decorImages,
     keySources: {
-      general: dedicatedSearchKey ? 'TAVILY_SEARCH_API_KEY' : legacyGeneralKey ? 'TAVILY_API_KEY (fallback)' : 'not-configured',
+      general: dedicatedSearchKey ? 'TAVILY_SEARCH_API_KEY' : 'not-configured',
       decor: decorKey ? 'TAVILY_DECOR_API_KEY' : 'not-configured',
-      decorImages: dedicatedDecorImageKey ? 'TAVILY_DECOR_IMAGE_API_KEY' : legacyGeneralKey ? 'TAVILY_API_KEY' : 'not-configured',
+      decorImages: legacyGeneralKey ? 'TAVILY_API_KEY' : dedicatedDecorImageKey ? 'TAVILY_DECOR_IMAGE_API_KEY' : 'not-configured',
     },
     localDaily: {
       general: { used: dailyGeneralUsed, limit: generalLimit, remaining: Math.max(0, generalLimit - dailyGeneralUsed) },
@@ -425,7 +425,7 @@ export async function searchDecorImagesWithTavily(
   const isTavily = selectedProvider === 'tavily';
   const isFirecrawl = selectedProvider === 'firecrawl';
   const apiKey = isTavily
-    ? readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])
+    ? readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])
     : isFirecrawl ? readKey(env, ['FIRECRAWL_API_KEY']) : readKey(env, ['SERPER_API_KEY']);
   const usageKey = isTavily ? 'tavily_decor_images' : isFirecrawl ? 'firecrawl_decor_images' : 'serper_images';
   const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v3::' + clean);
@@ -511,9 +511,8 @@ function isAllowedDecorTextSource(url: string): boolean {
 }
 
 async function callTavilyDecorText(apiKey: string, query: string): Promise<ResearchSearchItem[]> {
-  // Do not exclude social networks: public Instagram/Facebook pages can contain
-  // production stills, studio tours and behind-the-scenes décor references.
-  return callTavily(apiKey, query, [], [], { searchDepth: 'advanced', maxResults: 20, includeRawContent: true });
+  // Text research must use publisher/editorial sources; social networks remain image-only.
+  return callTavily(apiKey, query, [], ['instagram.com', 'facebook.com'], { searchDepth: 'advanced', maxResults: 20, includeRawContent: true });
 }
 
 const PUBLIC_SEARXNG_DIRECTORY_URL = 'https://searx.space/data/instances.json';
@@ -550,7 +549,7 @@ async function discoverPublicSearxngInstances(): Promise<string[]> {
 
 async function callPublicSearxng(instance: string, query: string, page = 1): Promise<ResearchSearchItem[]> {
   const url = new URL('/search', instance);
-  url.searchParams.set('q', query);
+  url.searchParams.set('q', query + ' -site:instagram.com -site:facebook.com');
   url.searchParams.set('format', 'json');
   url.searchParams.set('language', 'en');
   url.searchParams.set('safesearch', '0');
@@ -580,7 +579,7 @@ function decodeSearchText(value: string): string {
 }
 
 async function callBingRssDecor(query: string, lane: number): Promise<ResearchSearchItem[]> {
-  const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query);
+  const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query + ' -site:instagram.com -site:facebook.com');
   const response = await fetch(endpoint, { headers: { Accept: 'application/rss+xml, application/xml, text/xml', 'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/2.0)' }, signal: AbortSignal.timeout(6500), cache: 'no-store' });
   if (!response.ok) throw new Error('BING_RSS_HTTP_' + response.status);
   const xml = (await response.text()).slice(0, 180000);
@@ -595,7 +594,7 @@ async function callBingRssDecor(query: string, lane: number): Promise<ResearchSe
 }
 
 async function callDuckDuckGoDecorText(query: string, lane: number): Promise<ResearchSearchItem[]> {
-  const endpoint = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
+  const endpoint = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query + ' -site:instagram.com -site:facebook.com');
   const response = await fetch(endpoint, { headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/2.0)' }, signal: AbortSignal.timeout(6500), cache: 'no-store' });
   if (!response.ok) throw new Error('DUCKDUCKGO_HTTP_' + response.status);
   const html = (await response.text()).slice(0, 700000);
@@ -614,7 +613,7 @@ async function callDuckDuckGoDecorText(query: string, lane: number): Promise<Res
 }
 
 async function callGoogleNewsDecorRss(query: string, lane: number): Promise<ResearchSearchItem[]> {
-  const endpoint = 'https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=en-US&gl=US&ceid=US:en';
+  const endpoint = 'https://news.google.com/rss/search?q=' + encodeURIComponent(query + ' -site:instagram.com -site:facebook.com') + '&hl=en-US&gl=US&ceid=US:en';
   const response = await fetch(endpoint, { headers: { Accept: 'application/rss+xml, application/xml, text/xml', 'User-Agent': 'Mozilla/5.0 (compatible; BankResaneh/2.0)' }, signal: AbortSignal.timeout(6500), cache: 'no-store' });
   if (!response.ok) throw new Error('GOOGLE_NEWS_RSS_HTTP_' + response.status);
   const xml = (await response.text()).slice(0, 160000);
@@ -631,7 +630,7 @@ export async function searchPublicDecorFallbackSources(db: ResearchDatabase, que
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-free-public-search-v3-social-inclusive::' + cleanQueries.join(' || '));
+  const cacheKey = await hashQuery('decor-free-public-search-v4-text-social-excluded::' + cleanQueries.join(' || '));
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -663,7 +662,7 @@ export async function searchSearxngDecorFallbackSources(db: ResearchDatabase, qu
   if (!cleanQueries.length) return [];
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
-  const cacheKey = await hashQuery('decor-searxng-public-fallback-v2-paged::' + cleanQueries.join(' || '));
+  const cacheKey = await hashQuery('decor-searxng-public-fallback-v3-text-social-excluded::' + cleanQueries.join(' || '));
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
   if (cached?.response_json && Number(cached.expires_at || 0) > now) {
@@ -788,7 +787,7 @@ export async function searchDecorResearchSources(
     else {
       const jobs = await Promise.allSettled(queries.flatMap((query, queryIndex) => [1, 2].map(async page => {
         await recordProviderCall(db, 'serper_decor', now);
-        return { queryIndex, page, items: await callSerper(serperKey, query, page) };
+        return { queryIndex, page, items: await callSerper(serperKey, query + ' -site:instagram.com -site:facebook.com', page) };
       })));
       for (let index = 0; index < jobs.length; index += 1) {
         const outcome = jobs[index];
