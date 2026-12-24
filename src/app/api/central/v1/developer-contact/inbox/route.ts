@@ -8,8 +8,8 @@ function fail(error: string, status: number) {
   return NextResponse.json({ success: false, error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
 }
 
-function canUseInbox(user: { role: string; id: number }) {
-  return user.role === 'viewer' || (user.role === 'manager' && user.id === 1);
+function canUseInbox(user: { role: string; id: number; isSuperAdmin?: boolean }) {
+  return user.isSuperAdmin === true || user.role === 'viewer' || (user.role === 'manager' && user.id === 1);
 }
 
 export async function GET(request: Request) {
