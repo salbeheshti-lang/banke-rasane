@@ -5805,7 +5805,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   ): Promise<{ translations: Record<string, string>; failed: string[] }> => {
     const candidates = Object.entries(fields).filter(([, value]) => {
       const text = String(value || '').trim();
-      const persianCount = (text.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+      const persianCount = (text.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
       const latinCount = (text.match(/[A-Za-z]/g) || []).length;
       return text.length >= 8 && latinCount >= 4 && !(persianCount >= 3 && persianCount >= latinCount * 0.25);
     });
@@ -5833,18 +5833,44 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
     const translations: Record<string, string> = {};
     const failed: string[] = [];
-    const protectedValues = [...new Set([
-      ...preserveTerms.map(value => String(value || '').trim()).filter(value => value.length >= 2),
-    ])].sort((a, b) => b.length - a.length);
+    const protectedValues = [...new Set(
+      preserveTerms.map(value => String(value || '').trim()).filter(value => value.length >= 2),
+    )].sort((a, b) => b.length - a.length);
 
     for (const [key, original] of candidates) {
       let protectedText = String(original || '').trim();
       const replacements: Array<{ token: string; value: string }> = [];
-      const values = [...protectedValues, ...(protectedText.match(/\\b\\d+(?:[.,]\\d+)?\\b/g) || [])]
+      const values = [...protectedValues, ...(protectedText.match(/\b\d+(?:[.,]\d+)?\b/g) || [])]
         .filter((value, index, all) => all.indexOf(value) === index)
         .sort((a, b) => b.length - a.length);
       for (const value of values) {
-        const escaped = value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\  const handleAutoFetch = async () => {');
+        const escaped = value.replace(/[|\\{}()[\]^$+*?.]/g, char => '\\' + char);
+        const pattern = new RegExp(escaped, 'gi');
+        if (!pattern.test(protectedText)) continue;
+        const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+        protectedText = protectedText.replace(pattern, token);
+        replacements.push({ token, value });
+      }
+      try {
+        const translated = await translateWithGoogleFromBrowser(protectedText);
+        if (!translated || !/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/.test(translated)) {
+          failed.push(key);
+          continue;
+        }
+        let restored = translated.trim();
+        for (const item of replacements) {
+          restored = restored.replace(new RegExp(item.token, 'gi'), item.value);
+        }
+        translations[key] = fixZwnj(normalizePersianDisplay(restored));
+      } catch (error) {
+        console.warn('[auto-persian-translation] field translation failed', key, error instanceof Error ? error.message : 'unknown');
+        failed.push(key);
+      }
+    }
+    return { translations, failed };
+  };
+
+  const handleAutoFetch = async () => {');
         const pattern = new RegExp(escaped, 'gi');
         if (!pattern.test(protectedText)) continue;
         const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
