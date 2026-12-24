@@ -58,7 +58,9 @@ export async function GET(request: Request) {
     db.prepare(
       'SELECT u.id AS userId, u.username, u.name AS userName FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id' + activityVisibility + ') ORDER BY userName, u.username',
     ).all<Record<string, unknown>>(),
-    db.prepare('SELECT DISTINCT action FROM activity_log WHERE action IS NOT NULL AND action <> \'\'' + (!user.isSuperAdmin ? " AND action <> 'developer_contact_sent'" : '') + ' ORDER BY action')
+    // The filter dropdown needs recent action types, not a full DISTINCT scan of the audit table.
+    // Read at most the newest 1,000 indexed events, then deduplicate that bounded sample.
+    db.prepare('SELECT DISTINCT action FROM (SELECT action FROM activity_log WHERE action IS NOT NULL AND action <> \'\'' + (!user.isSuperAdmin ? " AND action <> 'developer_contact_sent'" : '') + ' ORDER BY created_at DESC, id DESC LIMIT 1000) ORDER BY action')
       .all<{ action: string }>(),
   ]);
 
