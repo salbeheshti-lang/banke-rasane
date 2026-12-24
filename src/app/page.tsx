@@ -5870,32 +5870,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     return { translations, failed };
   };
 
-  const handleAutoFetch = async () => {');
-        const pattern = new RegExp(escaped, 'gi');
-        if (!pattern.test(protectedText)) continue;
-        const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
-        protectedText = protectedText.replace(pattern, token);
-        replacements.push({ token, value });
-      }
-      try {
-        const translated = await translateWithGoogleFromBrowser(protectedText);
-        if (!translated || !/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/.test(translated)) {
-          failed.push(key);
-          continue;
-        }
-        let restored = translated.trim();
-        for (const item of replacements) {
-          restored = restored.replace(new RegExp(item.token, 'gi'), item.value);
-        }
-        translations[key] = fixZwnj(normalizePersianDisplay(restored));
-      } catch (error) {
-        console.warn('[auto-persian-translation] field translation failed', key, error instanceof Error ? error.message : 'unknown');
-        failed.push(key);
-      }
-    }
-    return { translations, failed };
-  };
-
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
     const autoFetchInput = String(fetchUrl || '').trim();
