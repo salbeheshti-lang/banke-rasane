@@ -5456,8 +5456,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetching, setFetching] = useState(false);
   const [specialistDecorLoading, setSpecialistDecorLoading] = useState(false);
   const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null>(null);
-  const [decorTextProvider, setDecorTextProvider] = useState<'web' | 'tavily' | 'serper' | 'firecrawl'>('web');
-  const [decorTextWebEngine, setDecorTextWebEngine] = useState<'both' | 'google' | 'bing'>('both');
+  const [decorTextProvider, setDecorTextProvider] = useState<'tavily' | 'serper' | 'firecrawl'>('tavily');
   const [decorTextManualQuery, setDecorTextManualQuery] = useState('');
   const [decorTextLoading, setDecorTextLoading] = useState(false);
   const [decorTextStatus, setDecorTextStatus] = useState('');
@@ -6168,7 +6167,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           isDecor: true,
           showName: title,
           decorTextProvider,
-          decorWebEngine: decorTextProvider === 'web' ? decorTextWebEngine : undefined,
           decorSearchContext: {
             manualTextQuery,
             textKeywords: ['set design', 'set decoration', 'production design', 'television studio', 'stage design', 'behind the scenes'],
@@ -6192,7 +6190,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextSuggestions(suggestions);
       setDecorTextReviewCandidates(reviewCandidates);
       setDecorTextSearchProgramme(suggestions.length ? title : '');
-      const providerLabel = decorTextProvider === 'web' ? 'وب آزاد (' + decorTextWebEngine + ')' : decorTextProvider.toUpperCase();
+      const providerLabel = decorTextProvider.toUpperCase();
       setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
       if (!suggestions.length) showToast('منبع متنِ قابل‌تطبیق پیدا نشد؛ نامزدهای نیازمند بررسی در پایین نمایش داده می‌شوند.');
     } catch (error) {
@@ -7429,25 +7427,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         <div className="mt-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
           <div className="text-sm font-bold" style={{ color: '#a5f3fc' }}>جست‌وجوی مستقل متن دکور</div>
-          <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>نام کامل برنامه در تمام Queryها اجباری است. هر مسیر مستقل اجرا می‌شود؛ نتایج این جست‌وجوی دستی با Google ترجمه می‌شوند و فقط با انتخاب شما به فیلدها افزوده خواهند شد.</p>
+          <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>نام کامل برنامه در تمام Queryها اجباری است. هر سرویس مستقل اجرا می‌شود؛ نتایج این جست‌وجوی دستی با Google Translate ترجمه می‌شوند و فقط با انتخاب شما به فیلدها افزوده خواهند شد.</p>
           <div className="flex flex-wrap gap-2">
             {([
-              ['web', 'Google / Bing · وب آزاد'],
-              ['firecrawl', 'Firecrawl'],
               ['tavily', 'Tavily'],
               ['serper', 'Serper'],
+              ['firecrawl', 'Firecrawl'],
             ] as const).map(([provider, label]) => (
               <button key={provider} type="button" onClick={() => setDecorTextProvider(provider)} className="rounded-full px-3 py-1.5 text-xs font-bold" style={{ background: decorTextProvider === provider ? 'rgba(16,185,129,0.24)' : 'rgba(255,255,255,0.08)', color: decorTextProvider === provider ? '#a7f3d0' : '#eafff6', border: decorTextProvider === provider ? '1px solid rgba(16,185,129,0.6)' : '1px solid rgba(56,169,177,0.25)' }}>{label}</button>
             ))}
           </div>
-          {decorTextProvider === 'web' && (
-            <div className="flex flex-wrap gap-2 items-center">
-              <span className="text-xs" style={{ color: '#cbd5e1' }}>موتور وب:</span>
-              {(['both', 'google', 'bing'] as const).map(engine => (
-                <button key={engine} type="button" onClick={() => setDecorTextWebEngine(engine)} className="rounded-full px-3 py-1 text-xs" style={{ background: decorTextWebEngine === engine ? 'rgba(56,169,177,0.22)' : 'rgba(255,255,255,0.06)', color: '#eafff6', border: '1px solid rgba(56,169,177,0.25)' }}>{engine === 'both' ? 'هر دو' : engine === 'google' ? 'Google' : 'Bing'}</button>
-              ))}
-            </div>
-          )}
           <div className="flex flex-wrap gap-2">
             <input value={decorTextManualQuery} onChange={event => setDecorTextManualQuery(event.target.value)} placeholder="عبارت تکمیلی انگلیسی (اختیاری)، مثل studio set behind the scenes" dir="ltr" className="min-w-[220px] flex-1 rounded-lg px-3 py-2 text-sm" style={{ background: '#fff', color: '#17352c', textAlign: 'left' }} />
             <button type="button" onClick={handleDecorTextSearch} disabled={decorTextLoading || !String(form.name || '').trim()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'جست‌وجوی متن دکور'}</button>
