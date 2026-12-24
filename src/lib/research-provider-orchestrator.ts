@@ -717,7 +717,7 @@ export async function searchDecorResearchSources(
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const env = getResearchEnv();
-  const cacheVersion = selectedProvider === 'firecrawl' ? 'v9' : 'v8';
+  const cacheVersion = selectedProvider === 'firecrawl' ? 'v10' : 'v9';
   const cacheKey = await hashQuery('decor-text-exact-two-pages-' + cacheVersion + '-' + selectedProvider + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
@@ -740,33 +740,40 @@ export async function searchDecorResearchSources(
     const apiKey = readKey(env, ['FIRECRAWL_API_KEY']);
     const quotaBlocked: string[] = [];
     const providerErrors: string[] = [];
-    if (db && !(await reserveDailyCall(db, 'firecrawl_decor', now))) {
-      quotaBlocked.push('firecrawl_decor_daily_limit');
-    }
-    let items: ResearchSearchItem[] = [];
-    if (!quotaBlocked.length) {
-      try {
-        const firecrawlJobs = await Promise.allSettled(queries.map(query => callFirecrawlDecorText(query, apiKey)));
-        for (const outcome of firecrawlJobs) {
-          if (outcome.status === 'fulfilled') {
-            for (const item of outcome.value) {
-              if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) items.push(item);
-            }
-          } else {
-            const error = outcome.reason;
-            const message = error instanceof Error ? error.message : String(error);
-            providerErrors.push(message.match(/FIRECRAWL_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_TIMEOUT' : 'FIRECRAWL_REQUEST_FAILED'));
-          }
+    const allowedQueries: Array<{ query: string; index: number }> = [];
+    if (!apiKey) {
+      providerErrors.push('FIRECRAWL_NOT_CONFIGURED');
+    } else {
+      for (let index = 0; index < queries.length; index += 1) {
+        if (await reserveDailyCall(db, 'firecrawl_decor', now)) {
+          allowedQueries.push({ query: queries[index], index });
+        } else {
+          quotaBlocked.push('firecrawl_decor_query_' + String(index + 1));
         }
-      } catch (error) {
+      }
+    }
+    const items: ResearchSearchItem[] = [];
+    let pagesFetched = 0;
+    const jobs = await Promise.allSettled(allowedQueries.map(({ query }) => callFirecrawlDecorText(query, apiKey)));
+    for (let jobIndex = 0; jobIndex < jobs.length; jobIndex += 1) {
+      const outcome = jobs[jobIndex];
+      if (outcome.status === 'rejected') {
+        const error = outcome.reason;
         const message = error instanceof Error ? error.message : String(error);
-        providerErrors.push(message.match(/FIRECRAWL_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_TIMEOUT' : 'FIRECRAWL_REQUEST_FAILED'));
+        providerErrors.push(message.match(/FIRECRAWL_HTTP_\\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_TIMEOUT' : 'FIRECRAWL_REQUEST_FAILED'));
+        continue;
+      }
+      pagesFetched += 1;
+      for (const item of outcome.value) {
+        if (isAllowedDecorTextSource(item.url) && !items.some(existing => existing.url === item.url)) {
+          items.push({ ...item, lane: allowedQueries[jobIndex].index });
+        }
       }
     }
     const result: ResearchSearchResult = {
-      items: items.slice(0, 12), provider: 'firecrawl-decor', cached: false, fallbackUsed: false,
-      quotaBlocked, configuredProviders: [apiKey ? 'firecrawl-api-key' : 'firecrawl-keyless'],
-      providerErrors, pagesRequested: 1, pagesFetched: (!quotaBlocked.length && !providerErrors.length) ? 1 : 0, resultWindow: 12,
+      items: items.slice(0, 24), provider: 'firecrawl-decor', cached: false, fallbackUsed: false,
+      quotaBlocked, configuredProviders: [apiKey ? 'firecrawl-api-key' : 'firecrawl-not-configured'],
+      providerErrors, pagesRequested: allowedQueries.length, pagesFetched, resultWindow: 24,
     };
     if (db) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
       .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
