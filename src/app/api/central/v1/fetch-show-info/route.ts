@@ -2756,6 +2756,9 @@ export async function POST(request: NextRequest) {
     const decorSearchContext = {
       format: String(rawDecorSearchContext.format || '').slice(0, 120),
       category: String(rawDecorSearchContext.category || category || '').slice(0, 160),
+      network: String(rawDecorSearchContext.network || '').slice(0, 160),
+      country: String(rawDecorSearchContext.country || '').slice(0, 120),
+      year: String(rawDecorSearchContext.year || '').slice(0, 80),
       genres: String(rawDecorSearchContext.genres || '').slice(0, 240),
       description: String(rawDecorSearchContext.description || '').slice(0, 700),
       topics: Array.isArray(rawDecorSearchContext.topics)
@@ -2794,8 +2797,10 @@ if (mode === 'decorTextOnly') {
       // gate decides whether a result is actually about this programme.
       const titleQuery = cleanQuery(decorTitle).replace(/["']/g, ' ').replace(/\\s+/g, ' ').trim();
       const exactTitleQuery = '"' + titleQuery + '"';
-      const contextualTerms = [String(rawDecorSearchContext.category || ''), String(rawDecorSearchContext.format || '')]
-        .map(value => cleanDecorTextQuery(value)).filter(Boolean).join(' ');
+      const contextualTerms = [
+        rawDecorSearchContext.category, rawDecorSearchContext.format,
+        rawDecorSearchContext.network, rawDecorSearchContext.country, rawDecorSearchContext.year,
+      ].map(value => cleanDecorTextQuery(String(value || ''))).filter(Boolean).join(' ');
       const baseDecorQuery = [exactTitleQuery, '("production designer" OR "set designer" OR "set design" OR "set decoration")'].join(' ');
       const apiDecorQueries = [...new Set([
         baseDecorQuery,
