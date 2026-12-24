@@ -2922,17 +2922,25 @@ function UserProfileModal({ user, onClose, showToast }: {
     try {
       let avatarToSave = avatar;
       if (avatarFile) {
-        if (!usesCentralApi()) throw new Error('بارگذاری تصویر پروفایل به فضای مرکزی Cloudflare + B2 نیاز دارد.');
-        const formData = new FormData();
-        formData.append('file', avatarFile);
-        const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
-          method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
-        });
-        if (await confirmSessionExpiry(uploadResponse)) return;
-        const uploadResult = await uploadResponse.json().catch(() => ({}));
-        if (!uploadResponse.ok || uploadResult.error) throw new Error(uploadResult.error || 'بارگذاری تصویر پروفایل ناموفق بود.');
-        avatarToSave = String(uploadResult.avatar || '').trim();
-        if (!avatarToSave.startsWith('/api/media/')) throw new Error('نشانی رسانهٔ پروفایل معتبر نیست.');
+        if (usesCentralApi()) {
+          const formData = new FormData();
+          formData.append('file', avatarFile);
+          const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
+            method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
+          });
+          if (await confirmSessionExpiry(uploadResponse)) return;
+          const uploadResult = await uploadResponse.json().catch(() => ({}));
+          if (!uploadResponse.ok || uploadResult.error) throw new Error(uploadResult.error || 'بارگذاری تصویر پروفایل ناموفق بود.');
+          avatarToSave = String(uploadResult.avatar || '').trim();
+          if (!avatarToSave.startsWith('/api/media/')) throw new Error('نشانی رسانهٔ پروفایل معتبر نیست.');
+        } else {
+          avatarToSave = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.readAsDataURL(avatarFile);
+          });
+        }
       }
       const savedProfile = await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
@@ -9890,11 +9898,15 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
   const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
-  const effectiveDestination = !hasPersonalBot && hasPrimaryBot
-    ? 'official'
-    : !hasPrimaryBot && hasPersonalBot
-      ? 'personal'
-      : destination;
+  // Never let an un-designated admin/viewer fall through to the organisation bot
+  // when they have no personal bot. The central API independently enforces this rule.
+  const effectiveDestination = canPublishOfficial
+    ? (!hasPersonalBot && hasPrimaryBot
+      ? 'official'
+      : !hasPrimaryBot && hasPersonalBot
+        ? 'personal'
+        : destination)
+    : 'personal';
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
 
   useEffect(() => {
@@ -12916,6 +12928,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
   const [jobTitle, setJobTitle] = useState(currentUser.jobTitle || '');
   const [deputy, setDeputy] = useState(currentUser.deputy || '');
   const [avatar, setAvatar] = useState(currentUser.avatar || '');
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', manager: 'مدیر', viewer: 'بیننده' };
@@ -12923,7 +12936,30 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
   const handleSave = async () => {
     setSaving(true);
     try {
-      const savedProfile = await api.updateProfile({ username: username.trim(), name, phone, jobTitle, deputy, avatar });
+      let avatarToSave = avatar;
+      if (avatarFile) {
+        const preparedFile = avatarFile;
+        if (usesCentralApi()) {
+          const formData = new FormData();
+          formData.append('file', preparedFile);
+          const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
+            method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
+          });
+          if (await confirmSessionExpiry(uploadResponse)) return;
+          const uploadResult = await uploadResponse.json().catch(() => ({}));
+          if (!uploadResponse.ok || uploadResult.error) throw new Error(uploadResult.error || 'بارگذاری تصویر پروفایل ناموفق بود.');
+          avatarToSave = String(uploadResult.avatar || '').trim();
+          if (!avatarToSave.startsWith('/api/media/')) throw new Error('نشانی رسانهٔ پروفایل معتبر نیست.');
+        } else {
+          avatarToSave = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.readAsDataURL(preparedFile);
+          });
+        }
+      }
+      const savedProfile = await api.updateProfile({ username: username.trim(), name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
       showToast(t('settings.profile.saved'));
       setEditing(false);
@@ -12935,14 +12971,18 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
     }
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setAvatar(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    try {
+      const prepared = await prepareProfileAvatar(file);
+      setAvatarFile(prepared);
+      setAvatar(URL.createObjectURL(prepared));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'پردازش عکس ناموفق بود');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -12992,7 +13032,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.66-.9l.82-1.2A2 2 0 0110.07 4h3.86a2 2 0 011.66.9l.82 1.2a2 2 0 001.66.9H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
-              <input type="file" accept="image/*" onChange={handleAvatarUpload} style={{ display: 'none' }} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleAvatarUpload} style={{ display: 'none' }} />
             </label>
           )}
         </div>
@@ -13076,7 +13116,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
               {saving ? 'در حال ذخیره...' : '✓ ذخیره'}
             </button>
             <button
-              onClick={() => { setEditing(false); setUsername(currentUser.username || ''); setName(currentUser.name || ''); setPhone(currentUser.phone || ''); setJobTitle(currentUser.jobTitle || ''); setDeputy(currentUser.deputy || ''); setAvatar(currentUser.avatar || ''); }}
+              onClick={() => { setEditing(false); setUsername(currentUser.username || ''); setName(currentUser.name || ''); setPhone(currentUser.phone || ''); setJobTitle(currentUser.jobTitle || ''); setDeputy(currentUser.deputy || ''); setAvatar(currentUser.avatar || ''); setAvatarFile(null); }}
               style={{
                 flex: 1, padding: '12px', borderRadius: '14px',
                 background: 'rgba(255, 255, 255, 0.1)',
@@ -14430,8 +14470,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
   const [toDate, setToDate] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [users, setUsers] = useState<any[]>([]);
   const [actions, setActions] = useState<string[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -14521,14 +14560,12 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     try {
       const data = await api.getActivityPage({ ...currentFilters(), page, pageSize });
       setLogs(data.logs || []);
-      setTotal(Number(data.total || 0));
-      setTotalPages(Number(data.totalPages || 1));
+      setHasMore(Boolean(data.hasMore ?? (Number(data.totalPages || 1) > page)));
       setUsers(data.users || []);
       setActions(data.actions || []);
     } catch (error) {
       setLogs([]);
-      setTotal(0);
-      setTotalPages(1);
+      setHasMore(false);
       setLoadError(error instanceof Error ? error.message : 'دریافت سوابق فعالیت ناموفق بود');
     } finally {
       setLoading(false);
@@ -14562,12 +14599,15 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
     const filters = currentFilters();
     const first = await api.getActivityPage({ ...filters, page: 1, pageSize: 200 });
     const all = [...(first.logs || [])];
-    const pagesToFetch = Math.min(Number(first.totalPages || 1), 50);
-    for (let currentPage = 2; currentPage <= pagesToFetch; currentPage += 1) {
+    let hasMore = Boolean(first.hasMore ?? (Number(first.totalPages || 1) > 1));
+    let currentPage = 1;
+    while (hasMore && currentPage < 50) {
+      currentPage += 1;
       const next = await api.getActivityPage({ ...filters, page: currentPage, pageSize: 200 });
       all.push(...(next.logs || []));
+      hasMore = Boolean(next.hasMore ?? (Number(next.totalPages || 1) > currentPage));
     }
-    return { rows: all, total: Number(first.total || all.length), truncated: Number(first.total || all.length) > 10000 };
+    return { rows: all, total: all.length, truncated: hasMore };
   };
 
   const handleExport = async (format: 'pdf' | 'excel') => {
@@ -14656,13 +14696,13 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>
-          {total.toLocaleString('fa-IR')} رویداد منطبق · صفحه {page.toLocaleString('fa-IR')} از {totalPages.toLocaleString('fa-IR')}
+          نمایش {logs.length.toLocaleString('fa-IR')} رویداد در این صفحه · صفحه {page.toLocaleString('fa-IR')} · {hasMore ? 'صفحهٔ بعد موجود است' : 'پایان نتایج'}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => void handleExport('pdf')} disabled={exporting || loading || total === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(220,38,38,0.16)', border: '1px solid rgba(248,113,113,0.35)', color: '#fecaca' }}>
+          <button type="button" onClick={() => void handleExport('pdf')} disabled={exporting || loading || logs.length === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(220,38,38,0.16)', border: '1px solid rgba(248,113,113,0.35)', color: '#fecaca' }}>
             {exporting ? 'در حال ساخت…' : 'خروجی PDF'}
           </button>
-          <button type="button" onClick={() => void handleExport('excel')} disabled={exporting || loading || total === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(52,211,153,0.35)', color: '#a7f3d0' }}>
+          <button type="button" onClick={() => void handleExport('excel')} disabled={exporting || loading || logs.length === 0} className="px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(52,211,153,0.35)', color: '#a7f3d0' }}>
             {exporting ? 'در حال ساخت…' : 'خروجی Excel'}
           </button>
           <select aria-label="تعداد ردیف در صفحه" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} style={{ ...inputStyle, width: 'auto', minWidth: '92px', colorScheme: 'dark' }}>
@@ -14712,8 +14752,8 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
 
       <div className="flex items-center justify-center gap-3">
         <button type="button" disabled={loading || page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-35" style={{ background: 'rgba(255,255,255,0.08)', color: '#d1fae5', border: '1px solid rgba(255,255,255,0.12)' }}>صفحه قبل</button>
-        <span className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>{page.toLocaleString('fa-IR')} / {totalPages.toLocaleString('fa-IR')}</span>
-        <button type="button" disabled={loading || page >= totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))} className="rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-35" style={{ background: 'rgba(255,255,255,0.08)', color: '#d1fae5', border: '1px solid rgba(255,255,255,0.12)' }}>صفحه بعد</button>
+        <span className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>صفحه {page.toLocaleString('fa-IR')}</span>
+        <button type="button" disabled={loading || !hasMore} onClick={() => setPage((value) => value + 1)} className="rounded-lg px-4 py-2 text-xs font-bold disabled:opacity-35" style={{ background: 'rgba(255,255,255,0.08)', color: '#d1fae5', border: '1px solid rgba(255,255,255,0.12)' }}>صفحه بعد</button>
       </div>
       <p className="text-[10px]" style={{ color: 'rgba(244,255,255,0.42)' }}>خروجی‌ها حداکثر ۱۰٬۰۰۰ رویداد منطبق با فیلترهای انتخاب‌شده را شامل می‌شوند. سوابق قدیمی‌تر از سقف نمایش نیز در جست‌وجوی سمت سرور قابل فیلتر هستند.</p>
     </div>

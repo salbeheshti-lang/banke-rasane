@@ -44,27 +44,31 @@ export async function GET(request: Request) {
   }
   const where = clauses.length ? ' WHERE ' + clauses.join(' AND ') : '';
 
-  const [count, result, usersResult, actionsResult] = await Promise.all([
-    db.prepare('SELECT COUNT(*) AS total FROM activity_log a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN shows s ON a.target_type = \'show\' AND CAST(s.num AS TEXT) = a.target_id' + where)
-      .bind(...values).first<{ total: number }>(),
+  // Avoid COUNT(*) across the entire activity history on every page/filter change.
+  // Large audit tables can exceed the D1 daily row-read budget and make the archive unavailable.
+  const activityVisibility = user.isSuperAdmin ? '' : " AND a.action <> 'developer_contact_sent'";
+  const [result, usersResult, actionsResult] = await Promise.all([
     db.prepare(
       'SELECT a.id, a.user_id AS userId, a.username, a.action, a.target_type AS targetType, a.target_id AS targetId, a.details, a.created_at AS createdAt, u.name AS userName, u.avatar AS userAvatar, u.role AS userRole, s.name AS targetName FROM activity_log a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN shows s ON a.target_type = \'show\' AND CAST(s.num AS TEXT) = a.target_id' +
       where + ' ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?',
-    ).bind(...values, pageSize, offset).all<Record<string, unknown>>(),
+    ).bind(...values, pageSize + 1, offset).all<Record<string, unknown>>(),
+    // Restrict the filter dropdown to users with visible activity, but use the
+    // (user_id, action) index for existence checks instead of DISTINCT-scanning
+    // the entire activity history on every page request.
     db.prepare(
-      'SELECT DISTINCT a.user_id AS userId, a.username, u.name AS userName FROM activity_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.user_id > 0' + (!user.isSuperAdmin ? " AND a.action <> 'developer_contact_sent'" : '') + ' ORDER BY userName, a.username',
+      'SELECT u.id AS userId, u.username, u.name AS userName FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id' + activityVisibility + ') ORDER BY userName, u.username',
     ).all<Record<string, unknown>>(),
     db.prepare('SELECT DISTINCT action FROM activity_log WHERE action IS NOT NULL AND action <> \'\'' + (!user.isSuperAdmin ? " AND action <> 'developer_contact_sent'" : '') + ' ORDER BY action')
       .all<{ action: string }>(),
   ]);
 
-  const total = Number(count?.total || 0);
+  const fetchedLogs = result.results || [];
+  const hasMore = fetchedLogs.length > pageSize;
   return NextResponse.json({
-    logs: result.results || [],
+    logs: hasMore ? fetchedLogs.slice(0, pageSize) : fetchedLogs,
     page,
     pageSize,
-    total,
-    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    hasMore,
     users: usersResult.results || [],
     actions: (actionsResult.results || []).map((row) => row.action),
   }, { headers: { 'Cache-Control': 'no-store, private' } });
