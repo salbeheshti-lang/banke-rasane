@@ -195,7 +195,7 @@ assert.ok(textSourceFilter.includes('instagram.com') && textSourceFilter.include
 assert.ok(researchOrchestrator.includes("callTavily(apiKey, query, [], ['instagram.com', 'facebook.com']"), 'Tavily decor text search must exclude Instagram/Facebook at the provider request');
 assert.ok(researchOrchestrator.includes("excludeDomains: ['instagram.com', 'facebook.com'"), 'Firecrawl decor text search must exclude Instagram/Facebook at the provider request');
 assert.ok(researchOrchestrator.includes("-site:instagram.com -site:facebook.com"), 'Serper and free text search lanes must exclude Instagram/Facebook query results');
-assert.ok(researchOrchestrator.includes("provider: 'bing-images'") && researchOrchestrator.includes('approvedSocialBingResult'), 'social-domain exclusion must not remove title-verified Instagram/Facebook image candidates');
+assert.ok(route.includes("provider: 'bing-images'") && route.includes('approvedSocialBingResult'), 'social-domain exclusion must not remove title-verified Instagram/Facebook image candidates');
 assert.ok(discovery.includes("provider: 'bing-images'") && discovery.includes('approvedSocialBingResult'), 'title-verified Instagram/Facebook Bing image candidates must survive fast-mode low-trust filtering');
 assert.match(page, /international_decor_image_candidate: 0/, 'assistant source context must retain decor image evidence before lower-priority snippets');
 assert.match(page, /sources\.sort\(\(a: any, b: any\) => sourceRank\(a\) - sourceRank\(b\)\)/, 'topic-based source priority must remain in force after structured evidence is appended');
