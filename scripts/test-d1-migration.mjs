@@ -125,8 +125,8 @@ try {
   const viewAnalyticsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT target_id, COUNT(*) FROM activity_log WHERE action = 'view_show' AND created_at >= ? AND created_at <= ? AND target_id <> '' GROUP BY target_id").all(0, 1000);
   assert.ok(viewAnalyticsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_action_created_target')), 'view analytics must use the action/date/target index');
 
-  const activityActionsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT DISTINCT action FROM activity_log WHERE action IS NOT NULL AND action <> '' ORDER BY action").all();
-  assert.ok(activityActionsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_action_created_target')), 'activity action dropdown must use the covering action index');
+  const activityActionsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT DISTINCT action FROM (SELECT action FROM activity_log WHERE action IS NOT NULL AND action <> '' ORDER BY created_at DESC, id DESC LIMIT 1000) ORDER BY action").all();
+  assert.ok(activityActionsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_created_id')), 'activity action dropdown must read only the newest 1,000 events through the created_at/id index');
 
   const activityUserFilterPlan = db.prepare(`EXPLAIN QUERY PLAN SELECT u.id AS userId, u.username, u.name AS userName FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id AND a.action <> 'developer_contact_sent') ORDER BY userName, u.username`).all();
   assert.ok(activityUserFilterPlan.some((row) => String(row.detail || '').includes('idx_activity_log_user_action')), 'activity user dropdown must use the user/action index instead of scanning all activity rows');
