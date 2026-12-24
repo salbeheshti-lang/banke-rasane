@@ -30,6 +30,11 @@ const result = serializeCentralShow({
 assert.ok(result, 'valid show payload should serialize');
 assert.equal(result.num, 2048);
 assert.equal(result.object.operational_capacity, 'دو دوربین');
+
+const normalizedCategory = serializeCentralShow({ num: 2049, name: 'برنامه با دسته‌بندی پاک‌سازی‌شده', category: '۱۳. تاک‌شوی تخصصی و سبک زندگی | ۳. تاک‌شوی مصاحبه‌محور' });
+assert.equal(normalizedCategory?.object.category, 'تاک‌شوی تخصصی و سبک زندگی | تاک‌شوی مصاحبه‌محور');
+const manualCategory = serializeCentralShow({ num: 2050, name: 'برنامه دستی', category: 'جاسوسی' });
+assert.equal(manualCategory?.object.category, 'جاسوسی', 'unprefixed manual categories must remain unchanged');
 assert.equal(result.object.program_analysis, 'تحلیل ساختاری');
 assert.equal(result.object.program_images, JSON.stringify(['https://example.invalid/program.jpg']));
 assert.equal(result.object.images, JSON.stringify(['https://example.invalid/cover.jpg']));
