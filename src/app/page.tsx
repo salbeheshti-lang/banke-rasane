@@ -3203,10 +3203,10 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
   const withImages = talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length;
   const uploadedPct = totalShows > 0 ? Math.round((uploadedCount / totalShows) * 100) : 0;
 
-  // Three actionable completeness alerts for managers/admins. Decor fields are
-  // required only for programme types that can genuinely have a studio set.
+  // Actionable completeness alerts: text, structure, capacity and missing media.
+  // Media checks are independent, so one programme may appear in more than one list.
   const qualityAlerts = useMemo(() => talkShows.flatMap(show => {
-    const alerts: Array<{ kind: 'text' | 'structure' | 'capacity'; show: TalkShow; missing: string }> = [];
+    const alerts: Array<{ kind: 'text' | 'structure' | 'capacity' | 'cover' | 'decorImages' | 'video'; show: TalkShow; missing: string }> = [];
     const missingStructure = [
       !String(show.category || '').trim() ? 'دسته‌بندی' : '',
       !String(show.format || '').trim() ? 'ساختار اصلی' : '',
@@ -3222,11 +3222,25 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
     ].filter(Boolean);
     if (missingText.length) alerts.push({ kind: 'text', show, missing: missingText.join('، ') });
     if (!String(show.operationalCapacity || '').trim()) alerts.push({ kind: 'capacity', show, missing: 'ظرفیت بهره‌برداری ثبت نشده است' });
+
+    const hasCover = Boolean(String(show.coverImageReference || '').trim()) ||
+      Boolean(show.programImages?.some(image => String(image || '').trim())) ||
+      show.hasImage === true;
+    if (!hasCover) alerts.push({ kind: 'cover', show, missing: 'عکس کاور ثبت نشده است' });
+    if (canAnalyzeDecor(show) && !show.images?.some(image => String(image || '').trim())) {
+      alerts.push({ kind: 'decorImages', show, missing: 'عکس دکور ثبت نشده است' });
+    }
+    if (!show.videos?.some(video => String(video || '').trim())) {
+      alerts.push({ kind: 'video', show, missing: 'ویدیو ثبت نشده است' });
+    }
     return alerts;
   }), [talkShows]);
   const textAlerts = qualityAlerts.filter(item => item.kind === 'text');
   const structureAlerts = qualityAlerts.filter(item => item.kind === 'structure');
   const capacityAlerts = qualityAlerts.filter(item => item.kind === 'capacity');
+  const coverAlerts = qualityAlerts.filter(item => item.kind === 'cover');
+  const decorImageAlerts = qualityAlerts.filter(item => item.kind === 'decorImages');
+  const videoAlerts = qualityAlerts.filter(item => item.kind === 'video');
   const [qualityAlertsVisible, setQualityAlertsVisible] = useState(() => {
     if (typeof window === 'undefined') return true;
     try { return localStorage.getItem('bankresaneh_quality_alerts_visible_v1') !== 'false'; }
@@ -3576,6 +3590,9 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
               { kind: 'text' as const, title: 'کمبود متن', count: textAlerts.length, color: '#eab308', background: 'rgba(234,179,8,0.09)', border: 'rgba(234,179,8,0.28)', items: textAlerts },
               { kind: 'structure' as const, title: 'ساختار و دسته‌بندی', count: structureAlerts.length, color: '#f87171', background: 'rgba(239,68,68,0.09)', border: 'rgba(248,113,113,0.3)', items: structureAlerts },
               { kind: 'capacity' as const, title: 'ظرفیت بهره‌برداری', count: capacityAlerts.length, color: '#7dd3fc', background: 'rgba(56,189,248,0.08)', border: 'rgba(125,211,252,0.26)', items: capacityAlerts },
+              { kind: 'cover' as const, title: 'برنامه‌های بدون عکس کاور', count: coverAlerts.length, color: '#f9a8d4', background: 'rgba(236,72,153,0.08)', border: 'rgba(249,168,212,0.26)', items: coverAlerts },
+              { kind: 'decorImages' as const, title: 'برنامه‌های بدون عکس دکور', count: decorImageAlerts.length, color: '#5eead4', background: 'rgba(20,184,166,0.08)', border: 'rgba(94,234,212,0.26)', items: decorImageAlerts },
+              { kind: 'video' as const, title: 'برنامه‌های بدون ویدیو', count: videoAlerts.length, color: '#c4b5fd', background: 'rgba(139,92,246,0.08)', border: 'rgba(196,181,253,0.26)', items: videoAlerts },
             ]).map(group => (
               <div key={group.kind} className="rounded-xl p-3 min-w-0" style={{ background: group.background, border: '1px solid ' + group.border }}>
                 <div className="flex items-center justify-between gap-2 mb-2">
@@ -3583,8 +3600,8 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
                   <span className="text-sm font-extrabold tabular-nums" style={{ color: group.color }}>{group.count.toLocaleString('fa-IR')}</span>
                 </div>
                 {group.items.length ? (
-                  <div className="space-y-1.5">
-                    {group.items.slice(0, 5).map(item => (
+                  <div className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
+                    {group.items.map(item => (
                       <button key={item.show.num + '-' + group.kind} type="button" onClick={() => onEditShow?.(item.show)}
                         className="w-full text-right rounded-lg px-2.5 py-2 transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2"
                         style={{ color: '#f0fdf4', background: 'rgba(255,255,255,0.035)' }}>
@@ -3592,7 +3609,6 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
                         <span className="block text-[10px] mt-1 truncate" style={{ color: 'rgba(244,255,255,0.66)' }}>{item.missing}</span>
                       </button>
                     ))}
-                    {group.items.length > 5 && <p className="text-[10px] pt-1" style={{ color: 'rgba(244,255,255,0.6)' }}>و { (group.items.length - 5).toLocaleString('fa-IR') } برنامهٔ دیگر</p>}
                   </div>
                 ) : <p className="text-xs py-2" style={{ color: 'rgba(244,255,255,0.55)' }}>موردی وجود ندارد.</p>}
               </div>
