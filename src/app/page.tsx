@@ -12055,7 +12055,6 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const [category, setCategory] = useState('پیشنهاد');
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [sending, setSending] = useState(false);
-  const [developerSending, setDeveloperSending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<Array<{ id: number; username: string; message: string; category: string; status: string; adminNote: string; createdAt: number }>>([]);
   const [notes, setNotes] = useState<Record<number, string>>({});
@@ -12118,24 +12117,6 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       showToast(feedback);
     } finally { setSending(false); }
   };
-  const submitToDeveloper = async () => {
-    const text = message.trim();
-    if (text.length < 8) { showToast('متن پیام باید حداقل ۸ نویسه باشد'); return; }
-    if (text.length > 2000) { showToast('برای ارسال مستقیم به توسعه‌دهنده، پیام حداکثر ۲۰۰۰ نویسه باشد'); return; }
-    setDeveloperSending(true);
-    setSubmitFeedback(null);
-    try {
-      const result = await api.submitDeveloperContact(text);
-      if (!(result as any)?.success) throw new Error((result as any)?.error || 'سرور ارسال پیام را تأیید نکرد؛ دوباره تلاش کنید.');
-      setMessage('');
-      setSubmitFeedback({ type: 'success', text: 'پیام با موفقیت به ربات تلگرام توسعه‌دهنده ارسال شد.' });
-      showToast('پیام به تلگرام توسعه‌دهنده ارسال شد');
-    } catch (error) {
-      const feedback = isAuthError(error) ? 'نشست ورود معتبر نیست یا منقضی شده است؛ خارج شوید و دوباره وارد شوید.' : (error instanceof Error ? error.message : 'ارسال پیام به توسعه‌دهنده ناموفق بود');
-      setSubmitFeedback({ type: 'error', text: feedback });
-      showToast(feedback);
-    } finally { setDeveloperSending(false); }
-  };
   const update = async (item: typeof items[number], status: string) => {
     setSavingId(item.id);
     try {
@@ -12188,7 +12169,6 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
             <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
             <div className="flex items-center gap-2 flex-wrap" style={{ position: 'relative', zIndex: 20, pointerEvents: 'auto' }}>
               <button type="button" disabled={sending} onClick={() => void submit()} className="rounded-xl px-5 py-3 font-bold disabled:opacity-60" style={{ color: '#052e24', background: sending ? '#9ca3af' : '#6ee7b7', minHeight: 48, cursor: sending ? 'wait' : 'pointer', position: 'relative', zIndex: 21, pointerEvents: 'auto' }}>{sending ? 'در حال ثبت…' : 'ثبت در صندوق مدیر'}</button>
-              <button type="button" disabled={developerSending} onClick={() => void submitToDeveloper()} className="rounded-xl px-5 py-3 font-bold disabled:opacity-60" style={{ color: '#ffffff', background: developerSending ? '#64748b' : '#087f8c', minHeight: 48, cursor: developerSending ? 'wait' : 'pointer', position: 'relative', zIndex: 21, pointerEvents: 'auto' }}>{developerSending ? 'در حال ارسال به تلگرام…' : '✈ ارسال مستقیم به توسعه‌دهنده'}</button>
             </div>
           </div>
         </section>
