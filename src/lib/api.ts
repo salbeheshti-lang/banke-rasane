@@ -350,16 +350,46 @@ export const api = {
     return centralRequest<{ shows: any[]; pagination: { page: number; limit: number; hasMore: boolean } }>('/shows?' + params.toString());
   },
   async getAllShowsCentral() {
-    const all: any[] = [];
-    let page = 1, hasMore = true;
+    // Stay below D1/Worker response-size ceilings. Asking for 500 rows makes
+    // the server fetch 501 to calculate hasMore; some D1 execution paths cap
+    // the returned result at 500, which can hide the sentinel row and make
+    // the client incorrectly stop after the first page.
+    const pageSize = 400;
+    const all = new Map<number, any>();
+    let page = 1;
+    let hasMore = true;
+
     while (hasMore) {
-      const params = new URLSearchParams({ page: String(page), limit: '500' });
-      const result = await centralRequest<{ shows: any[]; pagination: { hasMore: boolean } }>('/shows?' + params.toString());
-      all.push(...result.shows);
-      hasMore = result.pagination.hasMore;
-      page++;
+      if (page > 10_000) {
+        throw new Error('تعداد صفحات آرشیو غیرعادی است؛ دریافت برای جلوگیری از حلقه بی‌نهایت متوقف شد.');
+      }
+
+      const params = new URLSearchParams({ page: String(page), limit: String(pageSize) });
+      const result = await centralRequest<{
+        shows: any[];
+        pagination?: { page?: number; limit?: number; hasMore?: boolean };
+      }>('/shows?' + params.toString());
+
+      if (!result || !Array.isArray(result.shows)) {
+        throw new Error('پاسخ سرور برای دریافت آرشیو معتبر نیست.');
+      }
+
+      for (const show of result.shows) {
+        const num = Number(show?.num);
+        if (Number.isSafeInteger(num) && num > 0) all.set(num, show);
+      }
+
+      // The row-count check is a defensive fallback for older Worker builds
+      // that may omit pagination metadata. An exact full page triggers one
+      // harmless final empty-page request rather than silently truncating data.
+      hasMore = result.pagination?.hasMore === true || result.shows.length >= pageSize;
+      if (hasMore && result.shows.length === 0) {
+        throw new Error('صفحه‌بندی آرشیو ناسازگار است؛ دریافت برنامه‌ها کامل نشد.');
+      }
+      page += 1;
     }
-    return all;
+
+    return Array.from(all.values());
   },
   async searchShowsCentral(query: string, page = 1, limit = 100) {
     const params = new URLSearchParams({ page: String(page), limit: String(limit), q: query });
