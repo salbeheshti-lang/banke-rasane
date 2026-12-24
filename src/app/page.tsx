@@ -5462,6 +5462,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextLoading, setDecorTextLoading] = useState(false);
   const [decorTextStatus, setDecorTextStatus] = useState('');
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; provider?: string; seasonLabel?: string }>>([]);
+  const [decorTextSearchProgramme, setDecorTextSearchProgramme] = useState('');
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; domain?: string; snippet: string; reason: string; status?: string; decision?: 'approved_for_recheck' | 'rejected' }>>([]);
   const [decorTextOptimizationLoading, setDecorTextOptimizationLoading] = useState(false);
   const [decorTextOptimizationPreview, setDecorTextOptimizationPreview] = useState<{
@@ -6155,6 +6156,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setDecorTextStatus('در حال جست‌وجوی مستقل منابع متن دکور با نام کامل برنامه…');
     setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
+    setDecorTextSearchProgramme('');
+    setDecorTextOptimizationPreview(null);
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
         method: 'POST',
@@ -6188,6 +6191,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const diagnostics = info.decorResearch?.diagnostics || {};
       setDecorTextSuggestions(suggestions);
       setDecorTextReviewCandidates(reviewCandidates);
+      setDecorTextSearchProgramme(suggestions.length ? title : '');
       const providerLabel = decorTextProvider === 'web' ? 'وب آزاد (' + decorTextWebEngine + ')' : decorTextProvider.toUpperCase();
       setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
       if (!suggestions.length) showToast('منبع متنِ قابل‌تطبیق پیدا نشد؛ نامزدهای نیازمند بررسی در پایین نمایش داده می‌شوند.');
@@ -6201,6 +6205,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   };
 
   const handleOptimizeDecorText = async () => {
+    if (decorTextSearchProgramme !== String(form.name || '').trim()) {
+      showToast('نتایج جست‌وجو مربوط به نام فعلی برنامه نیست؛ ابتدا جست‌وجوی متن دکور را دوباره اجرا کنید.');
+      return;
+    }
     const acceptedSources = decorTextSuggestions.filter(item =>
       typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
       String(item.excerpt || item.originalExcerpt || '').trim().length >= 80
@@ -6302,6 +6310,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setDecorTextStatus('در حال پژوهش خودکار دکور با نام کامل برنامه و مسیرهای مستقل وب…');
     setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
+    setDecorTextSearchProgramme('');
+    setDecorTextOptimizationPreview(null);
     try {
       for (const provider of providers) {
         try {
@@ -6364,6 +6374,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const uniqueReviews = [...new Map(collectedReviews.filter(item => item?.url).map(item => [item.url, item])).values()].slice(0, 72);
       setDecorTextSuggestions(uniqueSources);
       setDecorTextReviewCandidates(uniqueReviews);
+      setDecorTextSearchProgramme(uniqueSources.length ? title : '');
 
       if (uniqueSources.length) {
         const sourceBlocks = uniqueSources.slice(0, 4).map((item: any) => {
@@ -7447,7 +7458,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>منابع پذیرفته‌شده برای بررسی</div>
-                <button type="button" onClick={handleOptimizeDecorText} disabled={decorTextOptimizationLoading || !decorTextSuggestions.length} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>
+                <button type="button" onClick={handleOptimizeDecorText} disabled={decorTextOptimizationLoading || !decorTextSuggestions.length || decorTextSearchProgramme !== String(form.name || '').trim()} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>
                   {decorTextOptimizationLoading ? 'در حال بهینه‌سازی مستند…' : 'بهینه‌سازی متن دکور با منابع'}
                 </button>
               </div>
