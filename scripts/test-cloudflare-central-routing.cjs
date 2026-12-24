@@ -18,6 +18,8 @@ const catchAll = read('src/app/api/[...path]/route.ts');
 const wrangler = read('wrangler.jsonc');
 const docs = read('docs/BACKBLAZE-B2-SETUP.md');
 const cloudflareWorkflow = read('.github/workflows/cloudflare-preview.yml');
+const centralUsersRoute = read('src/app/api/central/v1/users/route.ts');
+const centralUserUpdateRoute = read('src/app/api/central/v1/users/[id]/route.ts');
 const qaDeployWorkflow = read('.github/workflows/deploy-central-qa.yml');
 
 assert.match(api, /const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source'/,
@@ -90,5 +92,16 @@ assert.ok(qaDeployWorkflow.includes('wrangler deploy --env qa --config wrangler.
   'QA deployment commands must never fall back to the top-level Main Worker or Main D1 configuration');
 assert.match(docs, /Main Worker must not proxy normal application requests to Render/,
   'storage architecture documentation must describe the D1/B2 Worker as the Main data plane');
+
+assert.match(centralUsersRoute, /role === 'admin' && !Array\.isArray\(body\.permissions\) \? 'NONE'/,
+  'new admin accounts must default to no permissions until the manager grants them');
+assert.match(centralUsersRoute, /requestedPermissions\.filter\(\(permission\) => !actor\.permissions\.includes\(permission\)\)/,
+  'an admin creating another admin cannot grant permissions the actor does not possess');
+assert.match(centralUsersRoute, /now, storedPermissions/,
+  'new user creation must persist the manager-approved permission set rather than an empty legacy default');
+assert.match(centralUserUpdateRoute, /else if \(targetRole !== 'admin' && newRole === 'admin'\)[\s\S]*newPermissions = 'NONE'/,
+  'promoting a viewer to admin must not inherit the legacy full-admin permission default');
+assert.match(centralUserUpdateRoute, /newRole === 'admin'[\s\S]*actor\.permissions\.includes\(permission as any\)/,
+  'admin promotions must not grant permissions beyond the acting admin permissions');
 
 console.log('PASS Cloudflare Main routes API/auth/data/media to D1+B2 and ignores stale Render URLs (15 assertions).');
