@@ -6242,11 +6242,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن دکور ناموفق بود.');
       const decorDescription = String(result.decorDescription || '').trim();
       const decorSummary = String(result.decorSummary || '').trim();
-      if (!decorDescription && !decorSummary) throw new Error('شواهد منابع برای ساخت توضیح اختصاصی دکور کافی نبود؛ متن اصلی تغییر نکرد.');
       const usedSourceUrls = Array.isArray(result.usedSourceUrls)
         ? result.usedSourceUrls.filter((url: unknown) => acceptedSources.some(item => item.url === url))
         : [];
-      if (!usedSourceUrls.length) throw new Error('مدل منبع قابل استنادی برای متن پیشنهادی برنگرداند؛ متن اصلی حفظ شد.');
+      if ((decorDescription || decorSummary) && !usedSourceUrls.length) {
+        throw new Error('مدل منبع قابل استنادی برای متن پیشنهادی برنگرداند؛ متن اصلی حفظ شد.');
+      }
       setDecorTextOptimizationPreview({
         model: String(result.model || '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
         originalDecorDescription, originalDecorSummary, decorDescription, decorSummary, usedSourceUrls,
@@ -6265,8 +6266,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const preview = decorTextOptimizationPreview;
     setForm(current => ({
       ...current,
-      ...(String(current.decorDescription || '').trim() === preview.originalDecorDescription ? { decorDescription: preview.decorDescription } : {}),
-      ...(String(current.decorSummary || '').trim() === preview.originalDecorSummary ? { decorSummary: preview.decorSummary } : {}),
+      ...(preview.decorDescription && String(current.decorDescription || '').trim() === preview.originalDecorDescription ? { decorDescription: preview.decorDescription } : {}),
+      ...(preview.decorSummary && String(current.decorSummary || '').trim() === preview.originalDecorSummary ? { decorSummary: preview.decorSummary } : {}),
       decorSources: [...(Array.isArray(current.decorSources) ? current.decorSources : []),
         ...decorTextSuggestions.filter(item => preview.usedSourceUrls.includes(item.url)).map(item => ({
           title: String(item.title || 'منبع پژوهش دکور').slice(0, 300),
@@ -7456,7 +7457,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   </div>
                   {decorTextOptimizationPreview.warnings.length ? <ul className="list-disc pr-5 text-[11px] leading-5" style={{ color: '#fcd34d' }}>{decorTextOptimizationPreview.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul> : null}
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={applyDecorTextOptimization} className="rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>تأیید و اعمال متن</button>
+                    <button type="button" onClick={applyDecorTextOptimization} disabled={!decorTextOptimizationPreview.decorDescription && !decorTextOptimizationPreview.decorSummary} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>تأیید و اعمال متن</button>
                     <button type="button" onClick={() => setDecorTextOptimizationPreview(null)} className="rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.08)', color: '#e2e8f0' }}>رد پیشنهاد</button>
                   </div>
                 </div>
