@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 export const DEFAULT_STAGES = Object.freeze([25, 50, 100]);
 export const MAX_VIRTUAL_USERS = 1000;
 export const MAX_REQUESTS_PER_USER = 5;
+export const MAX_TOTAL_REQUESTS = 5000;
 export const MAIN_READ_PATH = '/api/central/v1/shows?page=1&limit=10';
 export const CONFIRMATION_VALUE = 'I_ACCEPT_READ_ONLY_MAIN_LOAD';
 
@@ -123,6 +124,10 @@ export function parseArgs(argv, env = process.env) {
   }
   if (!Number.isInteger(options.timeoutMs) || options.timeoutMs < 1000 || options.timeoutMs > 30000) {
     throw new Error('--timeout-ms must be between 1000 and 30000.');
+  }
+  const plannedRequests = options.stages.reduce((sum, stage) => sum + stage * options.requestsPerUser, 0);
+  if (plannedRequests > MAX_TOTAL_REQUESTS) {
+    throw new Error(`The plan exceeds the hard limit of ${MAX_TOTAL_REQUESTS} total requests.`);
   }
   return options;
 }
