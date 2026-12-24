@@ -46,13 +46,10 @@ assert.match(decorTextSourceGuard, /facebook\.com/);
 assert.match(decorTextSourceGuard, /fb\.watch/);
 assert.match(decorTextSourceGuard, /!isSocialNetwork/, 'Instagram and Facebook must be excluded from text research');
 assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separate image-search path must remain able to discover public Instagram/Facebook images');
-const centralFreeWebGuardStart = route.indexOf('function isSocialDecorTextSourceHost(');
-const centralFreeWebGuardEnd = route.indexOf('function safeFreeWebResultUrl(', centralFreeWebGuardStart);
-const centralFreeWebGuard = route.slice(centralFreeWebGuardStart, centralFreeWebGuardEnd);
-assert.match(centralFreeWebGuard, /instagram\.com/);
-assert.match(centralFreeWebGuard, /facebook\.com/);
-assert.match(route, /isPrivateOrReservedHost\(parsed\.hostname\) \|\| isSocialDecorTextSourceHost\(parsed\.hostname\)/,
-  'Google/Bing free-web décor text results must also exclude Instagram/Facebook after redirect resolution');
+assert.ok(!route.includes('function isSocialDecorTextSourceHost(') &&
+  !route.includes('function safeFreeWebResultUrl(') &&
+  !route.includes("decorTextProvider === 'web'"),
+  'the free Google/Bing décor text engine and its redirect parser must be removed; social-image discovery remains separate');
 const decorProviderStart = researchProviders.indexOf('export async function searchDecorResearchSources(');
 const decorProviderFlow = researchProviders.slice(decorProviderStart);
 assert.match(route, /const requestedTextProvider = \['serper', 'tavily', 'firecrawl'\]/);
