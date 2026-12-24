@@ -101,6 +101,10 @@ try {
 
   const mediaAuditIndexes = new Set(db.prepare('PRAGMA index_list(media_objects)').all().map((row) => row.name));
   assert.ok(mediaAuditIndexes.has('idx_media_objects_active_created_id'), 'B2 media audit pagination must use an active-media ordering index');
+  const mediaAuditPagePlan = db.prepare("EXPLAIN QUERY PLAN SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num, created_at FROM media_objects WHERE deleted_at IS NULL ORDER BY created_at, id LIMIT 11 OFFSET 0").all();
+  assert.ok(mediaAuditPagePlan.some((row) => String(row.detail || '').includes('idx_media_objects_active_created_id')), 'B2 media audit pages must use the active-media index rather than count the whole table');
+  const mediaAuditRoute = readFileSync(new URL('../src/app/api/central/v1/media/audit/route.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(mediaAuditRoute, /SELECT COUNT\(\*\) AS total FROM media_objects/, 'B2 media audit must not run a full active-media count on every page');
 
   db.exec("INSERT INTO shows (num, name) VALUES (1, 'One'), (2, 'Two'), (3, 'Three')");
   const metadataDefaults = db.prepare('SELECT release_year, runtime, broadcast_status, key_credits, decor_summary FROM shows WHERE num = 1').get();
