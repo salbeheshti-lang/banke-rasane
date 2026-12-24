@@ -150,8 +150,12 @@ async function translateGoogleChunkFromBrowser(value: string): Promise<string | 
     'https://translate.googleapis.com/translate_a/single',
     'https://translate.google.com/translate_a/single',
   ];
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    let wasRateLimited = false;
+  // Multiple signed-in users can share one public IP. Google GTX may throttle
+  // concurrent browser requests, so retry transient failures with exponential
+  // backoff and jitter to prevent clients retrying in lockstep.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    let retryableFailure = false;
+    let retryAfterMs = 0;
     for (const host of hosts) {
       try {
         const url = new URL(host);
@@ -168,8 +172,10 @@ async function translateGoogleChunkFromBrowser(value: string): Promise<string | 
           headers: { Accept: 'application/json' },
           signal: AbortSignal.timeout(15_000),
         });
-        if (response.status === 429) {
-          wasRateLimited = true;
+        if (response.status === 429 || [500, 502, 503, 504].includes(response.status)) {
+          retryableFailure = true;
+          const retryAfter = Number(response.headers.get('retry-after') || 0);
+          if (retryAfter > 0) retryAfterMs = Math.max(retryAfterMs, retryAfter * 1000);
           continue;
         }
         if (!response.ok) continue;
@@ -186,13 +192,13 @@ async function translateGoogleChunkFromBrowser(value: string): Promise<string | 
         return applyTelevisionGlossary(value, translated);
       } catch {
         // A browser CORS/network failure tries the other Google hostname.
+        retryableFailure = true;
       }
     }
-    if (wasRateLimited && attempt === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-    } else if (!wasRateLimited) {
-      break;
-    }
+    if (!retryableFailure || attempt === 3) break;
+    const backoff = Math.min(8000, 900 * (2 ** attempt));
+    const jitter = Math.floor(Math.random() * 900);
+    await new Promise((resolve) => setTimeout(resolve, Math.max(retryAfterMs, backoff + jitter)));
   }
   return null;
 }
