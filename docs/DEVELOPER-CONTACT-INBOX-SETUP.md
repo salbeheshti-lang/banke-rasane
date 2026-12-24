@@ -43,8 +43,15 @@ Webhook فعلی فقط پاسخ‌هایی را قبول می‌کند که ا�
 فقط پس از اینکه endpoint روی QA مستقر شد، در PowerShell اجرا کنید. Bot Token را از منبع امن خودتان وارد کنید؛ آن را در چت یا GitHub نفرستید:
 
 ```powershell
-$botToken = Read-Host "Telegram Bot Token"
-$secret = Read-Host "Webhook secret (همان مقدار ذخیره‌شده در Cloudflare)"
+function ConvertFrom-SecureInput([System.Security.SecureString]$value) {
+  $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($value)
+  try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
+  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+}
+$botTokenSecure = Read-Host "Telegram Bot Token" -AsSecureString
+$secretSecure = Read-Host "Webhook secret (همان مقدار ذخیره‌شده در Cloudflare)" -AsSecureString
+$botToken = ConvertFrom-SecureInput $botTokenSecure
+$secret = ConvertFrom-SecureInput $secretSecure
 $body = @{
   url = "https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev/api/central/v1/developer-contact/webhook"
   secret_token = $secret
@@ -52,7 +59,7 @@ $body = @{
 } | ConvertTo-Json -Compress
 
 Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$botToken/setWebhook" -ContentType "application/json" -Body $body
-Remove-Variable botToken, secret, body
+Remove-Variable botToken, secret, body, botTokenSecure, secretSecure
 ```
 
 پاسخ موفق Telegram باید `ok = True` داشته باشد.
@@ -60,9 +67,15 @@ Remove-Variable botToken, secret, body
 ## ۵. بررسی وضعیت Webhook
 
 ```powershell
-$botToken = Read-Host "Telegram Bot Token"
+function ConvertFrom-SecureInput([System.Security.SecureString]$value) {
+  $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($value)
+  try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
+  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+}
+$botTokenSecure = Read-Host "Telegram Bot Token" -AsSecureString
+$botToken = ConvertFrom-SecureInput $botTokenSecure
 Invoke-RestMethod -Uri "https://api.telegram.org/bot$botToken/getWebhookInfo"
-Remove-Variable botToken
+Remove-Variable botToken, botTokenSecure
 ```
 
 در خروجی، `url` باید دقیقاً endpoint بالا باشد و `last_error_message` نباید خطای فعال نشان دهد.
