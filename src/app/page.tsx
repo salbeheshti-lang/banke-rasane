@@ -7464,7 +7464,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   {decorTextOptimizationPreview.usedSourceUrls.length ? (
                     <div className="space-y-1">
                       <div className="text-[11px] font-bold" style={{ color: '#a7f3d0' }}>منابع استفاده‌شده در متن پیشنهادی</div>
-                      {decorTextOptimizationPreview.usedSourceUrls.map((url, index) => {
+                      {decorTextOptimizationPreview.usedSourceUrls.map(url => {
                         const source = decorTextSuggestions.find(item => item.url === url);
                         return <a key={url} href={url} target="_blank" rel="noreferrer" className="block text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>{source?.title || url}</a>;
                       })}
