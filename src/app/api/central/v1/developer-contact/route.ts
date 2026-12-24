@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   }
   const token = String(env.DEVELOPER_TELEGRAM_BOT_TOKEN || '').trim();
   const chatId = String(env.DEVELOPER_TELEGRAM_CHAT_ID || '').trim();
-  if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(token) || !chatId) {
+  if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(token) || !/^-?\d{5,}$/.test(chatId)) {
     return fail('مسیر امن ارسال پیام هنوز روی سرور تنظیم نشده است', 503);
   }
 
@@ -56,17 +56,36 @@ export async function POST(request: Request) {
 
   const profile = await db.prepare('SELECT name FROM users WHERE id = ? LIMIT 1')
     .bind(user.id).first<{ name: string }>();
-  const roleLabel = user.role === 'manager' ? 'مدیر' : 'بیننده';
+  const roleLabel = user.role === 'manager' ? 'مدیر مالک' : 'بیننده';
   const sender = String(profile?.name || user.username).slice(0, 100);
+
+  await db.prepare(
+    `INSERT INTO developer_contact_threads (user_id, username, created_at, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, updated_at = excluded.updated_at`,
+  ).bind(user.id, user.username, now, now).run();
+  const thread = await db.prepare('SELECT id FROM developer_contact_threads WHERE user_id = ? LIMIT 1')
+    .bind(user.id).first<{ id: number }>();
+  if (!thread) return fail('ایجاد صندوق پیام انجام نشد', 500);
+
   const text = [
     '📨 پیام جدید از بانک‌رسانه',
     '👤 فرستنده: ' + sender,
     '🆔 نام کاربری: ' + user.username,
     '🎭 نقش: ' + roleLabel,
+    '🔖 شناسه گفتگو: ' + thread.id,
     '',
     '💬 متن پیام:',
     message,
+    '',
+    '↩️ برای پاسخ، روی همین پیام Reply بزنید.',
   ].join('\n');
+
+  const inserted = await db.prepare(
+    "INSERT INTO developer_contact_messages (thread_id, user_id, direction, message_text, delivery_status, created_at) VALUES (?, ?, 'user', ?, 'pending', ?)",
+  ).bind(thread.id, user.id, message, now).run();
+  const messageId = Number((inserted as { meta?: { last_row_id?: number } })?.meta?.last_row_id || 0);
+  if (!messageId) return fail('ثبت پیام در صندوق انجام نشد', 500);
 
   try {
     const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
@@ -75,18 +94,29 @@ export async function POST(request: Request) {
       body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
       signal: AbortSignal.timeout(12000),
     });
-    const telegram = await response.json() as Record<string, unknown>;
-    if (!response.ok || telegram.ok !== true) {
+    const telegram = await response.json() as {
+      ok?: boolean;
+      error_code?: number;
+      result?: { message_id?: number; chat?: { id?: number | string } };
+    };
+    const telegramMessageId = Number(telegram.result?.message_id || 0);
+    const telegramChatId = String(telegram.result?.chat?.id ?? '');
+    if (!response.ok || telegram.ok !== true || !telegramMessageId || !telegramChatId) {
       console.error('[developer-contact] Telegram delivery rejected', { status: response.status, errorCode: telegram.error_code });
+      await db.prepare("UPDATE developer_contact_messages SET delivery_status = 'failed' WHERE id = ?").bind(messageId).run();
       return fail('ارسال پیام به مقصد انجام نشد؛ تنظیمات ربات را بررسی کنید', 502);
     }
+    await db.prepare(
+      "UPDATE developer_contact_messages SET delivery_status = 'sent', telegram_chat_id = ?, telegram_message_id = ? WHERE id = ?",
+    ).bind(telegramChatId, telegramMessageId, messageId).run();
   } catch {
+    await db.prepare("UPDATE developer_contact_messages SET delivery_status = 'failed' WHERE id = ?").bind(messageId).run();
     return fail('ارتباط با سرویس ارسال پیام برقرار نشد؛ دوباره تلاش کنید', 502);
   }
 
   await db.prepare(
-    "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'developer_contact_sent', 'developer', '', 'private_message', ?)",
-  ).bind(user.id, user.username, now).run();
+    "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'developer_contact_sent', 'developer', ?, 'private_message', ?)",
+  ).bind(user.id, user.username, String(thread.id), now).run();
 
-  return NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store, private' } });
+  return NextResponse.json({ success: true, threadId: thread.id }, { headers: { 'Cache-Control': 'no-store, private' } });
 }
