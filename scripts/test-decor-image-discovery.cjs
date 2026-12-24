@@ -49,13 +49,15 @@ assert.match(decorTextSourceGuard, /isSocialSource/);
 assert.match(decorTextSourceGuard, /!isSocialSource/, 'social sources must be excluded from text research');
 assert.ok(researchProviders.includes('decor-free-public-search-v4-text-social-excluded::'), 'old social-inclusive text-search cache entries must not be reused');
 assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separate image-search path must remain able to discover public Instagram/Facebook images');
-const centralFreeWebGuardStart = route.indexOf('function isSocialDecorTextSourceHost(');
-const centralFreeWebGuardEnd = route.indexOf('function safeFreeWebResultUrl(', centralFreeWebGuardStart);
-const centralFreeWebGuard = route.slice(centralFreeWebGuardStart, centralFreeWebGuardEnd);
-assert.match(centralFreeWebGuard, /instagram\.com/);
-assert.match(centralFreeWebGuard, /facebook\.com/);
-assert.match(route, /isPrivateOrReservedHost\(parsed\.hostname\) \|\| isSocialDecorTextSourceHost\(parsed\.hostname\)/,
-  'Google/Bing free-web décor text results must also exclude Instagram/Facebook after redirect resolution');
+const lowTrustGuardStart = route.indexOf('function isLowTrustDecorSourceHost(');
+const lowTrustGuardEnd = route.indexOf('/**', lowTrustGuardStart);
+const lowTrustGuard = route.slice(lowTrustGuardStart, lowTrustGuardEnd);
+assert.ok(lowTrustGuard.includes('instagram.com') && lowTrustGuard.includes('facebook.com'),
+  'web décor research must reject social-network publisher pages');
+assert.match(route, /isPrivateOrReservedHost\(pageUrl\.hostname\) \|\| isLowTrustDecorSourceHost\(pageUrl\.hostname\)/,
+  'initial publisher URLs must reject social-network hosts');
+assert.match(route, /isPrivateOrReservedHost\(finalUrl\.hostname\) \|\| isLowTrustDecorSourceHost\(finalUrl\.hostname\)/,
+  'redirect destinations must also reject social-network hosts');
 const decorProviderStart = researchProviders.indexOf('export async function searchDecorResearchSources(');
 const decorProviderFlow = researchProviders.slice(decorProviderStart);
 assert.match(route, /const requestedTextProvider = \['serper', 'tavily', 'firecrawl'\]/);

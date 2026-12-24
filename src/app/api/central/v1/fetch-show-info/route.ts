@@ -1019,7 +1019,7 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
       });
       if (!response.ok) { result.diagnostics.rejectedFetch += 1; return null; }
       const finalUrl = new URL(response.url || pageUrl.href);
-      if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname)) return null;
+      if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname) || isLowTrustDecorSourceHost(finalUrl.hostname)) return null;
       const html = (await response.text()).slice(0, 1_200_000);
       const title = decodeHtml((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || candidate.title).replace(/<[^>]*>/g, ' ')).slice(0, 260);
       const description = decodeHtml(
