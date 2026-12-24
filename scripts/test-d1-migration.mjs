@@ -67,6 +67,7 @@ try {
     'src/app/api/central/v1/profile/avatar/route.ts',
     'src/app/api/central/v1/genres/[id]/file/route.ts',
     'src/app/api/central/v1/media/import-image/route.ts',
+    'src/app/api/central/v1/settings/logo/route.ts',
     'src/app/api/genres/[id]/file/route.ts',
   ];
   for (const routePath of mediaQuotaRoutes) {
