@@ -145,7 +145,7 @@ export async function POST(request: Request) {
     'نام برنامه، اشخاص، شبکه، سال، مکان و اعداد موجود در منابع را تغییر نده. متن فارسی طبیعی، بی‌طرف و بدون لحن تبلیغاتی باشد.',
     'فقط URL منابعی را در usedSourceUrls برگردان که واقعاً در ساخت متن استفاده کرده‌ای و دقیقاً از ورودی کپی شده‌اند.',
     'فقط یک شیء JSON معتبر با کلیدهای decorDescription، decorSummary، usedSourceUrls، changes و warnings برگردان. متن بیرون JSON یا Markdown ننویس.',
-  ]
+  ].join('\\n');
 
   const actor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
   const settingsRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'ai_model_settings'").first<{ setting_json: string }>();
