@@ -32,12 +32,13 @@ assert.ok(route.includes("let cloudflareQuotaFallbackUsed = decorImageResult.pro
   route.includes("cloudflareQuotaFallbackUsed ? 'manual' : fallbackMode") &&
   route.includes("!cloudflareQuotaFallbackUsed && fallbackMode === 'workers-ai'"),
   'After shared Cloudflare quota exhaustion, DeepSeek synthesis runs without any Llama or Cloudflare fallback');
-assert.ok(route.includes("requestAI(input, deepSeekApiKey") && route.includes("requestAI(input, '',") &&
-  route.includes("Qwen با خطای فنی روبه‌رو شد") && route.includes("سهمیهٔ مشترک Cloudflare Workers AI"),
-  'Cloudflare quota exhaustion falls back to DeepSeek; only non-quota technical failures may use Llama');
+assert.ok(route.includes("requestAI(input, deepSeekApiKey") &&
+  route.includes("Qwen با خطای فنی روبه‌رو شد") &&
+  !route.includes("requestAI(input, '', String(user.id), db, usageActor, 'deepseek-flash', 'workers-ai')"),
+  'Qwen technical failures use the configured DeepSeek fallback and do not silently switch to Llama');
 assert.ok(route.indexOf("if (quota) {") < route.indexOf("if (fallbackMode === 'manual')") &&
-  route.includes("requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual')"),
-  'DeepSeek is always attempted after shared Cloudflare quota exhaustion, even when technical fallbacks are set to manual');
+  route.includes("requestAI(input, deepSeekApiKey, String(user.id), db, usageActor, 'deepseek-flash', 'manual', 20_000)"),
+  'DeepSeek fallback after Qwen quota exhaustion is bounded to 20 seconds and never invokes Llama');
 assert.ok(route.includes('sharedCloudflareQuotaExhausted') && route.includes('daily limit'), 'Cloudflare quota exhaustion is detected before any Cloudflare fallback can run');
 assert.ok(route.includes('mergeAIUsage') && route.includes('visionCalls') && route.includes('synthesisCalls') && route.includes('totalCalls'), 'Per-analysis usage includes vision and synthesis calls rather than undercounting the final stage');
 assert.ok(route.includes('recordAiAttemptSafe') && route.includes('recordCentralAiAttempt') &&
@@ -56,6 +57,12 @@ assert.ok(page.includes('مدل اصلی تحلیل دکور') && page.includes(
 assert.ok(page.includes("body: JSON.stringify({ action: 'classify-image', imageReference })"), 'Image classification sends only the selected image, never programme identity, descriptions or external source text');
 assert.ok(page.includes("const applyProgramAnalysisSection = (section: 'decor')") && page.includes('const alreadyFilled =') && page.includes('if (alreadyFilled) { existingFieldSkipped = true; continue; }'), 'The approval UI only applies decor proposals and rechecks that each field is still empty');
 assert.ok(route.includes('max_tokens: 1800') && route.includes("reasoning_effort: 'low'"), 'Each Qwen image batch has a bounded output budget and low reasoning effort');
+assert.ok(route.includes('runWorkersAiWithTimeout') && route.includes("'decor-report-synthesis', 35_000") &&
+  route.includes("'decor-image-review', 30_000") && route.includes("AbortSignal.timeout(timeoutMs)"),
+  'Qwen image and synthesis stages have bounded timeouts and emit stage-level diagnostics');
+assert.ok(page.includes("currentUser.role === 'viewer' || (currentUser.role === 'manager' && currentUser.id === 1)") &&
+  page.includes('<DeveloperSignature />'),
+  'Developer contact shortcut is visible only to regular viewers and the owner manager account, not other admins/managers');
 assert.ok(route.includes('hasDocumentaryDecorSupport') && route.includes('نبود تصویر دکور نباید مانع تحلیل منابع متنی معتبر شود') && route.includes('acceptedDocumentarySources') && !route.includes('webImageRefs.length === 0 && webResearchSources.length === 0'), 'Documentary web sources can support a limited report without images; an empty discovery result returns diagnostics instead of an early generic error');
 assert.ok(route.includes('تو پژوهشگر و تحلیلگر تخصصی دکور') && route.includes('فقط دکور را بررسی کن') && route.includes('ابعاد دقیق، مساحت، تعداد صندلی') && route.includes('sourceIds'), 'The model prompt is decor-only, web-grounded and forbids unsupported exact specifications');
 assert.ok(route.includes('فقط فیلدهای خالی دکور را پیشنهاد کن') && route.includes('مقادیر موجود را بازنویسی یا جایگزین نکن'), 'Only empty decor fields may be proposed; existing values are preserved');
