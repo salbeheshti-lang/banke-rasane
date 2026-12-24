@@ -616,6 +616,11 @@ export async function POST(request: Request) {
       'send-video-and-cover-to-platform': 'ارسال ویدئو و کاور به سرویس انتشار',
       'send-text-to-platform': 'ارسال متن به سرویس انتشار',
     };
-    return fail('انتشار در مرحلهٔ «' + (stageLabels[publishStage] || 'ارتباط با سرویس انتشار') + '» ناموفق بود. جزئیات فنی در گزارش فعالیت ثبت شد.', 502);
+    const stageLabel = publishStage.startsWith('create-official-cover:')
+      ? 'ساخت کاور رسمی — ' + publishStage.slice('create-official-cover:'.length)
+      : publishStage.startsWith('create-official-cover-retry:')
+        ? 'ساخت مجدد کاور رسمی — ' + publishStage.slice('create-official-cover-retry:'.length)
+        : stageLabels[publishStage] || 'ارتباط با سرویس انتشار';
+    return fail('انتشار در مرحلهٔ «' + stageLabel + '» ناموفق بود. جزئیات فنی در گزارش فعالیت ثبت شد.', 502);
   }
 }
