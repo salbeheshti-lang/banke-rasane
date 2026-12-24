@@ -21,6 +21,7 @@ const centralMetadata = read('src/app/api/central/v1/fetch-show-info/route.ts');
 const imdbResolver = read('src/app/api/fetch-show-info/route.ts');
 const apiClient = read('src/lib/api.ts');
 const centralReportSettings = read('src/app/api/central/v1/settings/report/route.ts');
+const centralAnalyticsReport = read('src/app/api/central/v1/analytics/report/route.ts');
 const centralReportLogo = read('src/app/api/central/v1/settings/logo/route.ts');
 const reportCategory = read('src/lib/report-category.ts');
 const centralProgramAnalysis = read('src/app/api/central/v1/program-analysis/route.ts');
@@ -354,3 +355,5 @@ assert.ok(profilePage.includes('/api/central/v1/profile/avatar') && profilePage.
 const researchUsageRoute = read('src/app/api/central/v1/research-usage/route.ts');
 assert.ok(researchUsageRoute.includes('getTavilyUsageSnapshot') && researchUsageRoute.includes("user.role !== 'manager'") && researchUsageRoute.includes("user.role !== 'admin'"), 'separate research-provider usage is manager/admin-only and uses the read-only provider usage snapshot');
 assert.ok(profilePage.includes('/api/central/v1/research-usage') && profilePage.includes('Tavily · پژوهش متنی دکور') && profilePage.includes('Tavily · جست‌وجوی تصویر'), 'manager/admin quota tab displays separate Tavily text and image key usage');
+
+assert.ok(centralReportSettings.includes('report_settings') && centralReportSettings.includes('manage_settings') && centralAnalyticsReport.includes('decor_summary') && centralAnalyticsReport.includes('decor_description') && centralAnalyticsReport.includes('withDetails') && !centralAnalyticsReport.includes('show.materials?.trim()') && !centralAnalyticsReport.includes('show.colors?.trim()') && page.includes('report.decorStats?.withDetails'), 'report settings remain manager-controlled and analytics reports use current D1 décor fields rather than retired feature columns');
