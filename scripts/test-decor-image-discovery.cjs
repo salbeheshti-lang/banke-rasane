@@ -97,7 +97,14 @@ assert.ok(directAdapters.includes('AbortSignal.timeout(4800)') && directAdapters
 assert.ok(route.includes('const directSpecialistPromise = fetchDirectSpecialistDecorSources(') && route.includes('const duckDuckGoPromise = fetchDuckDuckGoDecorSources('), 'independent sources must start for every explicit decor search');
 assert.ok(route.includes('for (const candidate of directSpecialistResults) addCandidate(candidate)') && route.includes('for (const candidate of duckDuckGoResults) addCandidate(candidate)'), 'direct source results must enter the same reviewed candidate gallery');
 assert.ok(route.includes("console.info('[fetch-show-info] decor_source_results'"), 'source-level result counts must be observable in Worker logs');
-assert.ok(route.includes('news.google.com/rss/search'), 'Google News RSS must provide a no-key documentary-source fallback when Bing RSS is empty');
+const decorResearchStart = route.indexOf('async function fetchDecorWebResearch');
+const decorResearchEnd = route.indexOf('async function fetchDecorImage', decorResearchStart);
+const decorResearchBlock = route.slice(decorResearchStart, decorResearchEnd);
+assert.ok(decorResearchBlock.includes('searchDecorResearchSources(db, queries.slice(0, 3), provider)') &&
+  decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
+  !decorResearchBlock.includes('news.google.com/rss/search') &&
+  !decorResearchBlock.includes('www.bing.com/search?format=rss'),
+  'documentary text research must use the independent keyed providers and must not fall back to free Google News/Bing RSS');
 assert.ok(discovery.includes('searchContext.webResearchSources') && discovery.includes('researchPageCandidates'), 'inspected documentary pages must also be used to discover their published studio stills');
 assert.ok(discovery.includes(".slice(0, 7)"), 'fast-mode web image search must run multiple independent title-specific queries rather than only one query per candidate slot');
 assert.ok(discovery.includes("'television studio set'") && discovery.includes('behind the scenes studio'), 'fast-mode image search must include independent studio, production-design and behind-the-scenes query variants');
