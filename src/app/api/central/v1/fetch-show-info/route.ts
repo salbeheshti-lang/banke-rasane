@@ -2800,7 +2800,8 @@ if (mode === 'decorTextOnly') {
       const contextualTerms = [
         rawDecorSearchContext.category, rawDecorSearchContext.format,
         rawDecorSearchContext.network, rawDecorSearchContext.country, rawDecorSearchContext.year,
-      ].map(value => cleanDecorTextQuery(String(value || ''))).filter(Boolean).join(' ');
+      ].map(value => cleanDecorTextQuery(String(value || '')))
+        .filter(value => Boolean(value) && /[A-Za-z0-9]/.test(value)).join(' ');
       const baseDecorQuery = [exactTitleQuery, '("production designer" OR "set designer" OR "set design" OR "set decoration")'].join(' ');
       const apiDecorQueries = [...new Set([
         baseDecorQuery,
