@@ -6301,13 +6301,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextStatus(!title ? 'نام کامل برنامه برای پژوهش دکور لازم است.' : 'پژوهش خودکار دکور به سرور مرکزی نیاز دارد.');
       return researchForm;
     }
-    const providers = ['tavily', 'serper', 'firecrawl', 'web'] as const;
+    const providers = ['tavily', 'serper', 'firecrawl'] as const;
     const collectedSources: any[] = [];
     const collectedReviews: any[] = [];
     const providerDiagnostics: Array<{ provider: string; sources: number; candidates: number; errors: string[]; error?: string }> = [];
     let enrichedForm: Partial<TalkShow> = { ...researchForm };
     setDecorTextLoading(true);
-    setDecorTextStatus('در حال پژوهش خودکار دکور با نام کامل برنامه و مسیرهای مستقل وب…');
+    setDecorTextStatus('در حال پژوهش خودکار دکور با نام کامل برنامه از سرویس‌های تخصصی…');
     setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
     setDecorTextSearchProgramme('');
@@ -6324,7 +6324,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               isDecor: true,
               showName: title,
               decorTextProvider: provider,
-              decorWebEngine: provider === 'web' ? 'both' : undefined,
               decorSearchContext: {
                 titleAliases: [title],
                 category: String(researchForm.category || ''),
