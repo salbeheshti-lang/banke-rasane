@@ -21,9 +21,11 @@ const centralMetadata = read('src/app/api/central/v1/fetch-show-info/route.ts');
 const imdbResolver = read('src/app/api/fetch-show-info/route.ts');
 const apiClient = read('src/lib/api.ts');
 const centralReportSettings = read('src/app/api/central/v1/settings/report/route.ts');
+const centralAnalyticsReport = read('src/app/api/central/v1/analytics/report/route.ts');
 const centralReportLogo = read('src/app/api/central/v1/settings/logo/route.ts');
 const reportCategory = read('src/lib/report-category.ts');
 const centralProgramAnalysis = read('src/app/api/central/v1/program-analysis/route.ts');
+const decorTextOptimizer = read('src/app/api/central/v1/optimize-decor-text/route.ts');
 const centralAISettings = read('src/app/api/central/v1/settings/ai/route.ts');
 const centralAITest = read('src/app/api/central/v1/settings/ai/test/route.ts');
 const centralSocialPublish = read('src/app/api/central/v1/social-bot/publish/route.tsx');
@@ -276,9 +278,16 @@ assert.ok(centralProgramAnalysisRoute.includes('const fieldReviews: any[] = []')
 assert.ok(centralSmartAssistantRoute.includes('authenticateCentralRequest') && centralSmartAssistantRoute.includes('status: 410') && !centralSmartAssistantRoute.includes('descriptionFa') && !centralSmartAssistantRoute.includes('operationalCapacity'), 'The central legacy Smart Assistant is authenticated, disabled and contains no programme-wide field review');
 assert.ok(translationPipeline.includes('hasLatinText') && translationPipeline.includes('hasPersianText && !hasLatinText'), 'Mixed Persian/Latin fields still pass through Google Translate while Persian-only fields are preserved');
 assert.ok(translationPipeline.includes('googleProvider(original)') && translationPipeline.includes('const entries = Object.entries(fields)') && translationPipeline.includes('for (let offset = 0; offset < entries.length; offset += 2)') && translationPipeline.includes('const batch = entries.slice(offset, offset + 2)') && translationPipeline.includes('await Promise.all(batch.map') && !translationPipeline.includes('DeepSeek'), 'Google translation processes fields in bounded concurrent batches rather than one long serial chain');
-assert.ok(centralMetadata.includes("String(source.excerpt || '').slice(0, 4500)") && centralMetadata.includes('entry.pageText.slice(0, 4500)') && translationFallback.includes('maxLength = 850') && page.includes("target === 'decorSummary' ? 5000 : 100000"), 'automatic decor research translates substantial source excerpts through 850-character Google chunks while preserving the 100,000-character detailed-field limit');
-assert.ok(page.includes("const providers = ['tavily', 'serper', 'firecrawl', 'web'] as const") && page.includes('await handleAutomaticDecorResearch(updated)') && page.includes('if (sources.length) break') && page.includes('if (!String(current.decorSummary || \'\').trim() && summary)') && page.includes('if (!String(current.decorDescription || \'\').trim() && description)'), 'automatic metadata import runs independent decor research providers in order, stops after relevant evidence, and fills only empty summary/description fields');
-assert.ok(centralMetadata.includes("'instagram.com'") && centralMetadata.includes("'facebook.com'") && centralMetadata.includes('searchFreeWebEngine'), 'free Google/Bing décor text research keeps Instagram and Facebook available as source domains');
+assert.ok(centralMetadata.includes('entry.pageText.slice(0, 4500)') && centralMetadata.includes('translationFields[key] = protectedText.text') && translationFallback.includes('maxLength = 850') && page.includes("target === 'decorSummary' ? 5000 : 100000"), 'automatic decor research translates substantial source excerpts through 850-character Google chunks while preserving the 100,000-character detailed-field limit');
+assert.ok(page.includes("const providers = ['tavily', 'serper', 'firecrawl'] as const") && page.includes('await handleAutomaticDecorResearch(updated)') && !page.includes('decorWebEngine') && page.includes('if (sources.length) break') && page.includes('if (!String(current.decorSummary || \'\').trim() && summary)') && page.includes('if (!String(current.decorDescription || \'\').trim() && description)'), 'automatic metadata import uses only keyed décor research providers, stops after relevant evidence, and fills only empty summary/description fields');
+const decorTextProviderStart = centralMetadata.indexOf('const requestedTextProvider');
+const decorTextProviderEnd = centralMetadata.indexOf("if (mode === 'decorOnly' || mode === 'decorResearch')", decorTextProviderStart);
+const decorTextProviderBlock = centralMetadata.slice(decorTextProviderStart, decorTextProviderEnd);
+assert.ok(decorTextProviderBlock.includes('searchDecorResearchSources') &&
+  !decorTextProviderBlock.includes("decorTextProvider === 'web'") &&
+  !decorTextProviderBlock.includes('searchFreeWebEngine') &&
+  !decorTextProviderBlock.includes('decorWebEngine'),
+  'independent décor text search must use keyed providers only and remove the free Google/Bing engine completely');
 const automaticDecorResearchBlock = page.slice(page.indexOf('const handleAutomaticDecorResearch'), page.indexOf('const appendDecorSuggestionToField'));
 assert.ok(automaticDecorResearchBlock.includes('setDecorTextReviewCandidates(uniqueReviews)') && automaticDecorResearchBlock.includes('setDiscoveredDecorCandidates(current =>') && automaticDecorResearchBlock.includes('decorSources: [...existingSources, ...additions]') && !automaticDecorResearchBlock.includes('onChange('), 'automatic research exposes review candidates, persists source references and queues extracted images without inserting them into the gallery');
 assert.ok(read('src/lib/translation-fallback.ts').includes("'User-Agent': 'Mozilla/5.0") && read('src/lib/translation-fallback.ts').includes('AbortSignal.timeout(12_000)'), 'Google GTX requests include browser-compatible headers and a bounded request timeout');
@@ -347,3 +356,9 @@ assert.ok(profilePage.includes('/api/central/v1/profile/avatar') && profilePage.
 const researchUsageRoute = read('src/app/api/central/v1/research-usage/route.ts');
 assert.ok(researchUsageRoute.includes('getTavilyUsageSnapshot') && researchUsageRoute.includes("user.role !== 'manager'") && researchUsageRoute.includes("user.role !== 'admin'"), 'separate research-provider usage is manager/admin-only and uses the read-only provider usage snapshot');
 assert.ok(profilePage.includes('/api/central/v1/research-usage') && profilePage.includes('Tavily · پژوهش متنی دکور') && profilePage.includes('Tavily · جست‌وجوی تصویر'), 'manager/admin quota tab displays separate Tavily text and image key usage');
+
+assert.ok(centralReportSettings.includes('report_settings') && centralReportSettings.includes('manage_settings') && centralAnalyticsReport.includes('decor_summary') && centralAnalyticsReport.includes('decor_description') && centralAnalyticsReport.includes('withDetails') && centralAnalyticsReport.includes('const decorShows = shows.filter') && centralAnalyticsReport.includes('hasImages(show.images)') && !centralAnalyticsReport.includes('hasImages(show.program_images)') && !centralAnalyticsReport.includes('show.materials?.trim()') && !centralAnalyticsReport.includes('show.colors?.trim()') && page.includes('report.decorStats?.withDetails'), 'report settings remain manager-controlled and analytics reports use current D1 décor fields rather than retired feature columns');
+
+assert.ok(decorTextOptimizer.includes('همه عددها و نام‌های خاص موجود در existingText') && decorTextOptimizer.includes('rawDescription, rawSummary') && decorTextOptimizer.includes('AI_FACT_PRESERVATION_FAILED'), 'décor text optimization preserves existing facts and allows existing numeric facts without weakening the unsupported-fact guard');
+
+assert.ok(centralSocialPublish.includes('brand_asset_timeout:') && centralSocialPublish.includes('AbortSignal.timeout(8000)') && centralSocialPublish.includes('create-official-cover:') && centralSocialPublish.includes('resolve-artwork-start') && centralSocialPublish.includes('render-cover-complete'), 'Bale publishing bounds cover asset fetches and records exact cover-rendering substages for diagnosis');

@@ -133,6 +133,9 @@ jobs:
       - name: Test programme-analysis evidence guardrails
         run: bun run test:program-analysis-guardrails
 
+      - name: Test private developer-contact inbox and Telegram reply security
+        run: bun run test:developer-contact-inbox
+
       - name: Test partial LLM and per-field Persian translation recovery
         run: bun run test:translation-pipeline
 

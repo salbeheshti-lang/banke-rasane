@@ -45,17 +45,19 @@ assert.match(researchProviders, /BLOCKED_DECOR_TEXT_SOURCE_HOSTS = new Set\(\[/,
 for (const domain of ['instagram.com', 'facebook.com', 'fb.com', 'tiktok.com', 'x.com', 'twitter.com', 'threads.net', 'pinterest.com']) {
   assert.ok(researchProviders.includes("'" + domain + "'"), 'décor text research must block social source ' + domain);
 }
-assert.match(decorTextSourceGuard, /isSocialSource/);
-assert.match(decorTextSourceGuard, /!isSocialSource/, 'social sources must be excluded from text research');
+assert.match(decorTextSourceGuard, /isSocialNetwork/);
+assert.match(decorTextSourceGuard, /!isSocialNetwork/, 'social sources must be excluded from text research');
 assert.ok(researchProviders.includes('decor-free-public-search-v4-text-social-excluded::'), 'old social-inclusive text-search cache entries must not be reused');
 assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separate image-search path must remain able to discover public Instagram/Facebook images');
-const centralFreeWebGuardStart = route.indexOf('function isSocialDecorTextSourceHost(');
-const centralFreeWebGuardEnd = route.indexOf('function safeFreeWebResultUrl(', centralFreeWebGuardStart);
-const centralFreeWebGuard = route.slice(centralFreeWebGuardStart, centralFreeWebGuardEnd);
-assert.match(centralFreeWebGuard, /instagram\.com/);
-assert.match(centralFreeWebGuard, /facebook\.com/);
-assert.match(route, /isPrivateOrReservedHost\(parsed\.hostname\) \|\| isSocialDecorTextSourceHost\(parsed\.hostname\)/,
-  'Google/Bing free-web décor text results must also exclude Instagram/Facebook after redirect resolution');
+const lowTrustGuardStart = route.indexOf('function isLowTrustDecorSourceHost(');
+const lowTrustGuardEnd = route.indexOf('/**', lowTrustGuardStart);
+const lowTrustGuard = route.slice(lowTrustGuardStart, lowTrustGuardEnd);
+assert.ok(lowTrustGuard.includes('instagram.com') && lowTrustGuard.includes('facebook.com'),
+  'web décor research must reject social-network publisher pages');
+assert.match(route, /isPrivateOrReservedHost\(pageUrl\.hostname\) \|\| isLowTrustDecorSourceHost\(pageUrl\.hostname\)/,
+  'initial publisher URLs must reject social-network hosts');
+assert.match(route, /isPrivateOrReservedHost\(finalUrl\.hostname\) \|\| isLowTrustDecorSourceHost\(finalUrl\.hostname\)/,
+  'redirect destinations must also reject social-network hosts');
 const decorProviderStart = researchProviders.indexOf('export async function searchDecorResearchSources(');
 const decorProviderFlow = researchProviders.slice(decorProviderStart);
 assert.match(route, /const requestedTextProvider = \['serper', 'tavily', 'firecrawl'\]/);
@@ -64,9 +66,17 @@ assert.match(route, /searchDecorResearchSources\(db, providerQueries, decorTextP
 assert.match(decorProviderFlow, /const isSerper = selectedProvider === 'serper'/);
 assert.match(decorProviderFlow, /SERPER_API_KEY/);
 assert.match(decorProviderFlow, /TAVILY_DECOR_API_KEY/);
-assert.match(decorProviderFlow, /callSerper\(serperKey, query, page\)/);
+assert.match(decorProviderFlow, /callSerper\(serperKey, query \+ ' -site:instagram\.com -site:facebook\.com', page\)/, 'Serper décor text research must exclude Instagram/Facebook');
 assert.match(decorProviderFlow, /callTavilyDecorText\(tavilyKey, queries\[index\]\)/);
 assert.match(page, /decorTextProvider/);
+assert.ok(!route.includes('function isSocialDecorTextSourceHost(') && !route.includes('function safeFreeWebResultUrl(') && !route.includes("decorTextProvider === 'web'"), 'the free Google/Bing décor text engine must stay removed while image discovery remains separate');
+assert.ok(researchProviders.includes("callTavily(apiKey, query, [], ['instagram.com', 'facebook.com']"), 'Tavily décor text search must exclude Instagram/Facebook at request time');
+assert.ok(researchProviders.includes("excludeDomains: ['instagram.com', 'facebook.com'"), 'Firecrawl décor text search must exclude Instagram/Facebook at request time');
+assert.ok(researchProviders.includes("-site:instagram.com -site:facebook.com"), 'Serper décor text research must exclude Instagram/Facebook');
+assert.ok(researchProviders.includes("const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY'])"), 'general Tavily research must use only the dedicated search key');
+assert.ok(researchProviders.includes('const generalKey = dedicatedSearchKey;') && researchProviders.includes('const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;'), 'Tavily usage reporting must keep general-search and image-key attribution separate');
+assert.ok(researchProviders.includes("readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])"), 'TAVILY_API_KEY must be the primary image-search key');
+assert.ok(route.includes('function cleanDecorTextQuery') && route.includes("replace(/دکور/g, ' ')") && route.includes('manualTextQuery: cleanDecorTextQuery') && route.includes('textKeywords.slice(0, 12).map((value: unknown) => cleanDecorTextQuery'), 'decor text terms must omit the Persian word دکور');
 assert.ok(decorProviderStart >= 0, 'independent Serper/Tavily décor text provider flow must remain testable');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
 assert.ok(discovery.indexOf('const rawManualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the manager query must be normalized and title-scoped before broad Commons discovery');
@@ -95,7 +105,14 @@ assert.ok(directAdapters.includes('AbortSignal.timeout(4800)') && directAdapters
 assert.ok(route.includes('const directSpecialistPromise = fetchDirectSpecialistDecorSources(') && route.includes('const duckDuckGoPromise = fetchDuckDuckGoDecorSources('), 'independent sources must start for every explicit decor search');
 assert.ok(route.includes('for (const candidate of directSpecialistResults) addCandidate(candidate)') && route.includes('for (const candidate of duckDuckGoResults) addCandidate(candidate)'), 'direct source results must enter the same reviewed candidate gallery');
 assert.ok(route.includes("console.info('[fetch-show-info] decor_source_results'"), 'source-level result counts must be observable in Worker logs');
-assert.ok(route.includes('news.google.com/rss/search'), 'Google News RSS must provide a no-key documentary-source fallback when Bing RSS is empty');
+const decorResearchStart = route.indexOf('async function fetchDecorWebResearch');
+const decorResearchEnd = route.indexOf('async function fetchDecorImage', decorResearchStart);
+const decorResearchBlock = route.slice(decorResearchStart, decorResearchEnd);
+assert.ok(decorResearchBlock.includes('searchDecorResearchSources(db, queries.slice(0, 3), provider)') &&
+  decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
+  !decorResearchBlock.includes('news.google.com/rss/search') &&
+  !decorResearchBlock.includes('www.bing.com/search?format=rss'),
+  'documentary text research must use the independent keyed providers and must not fall back to free Google News/Bing RSS');
 assert.ok(discovery.includes('searchContext.webResearchSources') && discovery.includes('researchPageCandidates'), 'inspected documentary pages must also be used to discover their published studio stills');
 assert.ok(discovery.includes(".slice(0, 7)"), 'fast-mode web image search must run multiple independent title-specific queries rather than only one query per candidate slot');
 assert.ok(discovery.includes("'television studio set'") && discovery.includes('behind the scenes studio'), 'fast-mode image search must include independent studio, production-design and behind-the-scenes query variants');
@@ -318,7 +335,10 @@ assert.ok(aiSettingsRoute.includes("'qwen-workers-ai'"), 'AI settings API must a
 assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
 assert.ok(page.includes('Google Gemini') && page.includes('OpenAI GPT'), 'Gemini and OpenAI vision options must remain available');
 
-assert.match(specialistRoute, /for \(const source of SOURCES\)/, 'specialist decor sources must be inspected sequentially');
+assert.match(specialistRoute, /for \(const provider of \['tavily', 'serper', 'firecrawl'\] as const\)/, 'specialist decor research must try the independent keyed providers in order');
+assert.match(specialistRoute, /await searchDecorResearchSources\(db, queries, provider\)/, 'each specialist provider must be queried independently before moving to the next provider');
+assert.match(specialistRoute, /SOURCES\.find\(entry => url\.hostname === entry\.domain \|\| url\.hostname\.endsWith\('\.' \+ entry\.domain\)\)/, 'specialist evidence must be restricted to the configured publisher allowlist');
+assert.match(specialistRoute, /for \(const \{ source, candidate \} of candidates\.slice\(0, 12\)\)/, 'specialist publisher candidates must be inspected sequentially with a bounded limit');
 assert.match(specialistRoute, /matchesProgramIdentity\(identity, titleVariants\)/, 'a specialist page must match the entered programme identity before acceptance');
 assert.match(specialistRoute, /return NextResponse\.json\(\{\s*found: true/, 'specialist search must stop and return immediately on its first relevant page');
 assert.match(specialistRoute, /extractEvidenceFields\(text \+ ' ' \+ candidate\.snippet\)/, 'specialist field suggestions must be grounded in inspected page evidence');

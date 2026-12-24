@@ -32,6 +32,17 @@ export async function POST(request: Request) {
     return fail('دسترسی غیرمجاز — نیاز به مجوز ویرایش برنامه', 403);
   }
 
+  let raw: string;
+  try { raw = await request.text(); } catch { return fail('JSON نامعتبر', 400); }
+  const rawBytes = new TextEncoder().encode(raw).byteLength;
+  if (rawBytes > MAX_TOTAL_BYTES) return fail('حجم درخواست بیش از حد است (حداکثر ۱ مگابایت)', 413);
+  let body: TranslateRequest;
+  try { body = JSON.parse(raw) as TranslateRequest; } catch { return fail('JSON نامعتبر', 400); }
+  if (body.authorizeOnly === true) {
+    return NextResponse.json({ authorized: true }, { headers: { 'Cache-Control': 'no-store, private' } });
+  }
+
+
   const now = Math.floor(Date.now() / 1000);
   const resetAt = Math.floor(now / 60) * 60 + 60;
   const allowed = await db.prepare(`INSERT INTO translation_rate_buckets (user_id, count, reset_at)
@@ -48,15 +59,7 @@ export async function POST(request: Request) {
       Math.max(1, Number(current?.reset_at || resetAt) - now));
   }
 
-  let raw: string;
-  try { raw = await request.text(); } catch { return fail('JSON نامعتبر', 400); }
-  const rawBytes = new TextEncoder().encode(raw).byteLength;
-  if (rawBytes > MAX_TOTAL_BYTES) return fail('حجم درخواست بیش از حد است (حداکثر ۱ مگابایت)', 413);
-  let body: TranslateRequest;
-  try { body = JSON.parse(raw) as TranslateRequest; } catch { return fail('JSON نامعتبر', 400); }
-  if (body.authorizeOnly === true) {
-    return NextResponse.json({ authorized: true }, { headers: { 'Cache-Control': 'no-store, private' } });
-  }
+
 
   const fields = body?.fields;
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return fail('fields باید یک object باشد', 400);

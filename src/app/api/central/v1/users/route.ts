@@ -81,6 +81,15 @@ export async function POST(request: Request) {
   if (!['admin', 'manager', 'viewer'].includes(role)) return jsonError('نقش انتخاب‌شده معتبر نیست', 400);
   if (role === 'admin' && !hasCentralPermission(actor, 'create_admins')) return jsonError('شما اجازه ساخت مدیر جدید ندارید', 403);
   if (role === 'manager' && actor.role !== 'manager') return jsonError('فقط مدیر می‌تواند حساب مدیر ایجاد کند', 403);
+  const requestedPermissions = parseCentralPermissions(
+    role === 'admin' && !Array.isArray(body.permissions) ? 'NONE' : body.permissions,
+    role as CentralUser['role'],
+  );
+  if (role === 'admin' && actor.role !== 'manager') {
+    const elevated = requestedPermissions.filter((permission) => !actor.permissions.includes(permission));
+    if (elevated.length) return jsonError('ادمین نمی‌تواند اختیاراتی فراتر از دسترسی‌های خودش به مدیر جدید بدهد', 403);
+  }
+  const storedPermissions = requestedPermissions.join(',') || 'NONE';
 
   const username = typeof body.username === 'string' ? body.username.trim() : '';
   const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
@@ -105,7 +114,7 @@ export async function POST(request: Request) {
     ).bind(
       username, passwordHash, role, String(body.name || '').trim(),
       String(body.jobTitle || '').trim(), String(body.deputy || '').trim(), phone,
-      now, '',
+      now, storedPermissions,
     ).run();
     const created = await db.prepare(
       'SELECT id, username, role, name, job_title, deputy, avatar, phone, created_at, last_seen, must_change_password, is_active, is_super_admin, permissions FROM users WHERE username = ? LIMIT 1',

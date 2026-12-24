@@ -110,22 +110,25 @@ function isProgrammeSpecificDecorSource(
   item: { title?: string; snippet?: string; url?: string; pageTitle?: string; pageText?: string },
   programmeNames: string[],
 ): boolean {
-  const rawEvidence = [item.title, item.snippet, item.url, item.pageTitle, item.pageText]
-    .map(value => String(value || '')).join(' ').slice(0, 12000);
-  const evidence = normalizeDecorResearchText(rawEvidence);
-  const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(Boolean))];
-  const celebrityTraitorsEdition = normalizedNames.some(name => /\bcelebrity\s+traitors?\b/i.test(name));
-  const traitorsLocationEvidence = /\b(?:ardross\s+castle|round\s+table|cloister|banquet\s+hall|castle\s+interiors?|library)\b/i.test(rawEvidence);
-  const franchiseIdentityMatch = celebrityTraitorsEdition &&
-    /\bthe\s+traitors?\b/i.test(rawEvidence) && traitorsLocationEvidence;
-  const identityMatch = normalizedNames.some(identity => {
-    if (identity.length >= 3 && evidence.includes(identity)) return true;
-    const tokens = identity.split(' ').filter(token => token.length > 1 && !['the', 'a', 'an', 'of'].includes(token));
-    const matched = tokens.filter(token => evidence.includes(token)).length;
-    return tokens.length >= 2 && matched >= Math.max(2, Math.ceil(tokens.length * 0.6));
-  }) || franchiseIdentityMatch;
-  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|behind the scenes|filming location|location scout|طراحی تولید|طراح تولید|طراحی دکور|دکوراتور صحنه|طراحی صحنه|ساخت دکور|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|هزینه ساخت|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence);
-  return identityMatch && (designEvidence || franchiseIdentityMatch);
+  // A programme is identified by its complete normalized title or a complete,
+  // explicitly supplied alias. Token overlap is unsafe for generic titles
+  // (e.g. "Today" must never identify "We Got Time Today").
+  const titleEvidence = normalizeDecorResearchText([item.title, item.pageTitle].map(value => String(value || '')).join(' '));
+  const bodyEvidence = normalizeDecorResearchText([item.snippet, item.pageText].map(value => String(value || '')).join(' ').slice(0, 24000));
+  const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(name => name.length >= 4))];
+  const identityMatch = normalizedNames.some(identity =>
+    titleEvidence.includes(identity) || bodyEvidence.includes(identity)
+  );
+  if (!identityMatch) return false;
+
+  const rawEvidence = [item.title, item.pageTitle, item.snippet, item.pageText]
+    .map(value => String(value || '')).join(' ').slice(0, 24000);
+  const employmentListing = /\\b(?:jobs?\\s+(?:for|in)|careers?\\s+(?:at|in)|vacanc(?:y|ies)|job\\s+description|apply\\s+now|salary\\s+range|hiring\\s+now|open\\s+positions?)\\b/i.test(rawEvidence);
+  if (employmentListing) return false;
+
+  // "Behind the scenes" and "filming location" alone are not set-design evidence.
+  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|lighting scheme|set architecture|interior design|طراحی تولید|طراح تولید|دکوراتور صحنه|طراحی صحنه|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence);
+  return designEvidence;
 }
 
 async function translateDecorFields(fields: Record<string, string>) {
@@ -359,6 +362,10 @@ async function fetchWikipediaSectionText(lang: string, pageTitle: string, accept
 
 function cleanQuery(s: string): string {
   return (s||'').replace(/[?!]+$/,'').replace(/\(.*?\)/g,' ').replace(/[–—-]/g,' ').replace(/\s+/g,' ').trim();
+}
+function cleanDecorTextQuery(s: string): string {
+  // The full programme name is supplied separately; text search terms must not contain the Persian word دکور.
+  return cleanQuery(String(s || '').replace(/دکور/g, ' '));
 }
 function normalizeTitle(s: string): string {
   return cleanQuery(s).toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -843,7 +850,7 @@ function isLowTrustDecorSourceHost(hostname: string): boolean {
  * Independent web-first decor research. This is a temporary analysis payload:
  * it never writes to the programme record or the user's decor gallery.
  */
-async function fetchDecorWebResearch(title: string): Promise<{
+async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, title: string): Promise<{
   seasonCount: number | null;
   seasons: Array<{ number: number; premiereDate: string; endDate: string; label: string }>;
   strategy: 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified';
@@ -852,9 +859,9 @@ async function fetchDecorWebResearch(title: string): Promise<{
   sources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>;
   searchTerms: string[];
   diagnostics: {
-    seasonCatalogueFound: boolean; bingResponses: number; googleNewsResponses: number;
-    bingCandidates: number; googleNewsCandidates: number; bingHtmlResponses: number; bingHtmlCandidates: number;
-    duckDuckGoResponses: number; duckDuckGoCandidates: number; publisherPagesInspected: number;
+    seasonCatalogueFound: boolean; providerCandidates: number;
+    providerAttempts: Array<{ provider: string; results: number; pagesRequested: number; pagesFetched: number; errors: string[] }>;
+    publisherPagesInspected: number;
     publisherPagesAccepted: number; rejectedLowTrust: number; rejectedFetch: number;
     rejectedTitleMismatch: number; rejectedNoDecorContext: number;
     imageCandidates?: number; imageSearchStatus?: string;
@@ -870,9 +877,8 @@ async function fetchDecorWebResearch(title: string): Promise<{
     sources: [] as Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>,
     searchTerms: [] as string[],
     diagnostics: {
-      seasonCatalogueFound: false, bingResponses: 0, googleNewsResponses: 0,
-      bingCandidates: 0, googleNewsCandidates: 0, bingHtmlResponses: 0, bingHtmlCandidates: 0,
-      duckDuckGoResponses: 0, duckDuckGoCandidates: 0, publisherPagesInspected: 0,
+      seasonCatalogueFound: false, providerCandidates: 0, providerAttempts: [] as Array<{ provider: string; results: number; pagesRequested: number; pagesFetched: number; errors: string[] }>,
+      publisherPagesInspected: 0,
       publisherPagesAccepted: 0, rejectedLowTrust: 0, rejectedFetch: 0,
       rejectedTitleMismatch: 0, rejectedNoDecorContext: 0,
     },
@@ -961,159 +967,40 @@ async function fetchDecorWebResearch(title: string): Promise<{
   ].slice(0, 5);
 
   const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
-  await Promise.all(queries.map(async query => {
+  for (const provider of ['tavily', 'serper', 'firecrawl'] as const) {
     try {
-      const endpoint = 'https://www.bing.com/search?format=rss&count=8&q=' + encodeURIComponent(query);
-      const response = await fetch(endpoint, {
-        headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
-        signal: AbortSignal.timeout(5500),
+      const providerResult = await searchDecorResearchSources(db, queries.slice(0, 3), provider);
+      result.diagnostics.providerCandidates += providerResult.items.length;
+      result.diagnostics.providerAttempts.push({
+        provider,
+        results: providerResult.items.length,
+        pagesRequested: Number(providerResult.pagesRequested || 0),
+        pagesFetched: Number(providerResult.pagesFetched || 0),
+        errors: (providerResult.providerErrors || []).map(String),
       });
-      if (!response.ok) return;
-      result.diagnostics.bingResponses += 1;
-      const xml = (await response.text()).slice(0, 120000);
-      for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
-        const field = (name: string) => {
-          const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-          return decodeHtml(raw.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
+      for (const item of providerResult.items) {
+        const candidate = {
+          title: String(item.title || '').trim(),
+          url: String(item.url || '').trim(),
+          snippet: String(item.snippet || '').trim(),
         };
-        const item = { title: field('title'), url: field('link'), snippet: field('description') };
-        if (!item.url || !matchesTitle(item.title + ' ' + item.snippet)) continue;
-        if (!/^https:\/\//i.test(item.url)) continue;
-        if (!rssItems.some(existing => existing.url === item.url)) {
-          rssItems.push(item);
-          result.diagnostics.bingCandidates += 1;
-        }
+        if (!candidate.title || !/^https:\/\//i.test(candidate.url) ||
+            !matchesTitle(candidate.title + ' ' + candidate.snippet) ||
+            rssItems.some(existing => existing.url === candidate.url)) continue;
+        rssItems.push(candidate);
       }
-    } catch {
-      // A search engine failure is isolated; other queries may still succeed.
+      // A paid, keyed provider found enough candidates; avoid spending on later providers.
+      if (rssItems.length >= 8) break;
+    } catch (error) {
+      result.diagnostics.providerAttempts.push({
+        provider, results: 0, pagesRequested: 0, pagesFetched: 0,
+        errors: [error instanceof Error ? error.message.slice(0, 120) : 'PROVIDER_REQUEST_FAILED'],
+      });
     }
-  }));
-
-  // Bing RSS can return HTTP 200 with an empty feed from Worker egress. Use Google News RSS
-  // as a no-key fallback, then inspect the publisher page before accepting any evidence.
-  if (rssItems.length < 8) {
-    const googleNewsQueries = queries.slice(0, 3);
-    await Promise.all(googleNewsQueries.map(async query => {
-      try {
-        const endpoint = 'https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=en-US&gl=US&ceid=US:en';
-        const response = await fetchRetry(endpoint, {
-          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'application/rss+xml, application/xml, text/xml' },
-          signal: AbortSignal.timeout(6500),
-        }, 0);
-        if (!response?.ok) return;
-        result.diagnostics.googleNewsResponses += 1;
-        const xml = (await response.text()).slice(0, 140000);
-        for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
-          const field = (name: string) => {
-            const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-            return decodeHtml(raw.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
-          };
-          const item = { title: field('title'), url: field('link'), snippet: [field('description'), field('source')].filter(Boolean).join(' — ') };
-          if (!item.url || !matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
-          if (!rssItems.some(existing => existing.url === item.url)) {
-            rssItems.push(item);
-            result.diagnostics.googleNewsCandidates += 1;
-          }
-        }
-      } catch {
-        // Google News is a fallback only; a single blocked query must not abort research.
-      }
-    }));
-  }
-  // Search-engine RSS feeds are frequently empty or blocked from Worker egress.
-  // Fall back to public HTML result pages, then inspect publisher pages using the
-  // same title, trust and decor-context checks used for RSS candidates.
-  if (rssItems.length < 8) {
-    const fallbackQueries = queries.slice(0, 3);
-    await Promise.all(fallbackQueries.map(async query => {
-      try {
-        const endpoint = 'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&count=10';
-        const response = await fetchRetry(endpoint, {
-          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
-          signal: AbortSignal.timeout(7000),
-        }, 0);
-        if (!response?.ok) return;
-        result.diagnostics.bingHtmlResponses += 1;
-        const html = (await response.text()).slice(0, 1_500_000);
-        const blocks = [...html.matchAll(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][\s\S]*?<\/li>/gi)];
-        for (const block of blocks) {
-          const anchor = block[0].match(/<h2[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
-          if (!anchor) continue;
-          let resultUrl = decodeHtml(anchor[1]).trim();
-          try {
-            const parsedResultUrl = new URL(resultUrl);
-            if (/(^|\.)bing\.com$/i.test(parsedResultUrl.hostname)) {
-              const encodedDestination = parsedResultUrl.searchParams.get('u') || '';
-              if (!encodedDestination.startsWith('a1')) continue;
-              const base64Url = encodedDestination.slice(2).replace(/-/g, '+').replace(/_/g, '/');
-              const paddedBase64 = base64Url.padEnd(Math.ceil(base64Url.length / 4) * 4, '=');
-              const decodedDestination = atob(paddedBase64);
-              if (!/^https:\/\//i.test(decodedDestination)) continue;
-              resultUrl = decodedDestination;
-            }
-          } catch { continue; }
-          const item = {
-            title: decodeHtml(anchor[2].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()),
-            url: resultUrl,
-            snippet: decodeHtml((block[0].match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()),
-          };
-          if (!item.url || !matchesTitle(item.title + ' ' + item.snippet) || !/^https:\/\//i.test(item.url)) continue;
-          if (!rssItems.some(existing => existing.url === item.url)) {
-            rssItems.push(item);
-            result.diagnostics.bingHtmlCandidates += 1;
-          }
-        }
-      } catch {
-        // Continue with the independent DuckDuckGo HTML fallback.
-      }
-    }));
   }
 
-  if (rssItems.length < 8) {
-    const fallbackQueries = queries.slice(0, 3);
-    await Promise.all(fallbackQueries.map(async query => {
-      try {
-        const endpoint = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query);
-        const response = await fetchRetry(endpoint, {
-          headers: { 'User-Agent': BROWSER_UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.8' },
-          signal: AbortSignal.timeout(7000),
-        }, 0);
-        if (!response?.ok) return;
-        result.diagnostics.duckDuckGoResponses += 1;
-        const html = (await response.text()).slice(0, 1_500_000);
-        const anchors = [...html.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)];
-        for (const match of anchors) {
-          const tag = match[0].match(/^<a\b[^>]*>/i)?.[0] || '';
-          if (!/result__a/i.test(tag)) continue;
-          const href = tag.match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
-          const title = decodeHtml(match[0].replace(/^<a\b[^>]*>/i, '').replace(/<\/a>$/i, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
-          let url = decodeHtml(href).trim();
-          try {
-            const parsed = new URL(url, 'https://html.duckduckgo.com');
-            const redirect = parsed.searchParams.get('uddg');
-            if (redirect) url = redirect;
-            else url = parsed.href;
-          } catch { continue; }
-          const tail = html.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 1000);
-          const snippetMatch = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|span)>/i);
-          const snippet = decodeHtml((snippetMatch?.[1] || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
-          if (!url || !matchesTitle(title + ' ' + snippet) || !/^https:\/\//i.test(url)) continue;
-          if (!rssItems.some(existing => existing.url === url)) {
-            rssItems.push({ title, url, snippet });
-            result.diagnostics.duckDuckGoCandidates += 1;
-          }
-        }
-      } catch {
-        // A blocked HTML endpoint is isolated and does not abort research.
-      }
-    }));
-  }
-
-  console.info('[fetch-show-info] decor_web_search_results', {
-    bingRss: result.diagnostics.bingCandidates,
-    googleNewsRss: result.diagnostics.googleNewsCandidates,
-    bingHtml: result.diagnostics.bingHtmlCandidates,
-    duckDuckGoHtml: result.diagnostics.duckDuckGoCandidates,
+  console.info('[fetch-show-info] decor_provider_search_results', {
+    providers: result.diagnostics.providerAttempts,
     acceptedCandidates: rssItems.length,
   });
 
@@ -1132,7 +1019,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
       });
       if (!response.ok) { result.diagnostics.rejectedFetch += 1; return null; }
       const finalUrl = new URL(response.url || pageUrl.href);
-      if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname)) return null;
+      if (finalUrl.protocol !== 'https:' || isPrivateOrReservedHost(finalUrl.hostname) || isLowTrustDecorSourceHost(finalUrl.hostname)) return null;
       const html = (await response.text()).slice(0, 1_200_000);
       const title = decodeHtml((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || candidate.title).replace(/<[^>]*>/g, ' ')).slice(0, 260);
       const description = decodeHtml(
@@ -1159,7 +1046,7 @@ async function fetchDecorWebResearch(title: string): Promise<{
         title: title || candidate.title,
         url: finalUrl.href,
         excerpt: (year ? 'سال/دورهٔ اشاره‌شده: ' + year + '. ' : '') + excerpt,
-        sourceType: 'web-article',
+        sourceType: 'provider-indexed-article',
         seasonLabel,
       };
     } catch {
@@ -2554,169 +2441,6 @@ async function fetchRetry(url: string, opts: any = {}, retries = 2) {
   return null;
 }
 
-type FreeWebEngine = 'google' | 'bing';
-type FreeWebResult = { title: string; url: string; snippet: string; engine: FreeWebEngine };
-
-function stripSearchMarkup(value: string): string {
-  return decodeHtml(String(value || '')
-    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim());
-}
-
-function isSocialDecorTextSourceHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^www\./, '');
-  return ['instagram.com', 'facebook.com', 'fb.com', 'fb.watch']
-    .some(domain => host === domain || host.endsWith('.' + domain));
-}
-
-function safeFreeWebResultUrl(value: string, engine: FreeWebEngine): string {
-  try {
-    let parsed = new URL(decodeHtml(value), engine === 'google' ? 'https://www.google.com' : 'https://www.bing.com');
-    if (engine === 'google' && /(^|\.)google\.com$/i.test(parsed.hostname)) {
-      const destination = [parsed.searchParams.get('q'), parsed.searchParams.get('url'), parsed.searchParams.get('uddg')]
-        .find(candidate => !!candidate && /^https?:\/\//i.test(candidate)) || '';
-      if (destination) parsed = new URL(destination);
-    }
-    if (engine === 'bing' && /(^|\.)bing\.com$/i.test(parsed.hostname)) {
-      const redirect = parsed.searchParams.get('u') || parsed.searchParams.get('url') || '';
-      if (redirect) {
-        const encoded = redirect.startsWith('a1') ? redirect.slice(2) : redirect;
-        try {
-          const decoded = atob(encoded.replace(/-/g, '+').replace(/_/g, '/'));
-          if (/^https?:\/\//i.test(decoded)) parsed = new URL(decoded);
-        } catch { /* retain the original URL; it will be rejected below */ }
-      }
-    }
-    if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname) || isSocialDecorTextSourceHost(parsed.hostname)) return '';
-    if (/(^|\.)(?:google|bing|microsoft)\.com$/i.test(parsed.hostname)) return '';
-    return parsed.href;
-  } catch { return ''; }
-}
-
-type FreeWebSearchRun = {
-  engine: FreeWebEngine;
-  items: FreeWebResult[];
-  requestSent: boolean;
-  responseReceived: boolean;
-  httpStatus: number | null;
-  responseBytes: number;
-  parserStatus: 'ok' | 'empty' | 'challenge' | 'http_error' | 'network_error';
-  error?: string;
-};
-
-async function searchFreeWebEngine(engine: FreeWebEngine, query: string): Promise<FreeWebSearchRun> {
-  const htmlEndpoints = engine === 'google'
-    ? [
-        'https://www.google.com/search?q=' + encodeURIComponent(query) + '&num=20&filter=0',
-        'https://www.google.com/search?gbv=1&q=' + encodeURIComponent(query) + '&num=20',
-      ]
-    : ['https://www.bing.com/search?q=' + encodeURIComponent(query) + '&count=20&setlang=en-US'];
-  const attempts: Array<{ url: string; mode: 'html' | 'rss' }> = htmlEndpoints.map(url => ({ url, mode: 'html' }));
-  if (engine === 'bing') attempts.push({
-    url: 'https://www.bing.com/search?format=rss&count=20&q=' + encodeURIComponent(query),
-    mode: 'rss' as const,
-  });
-  let responseReceived = false;
-  let httpStatus: number | null = null;
-  let responseBytes = 0;
-  let lastError = '';
-  let parserStatus: FreeWebSearchRun['parserStatus'] = 'network_error';
-
-  for (const attempt of attempts) {
-    let response: Response;
-    try {
-      response = await fetch(attempt.url, {
-        headers: {
-          'User-Agent': BROWSER_UA,
-          Accept: attempt.mode === 'rss'
-            ? 'application/rss+xml, application/xml, text/xml'
-            : 'text/html,application/xhtml+xml',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
-        signal: AbortSignal.timeout(12000),
-        cache: 'no-store',
-      });
-    } catch (error) {
-      const name = error instanceof Error ? error.name : 'NETWORK_ERROR';
-      lastError = engine.toUpperCase() + '_NETWORK_' + name.toUpperCase();
-      parserStatus = 'network_error';
-      console.warn('[decor-free-web] request_failed', { engine, mode: attempt.mode, error: name });
-      continue;
-    }
-    responseReceived = true;
-    httpStatus = response.status;
-    if (!response.ok) {
-      lastError = engine.toUpperCase() + '_HTTP_' + response.status;
-      parserStatus = 'http_error';
-      console.warn('[decor-free-web] response_http_error', { engine, mode: attempt.mode, status: response.status });
-      continue;
-    }
-    const body = (await response.text()).slice(0, 3000000);
-    responseBytes = body.length;
-    const results: FreeWebResult[] = [];
-    const seen = new Set<string>();
-    const add = (rawHref: string, rawTitle: string, rawSnippet: string) => {
-      const title = stripSearchMarkup(rawTitle).slice(0, 300);
-      const url = safeFreeWebResultUrl(rawHref, engine);
-      if (!title || !url || seen.has(url)) return;
-      seen.add(url);
-      results.push({ title, url, snippet: stripSearchMarkup(rawSnippet).slice(0, 1600), engine });
-    };
-
-    if (attempt.mode === 'rss') {
-      for (const match of body.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
-        const field = (name: string) => {
-          const raw = match[1].match(new RegExp('<' + name + '>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-          return decodeHtml(raw.replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]*>/g, ' ').trim());
-        };
-        add(field('link'), field('title'), field('description'));
-        if (results.length >= 20) break;
-      }
-    } else if (/(unusual traffic|our systems have detected|captcha|verify you are human|robot check|consent\.google)/i.test(body.slice(0, 180000))) {
-      lastError = engine.toUpperCase() + '_CHALLENGE_OR_CONSENT';
-      parserStatus = 'challenge';
-      console.warn('[decor-free-web] challenge_page', { engine, mode: attempt.mode, status: response.status, bytes: responseBytes });
-      continue;
-    } else if (engine === 'google') {
-      const anchors = [...body.matchAll(/<a\b([^>]*)>([\s\S]{0,18000}?)<\/a>/gi)];
-      for (const match of anchors) {
-        const inner = match[2] || '';
-        const heading = inner.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i);
-        if (!heading) continue;
-        const href = match[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
-        const cardStart = Math.max(0, (match.index || 0) - 1800);
-        const cardEnd = Math.min(body.length, (match.index || 0) + match[0].length + 2200);
-        add(href, heading[1], body.slice(cardStart, cardEnd));
-        if (results.length >= 20) break;
-      }
-    } else {
-      const cards = [...body.matchAll(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>([\s\S]{0,22000}?)<\/li>/gi)];
-      for (const match of cards) {
-        const anchor = match[1].match(/<h2\b[^>]*>[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>[\s\S]*?<\/h2>/i);
-        if (!anchor) continue;
-        const href = anchor[1].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
-        const snippet = match[1].match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1] || match[1];
-        add(href, anchor[2], snippet);
-        if (results.length >= 20) break;
-      }
-    }
-
-    if (results.length) {
-      console.info('[decor-free-web] results_parsed', { engine, mode: attempt.mode, status: response.status, bytes: responseBytes, count: results.length });
-      return { engine, items: results, requestSent: true, responseReceived, httpStatus, responseBytes, parserStatus: 'ok' };
-    }
-    lastError = engine.toUpperCase() + '_NO_RESULT_CARDS';
-    parserStatus = 'empty';
-    console.warn('[decor-free-web] response_without_results', { engine, mode: attempt.mode, status: response.status, bytes: responseBytes });
-  }
-
-  return { engine, items: [], requestSent: true, responseReceived, httpStatus, responseBytes, parserStatus, error: lastError || engine.toUpperCase() + '_NO_RESULTS' };
-}
-
 export async function POST(request: NextRequest) {
   const requestId = crypto.randomUUID();
   let failureStage = 'database_initialization';
@@ -2749,6 +2473,9 @@ export async function POST(request: NextRequest) {
     const decorSearchContext = {
       format: String(rawDecorSearchContext.format || '').slice(0, 120),
       category: String(rawDecorSearchContext.category || category || '').slice(0, 160),
+      network: String(rawDecorSearchContext.network || '').slice(0, 160),
+      country: String(rawDecorSearchContext.country || '').slice(0, 120),
+      year: String(rawDecorSearchContext.year || '').slice(0, 80),
       genres: String(rawDecorSearchContext.genres || '').slice(0, 240),
       description: String(rawDecorSearchContext.description || '').slice(0, 700),
       topics: Array.isArray(rawDecorSearchContext.topics)
@@ -2759,9 +2486,9 @@ export async function POST(request: NextRequest) {
         : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
       manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 320),
-      manualTextQuery: cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420),
+      manualTextQuery: cleanDecorTextQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420),
       textKeywords: Array.isArray(rawDecorSearchContext.textKeywords)
-        ? rawDecorSearchContext.textKeywords.slice(0, 12).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)
+        ? rawDecorSearchContext.textKeywords.slice(0, 12).map((value: unknown) => cleanDecorTextQuery(String(value || '')).slice(0, 80)).filter(Boolean)
         : [],
       searchTerms: Array.isArray(rawDecorSearchContext.searchTerms)
         ? rawDecorSearchContext.searchTerms.slice(0, 8).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)
@@ -2776,192 +2503,29 @@ if (mode === 'decorTextOnly') {
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
       const requestedTextProvider = ['serper', 'tavily', 'firecrawl'].includes(String(requestBody?.decorTextProvider || ''))
-        ? requestBody.decorTextProvider as 'serper' | 'tavily' | 'firecrawl' : 'web';
-      const decorTextProvider: 'web' | 'serper' | 'tavily' | 'firecrawl' = requestedTextProvider;
+        ? requestBody.decorTextProvider as 'serper' | 'tavily' | 'firecrawl' : 'tavily';
+      const decorTextProvider: 'serper' | 'tavily' | 'firecrawl' = requestedTextProvider;
       const selectedTextKeywords: string[] = Array.isArray(rawDecorSearchContext.textKeywords)
         ? rawDecorSearchContext.textKeywords.map((value: unknown) => cleanQuery(String(value || ''))).filter(Boolean).slice(0, 10)
         : [];
       const manualTextQuery = cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420);
-      // Keep the complete programme name in every query, but avoid an exact-phrase
-      // requirement that hides articles using aliases, network names or production terminology.
-      const titleQuery = cleanQuery(decorTitle).replace(/["']/g, ' ').replace(/\s+/g, ' ').trim();
-      const baseDecorQuery = [titleQuery, 'television programme set design studio production design'].join(' ');
+      // Keep the complete programme title as an exact phrase in every lane.
+      // Search terms are broad across programme types; the full-page relevance
+      // gate decides whether a result is actually about this programme.
+      const titleQuery = cleanQuery(decorTitle).replace(/["']/g, ' ').replace(/\\s+/g, ' ').trim();
+      const exactTitleQuery = '"' + titleQuery + '"';
+      const contextualTerms = [
+        rawDecorSearchContext.category, rawDecorSearchContext.format,
+        rawDecorSearchContext.network, rawDecorSearchContext.country, rawDecorSearchContext.year,
+      ].map(value => cleanDecorTextQuery(String(value || '')))
+        .filter(value => Boolean(value) && /[A-Za-z0-9]/.test(value)).join(' ');
+      const baseDecorQuery = [exactTitleQuery, '("production designer" OR "set designer" OR "set design" OR "set decoration")'].join(' ');
       const apiDecorQueries = [...new Set([
         baseDecorQuery,
-        [titleQuery, '"set design"', '"behind the scenes"'].join(' '),
-        [titleQuery, '"studio set"', 'lighting production design'].join(' '),
-        ...selectedTextKeywords.map(keyword => [titleQuery, keyword].join(' ')),
-        manualTextQuery ? [titleQuery, manualTextQuery].join(' ') : '',
-      ].map(value => String(value || '').replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 3).map(value => value.slice(0, 1000));
+        [exactTitleQuery, '("studio set" OR "studio interior" OR "stage design" OR "lighting design" OR "set tour")'].join(' '),
+        [exactTitleQuery, contextualTerms, manualTextQuery || selectedTextKeywords.slice(0, 2).join(' '), 'television production design'].filter(Boolean).join(' '),
+      ].map(value => String(value || '').replace(/\\s+/g, ' ').trim()).filter(Boolean))].slice(0, 3).map(value => value.slice(0, 1000));
       const apiDecorQuery = apiDecorQueries.join(' || ').slice(0, 1200);
-      const freeWebQueries = apiDecorQueries.slice(0, 2);
-      if (decorTextProvider === 'web') {
-        const requestedEngine = ['google', 'bing', 'both'].includes(String(requestBody?.decorWebEngine || ''))
-          ? String(requestBody.decorWebEngine) as 'google' | 'bing' | 'both' : 'google';
-        const engines: FreeWebEngine[] = requestedEngine === 'both' ? ['google', 'bing'] : [requestedEngine];
-        const diagnostics: any = {
-          provider: 'free-web-' + requestedEngine, query: baseDecorQuery, queries: freeWebQueries,
-          engines, pagesRequested: engines.length * freeWebQueries.length, pagesFetched: 0, httpResponsesReceived: 0,
-          googleAllPagesRequested: engines.includes('google') ? freeWebQueries.length : 0, googleAllPagesFetched: 0,
-          bingPagesRequested: engines.includes('bing') ? freeWebQueries.length : 0, bingPagesFetched: 0,
-          rawSearchResults: 0, searchResults: 0, displayedSearchResults: 0,
-          publisherPagesRead: 0, fullTextPages: 0, blockedPages: 0, insufficientPages: 0,
-          engineRuns: [], errors: [],
-        };
-        const searchRuns = await Promise.all(engines.flatMap(engine => freeWebQueries.map(query => searchFreeWebEngine(engine, query))));
-        for (const run of searchRuns) {
-          if (run.responseReceived) {
-            diagnostics.httpResponsesReceived += 1;
-            diagnostics.pagesFetched += 1;
-          }
-          if (run.items.length) {
-            if (run.engine === 'google') diagnostics.googleAllPagesFetched += 1;
-            if (run.engine === 'bing') diagnostics.bingPagesFetched += 1;
-          }
-          diagnostics.rawSearchResults += run.items.length;
-          diagnostics.engineRuns.push({
-            engine: run.engine, requestSent: run.requestSent, responseReceived: run.responseReceived,
-            httpStatus: run.httpStatus, responseBytes: run.responseBytes,
-            parserStatus: run.parserStatus, resultCount: run.items.length, error: run.error || '',
-          });
-          if (run.error) diagnostics.errors.push(run.error);
-        }
-        const merged = new Map<string, FreeWebResult & { engines: FreeWebEngine[] }>();
-        for (const run of searchRuns) for (const item of run.items) {
-          const existing = merged.get(item.url);
-          if (existing) {
-            if (!existing.engines.includes(run.engine)) existing.engines.push(run.engine);
-            if (item.snippet.length > existing.snippet.length) existing.snippet = item.snippet;
-          } else merged.set(item.url, { ...item, engines: [run.engine] });
-        }
-        const selectedResults = [...merged.values()].slice(0, 8);
-        diagnostics.searchResults = merged.size;
-        diagnostics.displayedSearchResults = selectedResults.length;
-        const sources: any[] = [];
-        const reviewCandidates: any[] = [...merged.values()].slice(8).map(item => ({ title: item.title, url: item.url, snippet: item.snippet, reason: 'نتیجه از موتور جست‌وجو دریافت شد؛ برای جلوگیری از عبور از سقف درخواست‌های Worker، صفحهٔ ناشر در این نوبت واکشی نشد و برای بررسی دستی باقی ماند.', status: 'not_inspected', engines: item.engines }));
-        diagnostics.notInspectedCandidates = reviewCandidates.length;
-        for (let offset = 0; offset < selectedResults.length; offset += 4) {
-          const batch = await Promise.all(selectedResults.slice(offset, offset + 4).map(async item => {
-            try {
-              const pageUrl = new URL(item.url);
-              if (pageUrl.protocol !== 'https:' || isPrivateOrReservedHost(pageUrl.hostname)) return { item, status: 'blocked' as const };
-              const page = await scrapeGenericPage(pageUrl);
-              if (page.blocked) return { item, status: 'blocked' as const };
-              const text = String(page.text || '').trim();
-              if (text.length < 240) return { item, status: 'insufficient' as const, page };
-              return { item, status: 'ok' as const, page };
-            } catch { return { item, status: 'blocked' as const }; }
-          }));
-          for (const result of batch) {
-            diagnostics.publisherPagesRead += 1;
-            const engineLabel = result.item.engines.join(' + ').toUpperCase();
-            const sourceType = 'free-web-' + result.item.engines.join('-');
-            if (result.status === 'blocked') {
-              diagnostics.blockedPages += 1;
-              reviewCandidates.push({
-                title: result.item.title, url: result.item.url, snippet: result.item.snippet,
-                reason: 'نتیجه از موتور جستجو دریافت شد، اما سرور بانک‌رسانه نتوانست متن کامل ناشر را واکشی کند؛ خلاصه و لینک منبع برای بررسی ادمین حفظ شده است.',
-                status: 'page_unavailable', engines: result.item.engines,
-              });
-              sources.push({
-                title: result.item.title, url: result.item.url,
-                excerpt: String(result.item.snippet || 'صفحهٔ ناشر از سرور قابل دریافت نبود.'),
-                originalExcerpt: String(result.item.snippet || ''),
-                translationStatus: 'untranslated', extractionStatus: 'search_result_snippet',
-                extractedCharacters: String(result.item.snippet || '').length,
-                sourceType, engines: result.item.engines, engineLabel, decorImages: [], seasonLabel: '',
-              });
-              continue;
-            }
-            const page = result.page || {};
-            const fullText = String(page.text || '').trim();
-            const excerpt = fullText || String(result.item.snippet || '');
-            if (result.status === 'insufficient') {
-              diagnostics.insufficientPages += 1;
-              reviewCandidates.push({
-                title: String(page.title || result.item.title), url: result.item.url,
-                snippet: excerpt,
-                reason: 'صفحه از موتور جستجو پیدا شد، اما متن کافی برای استخراج خودکار نداشت؛ نتیجه برای بررسی دستی حفظ شده است.',
-                status: 'insufficient_article_text', engines: result.item.engines,
-              });
-            } else diagnostics.fullTextPages += 1;
-            sources.push({
-              title: String(page.title || result.item.title).slice(0, 300),
-              url: result.item.url, excerpt, originalExcerpt: excerpt,
-              translationStatus: 'untranslated',
-              extractionStatus: fullText ? 'article_text' : 'search_result_snippet',
-              extractedCharacters: excerpt.length, sourceType, engines: result.item.engines, engineLabel,
-              decorImages: (page.image ? [{ url: page.image, alt: page.imageAlt || '' }] : []).slice(0, 12).map((image: any) => ({
-                url: image.url, sourceUrl: result.item.url,
-                description: [page.title, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
-                licenseStatus: 'unknown', license: 'مجوز بازنشر از منبع اصلی تأیید نشده است',
-              })),
-              seasonLabel: '',
-            });
-          }
-        }
-        const translationFields: Record<string, string> = {};
-        const translationRestorers: Record<string, (value: string) => string> = {};
-        sources.forEach((source, index) => {
-          if (index >= 4) return;
-          const key = 'free_source_' + index;
-          const originalText = String(source.excerpt || '').slice(0, 4500);
-          const protectedText = protectProgrammeTitle(originalText, decorTitle);
-          translationFields[key] = protectedText.text;
-          translationRestorers[key] = protectedText.restore;
-        });
-        const translationResult = Object.keys(translationFields).length
-          ? await translateDecorFields(translationFields)
-          : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
-        let translationSkipped = 0;
-        const translatedSources = sources.map((source, index) => {
-          const key = 'free_source_' + index;
-          const originalText = String(source.excerpt || '');
-          const translated = String(translationResult.translations[key] || '').trim();
-          const candidate = translated || originalText;
-          const restored = translationRestorers[key] ? translationRestorers[key](candidate) : candidate;
-          const cleanTranslated = stripCjkText(restored).trim();
-          const persianCount = (cleanTranslated.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
-          const latinCount = (cleanTranslated.match(/[A-Za-z]/g) || []).length;
-          const isPersianTranslation = persianCount >= 3 && persianCount >= Math.ceil(latinCount * 0.25);
-          if (!isPersianTranslation) translationSkipped += 1;
-          return {
-            ...source,
-            originalExcerpt: originalText,
-            excerpt: isPersianTranslation ? cleanTranslated : stripCjkText(originalText).trim(),
-            translationStatus: isPersianTranslation ? 'translated' : 'untranslated',
-          };
-        });
-        const webProgrammeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
-          .map((value: unknown) => String(value || '').trim()).filter(Boolean);
-        const acceptedTextSources = translatedSources.filter(source => isProgrammeSpecificDecorSource({
-          title: source.title, snippet: source.excerpt, url: source.url,
-          pageTitle: source.title, pageText: source.originalExcerpt || source.excerpt,
-        }, webProgrammeNames)).slice(0, 20);
-        const acceptedUrls = new Set(acceptedTextSources.map(source => source.url));
-        const rejectedForRelevance = translatedSources.filter(source => !acceptedUrls.has(source.url));
-        for (const source of rejectedForRelevance) reviewCandidates.push({
-          title: String(source.title || 'نتیجهٔ وب نیازمند بررسی').slice(0, 300),
-          url: source.url,
-          snippet: String(source.originalExcerpt || source.excerpt || '').slice(0, 1800),
-          reason: 'نتیجه از موتور وب دریافت شد، اما در عنوان/متن آن شواهد هم‌زمان کافی برای هویت همین برنامه و طراحی صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
-          status: 'needs_relevance_review',
-        });
-        info.decorResearch = {
-          sources: acceptedTextSources, reviewCandidates,
-          diagnostics: {
-            ...diagnostics, selectedKeywords: [], acceptedTextSources: acceptedTextSources.length,
-            rejectedIrrelevantCandidates: rejectedForRelevance.length,
-            sourceGroups: ['Google/Bing؛ نام کامل برنامه همراه با اصطلاحات طراحی صحنه و استودیو'],
-            translationEngine: translationResult.engine,
-            translationWarnings: translationResult.warnings,
-            translationSkipped, notInspectedCandidates: 0,
-          },
-        };
-        info.decorTextSuggestions = acceptedTextSources;
-        return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
-      }
-
       // Independent API paths: the selected provider is called directly.
       // No Tavily-to-Serper fallback and no Google scraping in these paths.
       const providerDiagnostics: string[] = [];
@@ -3011,8 +2575,8 @@ if (mode === 'decorTextOnly') {
       }));
       const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
         .map((value: unknown) => String(value || '').trim()).filter(Boolean);
-      const relevantInspected = inspected.filter(entry => entry.status !== 'not_inspected' && entry.url && isProgrammeSpecificDecorSource({
-        title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet, url: entry.url,
+      const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource({
+        title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
         pageTitle: entry.pageTitle, pageText: entry.pageText,
       }, programmeNames));
       const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry));
@@ -3117,7 +2681,7 @@ if (mode === 'decorTextOnly') {
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       failureStage = 'decor_web_research';
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(decorTitle) : null;
+      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(db, decorTitle) : null;
       const searchTerms = [...new Set([
         ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
         ...(decorResearch?.searchTerms || []),
