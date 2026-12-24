@@ -5796,6 +5796,80 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
+  // Shared automatic Persian translation for manager and authorized admins.
+  // Authentication/rate limiting stays on our API; Google GTX requests run in
+  // the user's browser to avoid Cloudflare shared-egress throttling.
+  const translateFieldsToPersianInBrowser = async (
+    fields: Record<string, string>,
+    preserveTerms: string[] = [],
+  ): Promise<{ translations: Record<string, string>; failed: string[] }> => {
+    const candidates = Object.entries(fields).filter(([, value]) => {
+      const text = String(value || '').trim();
+      const persianCount = (text.match(/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/g) || []).length;
+      const latinCount = (text.match(/[A-Za-z]/g) || []).length;
+      return text.length >= 8 && latinCount >= 4 && !(persianCount >= 3 && persianCount >= latinCount * 0.25);
+    });
+    if (!candidates.length || typeof window === 'undefined') return { translations: {}, failed: [] };
+
+    const authRoute = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
+    try {
+      const authorization = await fetchWithSessionRecovery(authRoute, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ authorizeOnly: true }),
+      });
+      if (await confirmSessionExpiry(authorization)) {
+        return { translations: {}, failed: candidates.map(([key]) => key) };
+      }
+      const authorizationData = await authorization.json().catch(() => ({}));
+      if (!authorization.ok || !authorizationData.authorized) {
+        console.warn('[auto-persian-translation] authorization failed', authorization.status, authorizationData.error || '');
+        return { translations: {}, failed: candidates.map(([key]) => key) };
+      }
+    } catch (error) {
+      console.warn('[auto-persian-translation] authorization request failed', error instanceof Error ? error.message : 'unknown');
+      return { translations: {}, failed: candidates.map(([key]) => key) };
+    }
+
+    const translations: Record<string, string> = {};
+    const failed: string[] = [];
+    const protectedValues = [...new Set([
+      ...preserveTerms.map(value => String(value || '').trim()).filter(value => value.length >= 2),
+    ])].sort((a, b) => b.length - a.length);
+
+    for (const [key, original] of candidates) {
+      let protectedText = String(original || '').trim();
+      const replacements: Array<{ token: string; value: string }> = [];
+      const values = [...protectedValues, ...(protectedText.match(/\\b\\d+(?:[.,]\\d+)?\\b/g) || [])]
+        .filter((value, index, all) => all.indexOf(value) === index)
+        .sort((a, b) => b.length - a.length);
+      for (const value of values) {
+        const escaped = value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\  const handleAutoFetch = async () => {');
+        const pattern = new RegExp(escaped, 'gi');
+        if (!pattern.test(protectedText)) continue;
+        const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+        protectedText = protectedText.replace(pattern, token);
+        replacements.push({ token, value });
+      }
+      try {
+        const translated = await translateWithGoogleFromBrowser(protectedText);
+        if (!translated || !/[\\u0600-\\u06FF\\u0750-\\u077F\\uFE70-\\uFEFF]/.test(translated)) {
+          failed.push(key);
+          continue;
+        }
+        let restored = translated.trim();
+        for (const item of replacements) {
+          restored = restored.replace(new RegExp(item.token, 'gi'), item.value);
+        }
+        translations[key] = fixZwnj(normalizePersianDisplay(restored));
+      } catch (error) {
+        console.warn('[auto-persian-translation] field translation failed', key, error instanceof Error ? error.message : 'unknown');
+        failed.push(key);
+      }
+    }
+    return { translations, failed };
+  };
+
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
     const autoFetchInput = String(fetchUrl || '').trim();
@@ -5877,6 +5951,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
+      const metadataTranslations = await translateFieldsToPersianInBrowser({
+        description: String(info.description || ''),
+        summary: String(info.summary || ''),
+      }, [
+        String(info.title || lookupName || form.name || ''),
+        String(info.source || form.source || ''),
+        ...(Array.isArray(info.hosts) ? info.hosts : []),
+        ...(Array.isArray(info.actors) ? info.actors : []),
+      ]);
+      if (metadataTranslations.translations.description) info.description = metadataTranslations.translations.description;
+      if (metadataTranslations.translations.summary) info.summary = metadataTranslations.translations.summary;
+      if (metadataTranslations.failed.length) {
+        console.info('[show-import] some metadata fields remain in source language', metadataTranslations.failed);
+      }
       setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
       // Restore the established import behavior: fill missing descriptive fields
       // from IMDb/Wikipedia without overwriting existing curated programme data.
@@ -6184,7 +6272,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.error) throw new Error(payload.error || 'جست‌وجوی متن دکور ناموفق بود.');
       const info = payload.info || {};
-      const suggestions = Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [];
+      const rawSuggestions = Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [];
+      const untranslatedFields: Record<string, string> = {};
+      rawSuggestions.forEach((item: any, index: number) => {
+        if (item?.translationStatus !== 'translated') untranslatedFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
+      });
+      const browserTranslations = await translateFieldsToPersianInBrowser(untranslatedFields, [
+        title, String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || []),
+      ]);
+      const suggestions = rawSuggestions.map((item: any, index: number) => ({
+        ...item,
+        ...(browserTranslations.translations['source_' + index]
+          ? { excerpt: browserTranslations.translations['source_' + index], translationStatus: 'translated' }
+          : {}),
+      }));
       const reviewCandidates = Array.isArray(info.decorResearch?.reviewCandidates) ? info.decorResearch.reviewCandidates : [];
       const diagnostics = info.decorResearch?.diagnostics || {};
       setDecorTextSuggestions(suggestions);
@@ -6250,8 +6351,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن دکور ناموفق بود.');
-      const decorDescription = String(result.decorDescription || '').trim();
-      const decorSummary = String(result.decorSummary || '').trim();
+      let decorDescription = String(result.decorDescription || '').trim();
+      let decorSummary = String(result.decorSummary || '').trim();
+      const decorOutputTranslations = await translateFieldsToPersianInBrowser({
+        decorDescription, decorSummary,
+      }, [String(form.name || ''), String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || [])]);
+      decorDescription = decorOutputTranslations.translations.decorDescription || decorDescription;
+      decorSummary = decorOutputTranslations.translations.decorSummary || decorSummary;
       const usedSourceUrls = Array.isArray(result.usedSourceUrls)
         ? result.usedSourceUrls.filter((url: unknown) => acceptedSources.some(item => item.url === url))
         : [];
@@ -6367,7 +6473,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
       }
 
-      const uniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
+      const rawUniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
+      const automaticTranslationFields: Record<string, string> = {};
+      rawUniqueSources.slice(0, 4).forEach((item: any, index: number) => {
+        if (item?.translationStatus !== 'translated') automaticTranslationFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
+      });
+      const automaticTranslations = await translateFieldsToPersianInBrowser(automaticTranslationFields, [
+        title, String(researchForm.source || ''), ...(researchForm.keyCredits?.hosts || []), ...(researchForm.keyCredits?.cast || []),
+      ]);
+      const uniqueSources = rawUniqueSources.map((item: any, index: number) => ({
+        ...item,
+        ...(automaticTranslations.translations['source_' + index]
+          ? { excerpt: automaticTranslations.translations['source_' + index], translationStatus: 'translated' }
+          : {}),
+      }));
       const uniqueReviews = [...new Map(collectedReviews.filter(item => item?.url).map(item => [item.url, item])).values()].slice(0, 72);
       setDecorTextSuggestions(uniqueSources);
       setDecorTextReviewCandidates(uniqueReviews);
@@ -6498,8 +6617,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن ناموفق بود.');
-      const nextDescription = String(result.descriptionFa || '').trim();
-      const nextSummary = String(result.summary || '').trim();
+      let nextDescription = String(result.descriptionFa || '').trim();
+      let nextSummary = String(result.summary || '').trim();
+      const programmeOutputTranslations = await translateFieldsToPersianInBrowser({
+        descriptionFa: nextDescription, summary: nextSummary,
+      }, [String(form.name || ''), String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || [])]);
+      nextDescription = programmeOutputTranslations.translations.descriptionFa || nextDescription;
+      nextSummary = programmeOutputTranslations.translations.summary || nextSummary;
       if ((originalDescription && !nextDescription) || (originalSummary && !nextSummary)) {
         throw new Error('مدل برای یکی از فیلدهای دارای متن، خروجی معتبر نداد؛ متن اصلی حفظ شد.');
       }
