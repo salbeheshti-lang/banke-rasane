@@ -258,6 +258,12 @@ export async function POST(request: Request) {
       if (combinedOriginal.trim() && !preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
         throw new Error('AI_FACT_PRESERVATION_FAILED');
       }
+      const evidenceText = sources.map((source: any) => source.title + '\\n' + source.excerpt).join('\\n') +
+        '\\n' + [context.programmeName, context.network, context.productionYear].filter(Boolean).join(' ');
+      const evidenceNumbers = new Set(numericTokens(evidenceText));
+      if (numericTokens(combinedOptimized).some(token => !evidenceNumbers.has(token))) {
+        throw new Error('AI_UNSUPPORTED_NUMERIC_FACT');
+      }
       if (normalized(descriptionFa) && normalized(descriptionFa) === normalized(summary)) {
         throw new Error('AI_FIELDS_NOT_INDEPENDENT');
       }
@@ -265,7 +271,7 @@ export async function POST(request: Request) {
         ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
       const warnings = Array.isArray(parsed.warnings)
         ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
-      warnings.unshift('این خروجی فقط ویرایش متن‌های واردشده است و پیش از ذخیره باید توسط شما بازبینی شود.');
+      warnings.unshift('این متن فقط بر پایه منابع پذیرفته‌شده پیشنهاد شده است؛ پیش از ثبت، متن و لینک منابع را بازبینی کنید.');
 
       try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, actualModel, 'decor-text-optimization', 'success'); }
       catch (telemetryError) { console.warn('[decor-text-optimization] success telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
