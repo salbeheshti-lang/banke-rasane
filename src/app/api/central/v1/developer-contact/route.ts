@@ -56,7 +56,7 @@ export async function POST(request: Request) {
 
   const profile = await db.prepare('SELECT name FROM users WHERE id = ? LIMIT 1')
     .bind(user.id).first<{ name: string }>();
-  const roleLabel = user.role === 'manager' ? 'مدیر' : user.role === 'admin' ? 'ادمین' : 'بیننده';
+  const roleLabel = user.role === 'manager' ? 'مدیر' : 'بیننده';
   const sender = String(profile?.name || user.username).slice(0, 100);
   const text = [
     '📨 پیام جدید از بانک‌رسانه',
