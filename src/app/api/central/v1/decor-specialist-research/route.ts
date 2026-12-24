@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
+import { searchDecorResearchSources } from '@/lib/research-provider-orchestrator';
 
 export const runtime = 'nodejs';
 
@@ -42,33 +43,6 @@ function decodeXml(value: string): string {
     .replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 }
 
-async function findOnDomain(domain: string, titleVariants: string[]): Promise<Candidate[]> {
-  const collected: Candidate[] = [];
-  const seen = new Set<string>();
-  for (const variant of titleVariants.slice(0, 3)) {
-    const query = 'site:' + domain + ' ' + variant.replace(/["<>]/g, ' ').slice(0, 180) + ' ("set design" OR "production design" OR studio OR television)';
-    const url = 'https://www.bing.com/search?format=rss&q=' + encodeURIComponent(query);
-    const response = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BankResanehResearch/1.0)', Accept: 'application/rss+xml, application/xml, text/xml' },
-      signal: AbortSignal.timeout(5000), cache: 'no-store',
-    });
-    if (!response.ok) throw new Error('SOURCE_SEARCH_HTTP_' + response.status);
-    const xml = await response.text();
-    for (const match of [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 3)) {
-      const block = match[1];
-      const title = decodeXml(block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').trim();
-      const link = decodeXml(block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || '').trim();
-      const snippet = cleanText(decodeXml(block.match(/<description>([\s\S]*?)<\/description>/i)?.[1] || ''));
-      try {
-        const parsed = new URL(link);
-        if (parsed.protocol !== 'https:' || !(parsed.hostname === domain || parsed.hostname.endsWith('.' + domain)) || seen.has(parsed.href)) continue;
-        if (title) { seen.add(parsed.href); collected.push({ title, url: parsed.href, snippet }); }
-      } catch { /* ignore malformed search result */ }
-    }
-    if (collected.length >= 5) break;
-  }
-  return collected.slice(0, 6);
-}
 
 async function resolveImdbTitleAliases(imdbUrl: string, primaryTitle: string): Promise<string[]> {
   const aliases = [primaryTitle];
@@ -91,11 +65,8 @@ async function resolveImdbTitleAliases(imdbUrl: string, primaryTitle: string): P
 function matchesProgramIdentity(evidence: string, variants: string[]): boolean {
   const normalizedEvidence = normalize(evidence);
   return variants.some(variant => {
-    const tokens = [...new Set(normalize(variant).split(' ').filter(token => token.length > 1 && !/^\d{4}$/.test(token)))];
-    if (!tokens.length) return false;
-    const matched = tokens.filter(token => normalizedEvidence.includes(token)).length;
-    const required = tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6));
-    return matched >= required;
+    const exactTitle = normalize(variant);
+    return exactTitle.length >= 3 && normalizedEvidence.includes(exactTitle);
   });
 }
 
@@ -181,12 +152,29 @@ export async function POST(request: NextRequest) {
 
   const titleVariants = await resolveImdbTitleAliases(String(body?.imdbUrl || ''), showName);
   const failures: string[] = [];
-  for (const source of SOURCES) {
-    let candidates: Candidate[] = [];
-    try { candidates = await findOnDomain(source.domain, titleVariants); }
-    catch (error) { failures.push(source.name + ': ' + (error instanceof Error ? error.message : 'SEARCH_FAILED')); continue; }
+  const allowedDomainQuery = SOURCES.map(source => 'site:' + source.domain).join(' OR ');
+  const queries = titleVariants.slice(0, 3).map(variant =>
+    '"' + variant.replace(/["<>]/g, ' ').slice(0, 180) + '" ("set design" OR "production design" OR studio OR television) (' + allowedDomainQuery + ')'
+  );
+  for (const provider of ['tavily', 'serper', 'firecrawl'] as const) {
+    let candidates: Array<{ source: typeof SOURCES[number]; candidate: Candidate }> = [];
+    try {
+      const search = await searchDecorResearchSources(db, queries, provider);
+      failures.push(provider + ': ' + (search.items.length ? search.items.length + ' نامزد' : (search.providerErrors || []).join(', ') || 'بدون نتیجه'));
+      candidates = search.items.flatMap(item => {
+        try {
+          const url = new URL(item.url);
+          const source = SOURCES.find(entry => url.hostname === entry.domain || url.hostname.endsWith('.' + entry.domain));
+          if (!source || url.protocol !== 'https:') return [];
+          return [{ source, candidate: { title: String(item.title || '').trim(), url: url.href, snippet: String(item.snippet || '').trim() } }];
+        } catch { return []; }
+      });
+    } catch (error) {
+      failures.push(provider + ': ' + (error instanceof Error ? error.message.slice(0, 120) : 'SEARCH_FAILED'));
+      continue;
+    }
 
-    for (const candidate of candidates) {
+    for (const { source, candidate } of candidates.slice(0, 12)) {
       let page: Response;
       try {
         page = await fetch(candidate.url, {
@@ -208,8 +196,8 @@ export async function POST(request: NextRequest) {
       const fields = extractEvidenceFields(text + ' ' + candidate.snippet);
       return NextResponse.json({
         found: true, source: source.name, domain: source.domain, title: pageTitle || candidate.title,
-        url: finalUrl.href, excerpt, fields, images,
-        note: 'جست‌وجو در نخستین منبع دارای صفحهٔ مرتبط متوقف شد. فیلدهای ساختاری فقط با عبارت‌های صریح صفحه پر شده‌اند؛ سایر موارد خالی باقی مانده‌اند. تصاویر نامزد پژوهشی‌اند و مجوز بازنشر آن‌ها تأیید نشده است.',
+        url: finalUrl.href, excerpt, fields, images, provider,
+        note: 'جست‌وجو در نخستین منبع تخصصی دارای صفحهٔ مرتبط متوقف شد. فیلدهای ساختاری فقط با عبارت‌های صریح صفحه پر شده‌اند؛ سایر موارد خالی باقی مانده‌اند. تصاویر نامزد پژوهشی‌اند و مجوز بازنشر آن‌ها تأیید نشده است.',
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     }
   }
