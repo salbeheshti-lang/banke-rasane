@@ -360,6 +360,10 @@ async function fetchWikipediaSectionText(lang: string, pageTitle: string, accept
 function cleanQuery(s: string): string {
   return (s||'').replace(/[?!]+$/,'').replace(/\(.*?\)/g,' ').replace(/[–—-]/g,' ').replace(/\s+/g,' ').trim();
 }
+function cleanDecorTextQuery(s: string): string {
+  // The full programme name is supplied separately; text search terms must not contain the Persian word دکور.
+  return cleanQuery(String(s || '').replace(/دکور/g, ' '));
+}
 function normalizeTitle(s: string): string {
   return cleanQuery(s).toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
@@ -2759,9 +2763,9 @@ export async function POST(request: NextRequest) {
         : [],
       decorDetails: String(rawDecorSearchContext.decorDetails || '').slice(0, 400),
       manualSearchQuery: cleanQuery(String(rawDecorSearchContext.manualSearchQuery || '')).slice(0, 320),
-      manualTextQuery: cleanQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420),
+      manualTextQuery: cleanDecorTextQuery(String(rawDecorSearchContext.manualTextQuery || '')).slice(0, 420),
       textKeywords: Array.isArray(rawDecorSearchContext.textKeywords)
-        ? rawDecorSearchContext.textKeywords.slice(0, 12).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)
+        ? rawDecorSearchContext.textKeywords.slice(0, 12).map((value: unknown) => cleanDecorTextQuery(String(value || '')).slice(0, 80)).filter(Boolean)
         : [],
       searchTerms: Array.isArray(rawDecorSearchContext.searchTerms)
         ? rawDecorSearchContext.searchTerms.slice(0, 8).map((value: unknown) => cleanQuery(String(value || '')).slice(0, 80)).filter(Boolean)

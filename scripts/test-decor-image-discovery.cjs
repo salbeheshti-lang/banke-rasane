@@ -61,7 +61,7 @@ assert.match(route, /searchDecorResearchSources\(db, providerQueries, decorTextP
 assert.match(decorProviderFlow, /const isSerper = selectedProvider === 'serper'/);
 assert.match(decorProviderFlow, /SERPER_API_KEY/);
 assert.match(decorProviderFlow, /TAVILY_DECOR_API_KEY/);
-assert.match(decorProviderFlow, /callSerper\(serperKey, query, page\)/);
+assert.match(decorProviderFlow, /callSerper\(serperKey, query \+ ' -site:instagram\.com -site:facebook\.com', page\)/, 'Serper décor text research must exclude Instagram/Facebook');
 assert.match(decorProviderFlow, /callTavilyDecorText\(tavilyKey, queries\[index\]\)/);
 assert.match(page, /decorTextProvider/);
 assert.ok(decorProviderStart >= 0, 'independent Serper/Tavily décor text provider flow must remain testable');
@@ -336,3 +336,13 @@ assert.match(sourceReviewRoute, /ON CONFLICT\(show_name, source_url\) DO UPDATE/
 assert.match(page, /reviewDecorSourceCandidate/, 'programme form exposes source review actions');
 assert.ok(page.includes('تأیید برای بررسی مجدد') && page.includes('رد منبع'), 'uncertain sources can be explicitly approved for recheck or rejected');
 
+
+// Text research excludes social networks at provider request and result-validation layers,
+// while the dedicated image lane retains title-verified social candidates.
+assert.ok(researchProviders.includes("callTavily(apiKey, query, [], ['instagram.com', 'facebook.com']"), 'Tavily décor text search must exclude Instagram/Facebook at the provider request');
+assert.ok(researchProviders.includes("excludeDomains: ['instagram.com', 'facebook.com'"), 'Firecrawl décor text search must exclude Instagram/Facebook at the provider request');
+assert.ok(researchProviders.includes("-site:instagram.com -site:facebook.com"), 'public text-search fallbacks and Serper must exclude Instagram/Facebook');
+assert.ok(researchProviders.includes("const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY'])"), 'general Tavily text research must use only the dedicated search key');
+assert.ok(researchProviders.includes("const generalKey = dedicatedSearchKey;") && researchProviders.includes("const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;"), 'Tavily quota reporting must separate general-search and image-key attribution');
+assert.ok(researchProviders.includes("readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])"), 'TAVILY_API_KEY must be the primary image key');
+assert.ok(route.includes('function cleanDecorTextQuery') && route.includes("replace(/دکور/g, ' ')") && route.includes('manualTextQuery: cleanDecorTextQuery') && route.includes('textKeywords.slice(0, 12).map((value: unknown) => cleanDecorTextQuery'), 'decor text terms must omit the Persian word دکور');
