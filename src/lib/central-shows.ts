@@ -1,3 +1,5 @@
+import { cleanReportCategory } from './report-category';
+
 const ARRAY_FIELDS = ['images', 'program_images', 'videos', 'tags', 'topic_tags', 'purpose_tags', 'feature_tags', 'decor_sources'] as const;
 
 function normalizeKeyCredits(value: unknown): string {
@@ -54,6 +56,7 @@ const INPUT_TO_COLUMN: Record<string, string> = {
 };
 
 function normalizeValue(column: string, value: unknown): unknown {
+  if (column === 'category') return cleanReportCategory(value);
   if (ARRAY_FIELDS.includes(column as typeof ARRAY_FIELDS[number])) {
     if (Array.isArray(value)) return JSON.stringify(value);
     if (typeof value === 'string') {
