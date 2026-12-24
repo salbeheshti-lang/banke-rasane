@@ -646,7 +646,7 @@ SUS_TOKEN=$(json_get "$RESP_BODY" "token")
 echo "  created+suspended user, token=${SUS_TOKEN:0:16}..."
 
 # Verify it works first
-api GET /users "$SUS_TOKEN"
+api GET /auth/me "$SUS_TOKEN"
 check "4.3a token-works-before-suspend" 200 "$HTTP_STATUS"
 
 # Suspend the user
@@ -654,8 +654,8 @@ api PUT "/users?id=$SUS_ID" "$SUPER_TOKEN" '{"isActive":false}'
 echo "  suspended user id=$SUS_ID"
 
 # Now the same token must FAIL
-api GET /users "$SUS_TOKEN"
-echo "  suspended-token GET /users → $HTTP_STATUS (should be 401)"
+api GET /auth/me "$SUS_TOKEN"
+echo "  suspended-token GET /auth/me → $HTTP_STATUS (should be 401)"
 check "4.3b token-blocked-after-suspend" 401 "$HTTP_STATUS"
 
 # A suspended account must also be denied a fresh login/session.

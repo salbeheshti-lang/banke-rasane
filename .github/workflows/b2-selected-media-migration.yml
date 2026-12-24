@@ -91,7 +91,9 @@ jobs:
             --output tool-results/b2-media-manifest-qa-show-1.json
 
       - name: Complete source and destination preflight (no writes)
+        shell: bash
         run: |
+          set -euo pipefail
           node scripts/b2-media-migration.mjs \
             --manifest tool-results/b2-media-manifest-main.json \
             --supplement-manifest tool-results/b2-media-manifest-qa-show-1.json \
@@ -102,7 +104,9 @@ jobs:
         env:
           B2_MIGRATION_CONFIRM: copy-missing-only
           B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE: YES
+        shell: bash
         run: |
+          set -euo pipefail
           node scripts/b2-media-migration.mjs \
             --manifest tool-results/b2-media-manifest-main.json \
             --supplement-manifest tool-results/b2-media-manifest-qa-show-1.json \
