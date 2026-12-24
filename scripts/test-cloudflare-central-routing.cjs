@@ -104,4 +104,11 @@ assert.match(centralUserUpdateRoute, /else if \(targetRole !== 'admin' && newRol
 assert.match(centralUserUpdateRoute, /newRole === 'admin'[\s\S]*actor\.permissions\.includes\(permission as CentralPermission\)/,
   'admin promotions must not grant permissions beyond the acting admin permissions');
 
-console.log('PASS Cloudflare Main routes API/auth/data/media to D1+B2 and ignores stale Render URLs (15 assertions).');
+assert.ok(localApiService.includes("const storedPermissions = requestedPermissions.join(',') || 'NONE';"),
+  'the desktop local API must also persist explicit least-privilege admin permissions');
+assert.match(localApiService, /newRole === 'manager' && admin\.role !== 'manager'/,
+  'an admin must not promote a viewer or another account to manager in the desktop API');
+assert.match(localApiService, /newRole === 'admin'[\s\S]*hasPermission\(admin, permission\)/,
+  'the desktop API must prevent admins from granting permissions they do not hold');
+
+console.log('PASS Cloudflare and desktop role permissions stay manager-controlled.');
