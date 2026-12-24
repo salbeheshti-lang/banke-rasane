@@ -496,16 +496,19 @@ export async function searchDecorImagesWithTavily(
   }
 }
 
+const BLOCKED_DECOR_TEXT_SOURCE_HOSTS = new Set([
+  'instagram.com', 'facebook.com', 'fb.com', 'tiktok.com',
+  'x.com', 'twitter.com', 'threads.net', 'pinterest.com',
+]);
+
 function isAllowedDecorTextSource(url: string): boolean {
   // Text research uses publisher, broadcaster and specialist-design evidence.
-  // Instagram/Facebook remain available only in the separate image-discovery path.
+  // Social networks remain available only in the separate image-discovery path.
   try {
     const parsed = new URL(url);
     const hostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
-    const isSocialNetwork = hostname === 'instagram.com' || hostname.endsWith('.instagram.com') ||
-      hostname === 'facebook.com' || hostname.endsWith('.facebook.com') ||
-      hostname === 'fb.com' || hostname.endsWith('.fb.com') ||
-      hostname === 'fb.watch' || hostname.endsWith('.fb.watch');
+    const isSocialNetwork = [...BLOCKED_DECOR_TEXT_SOURCE_HOSTS].some(host =>
+      hostname === host || hostname.endsWith('.' + host));
     return parsed.protocol === 'https:' && !parsed.username && !parsed.password && !isSocialNetwork;
   } catch { return false; }
 }
