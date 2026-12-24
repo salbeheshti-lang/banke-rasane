@@ -104,7 +104,7 @@ export async function POST(request: Request, context: Context) {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const checksum = await sha256(bytes);
-    const used = await db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM media_objects WHERE deleted_at IS NULL')
+    const used = await db.prepare('SELECT used_bytes AS total FROM media_storage_usage WHERE id = 1')
       .first<{ total: number }>();
     if (Number(used?.total || 0) + bytes.byteLength > CENTRAL_MEDIA_LIMIT_BYTES) {
       return jsonError('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
@@ -130,7 +130,7 @@ export async function POST(request: Request, context: Context) {
 
     const now = Math.floor(Date.now() / 1000);
     const mediaInsert = await db.prepare(
-      'INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, NULL WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM media_objects WHERE deleted_at IS NULL) + ? <= ?',
+      'INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, NULL WHERE (SELECT used_bytes FROM media_storage_usage WHERE id = 1) + ? <= ?',
     ).bind(mediaId, objectKey, category, mime, bytes.byteLength, checksum, user.id, now, bytes.byteLength, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
     if (!Number(mediaInsert.meta?.changes || 0)) {
       await deleteB2Object(objectKey).catch(() => {});
