@@ -104,13 +104,9 @@ export async function POST(request: Request) {
   if (rawDescription.length > MAX_DESCRIPTION_CHARS || rawSummary.length > MAX_SUMMARY_CHARS) {
     return NextResponse.json({
       error: 'متن برای یک نوبت بهینه‌سازی بیش از حد طولانی است؛ لطفاً متن را به بخش‌های کوتاه‌تر تقسیم کنید.',
-      limits: { descriptionFa: MAX_DESCRIPTION_CHARS, summary: MAX_SUMMARY_CHARS },
+      limits: { decorDescription: MAX_DESCRIPTION_CHARS, decorSummary: MAX_SUMMARY_CHARS },
     }, { status: 413 });
   }
-  if (!rawDescription && !rawSummary) {
-    return NextResponse.json({ error: 'متن اولیه یا منبع پذیرفته‌شده برای پژوهش دکور لازم است.' }, { status: 400 });
-  }
-
   const context = {
     programmeName: cleanText(current.name, 240),
     category: cleanText(current.category, 160),
@@ -167,7 +163,7 @@ export async function POST(request: Request) {
     console.warn('[decor-text-optimization] Gemini credential unavailable', error instanceof Error ? error.message : 'unknown');
   }
   try { openaiKey = await getAiProviderKey(db, 'openai'); } catch (error) {
-    console.warn('[program-text-optimization] OpenAI credential unavailable', error instanceof Error ? error.message : 'unknown');
+    console.warn('[decor-text-optimization] OpenAI credential unavailable', error instanceof Error ? error.message : 'unknown');
   }
   const providerOrder = selectedProvider === 'auto'
     ? ['gemini', 'openai', 'workers-ai']
@@ -195,14 +191,14 @@ export async function POST(request: Request) {
     if ((provider === 'gemini' || provider === 'openai') && !apiKey) {
       const code = provider === 'gemini' ? 'AI_GEMINI_KEY_MISSING' : 'AI_OPENAI_KEY_MISSING';
       failures.push({ provider, code });
-      try { await recordCentralAiAttempt(db, actor, provider, model, 'program-text-optimization', 'failed', code); }
-      catch (telemetryError) { console.warn('[program-text-optimization] missing-key telemetry failed', provider); }
+      try { await recordCentralAiAttempt(db, actor, provider, model, 'decor-text-optimization', 'failed', code); }
+      catch (telemetryError) { console.warn('[decor-text-optimization] missing-key telemetry failed', provider); }
       continue;
     }
     if (provider === 'workers-ai' && (!ai || typeof ai.run !== 'function')) {
       failures.push({ provider, code: 'AI_WORKERS_BINDING_MISSING' });
-      try { await recordCentralAiAttempt(db, actor, 'cloudflare-workers-ai', model, 'program-text-optimization', 'failed', 'AI_WORKERS_BINDING_MISSING'); }
-      catch (telemetryError) { console.warn('[program-text-optimization] missing-binding telemetry failed'); }
+      try { await recordCentralAiAttempt(db, actor, 'cloudflare-workers-ai', model, 'decor-text-optimization', 'failed', 'AI_WORKERS_BINDING_MISSING'); }
+      catch (telemetryError) { console.warn('[decor-text-optimization] missing-binding telemetry failed'); }
       continue;
     }
     if (provider === 'workers-ai' && workersAiQuotaBlocked) {
@@ -242,12 +238,12 @@ export async function POST(request: Request) {
       // generated JSON later fails validation and we must fall back to another model.
       try {
         if (provider === 'workers-ai') {
-          await recordCentralWorkersAiUsage(db, actor, actualModel, usage, 'program-text-optimization');
+          await recordCentralWorkersAiUsage(db, actor, actualModel, usage, 'decor-text-optimization');
         } else {
-          await recordCentralProviderUsage(db, actor, provider as 'gemini' | 'openai', actualModel, usage, 'program-text-optimization');
+          await recordCentralProviderUsage(db, actor, provider as 'gemini' | 'openai', actualModel, usage, 'decor-text-optimization');
         }
       } catch (usageError) {
-        console.warn('[program-text-optimization] usage recording failed', provider, usageError instanceof Error ? usageError.message : 'unknown');
+        console.warn('[decor-text-optimization] usage recording failed', provider, usageError instanceof Error ? usageError.message : 'unknown');
       }
       if (!raw.trim()) throw new Error('AI_EMPTY_RESPONSE');
       const parsed = parseJson(raw);
@@ -259,7 +255,7 @@ export async function POST(request: Request) {
       }
       const combinedOriginal = rawDescription + '\n' + rawSummary;
       const combinedOptimized = descriptionFa + '\n' + summary;
-      if (!preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
+      if (combinedOriginal.trim() && !preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
         throw new Error('AI_FACT_PRESERVATION_FAILED');
       }
       if (normalized(descriptionFa) && normalized(descriptionFa) === normalized(summary)) {
@@ -271,8 +267,8 @@ export async function POST(request: Request) {
         ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
       warnings.unshift('این خروجی فقط ویرایش متن‌های واردشده است و پیش از ذخیره باید توسط شما بازبینی شود.');
 
-      try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, actualModel, 'program-text-optimization', 'success'); }
-      catch (telemetryError) { console.warn('[program-text-optimization] success telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
+      try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, actualModel, 'decor-text-optimization', 'success'); }
+      catch (telemetryError) { console.warn('[decor-text-optimization] success telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
 
       const allowedSourceUrls = new Set(sources.map((source: any) => source.url));
       const usedSourceUrls = Array.isArray(parsed.usedSourceUrls)
@@ -309,9 +305,9 @@ export async function POST(request: Request) {
         : 'AI_WORKERS_AI_UNAVAILABLE';
       if (provider === 'workers-ai' && code === 'AI_WORKERS_AI_QUOTA_EXCEEDED') workersAiQuotaBlocked = true;
       failures.push({ provider, code });
-      try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, model, 'program-text-optimization', 'failed', code, status); }
-      catch (telemetryError) { console.warn('[program-text-optimization] failure telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
-      console.warn('[program-text-optimization] provider failed', provider, code);
+      try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, model, 'decor-text-optimization', 'failed', code, status); }
+      catch (telemetryError) { console.warn('[decor-text-optimization] failure telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
+      console.warn('[decor-text-optimization] provider failed', provider, code);
     }
   }
 
