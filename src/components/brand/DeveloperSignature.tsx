@@ -35,18 +35,20 @@ export function DeveloperSignature() {
   }, []);
 
   useEffect(() => {
-    void refreshInbox(false);
-    const interval = window.setInterval(() => {
-      void refreshInbox(open);
-    }, open ? 15000 : 30000);
-    return () => window.clearInterval(interval);
+    let active = true;
+    const sync = async () => {
+      if (open) setLoading(true);
+      await refreshInbox(open);
+      if (active && open) setLoading(false);
+    };
+    void sync();
+    const interval = window.setInterval(() => { void refreshInbox(open); }, open ? 15000 : 30000);
+    return () => { active = false; window.clearInterval(interval); };
   }, [open, refreshInbox]);
 
   const handleOpen = () => {
-    setOpen(true);
-    setLoading(true);
     setFeedback(null);
-    void refreshInbox(true).finally(() => setLoading(false));
+    setOpen(true);
   };
 
   const handleSend = async () => {
