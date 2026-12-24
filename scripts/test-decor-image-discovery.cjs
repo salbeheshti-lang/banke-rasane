@@ -11,6 +11,7 @@ const mediaImportRoute = readFileSync('src/app/api/central/v1/media/import-image
 const attributionMigration = readFileSync('migrations/0015_media_attributions.sql', 'utf8');
 const sourceReviewRoute = readFileSync('src/app/api/central/v1/decor-source-reviews/route.ts', 'utf8');
 const sourceReviewMigration = readFileSync('migrations/0020_decor_source_reviews.sql', 'utf8');
+const researchProviders = readFileSync('src/lib/research-provider-orchestrator.ts', 'utf8');
 
 
 const start = route.indexOf('async function fetchDecorImage(');
@@ -22,6 +23,7 @@ const legacyEnd = legacyRoute.indexOf('\n/**\n * Collect independent', legacySta
 assert.ok(legacyStart >= 0 && legacyEnd > legacyStart, 'legacy decor image discovery function must exist');
 assert.equal(legacyRoute.slice(legacyStart, legacyEnd), discovery, 'legacy and central APIs must use identical decor discovery and poster-separation logic');
 assert.doesNotMatch(discovery, /lookup\/shows\?imdb=|search\/shows\?q=|static\.tvmaze\.com/, 'episode stills must never be placed in the decor gallery');
+assert.ok(researchProviders.includes("'instagram.com', 'facebook.com', 'fb.com', 'tiktok.com'") && researchProviders.includes('social networks remain available') && researchProviders.includes('not accepted as documentary'), 'social platforms must be excluded from text evidence while remaining eligible in the separate image-search lane');
 assert.match(discovery, /Episode stills are not automatically accepted as decor, but may be/, 'episode stills may enter a clearly-labelled review queue when their source proves programme and set context');
 assert.match(discovery, /celebrityTraitorsQuery && franchiseAndLocation/, 'franchise-level Ardross Castle coverage must match the Celebrity Traitors UK edition');
 assert.match(route, /fetchDecorImage\(info\.title \|\| nameQuery, String\(info\.imdbUrl/, 'the exact IMDb ID must be passed into decor discovery for name-based imports');
