@@ -7455,6 +7455,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                     <div className="text-xs font-bold mb-1" style={{ color: '#bae6fd' }}>توضیحات تفصیلی دکور</div>
                     <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: '#f0fdfa' }}>{decorTextOptimizationPreview.decorDescription || 'شواهد کافی برای توضیح تفصیلی پیدا نشد.'}</p>
                   </div>
+                  {decorTextOptimizationPreview.usedSourceUrls.length ? (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-bold" style={{ color: '#a7f3d0' }}>منابع استفاده‌شده در متن پیشنهادی</div>
+                      {decorTextOptimizationPreview.usedSourceUrls.map((url, index) => {
+                        const source = decorTextSuggestions.find(item => item.url === url);
+                        return <a key={url} href={url} target="_blank" rel="noreferrer" className="block text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>{source?.title || url}</a>;
+                      })}
+                    </div>
+                  ) : null}
                   {decorTextOptimizationPreview.warnings.length ? <ul className="list-disc pr-5 text-[11px] leading-5" style={{ color: '#fcd34d' }}>{decorTextOptimizationPreview.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul> : null}
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={applyDecorTextOptimization} disabled={!decorTextOptimizationPreview.decorDescription && !decorTextOptimizationPreview.decorSummary} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>تأیید و اعمال متن</button>
