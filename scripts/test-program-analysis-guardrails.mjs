@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 const route = readFileSync(new URL('../src/app/api/central/v1/program-analysis/route.ts', import.meta.url), 'utf8');
 const independentQwenRoute = readFileSync(new URL('../src/app/api/central/v1/decor-ai-analysis/route.ts', import.meta.url), 'utf8');
 const webResearchRoute = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
+const specialistResearchRoute = readFileSync(new URL('../src/app/api/central/v1/decor-specialist-research/route.ts', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const aiSettings = readFileSync(new URL('../src/app/api/central/v1/settings/ai/route.ts', import.meta.url), 'utf8');
 const legacyAssistant = readFileSync(new URL('../src/app/api/central/v1/smart-assistant/route.ts', import.meta.url), 'utf8');
@@ -72,12 +73,24 @@ assert.ok(manualAnalysis.includes('name: String(analysisForm.name') && manualAna
 assert.ok(!page.includes('structured_research_enrichment_failed'), 'IMDb/Wikipedia metadata import no longer launches a hidden duplicate AI analysis request');
 assert.ok(page.includes('✦ تحلیل تخصصی دکور') && page.includes('پیش‌نمایش تحلیل تخصصی دکور') && page.includes('منابع وب بررسی‌شده'), 'The user-facing action, preview and source list clearly identify web-first decor analysis');
 assert.ok(page.includes("setForm(current => ({ ...current, programAnalysis: programAnalysisPreview.fullText }))") && !page.includes('const evaluation = String(programAnalysisPreview.overview'), 'Approving the report does not rewrite the programme description');
-assert.ok(webResearchRoute.includes("https://www.bing.com/search?q=") && webResearchRoute.includes("bingHtmlResponses") && webResearchRoute.includes("bingHtmlCandidates"), 'decor text research must fall back from Bing RSS to bounded Bing HTML search');
-assert.ok(webResearchRoute.includes("searchParams.get('u')") && webResearchRoute.includes('atob(paddedBase64)'), 'Bing HTML tracking URLs must be decoded to the publisher URL before trust and content checks');
-assert.ok(webResearchRoute.includes("https://html.duckduckgo.com/html/?q=") && webResearchRoute.includes("duckDuckGoResponses") && webResearchRoute.includes("duckDuckGoCandidates"), 'decor text research must have an independent DuckDuckGo HTML fallback');
-assert.ok(webResearchRoute.includes("result__a") && webResearchRoute.includes("uddg"), 'DuckDuckGo redirect URLs must be resolved before publisher inspection');
-assert.ok(webResearchRoute.includes("matchesTitle(item.title + ' ' + item.snippet)") && webResearchRoute.includes("isLowTrustDecorSourceHost"), 'HTML search candidates must retain programme-title and low-trust publisher checks');
-assert.ok(route.includes("bingHtmlCandidates: diagnosticNumber('bingHtmlCandidates')") && route.includes("duckDuckGoCandidates: diagnosticNumber('duckDuckGoCandidates')"), 'analysis diagnostics must include all fallback search candidates');
-assert.ok(route.includes('Bing RSS/HTML، Google News و DuckDuckGo'), 'no-result diagnostics must identify the complete set of failed search paths');
+const decorResearchStart = webResearchRoute.indexOf('async function fetchDecorWebResearch');
+const decorResearchEnd = webResearchRoute.indexOf('async function fetchDecorImage', decorResearchStart);
+const decorResearchBlock = webResearchRoute.slice(decorResearchStart, decorResearchEnd);
+assert.ok(decorResearchBlock.includes("searchDecorResearchSources(db, queries.slice(0, 3), provider)") &&
+  decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
+  !decorResearchBlock.includes('www.bing.com/search') &&
+  !decorResearchBlock.includes('news.google.com/rss') &&
+  !decorResearchBlock.includes('html.duckduckgo.com/html'),
+  'Qwen décor analysis source discovery must use keyed providers only, with no free Bing/Google/DuckDuckGo fallback');
+assert.ok(decorResearchBlock.includes("matchesTitle(candidate.title + ' ' + candidate.snippet)") &&
+  decorResearchBlock.includes('isLowTrustDecorSourceHost'),
+  'provider search candidates must still pass programme-title and low-trust publisher checks');
+assert.ok(specialistResearchRoute.includes('searchDecorResearchSources') &&
+  !specialistResearchRoute.includes('www.bing.com/search'),
+  'specialist décor source discovery must use the keyed research provider pipeline instead of Bing RSS');
+assert.ok(route.includes("providerCandidates: diagnosticNumber('providerCandidates')") &&
+  route.includes('providerAttempts') &&
+  route.includes('سرویس‌های پژوهش متنی Tavily، Serper و Firecrawl'),
+  'analysis diagnostics must report the actual keyed research providers and their failures');
 assert.ok(route.includes('if (!hasDecorEvidence)'), 'the synthesis model must still be skipped when no documentary or verified visual evidence exists');
-console.log('PASS web-first decor analysis guardrails: no gallery dependency, season-aware web research, source citations, one selected provider, and empty-field-only proposals.');
+console.log('PASS keyed-provider decor analysis guardrails: no gallery dependency, season-aware web research, source citations, one selected provider, and empty-field-only proposals.');
