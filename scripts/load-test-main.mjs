@@ -132,7 +132,7 @@ export function parseArgs(argv, env = process.env) {
   return options;
 }
 
-function shouldStopStage(summary) {
+export function shouldStopStage(summary) {
   if (summary.statusCounts['401'] || summary.statusCounts['403'] || summary.statusCounts['429']) return 'Authentication or rate-limit response detected.';
   if (Object.keys(summary.statusCounts).some((status) => /^5\\d\\d$/.test(status))) return 'Server-side 5xx response detected.';
   if (summary.requests >= 10 && summary.errorRatePercent >= 5) return 'Error rate reached 5%.';
