@@ -273,14 +273,14 @@ export async function POST(request: Request) {
         ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
       warnings.unshift('این متن فقط بر پایه منابع پذیرفته‌شده پیشنهاد شده است؛ پیش از ثبت، متن و لینک منابع را بازبینی کنید.');
 
-      try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, actualModel, 'decor-text-optimization', 'success'); }
-      catch (telemetryError) { console.warn('[decor-text-optimization] success telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
-
       const allowedSourceUrls = new Set(sources.map((source: any) => source.url));
       const usedSourceUrls = Array.isArray(parsed.usedSourceUrls)
         ? parsed.usedSourceUrls.map(value => cleanText(value, 1200)).filter(url => allowedSourceUrls.has(url)).slice(0, MAX_SOURCE_COUNT)
         : [];
       if ((descriptionFa || summary) && !usedSourceUrls.length) throw new Error('AI_SOURCE_ATTRIBUTION_FAILED');
+
+      try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, actualModel, 'decor-text-optimization', 'success'); }
+      catch (telemetryError) { console.warn('[decor-text-optimization] success telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
 
       return NextResponse.json({
         success: true,
