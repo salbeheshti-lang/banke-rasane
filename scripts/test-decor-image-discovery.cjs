@@ -92,7 +92,14 @@ assert.ok(directAdapters.includes('AbortSignal.timeout(4800)') && directAdapters
 assert.ok(route.includes('const directSpecialistPromise = fetchDirectSpecialistDecorSources(') && route.includes('const duckDuckGoPromise = fetchDuckDuckGoDecorSources('), 'independent sources must start for every explicit decor search');
 assert.ok(route.includes('for (const candidate of directSpecialistResults) addCandidate(candidate)') && route.includes('for (const candidate of duckDuckGoResults) addCandidate(candidate)'), 'direct source results must enter the same reviewed candidate gallery');
 assert.ok(route.includes("console.info('[fetch-show-info] decor_source_results'"), 'source-level result counts must be observable in Worker logs');
-assert.ok(route.includes('news.google.com/rss/search'), 'Google News RSS must provide a no-key documentary-source fallback when Bing RSS is empty');
+const decorResearchStart = route.indexOf('async function fetchDecorWebResearch');
+const decorResearchEnd = route.indexOf('async function fetchDecorImage', decorResearchStart);
+const decorResearchBlock = route.slice(decorResearchStart, decorResearchEnd);
+assert.ok(decorResearchBlock.includes('searchDecorResearchSources(db, queries.slice(0, 3), provider)') &&
+  decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
+  !decorResearchBlock.includes('news.google.com/rss/search') &&
+  !decorResearchBlock.includes('www.bing.com/search?format=rss'),
+  'documentary text research must use keyed providers and never fall back to free Google News/Bing');
 assert.ok(discovery.includes('searchContext.webResearchSources') && discovery.includes('researchPageCandidates'), 'inspected documentary pages must also be used to discover their published studio stills');
 assert.ok(discovery.includes(".slice(0, 7)"), 'fast-mode web image search must run multiple independent title-specific queries rather than only one query per candidate slot');
 assert.ok(discovery.includes("'television studio set'") && discovery.includes('behind the scenes studio'), 'fast-mode image search must include independent studio, production-design and behind-the-scenes query variants');
@@ -341,7 +348,7 @@ assert.ok(page.includes('تأیید برای بررسی مجدد') && page.inclu
 // while the dedicated image lane retains title-verified social candidates.
 assert.ok(researchProviders.includes("callTavily(apiKey, query, [], ['instagram.com', 'facebook.com']"), 'Tavily décor text search must exclude Instagram/Facebook at the provider request');
 assert.ok(researchProviders.includes("excludeDomains: ['instagram.com', 'facebook.com'"), 'Firecrawl décor text search must exclude Instagram/Facebook at the provider request');
-assert.ok(researchProviders.includes("-site:instagram.com -site:facebook.com"), 'public text-search fallbacks and Serper must exclude Instagram/Facebook');
+assert.ok(researchProviders.includes("-site:instagram.com -site:facebook.com"), 'Serper décor text research must exclude Instagram/Facebook');
 assert.ok(researchProviders.includes("const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY'])"), 'general Tavily text research must use only the dedicated search key');
 assert.ok(researchProviders.includes("const generalKey = dedicatedSearchKey;") && researchProviders.includes("const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;"), 'Tavily quota reporting must separate general-search and image-key attribution');
 assert.ok(researchProviders.includes("readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])"), 'TAVILY_API_KEY must be the primary image key');
