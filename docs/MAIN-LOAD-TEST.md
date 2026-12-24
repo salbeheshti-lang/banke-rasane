@@ -58,7 +58,7 @@ Remove-Item Env:BANKRESANEH_LOAD_TEST_TOKEN
 Remove-Item Env:BANKRESANEH_LOAD_TEST_CONFIRM_MAIN
 ```
 
-Do not jump directly to 250–1000 users. Review the D1 rows-read delta, Worker errors and latency after each successful run, then explicitly choose the next stage. Larger stages can be supplied with `--stages 25,50,100,250,500,750,1000`, but should only be used after the low stages demonstrate adequate D1 headroom. The maximum is 1,000 virtual users and 5 requests per user.
+Do not jump directly to 250–1000 users. Review the D1 rows-read delta, Worker errors and latency after each successful run, then explicitly choose the next stage. Larger stages can be supplied with `--stages 25,50,100,250,500,750,1000`, but should only be used after the low stages demonstrate adequate D1 headroom. The hard ceiling is 1,000 virtual users, 5 requests per user, and 5,000 total requests across the entire run. The runner rejects plans above the total-request ceiling.
 
 ## Metrics and interpretation
 
