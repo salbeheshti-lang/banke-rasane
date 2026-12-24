@@ -6300,10 +6300,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const persianCount = (excerpt.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
         const latinCount = (excerpt.match(/[A-Za-z]/g) || []).length;
         const translated = browserTranslations.translations['source_' + index] || '';
+        const isPersian = persianCount >= 3 && persianCount >= latinCount * 1.25;
         return {
           ...item,
-          ...(translated ? { excerpt: translated, translationStatus: 'translated' }
-            : persianCount >= 3 && persianCount >= latinCount * 1.25 ? { translationStatus: 'translated' } : {}),
+          excerpt: translated || excerpt,
+          translationStatus: translated || isPersian ? 'translated' : 'untranslated',
         };
       });
       const reviewCandidates = Array.isArray(info.decorResearch?.reviewCandidates) ? info.decorResearch.reviewCandidates : [];
