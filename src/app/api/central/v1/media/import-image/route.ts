@@ -144,7 +144,7 @@ export async function POST(request: Request) {
 
   try {
     const reservation = await db.prepare(
-      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM media_objects WHERE deleted_at IS NULL) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
+      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT used_bytes FROM media_storage_usage WHERE id = 1) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
     ).bind(id, key, 'images', mime, bytes.byteLength, checksum, user.id, now, now + 900, now, bytes.byteLength, 100 * 1024 * 1024 * 1024).run() as { meta?: { changes?: number } };
     if (!Number(reservation.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
 
