@@ -3216,6 +3216,12 @@ const server = Bun.serve({
 
       if (body.role && !['admin', 'manager', 'viewer'].includes(body.role)) return json({ error: 'نقش انتخاب‌شده معتبر نیست' }, 400, req);
       const newRole = body.role || target.role;
+      if (newRole === 'manager' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
+        return json({ error: 'فقط مدیر می‌تواند حساب مدیر ایجاد کند' }, 403, req);
+      }
+      if (body.role && body.role !== target.role && target.role === 'admin' && admin.role !== 'manager' && !isSuperAdmin(admin)) {
+        return json({ error: 'فقط مدیر می‌تواند نقش ادمین را تغییر دهد' }, 403, req);
+      }
 
       // If upgrading a user TO admin role, check create_admins permission
       if (body.role === 'admin' && target.role !== 'admin') {
@@ -3254,8 +3260,6 @@ const server = Bun.serve({
         // A promoted viewer must start with no admin privileges until an authorized creator grants them.
         newPerms = 'NONE';
       }
-
-      if (body.role && body.role !== target.role && target.role === 'admin' && admin.role !== 'manager' && !isSuperAdmin(admin)) return json({ error: 'فقط مدیر می‌تواند نقش ادمین را تغییر دهد' }, 403, req);
 
       // Update name, role, isActive, and permissions
       const newName = body.name ?? target.name;
