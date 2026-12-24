@@ -144,7 +144,7 @@ export async function POST(request: Request) {
     'decorSummary باید خلاصه‌ای مستقل و فشرده (حداکثر حدود ۶۰۰ نویسه) از ویژگی‌های مستند دکور باشد.',
     'decorDescription باید توضیحی منسجم و جزئی‌تر باشد؛ فقط موضوعاتی را پوشش بده که منابع پشتیبانی می‌کنند، مانند فضای اجرا، چیدمان، عناصر صحنه، نورپردازی، رنگ و مصالح.',
     'اگر شواهد مستقیم درباره دکور برنامه کافی نیست، هر دو متن را خالی برگردان و در warnings صریحاً کمبود شواهد را اعلام کن؛ از منابع عمومی متن اختصاصی نساز.',
-    'نام برنامه، اشخاص، شبکه، سال، مکان و اعداد موجود در منابع را تغییر نده. متن فارسی طبیعی، بی‌طرف و بدون لحن تبلیغاتی باشد.',
+    'نام برنامه، اشخاص، شبکه، سال، مکان و اعداد موجود در منابع را تغییر نده. متن فعلی نیز باید از نظر واقعیت حفظ شود: همه عددها و نام‌های خاص موجود در existingText را در یکی از دو خروجی نگه دار؛ آن‌ها را حذف، تبدیل یا جابه‌جا نکن. اگر امکان بازنویسی امن نیست، متن فعلی را عیناً حفظ کن و فقط ویرایش زبانی انجام بده. متن فارسی طبیعی، بی‌طرف و بدون لحن تبلیغاتی باشد.',
     'فقط URL منابعی را در usedSourceUrls برگردان که واقعاً در ساخت متن استفاده کرده‌ای و دقیقاً از ورودی کپی شده‌اند.',
     'فقط یک شیء JSON معتبر با کلیدهای decorDescription، decorSummary، usedSourceUrls، changes و warnings برگردان. متن بیرون JSON یا Markdown ننویس.',
   ].join('\n');
@@ -260,8 +260,10 @@ export async function POST(request: Request) {
       if (combinedOriginal.trim() && !preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
         throw new Error('AI_FACT_PRESERVATION_FAILED');
       }
+      // Existing text may contain legitimate numbers that the new sources do not repeat.
+      // It may be preserved, but any new numeric claim must still be backed by a source or programme context.
       const evidenceText = sources.map((source: any) => source.title + '\n' + source.excerpt).join('\n') +
-        '\n' + [context.programmeName, context.network, context.productionYear].filter(Boolean).join(' ');
+        '\n' + [context.programmeName, context.network, context.productionYear, rawDescription, rawSummary].filter(Boolean).join(' ');
       const evidenceNumbers = new Set(numericTokens(evidenceText));
       if (numericTokens(combinedOptimized).some(token => !evidenceNumbers.has(token))) {
         throw new Error('AI_UNSUPPORTED_NUMERIC_FACT');
