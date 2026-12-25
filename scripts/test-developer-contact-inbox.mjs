@@ -5,7 +5,7 @@ const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf
 const sendRoute = read('src/app/api/central/v1/developer-contact/route.ts');
 const inboxRoute = read('src/app/api/central/v1/developer-contact/inbox/route.ts');
 const webhookRoute = read('src/app/api/central/v1/developer-contact/webhook/route.ts');
-const migration = read('migrations/0030_developer_contact_inbox.sql');
+const migration = read('migrations/0029_developer_contact_inbox.sql');
 const clientApi = read('src/lib/api.ts');
 const signature = read('src/components/brand/DeveloperSignature.tsx');
 const page = read('src/app/page.tsx');

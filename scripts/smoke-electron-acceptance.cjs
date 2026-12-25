@@ -276,10 +276,8 @@ async function run() {
     const transcodeResponse = await transcodeResponsePromise;
     if (transcodeResponse.status() !== 200) throw new Error('Installed app video transcode failed: HTTP ' + transcodeResponse.status() + ' ' + await transcodeResponse.text());
     const transcodeData = await transcodeResponse.json();
-    // The transcode route answers with BOTH forms: the inline Base64 MP4
-    // (dataUrl) and, when local media storage is enabled (the packaged EXE
-    // ships a 100 GiB storage quota), a /api/media/<uuid> reference. Either
-    // proves the transcode succeeded.
+    // With B2 configured the route may return a stable media reference; without
+    // B2 the compatibility path returns an inline Base64 MP4.
     if (!(/^data:video\/mp4;base64,/.test(transcodeData.dataUrl || '')
       || /^\/api\/media\/[0-9a-f-]{36}$/i.test(transcodeData.mediaUrl || ''))) {
       throw new Error('Installed app video transcode returned neither a Base64 MP4 nor a media-storage reference: ' + JSON.stringify({ dataUrl: (transcodeData.dataUrl || '').slice(0, 40), mediaUrl: transcodeData.mediaUrl }));
@@ -298,7 +296,7 @@ async function run() {
     const persisted = await apiRequest('/api/shows/search?q=' + encodeURIComponent(editedName), 'GET', undefined, token);
     const savedShow = persisted.data.shows?.find(show => Number(show.num) === FIXTURE_NUM);
     // The clip persists either as an inline data: URL or — preferred by the
-    // v5.4.7 editor when local media storage is available — as a
+    // v5.4.7 editor when B2 media storage is available — as a
     // /api/media/<uuid> storage reference served with byte-range support.
     // Both prove the clip survived the round-trip into the archive database.
     if (!savedShow || !savedShow.videos?.some(url => url.startsWith('data:video/mp4;base64,') || /^\/api\/media\/[0-9a-f-]{36}$/i.test(url))) {
