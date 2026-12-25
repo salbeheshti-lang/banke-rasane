@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
-import { presignB2 } from '@/lib/central-b2';
+import { getB2ProviderDiagnostic, presignB2 } from '@/lib/central-b2';
 import { getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
@@ -90,7 +90,15 @@ export async function GET(request: NextRequest, context: Context) {
     headers.set('Accept-Ranges', 'bytes');
     return new Response(stored.body, { status: stored.status, headers });
   } catch (error) {
-    console.error('[central-media] read failed', error instanceof Error ? error.name : 'UnknownError');
-    return NextResponse.json({ error: 'دریافت رسانه از فضای B2 ناموفق بود' }, { status: 503 });
+    const diagnostic = getB2ProviderDiagnostic(error);
+    console.error('[central-media] read failed', {
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+      ...diagnostic,
+    });
+    return NextResponse.json({
+      error: 'دریافت رسانه از فضای B2 ناموفق بود',
+      code: diagnostic?.providerCode === 'AccessDenied' ? 'B2_ACCESS_DENIED' : diagnostic ? 'B2_PROVIDER_ERROR' : 'B2_NETWORK_ERROR',
+      diagnostic,
+    }, { status: 503 });
   }
 }
