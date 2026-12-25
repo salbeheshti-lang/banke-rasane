@@ -48,9 +48,9 @@ The central media adapter requires complete B2 configuration. Production media m
 
 The Main Worker handles authentication against D1 and media against B2. Render restarts, redeploys or instance replacement must not affect production records or files.
 
-## 100 GiB application quota
+## Storage accounting
 
-The application's 100 GiB limit is an application-level storage quota, not a guarantee that Backblaze storage or transactions are free. Monitor actual B2 usage and billing separately. Enforce the quota through the central media service rather than independently per device.
+There is no application-wide 100 GiB media cap. Monitor actual B2 usage and billing through Backblaze. The application reads bucket usage only for explicit manager audits; it does not scan the entire bucket after every upload.
 
 ## Backup and recovery requirements
 
