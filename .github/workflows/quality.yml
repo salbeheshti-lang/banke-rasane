@@ -59,6 +59,9 @@ jobs:
 
       - name: Test additive D1 schema parity and resumable import ledger
         run: bun run test:d1-migration
+
+      - name: Test incremental activity report rollups
+        run: bun scripts/test-activity-report-rollups.mjs
       - name: Test shared Workers AI quota metering
         run: bun run test:ai-usage-metering
 
