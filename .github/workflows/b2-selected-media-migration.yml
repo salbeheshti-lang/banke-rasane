@@ -72,7 +72,7 @@ jobs:
               config.env?.qa?.vars?.B2_BUCKET !== 'bankresaneh-media-test') {
             throw new Error('Refusing migration: fixed QA/Main D1 and B2 targets do not match the approved BankResaneh resources.');
           }
-          console.log('Verified fixed QA source and production destination. Scope is all active Main D1 media references plus one audited QA supplement.');
+          console.log('Verified fixed QA source and production destination. Scope is all active Main media rows plus QA D1-referenced objects not already present in Main; conflicting checksums abort.');
           NODE
 
       - name: Export complete Main D1 media manifest
@@ -82,21 +82,32 @@ jobs:
             --database bankresaneh-central \
             --output tool-results/b2-media-manifest-main.json
 
-      - name: Export the one approved QA-only supplement (read-only)
+      - name: Export QA D1-referenced media (read-only)
         run: |
           node scripts/export-b2-media-manifest.mjs \
             --database bankresaneh-central-qa \
             --env qa \
-            --object-id 61153a46-2af6-460c-ae85-1c376cc86e82 \
-            --output tool-results/b2-media-manifest-qa-show-1.json
+            --referenced-only \
+            --output tool-results/b2-media-manifest-qa-referenced.json
+
+      - name: Select QA object keys missing from Main D1 manifest
+        run: |
+          node scripts/filter-b2-media-manifest.mjs \
+            --source tool-results/b2-media-manifest-qa-referenced.json \
+            --destination tool-results/b2-media-manifest-main.json \
+            --output tool-results/b2-media-manifest-qa-missing.json
 
       - name: Complete source and destination preflight (no writes)
         shell: bash
         run: |
           set -euo pipefail
+          supplement_args=()
+          if [[ "$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("tool-results/b2-media-manifest-qa-missing.json", "utf8")).length)')" -gt 0 ]]; then
+            supplement_args+=(--supplement-manifest tool-results/b2-media-manifest-qa-missing.json)
+          fi
           node scripts/b2-media-migration.mjs \
             --manifest tool-results/b2-media-manifest-main.json \
-            --supplement-manifest tool-results/b2-media-manifest-qa-show-1.json \
+            "${supplement_args[@]}" \
             | tee tool-results/b2-media-dry-run.json
 
       - name: Copy missing objects only and verify destination SHA-256
@@ -107,16 +118,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          supplement_args=()
+          if [[ "$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("tool-results/b2-media-manifest-qa-missing.json", "utf8")).length)')" -gt 0 ]]; then
+            supplement_args+=(--supplement-manifest tool-results/b2-media-manifest-qa-missing.json)
+          fi
           node scripts/b2-media-migration.mjs \
             --manifest tool-results/b2-media-manifest-main.json \
-            --supplement-manifest tool-results/b2-media-manifest-qa-show-1.json \
+            "${supplement_args[@]}" \
             --apply \
             | tee tool-results/b2-media-apply-report.json
 
       - name: Upload manifest and verification reports
         uses: actions/upload-artifact@v4
         with:
-          name: bankresaneh-b2-media-main-plus-qa-show-1-${{ github.run_id }}
+          name: bankresaneh-b2-media-main-plus-qa-referenced-${{ github.run_id }}
           path: tool-results/b2-media-*.json
           if-no-files-found: error
           retention-days: 30
