@@ -79,7 +79,7 @@ function validateCentralServerUrl(raw, options = {}) {
  * Shape: { url: string|null, lastCentralUrl: string|null, updatedAt: string|null }
  */
 function readCentralServerConfig(userDataDir) {
-  const empty = { url: null, lastCentralUrl: null, updatedAt: null };
+  const empty = { url: null, lastCentralUrl: null, mode: 'local', updatedAt: null };
   try {
     const raw = fs.readFileSync(configPath(userDataDir), 'utf-8');
     const parsed = JSON.parse(raw);
@@ -88,6 +88,7 @@ function readCentralServerConfig(userDataDir) {
     return {
       url: url || null,
       lastCentralUrl: lastCentralUrl || null,
+      mode: parsed.mode === 'cloudflare-worker' ? 'cloudflare-worker' : (url ? 'legacy' : 'local'),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch {
@@ -122,16 +123,18 @@ function writeCentralServerConfig(userDataDir, rawUrl, options = {}) {
     next = {
       url: null,
       lastCentralUrl: before.lastCentralUrl || before.url,
+      mode: 'local',
       updatedAt: new Date().toISOString(),
     };
   } else {
     const validated = validateCentralServerUrl(trimmed, options);
     if (!validated.ok) return { ok: false, error: validated.error };
-    next = { url: validated.origin, lastCentralUrl: validated.origin, updatedAt: new Date().toISOString() };
+    if (!validated.origin.startsWith('https://')) return { ok: false, error: 'اتصال مرکزی Cloudflare Worker فقط با HTTPS امن مجاز است' };
+    next = { url: validated.origin, lastCentralUrl: validated.origin, mode: 'cloudflare-worker', updatedAt: new Date().toISOString() };
   }
   const saved = writeConfigAtomically(userDataDir, next);
   if (!saved.ok) return { ok: false, error: 'نوشتن فایل تنظیمات ناموفق بود: ' + saved.error };
-  return { ok: true, config: next, requiresRestart: (before.url || null) !== (next.url || null) };
+  return { ok: true, config: next, requiresRestart: (before.url || null) !== (next.url || null) || before.mode !== next.mode };
 }
 
 /**
@@ -145,19 +148,19 @@ async function testCentralServer(rawUrl, options = {}) {
   if (!trimmed) return { ok: false, error: 'آدرسی برای تست وجود ندارد' };
   const validated = validateCentralServerUrl(trimmed, { requireHttps });
   if (!validated.ok) return { ok: false, error: validated.error };
-  const healthUrl = validated.origin + '/api/health';
+  const healthUrl = validated.origin + '/api/central/v1/health';
   try {
     const response = await fetch(healthUrl, {
       signal: AbortSignal.timeout(options.timeoutMs || 8000),
       headers: { Accept: 'application/json' },
     });
     const data = await response.json().catch(() => null);
-    if (response.ok && data && data.status === 'ok') {
+    if (response.ok && data && data.status === 'ok' && data.provider === 'cloudflare-d1') {
       return {
         ok: true,
         status: 'ok',
         showsCount: typeof data.showsCount === 'number' ? data.showsCount : null,
-        mediaStorageReady: typeof data.mediaStorage?.ready === 'boolean' ? data.mediaStorage.ready : null,
+        mediaStorageReady: null,
         url: validated.origin,
       };
     }

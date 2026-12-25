@@ -9,6 +9,9 @@ const root = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const api = read('src/lib/api.ts');
 const serverAuth = read('src/lib/server-auth.ts');
+const centralApiUrl = read('src/lib/central-api-url.ts');
+const centralAuthClient = read('src/lib/central-auth-client.ts');
+const electronCors = read('worker/electron-cors.js');
 const page = read('src/app/page.tsx');
 const genreFile = read('src/app/api/central/v1/genres/[id]/file/route.ts');
 const mediaRoute = read('src/app/api/media/[id]/route.ts');
@@ -35,8 +38,18 @@ assert.match(setter, /localStorage\.setItem\(SERVER_URL_SOURCE_KEY, 'manual'\)/,
   'an explicit server selection in Settings must remain supported');
 assert.match(setter, /localStorage\.removeItem\(SERVER_URL_SOURCE_KEY\)/,
   'resetting the server must restore the Cloudflare central API');
-assert.match(api, /export function usesCentralApi\(\): boolean \{ return isHostedPreview\(\) && !getStoredApiBase\(\); \}/,
-  'Cloudflare defaults to central API unless the user explicitly selects a custom server');
+assert.match(api, /export function usesCentralApi\(\): boolean \{ return \(isHostedPreview\(\) && !getStoredApiBase\(\)\) \|\| isDesktopCentralWorkerEnabled\(\); \}/,
+  'hosted previews and explicitly configured Electron Worker mode must use central D1/B2');
+assert.match(api, /getDesktopCentralWorkerOrigin\(\) \|\| getStoredApiBase\(\)/);
+assert.match(api, /fetch\(getCentralApiUrl\(path\)/);
+assert.match(centralApiUrl, /config\.mode !== 'cloudflare-worker'/);
+assert.match(centralApiUrl, /parsed\.protocol !== 'https:'/);
+assert.match(centralAuthClient, /getCentralApiUrl\('auth\/challenge'\)/);
+assert.match(centralAuthClient, /getCentralApiUrl\('auth\/login'\)/);
+assert.match(electronCors, /ELECTRON_ORIGINS/);
+assert.match(electronCors, /Origin not allowed/);
+assert.match(electronCors, /openNextWorker\.fetch\(request, env, ctx\)/);
+assert.match(wrangler, /"main": "worker\/electron-cors\.js"/);
 
 assert.match(serverAuth, /authenticateCentralRequest, getCentralDatabase/,
   'Next.js route authentication must support the central D1 session store');
@@ -47,8 +60,8 @@ assert.match(genreClient, /usesCentralApi\(\)[\s\S]*centralRequest<\{ name: stri
   'genre attachment metadata must be read from the central D1 route');
 assert.match(genreClient, /centralRequest<\{ success: boolean; id\?: string; size\?: number \}>\('\/genres\//,
   'genre attachment uploads must use the central D1/B2 route');
-assert.match(genreClient, /\/api\/central\/v1\/genres\/.*file\?download=1/,
-  'genre attachment downloads must stream from the central D1/B2 route');
+assert.match(genreClient, /getCentralApiUrl\('genres\/' \+ id \+ '\/file\?download=1'\)/,
+  'genre attachment downloads must stream from the configured central Worker D1/B2 route');
 assert.match(genreClient, /centralRequest<\{ success: boolean \}>\('\/genres\//,
   'genre attachment deletion must use the central D1/B2 route');
 assert.match(genreFile, /presignB2[\s\S]*verifyB2ObjectSha256[\s\S]*media_objects/,
