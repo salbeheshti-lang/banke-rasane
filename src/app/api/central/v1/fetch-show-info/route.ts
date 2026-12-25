@@ -1923,7 +1923,6 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           } catch { /* episode catalogue is optional; retain show-level evidence */ }
         }
       }
-    }
   } catch { /* continue with independent sources */ }
 
   if (officialSiteUrl) {
