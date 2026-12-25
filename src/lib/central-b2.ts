@@ -201,15 +201,23 @@ export const CENTRAL_MEDIA_MAX_BYTES = MAX_BYTES;
 export const CENTRAL_MEDIA_MIME_EXTENSIONS = MIME_EXTENSIONS;
 
 
-export async function getB2ProviderErrorDetails(response: Response, operation: string): Promise<{ operation: string; status: number; code: string; requestId: string }> {
+export async function getB2ProviderErrorDetails(response: Response, operation: string): Promise<{ operation: string; status: number; code: string; message: string; requestId: string }> {
   // Read only a clone; never log response bodies, credentials, signatures, or object URLs.
   const body = await response.clone().text().catch(() => '');
   const code = body.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1] ||
     response.headers.get('x-amz-error-code') || 'UNKNOWN';
+  const message = body.match(/<Message>([\s\S]{1,500}?)<\/Message>/i)?.[1] || '';
   const requestId = body.match(/<(?:RequestId|RequestID)>([^<]{1,160})<\/(?:RequestId|RequestID)>/i)?.[1] ||
     response.headers.get('x-amz-request-id') || response.headers.get('x-bz-request-id') || '';
-  const safe = (value: string) => value.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 100);
-  return { operation: safe(operation) || 'UNKNOWN', status: response.status, code: safe(code) || 'UNKNOWN', requestId: safe(requestId) };
+  const safeText = (value: string) => value.replace(/[\r\n\t]+/g, ' ').replace(/[^A-Za-z0-9 ._:/=-]/g, '').trim().slice(0, 240);
+  const safeIdentifier = (value: string) => value.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 100);
+  return {
+    operation: safeIdentifier(operation) || 'UNKNOWN',
+    status: response.status,
+    code: safeIdentifier(code) || 'UNKNOWN',
+    message: safeText(message) || 'NO_PROVIDER_MESSAGE',
+    requestId: safeIdentifier(requestId),
+  };
 }
 
 function b2ProviderError(details: { status: number; code: string; requestId: string }, operation: string): Error {
