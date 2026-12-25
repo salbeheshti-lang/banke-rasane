@@ -110,26 +110,21 @@ BANKRESANEH_TRUSTED_PROXIES=10.0.0.10,10.0.0.11
 Keep this list synchronized with the actual network path. If a hosting provider uses changing proxy addresses, configure a stable private ingress or a maintained trusted-proxy integration rather than trusting arbitrary forwarded headers.
 
 
-## Local media storage and 100 GiB quota
+## Cloud media storage
 
-The Windows API service now stores newly imported programme images, transcoded MP4 clips, and genre PDF/Excel/CSV attachments in a filesystem media store rather than growing SQLite with large binary payloads.
+Programme images, videos, profile images, logos, genre attachments and backups are stored through Backblaze B2. The desktop application does not request a local media folder, create a machine-specific media directory, or fall back to the user's filesystem when B2 is unavailable.
 
-- Default Windows root: `D:\BankResaneh-Storage`.
-- Change it from **Windows → اتصال به سرور مرکزی… → انتخاب پوشه → ذخیره مسیر**. The chosen absolute path is persisted in `central-server.json` and applied after restarting the EXE.
-- This setting controls the API service running on **this computer**. Configure it on the computer that hosts the central API; connected client computers use the media directory on that central host, not their own local folders.
-- For unattended API deployments, override before starting the API process with `BANKRESANEH_STORAGE_ROOT`.
-- Categories: `images`, `videos`, `pdf`, `documents`, `backups`, and `temp`.
-- The hard application quota is 100 GiB across all categories, including temporary files and backups. Per-file limits, MIME allow-lists, atomic temp-write/rename, symlink/path-escape checks, and an inter-process quota lock are enforced.
-- The API reports current usage at `GET /api/media/storage`, creates a consistent SQLite snapshot at `POST /api/media/backup-database`, and exposes a manager-only SHA-256 manifest at `GET /api/media/manifest`.
-- Stored media references are relative IDs such as `/api/media/{uuid}`; clients resolve them against the currently selected API origin. This keeps references stable when the central API host changes.
-- Render Free storage is ephemeral and is not an acceptable permanent media destination. Use the Windows host or a VPS with a persistent volume for central media.
+- Configure `B2_ENDPOINT`, `B2_BUCKET`, `B2_REGION`, `B2_KEY_ID` and `B2_APPLICATION_KEY` on the API service that owns B2 access.
+- Per-file and per-category upload validation remains in place. There is no application-wide storage cap.
+- `GET /api/media/storage` and `GET /api/media/manifest` are explicit manager operations. Uploads do not enumerate the entire bucket to recalculate usage.
+- Media references remain stable relative IDs such as `/api/media/{uuid}`; clients resolve them against the configured API origin.
+- If B2 is unavailable or incompletely configured, media storage fails closed. The API does not write media to a local machine directory or a temporary hosting filesystem.
 
-### Safe server migration
+### Safe B2 migration
 
-1. Stop writes or put the archive in a maintenance window.
-2. Take a consistent SQLite backup and copy the complete media root, preserving category folders and UUID filenames.
-3. Start the target API with `BANKRESANEH_STORAGE_ROOT` pointing to the copied directory.
-4. Compare the source and target `/api/media/manifest` entries by ID, size, category and SHA-256. Do not switch clients if any entry is missing or differs.
-5. Keep the original DB and media directory untouched until two-client read/write, video playback, image display, and rollback tests pass.
-
-The manifest is a verification aid, not an automatic migration command. No Render data is moved or deleted by changing the client API origin.
+1. Pause media writes or use a controlled maintenance window.
+2. Export the active media references from D1, including object key, expected size, MIME type and SHA-256.
+3. Enumerate source and destination B2 objects and compare keys, sizes and checksums.
+4. Copy only objects that are verified missing at the destination; never overwrite a matching object or delete the source during the copy phase.
+5. Re-run the comparison and test image display, video playback, downloads and uploads before considering the migration complete.
+6. Retain the source objects and the reconciliation report until the destination has passed QA.
