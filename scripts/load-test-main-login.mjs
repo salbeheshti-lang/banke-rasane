@@ -109,9 +109,9 @@ export function summarize(results) {
 
 export function shouldStop(summary) {
   const entries = Object.values(summary.statuses || {}).flatMap((bucket) => Object.keys(bucket));
-  if (entries.some((status) => status === 'network_error')) return 'Network error detected.';
   if (entries.some((status) => ['401', '403', '429'].includes(status))) return 'Authentication, authorization, or rate-limit response detected.';
   if (entries.some((status) => /^5\d\d$/.test(status))) return 'Server-side 5xx response detected.';
+  if (entries.some((status) => status === 'network_error')) return 'Network error detected.';
   if (entries.some((status) => status !== '200')) return 'Unexpected non-200 response detected.';
   if (summary.loginFlows >= 4 && summary.errorRatePercent >= 5) return 'Error rate reached 5%.';
   if (summary.loginFlows >= 4 && summary.p95TotalMs >= 8000) return 'P95 login-flow latency reached 8 seconds.';
