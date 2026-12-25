@@ -39,7 +39,7 @@ export function isDesktopCentralWorkerEnabled(): boolean {
 }
 
 export function getCentralApiUrl(path: string): string {
-  const cleanPath = path.replace(/^\\/+/, '');
+  const cleanPath = path.replace(/^\/+/, '');
   const origin = getDesktopCentralWorkerOrigin();
   const base = origin || (typeof window !== 'undefined' ? window.location.origin : '');
   return base + '/api/central/v1/' + cleanPath;
