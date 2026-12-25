@@ -732,7 +732,7 @@ export const api = {
     if (typeof window === 'undefined' || !localStorage.getItem(TOKEN_KEY)) return null;
     if (usesCentralApi()) {
       try {
-        const response = await fetch('/api/central/v1/auth/me', { headers: authHeaders(), cache: 'no-store', signal });
+        const response = await fetch(getCentralApiUrl('auth/me'), { headers: authHeaders(), cache: 'no-store', signal });
         if (!response.ok) { if (response.status === 401) handleAuthFailure(response); return null; }
         const user = await response.json() as User;
         localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
