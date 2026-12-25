@@ -50,7 +50,7 @@ The Main Worker handles authentication against D1 and media against B2. Render r
 
 ## Storage accounting
 
-There is no application-wide 100 GiB media cap. Monitor actual B2 usage and billing through Backblaze. The application reads bucket usage only for explicit manager audits; it does not scan the entire bucket after every upload.
+The application does not impose a global media storage cap. Monitor actual B2 usage and billing through Backblaze. The application reads bucket usage only for explicit manager audits; it does not scan the entire bucket after every upload.
 
 ## Backup and recovery requirements
 
