@@ -119,7 +119,7 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     await db.prepare(
       'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).bind(user.id, user.username, outcome === 'cancelled' ? 'upload_cancelled' : 'upload_failed', 'media', id || '', 'status=' + outcome + '; stage=' + stage + '; code=' + code, Math.floor(Date.now() / 1000)).run().catch(() => {});
-    const errorMessage = code === 'B2_READ_PERMISSION_DENIED'
+    const errorMessage = code === 'B2_ACCESS_DENIED'
       ? 'فایل به B2 ارسال شد، اما کلید فضای ذخیره‌سازی مجوز خواندن فایل را ندارد. دسترسی readFiles برای کلید همین Bucket لازم است.'
       : 'بارگذاری رسانه در فضای مرکزی ناموفق بود';
     return NextResponse.json({ error: errorMessage, code, stage, diagnostic }, {
