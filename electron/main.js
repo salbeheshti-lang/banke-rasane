@@ -650,7 +650,7 @@ ipcMain.on('central-server:get-sync', (event) => {
 
 ipcMain.handle('central-server:get', async () => {
   const config = readCentralServerConfig(app.getPath('userData'));
-  return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, storageRoot: config.storageRoot, updatedAt: config.updatedAt };
+  return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, updatedAt: config.updatedAt };
 });
 
 ipcMain.handle('central-server:set', async (_event, rawUrl) => {
@@ -660,7 +660,7 @@ ipcMain.handle('central-server:set', async (_event, rawUrl) => {
     const config = result.config;
     if (result.requiresRestart) applyServerSelectionToRenderer(config.url);
     log('Central server selection saved: ' + (config.url || '(local mode)'));
-    return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, storageRoot: config.storageRoot, requiresRestart: !!result.requiresRestart };
+    return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, requiresRestart: !!result.requiresRestart };
   } catch (error) {
     log('central-server:set failed: ' + error.message);
     return { ok: false, error: 'ذخیره تنظیمات سرور مرکزی ناموفق بود: ' + error.message };
