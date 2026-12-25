@@ -86,6 +86,9 @@ jobs:
       - name: Test B2 upload read budget and safe media caching
         run: bun run test:b2-read-budget
 
+      - name: Test manager-controlled optimized-only media settings
+        run: bun run test:media-optimization-settings
+
       - name: Test guarded Main login load-test runner
         run: bun run test:load-test-main:login
 
