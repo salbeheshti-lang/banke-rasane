@@ -123,6 +123,54 @@ export async function presignB2(method: 'GET' | 'PUT', key: string, mime = '', c
   return result.url;
 }
 
+export class B2ProviderError extends Error {
+  readonly status: number;
+  readonly providerCode: string;
+  readonly requestId: string;
+  readonly operation: string;
+  constructor(operation: string, status: number, providerCode: string, requestId: string) {
+    super('B2 ' + operation + ' failed (' + status + ')');
+    this.name = 'B2ProviderError';
+    this.operation = operation;
+    this.status = status;
+    this.providerCode = providerCode || 'UNKNOWN';
+    this.requestId = requestId || '';
+  }
+}
+
+export function classifyB2ProviderError(error: unknown): string | null {
+  if (!(error instanceof B2ProviderError)) return null;
+  if (error.providerCode === 'SignatureDoesNotMatch') return 'B2_SIGNATURE_MISMATCH';
+  if (error.providerCode === 'AccessDenied') return 'B2_ACCESS_DENIED';
+  if (error.providerCode === 'InvalidAccessKeyId') return 'B2_INVALID_KEY_ID';
+  if (error.providerCode === 'AuthorizationHeaderMalformed') return 'B2_REGION_OR_ENDPOINT_MISMATCH';
+  if (error.providerCode === 'RequestTimeTooSkewed') return 'B2_CLOCK_SKEW';
+  if (error.status === 404) return 'B2_OBJECT_NOT_FOUND';
+  return 'B2_PROVIDER_ERROR';
+}
+
+export function getB2ProviderDiagnostic(error: unknown): {
+  providerStatus: number; providerCode: string; requestId?: string; operation: string;
+} | undefined {
+  if (!(error instanceof B2ProviderError)) return undefined;
+  return {
+    providerStatus: error.status,
+    providerCode: error.providerCode,
+    requestId: error.requestId || undefined,
+    operation: error.operation,
+  };
+}
+
+/** Extract only non-secret provider diagnostics; never retain signed URLs or XML bodies. */
+export async function throwB2ResponseError(response: Response, operation: string): Promise<never> {
+  const body = await response.text().catch(() => '');
+  const providerCode = body.match(/<Code>([^<]{1,100})<\\/Code>/i)?.[1]
+    ?.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 100) || 'UNKNOWN';
+  const requestId = response.headers.get('x-amz-request-id') ||
+    response.headers.get('x-bz-request-id') || response.headers.get('x-amz-id-2') || '';
+  throw new B2ProviderError(operation, response.status, providerCode, requestId.slice(0, 160));
+}
+
 export async function b2Head(key: string): Promise<{ size: number; mime: string; checksum: string } | null> {
   // Backblaze's S3-compatible HEAD authorization has returned 403 in the QA
   // Worker even though the same credentials can PUT and GET the object.
@@ -130,14 +178,7 @@ export async function b2Head(key: string): Promise<{ size: number; mime: string;
   // the real object metadata without downloading the full image/video.
   const url = await presignB2('GET', key, '', '', 60);
   const response = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' } });
-  if (response.status === 404) {
-    await response.body?.cancel().catch(() => {});
-    return null;
-  }
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    throw new Error('B2 object verification failed (' + response.status + ')');
-  }
+  if (!response.ok) await throwB2ResponseError(response, 'object verification');
   const contentRange = response.headers.get('content-range') || '';
   const rangeMatch = contentRange.match(/\/(\d+)$/);
   const size = rangeMatch ? Number(rangeMatch[1]) : Number(response.headers.get('content-length') || 0);
@@ -165,7 +206,7 @@ export async function deleteB2Object(key: string): Promise<void> {
   const signature = hex(await hmac(await signatureKey(cfg.applicationKey, dateStamp, cfg.region), toSign));
   const authorization = 'AWS4-HMAC-SHA256 Credential=' + cfg.keyId + '/' + scope + ', SignedHeaders=' + names + ', Signature=' + signature;
   const response = await fetch(cfg.endpoint.origin + uri, { method: 'DELETE', headers: { Authorization: authorization, 'x-amz-date': timestamp, 'x-amz-content-sha256': payload } });
-  if (!response.ok && response.status !== 404) throw new Error('B2 delete failed (' + response.status + ')');
+  if (!response.ok && response.status !== 404) await throwB2ResponseError(response, 'delete');
 }
 
 
