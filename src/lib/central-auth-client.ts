@@ -1,3 +1,4 @@
+import { getCentralApiUrl } from '@/lib/central-api-url';
 import { scryptAsync } from '@noble/hashes/scrypt.js';
 
 type PasswordKdfDescriptor = {
@@ -53,7 +54,7 @@ export async function deriveCentralPasswordCredential(password: string): Promise
 export async function centralChangePassword(oldPassword: string, newPassword: string): Promise<any> {
   const token = localStorage.getItem('bankresaneh_token');
   if (!token) throw new Error('ابتدا وارد حساب کاربری شوید');
-  const challengeResponse = await fetch('/api/central/v1/auth/password-challenge', {
+  const challengeResponse = await fetch(getCentralApiUrl('auth/password-challenge'), {
     method: 'GET',
     headers: { Authorization: 'Bearer ' + token },
     cache: 'no-store',
@@ -62,7 +63,7 @@ export async function centralChangePassword(oldPassword: string, newPassword: st
   if (!challengeResponse.ok) throw new Error(challenge.error || 'دریافت اطلاعات رمز فعلی ناموفق بود');
   const oldPasswordKey = toHex(await deriveVerifier(oldPassword, challenge as PasswordKdfDescriptor));
   const next = await deriveCentralPasswordCredential(newPassword);
-  const response = await fetch('/api/central/v1/auth/change-password', {
+  const response = await fetch(getCentralApiUrl('auth/change-password'), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     cache: 'no-store',
@@ -77,7 +78,7 @@ export async function centralChangePassword(oldPassword: string, newPassword: st
 
 export async function centralLogin(username: string, password: string): Promise<{ token: string; user: any }> {
   const cleanUsername = username.trim();
-  const challengeResponse = await fetch('/api/central/v1/auth/challenge', {
+  const challengeResponse = await fetch(getCentralApiUrl('auth/challenge'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     cache: 'no-store',
@@ -95,7 +96,7 @@ export async function centralLogin(username: string, password: string): Promise<
   const verifier = await deriveVerifier(password, challenge);
   const derivedKey = toHex(verifier);
 
-  const response = await fetch('/api/central/v1/auth/login', {
+  const response = await fetch(getCentralApiUrl('auth/login'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     cache: 'no-store',
