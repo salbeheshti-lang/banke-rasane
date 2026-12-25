@@ -101,7 +101,12 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
   } catch (error) {
     if (id) await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
     if (registered && id) await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ?').bind(Math.floor(Date.now() / 1000), id).run().catch(() => {});
-    if (uploaded && key) await deleteB2Object(key).catch(() => {});
+    if (uploaded && key) await deleteB2Object(key).catch((cleanupError) => {
+      console.error('[central-media-upload] B2 cleanup failed', {
+        errorName: cleanupError instanceof Error ? cleanupError.name : 'UnknownError',
+        ...getB2ProviderDiagnostic(cleanupError),
+      });
+    });
     const message = error instanceof Error ? error.message : '';
     const errorName = error instanceof Error ? error.name : 'UnknownError';
     const providerCode = classifyB2ProviderError(error);
