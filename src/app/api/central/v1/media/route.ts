@@ -3,7 +3,6 @@ import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } 
 import {
   b2Head,
   CENTRAL_MEDIA_CATEGORIES,
-  CENTRAL_MEDIA_LIMIT_BYTES,
   CENTRAL_MEDIA_MAX_BYTES,
   CENTRAL_MEDIA_MIME_EXTENSIONS,
   deleteB2Object,
@@ -58,9 +57,8 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
 
     stage = 'reserve-d1';
     const reservation = await db.prepare(
-      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT used_bytes FROM media_storage_usage WHERE id = 1) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
-    ).bind(id, key, category, mime, bytes.byteLength, checksum, user.id, now, now + 900, now, bytes.byteLength, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
-    if (!Number(reservation.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
+      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(id, key, category, mime, bytes.byteLength, checksum, user.id, now, now + 900).run() as { meta?: { changes?: number } };
 
     stage = 'sign-b2-upload';
     const uploadUrl = await presignB2('PUT', key, mime, checksum, 600);
@@ -160,24 +158,17 @@ export async function POST(request: Request) {
 
     try {
       const now = Math.floor(Date.now() / 1000);
-      const usage = await db.prepare(`SELECT
-          (SELECT used_bytes FROM media_storage_usage WHERE id = 1) AS used,
-          (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) AS reserved`)
-        .bind(now).first<{ used: number; reserved: number }>();
-      const usedBytes = Number(usage?.used || 0);
-      const reservedBytes = Number(usage?.reserved || 0);
       const id = crypto.randomUUID();
       const key = 'media/' + category + '/' + id + '.' + extension;
       const reserveResult = await db.prepare(
-        'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT used_bytes FROM media_storage_usage WHERE id = 1) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
-      ).bind(id, key, category, mime, size, checksum, user.id, now, now + 900, now, size, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
-      if (!Number(reserveResult.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
+        'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).bind(id, key, category, mime, size, checksum, user.id, now, now + 900).run() as { meta?: { changes?: number } };
       try {
         const uploadUrl = await presignB2('PUT', key, mime, checksum, 600);
         return NextResponse.json({
           id, key, uploadUrl, method: 'PUT',
           headers: { 'Content-Type': mime, 'x-amz-meta-category': category, 'x-amz-meta-sha256': checksum },
-          expiresIn: 600, size, quota: { usedBytes: usedBytes + reservedBytes, limitBytes: CENTRAL_MEDIA_LIMIT_BYTES, availableBytes: Math.max(0, CENTRAL_MEDIA_LIMIT_BYTES - usedBytes - reservedBytes - size) },
+          expiresIn: 600, size,
         }, { headers: { 'Cache-Control': 'no-store' } });
       } catch (error) {
         await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run();
