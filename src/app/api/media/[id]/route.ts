@@ -90,10 +90,10 @@ export async function GET(request: NextRequest, context: Context) {
     if (privateCategory) {
       headers.set('Cache-Control', 'private, no-store');
     } else {
-      // Public image/video IDs are immutable. Share complete responses through
-      // Workers Cache; Range responses stay out of the shared cache.
-      headers.set('Vary', 'Range');
-      headers.set('Cache-Control', range ? 'private, max-age=60' : 'public, max-age=60, s-maxage=300');
+      // Public image/video IDs are immutable. Workers Cache handles byte-range
+      // requests by slicing the cached full response; do not vary the cache key
+      // on Range or mark public media responses private.
+      headers.set('Cache-Control', 'public, max-age=60, s-maxage=300');
     }
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Accept-Ranges', 'bytes');
