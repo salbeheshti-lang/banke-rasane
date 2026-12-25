@@ -206,10 +206,10 @@ export async function getB2ProviderErrorDetails(response: Response, operation: s
   const body = await response.clone().text().catch(() => '');
   const code = body.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1] ||
     response.headers.get('x-amz-error-code') || 'UNKNOWN';
-  const message = body.match(/<Message>([\\s\\S]{1,500}?)<\\/Message>/i)?.[1] || '';
-  const requestId = body.match(/<(?:RequestId|RequestID)>([^<]{1,160})<\\/(?:RequestId|RequestID)>/i)?.[1] ||
+  const message = body.match(/<Message>([\s\S]{1,500}?)<\/Message>/i)?.[1] || '';
+  const requestId = body.match(/<(?:RequestId|RequestID)>([^<]{1,160})<\/(?:RequestId|RequestID)>/i)?.[1] ||
     response.headers.get('x-amz-request-id') || response.headers.get('x-bz-request-id') || '';
-  const safe = (value: string) => value.replace(/[\\r\\n\\t]+/g, ' ').replace(/[^A-Za-z0-9 ._:/=-]/g, '').trim().slice(0, 240);
+  const safe = (value: string) => value.replace(/[\r\n\t]+/g, ' ').replace(/[^A-Za-z0-9 ._:/=-]/g, '').trim().slice(0, 240);
   return {
     operation: safe(operation) || 'UNKNOWN',
     status: response.status,
