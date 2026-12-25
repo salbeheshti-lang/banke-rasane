@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildB2PresignedUrl } from '../src/lib/central-b2.ts';
+import { B2ProviderError, buildB2PresignedUrl, classifyB2ProviderError, getB2ProviderDiagnostic, throwB2ResponseError } from '../src/lib/central-b2.ts';
 import { readFile } from 'node:fs/promises';
 
 const signerSource = await readFile(new URL('../src/lib/central-b2.ts', import.meta.url), 'utf8');
@@ -52,6 +52,34 @@ const stringToSign = [
 ].join('\n');
 const expectedSignature = toHex(await hmac(signingKey, stringToSign));
 assert.equal(url.searchParams.get('X-Amz-Signature'), expectedSignature, 'URL signature must cover the exact canonical headers');
+
+
+await assert.rejects(
+  () => throwB2ResponseError(new Response('<Error><Code>AccessDenied</Code><Message>denied</Message></Error>', {
+    status: 403, headers: { 'x-amz-request-id': 'b2-request-123' },
+  }), 'read'),
+  (error) => {
+    assert.ok(error instanceof B2ProviderError);
+    assert.equal(error.status, 403);
+    assert.equal(error.providerCode, 'AccessDenied');
+    assert.equal(error.requestId, 'b2-request-123');
+    assert.equal(error.operation, 'read');
+    assert.equal(classifyB2ProviderError(error), 'B2_ACCESS_DENIED');
+    assert.deepEqual(getB2ProviderDiagnostic(error), {
+      providerStatus: 403, providerCode: 'AccessDenied', requestId: 'b2-request-123', operation: 'read',
+    });
+    assert.ok(!error.message.includes('denied') && !error.message.includes('b2-request-123'));
+    return true;
+  },
+);
+await assert.rejects(
+  () => throwB2ResponseError(new Response('<Error><Code>SignatureDoesNotMatch</Code></Error>', { status: 403 }), 'upload'),
+  (error) => error instanceof B2ProviderError && classifyB2ProviderError(error) === 'B2_SIGNATURE_MISMATCH',
+);
+await assert.rejects(
+  () => throwB2ResponseError(new Response('<Error><Code>NoSuchKey</Code></Error>', { status: 404 }), 'read'),
+  (error) => error instanceof B2ProviderError && classifyB2ProviderError(error) === 'B2_OBJECT_NOT_FOUND',
+);
 
 const get = await buildB2PresignedUrl('GET', 'media/images/test.png', '', '', 600, config, now);
 assert.equal(get.signedHeaders, 'host');
