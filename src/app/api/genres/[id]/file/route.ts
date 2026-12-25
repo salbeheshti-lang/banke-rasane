@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
-import { b2Head, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
+import { deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -115,9 +115,7 @@ export async function POST(request: Request, context: Context) {
       body: bytes,
     });
     if (!uploaded.ok) return jsonError('بارگذاری فایل در B2 ناموفق بود', 502);
-    const head = await b2Head(objectKey);
-    const verified = head && head.size === bytes.byteLength && head.mime === mime && head.checksum === checksum &&
-      await verifyB2ObjectSha256(objectKey, bytes.byteLength, checksum);
+    const verified = await verifyB2ObjectSha256(objectKey, bytes.byteLength, checksum, mime);
     if (!verified) {
       await deleteB2Object(objectKey).catch(() => {});
       return jsonError('تطبیق محتوای فایل ذخیره‌شده ناموفق بود', 422);
