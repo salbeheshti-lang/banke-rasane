@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import {
-  B2ProviderError,
   b2Head,
+  classifyB2ProviderError,
+  getB2ProviderDiagnostic,
+  throwB2ResponseError,
   deleteB2Object,
   presignB2,
   verifyB2ObjectSha256,
@@ -75,10 +77,7 @@ export async function POST(request: Request) {
       body: bytes.buffer as ArrayBuffer,
       signal: AbortSignal.timeout(30000),
     });
-    if (!upload.ok) {
-      await upload.body?.cancel().catch(() => {});
-      throw new Error('B2_UPLOAD_FAILED_' + upload.status);
-    }
+    if (!upload.ok) await throwB2ResponseError(upload, 'upload');
     uploaded = true;
 
     stage = 'verify-b2-object';
@@ -107,27 +106,24 @@ export async function POST(request: Request) {
   } catch (error) {
     await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
     if (registered) await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ?').bind(Math.floor(Date.now() / 1000), id).run().catch(() => {});
-    if (uploaded) await deleteB2Object(key).catch(() => {});
+    if (uploaded) await deleteB2Object(key).catch((cleanupError) => {
+      console.error('[profile-avatar-upload] B2 cleanup failed', {
+        errorName: cleanupError instanceof Error ? cleanupError.name : 'UnknownError',
+        ...getB2ProviderDiagnostic(cleanupError),
+      });
+    });
     const message = error instanceof Error ? error.message : '';
     const errorName = error instanceof Error ? error.name : 'UnknownError';
-    const b2Error = error instanceof B2ProviderError ? error : null;
-    const code = b2Error
-      ? b2Error.providerCode === 'SignatureDoesNotMatch' ? 'B2_SIGNATURE_MISMATCH'
-        : b2Error.providerCode === 'AccessDenied' ? 'B2_READ_PERMISSION_DENIED'
-        : b2Error.status === 404 ? 'B2_OBJECT_NOT_FOUND' : 'B2_PROVIDER_ERROR'
-      : /^B2_UPLOAD_FAILED_\\d{3}$/.test(message) ? message
-      : message === 'B2_CHECKSUM_MISMATCH' ? message
-      : message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE' : 'UNCLASSIFIED';
-    console.error('[profile-avatar-upload] failed', {
-      stage, errorName, code,
-      providerStatus: b2Error?.status,
-      providerCode: b2Error?.providerCode,
-      requestId: b2Error?.requestId || undefined,
-    });
-    const errorMessage = code === 'B2_READ_PERMISSION_DENIED'
-      ? 'تصویر ارسال شد، اما کلید B2 مجوز خواندن فایل را ندارد؛ دسترسی readFiles برای Bucket بانک‌رسانه لازم است.'
+    const providerCode = classifyB2ProviderError(error);
+    const code = providerCode || (message === 'B2_CHECKSUM_MISMATCH' ? message :
+      message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE' :
+      errorName === 'TypeError' ? 'B2_NETWORK_ERROR' : 'UNCLASSIFIED');
+    const diagnostic = getB2ProviderDiagnostic(error);
+    console.error('[profile-avatar-upload] failed', { stage, errorName, code, ...diagnostic });
+    const errorMessage = code === 'B2_ACCESS_DENIED'
+      ? 'دسترسی کلید Backblaze برای عملیات لازم کافی نیست؛ مجوزهای خواندن و نوشتن فایل در همین Bucket را بررسی کنید.'
       : 'ذخیره تصویر پروفایل در فضای مرکزی ناموفق بود';
-    return NextResponse.json({ error: errorMessage, code, stage }, {
+    return NextResponse.json({ error: errorMessage, code, stage, diagnostic }, {
       status: 503, headers: { 'Cache-Control': 'no-store, private' },
     });
   }
