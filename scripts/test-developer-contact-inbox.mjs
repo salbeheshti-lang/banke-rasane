@@ -15,7 +15,7 @@ assert.match(migration, /telegram_update_id INTEGER UNIQUE/);
 assert.match(migration, /direction TEXT NOT NULL CHECK \(direction IN \('user', 'developer'\)\)/);
 assert.match(migration, /idx_developer_contact_telegram_message/);
 
-assert.match(sendRoute, /user\.role === 'viewer' \|\| \(user\.role === 'admin' && user\.username\.trim\(\)\.toLowerCase\(\) === 'admin'\)/);
+assert.match(sendRoute, /user\.role === 'viewer' \|\| \(user\.isSuperAdmin && user\.username\.trim\(\)\.toLowerCase\(\) === 'admin'\)/);
 assert.match(sendRoute, /INSERT INTO developer_contact_messages/);
 assert.match(sendRoute, /telegram_message_id = \?/);
 assert.match(sendRoute, /delivery_status = 'failed'/);
@@ -33,7 +33,7 @@ assert.match(inboxRoute, /WHERE user_id = \?/);
 assert.match(inboxRoute, /markRead.*=== '1'/);
 assert.match(inboxRoute, /direction = 'developer' AND is_read = 0/);
 assert.match(inboxRoute, /canUseInbox/);
-assert.match(inboxRoute, /user\.role === 'viewer' \|\| \(user\.role === 'admin' && user\.username\.trim\(\)\.toLowerCase\(\) === 'admin'\)/);
+assert.match(inboxRoute, /user\.role === 'viewer' \|\| \(user\.isSuperAdmin && user\.username\.trim\(\)\.toLowerCase\(\) === 'admin'\)/);
 
 assert.match(clientApi, /getDeveloperInboxCentral/);
 assert.match(clientApi, /getDeveloperInbox\(markRead = false\)/);
@@ -41,7 +41,7 @@ assert.match(signature, /window\.setInterval/);
 assert.match(signature, /open \? 15000 : 30000/);
 assert.match(signature, /unreadCount > 0/);
 assert.match(signature, /api\.getDeveloperInbox\(markRead\)/);
-assert.match(page, /currentUser\.role === 'viewer' \|\| \(currentUser\.role === 'admin' && currentUser\.username\.trim\(\)\.toLowerCase\(\) === 'admin'\)/);
+assert.match(page, /currentUser\.role === 'viewer' \|\| \(currentUser\.isSuperAdmin && currentUser\.username\.trim\(\)\.toLowerCase\(\) === 'admin'\)/);
 
 assert.match(sendRoute, /DEVELOPER_TELEGRAM_BOT_TOKEN/);
 assert.match(webhookRoute, /DEVELOPER_TELEGRAM_WEBHOOK_SECRET/);
