@@ -45,7 +45,7 @@ jobs:
       - name: Test central-server selection, validation and fallback
         run: bun run test:central-server
 
-      - name: Test 100 GiB local media storage quota and path safety
+      - name: Verify cloud-only media storage; local filesystem fallback is disabled
         run: bun run test:media-storage
 
       - name: Test Backblaze B2 adapter with mocked S3 API
