@@ -103,6 +103,16 @@ assert.ok(centralMediaRoute.includes('B2_READ_PERMISSION_DENIED') && centralMedi
   'media upload diagnostics explain missing B2 readFiles permission without exposing credentials');
 assert.ok(centralMediaFile.includes('B2_READ_PERMISSION_DENIED') && centralMediaFile.includes('readFiles'),
   'media retrieval exposes an actionable B2 read permission error');
+assert.ok(centralMetadata.includes('lookup/shows?imdb=') && centralMetadata.includes('candidate?.externals?.imdb') && centralMetadata.includes('expectedId'),
+  'IMDb imports resolve the exact external IMDb ID directly before falling back to title search');
+assert.ok(centralMetadata.includes('fetchImdbPoster(resolvedImdbId)') && centralMetadata.includes('optional_imdb_poster_lookup_failed'),
+  'IMDb poster artwork is fetched by exact title ID before Wikipedia image fallback');
+assert.ok(centralMetadata.includes('castHostNames') && centralMetadata.includes('item?.character?.name') && centralMetadata.includes('crewHostNames'),
+  'explicit presenter/host character credits are merged with crew host credits without relabeling ordinary cast');
+assert.ok(centralMediaRoute.includes('B2_READ_PERMISSION_DENIED') && centralMediaRoute.includes('verify-b2-read') && centralMediaRoute.includes('readFiles'),
+  'media upload diagnostics explain missing B2 readFiles permission without exposing credentials');
+assert.ok(centralMediaFile.includes('B2_READ_PERMISSION_DENIED') && centralMediaFile.includes('readFiles'),
+  'media retrieval exposes an actionable B2 read permission error');
 const centralUploadClient = apiClient.slice(apiClient.indexOf('async uploadCentralMedia'), apiClient.indexOf('\n  },', apiClient.indexOf('async uploadCentralMedia')) + 5);
 assert.ok(centralUploadClient.includes('new FormData()') && centralUploadClient.includes("'/media'") && !centralUploadClient.includes('fetch(created.uploadUrl'), 'Browser media uploads stay same-origin and no longer depend on B2 CORS');
 assert.ok(centralMediaImport.includes('safeErrorCode') && centralMediaImport.includes('stage,') && centralMediaImport.includes('ثبت تصویر در فضای رسانه مرکزی'), 'Image import exposes only a safe failure code and stage for diagnostics');
