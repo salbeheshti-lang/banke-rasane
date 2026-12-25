@@ -145,7 +145,7 @@ export async function POST(request: Request) {
   try {
     const reservation = await db.prepare(
       'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).bind(id, key, 'images', mime, bytes.byteLength, checksum, user.id, now, now + 900, now, bytes.byteLength, 100 * 1024 * 1024 * 1024).run() as { meta?: { changes?: number } };
+    ).bind(id, key, 'images', mime, bytes.byteLength, checksum, user.id, now, now + 900).run() as { meta?: { changes?: number } };
 
     stage = 'sign-b2-upload';
     const uploadUrl = await presignB2('PUT', key, mime, checksum, 600);
