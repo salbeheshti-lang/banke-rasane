@@ -92,7 +92,7 @@ await assert.rejects(
     assert.equal(error.operation, 'read');
     assert.equal(classifyB2ProviderError(error), 'B2_ACCESS_DENIED');
     assert.deepEqual(getB2ProviderDiagnostic(error), {
-      providerStatus: 403, providerCode: 'AccessDenied', requestId: 'b2-request-123', operation: 'read',
+      providerStatus: 403, providerCode: 'AccessDenied', requestId: 'b2-request-123', operation: 'read', providerMessage: 'denied',
     });
     assert.ok(!error.message.includes('denied') && !error.message.includes('b2-request-123'));
     return true;
