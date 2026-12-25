@@ -38,9 +38,10 @@ export async function POST(request: Request) {
   } catch {
     return reply(503);
   }
-  const expectedSecret = String(env.DEVELOPER_TELEGRAM_WEBHOOK_SECRET || '');
-  const configuredChatId = String(env.DEVELOPER_TELEGRAM_CHAT_ID || '');
-  if (!/^[A-Za-z0-9_-]{32,256}$/.test(expectedSecret) || !/^-?\d{5,}$/.test(configuredChatId)) return reply(503);
+  const botToken = String(env.DEVELOPER_TELEGRAM_BOT_TOKEN || '').trim();
+  const configuredChatId = String(env.DEVELOPER_TELEGRAM_CHAT_ID || '').trim();
+  if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(botToken) || !/^-?\d{5,}$/.test(configuredChatId)) return reply(503);
+  const expectedSecret = await resolveWebhookSecret(botToken, env.DEVELOPER_TELEGRAM_WEBHOOK_SECRET);
   const receivedSecret = request.headers.get('x-telegram-bot-api-secret-token') || '';
   if (!constantTimeEqual(receivedSecret, expectedSecret)) return reply(403);
 
