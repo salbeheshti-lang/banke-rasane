@@ -119,7 +119,7 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     await db.prepare(
       'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).bind(user.id, user.username, outcome === 'cancelled' ? 'upload_cancelled' : 'upload_failed', 'media', id || '', 'status=' + outcome + '; stage=' + stage + '; code=' + code, Math.floor(Date.now() / 1000)).run().catch(() => {});
-    return NextResponse.json({ error: code === 'B2_ACCESS_DENIED' ? 'دسترسی کلید Backblaze برای عملیات لازم کافی نیست؛ مجوزهای خواندن و نوشتن فایل در همین Bucket را بررسی کنید.' : 'بارگذاری رسانه در فضای مرکزی ناموفق بود', code, stage, diagnostic }, {
+    return NextResponse.json({ error: code === 'B2_ACCESS_DENIED' ? 'کلید Backblaze برای این عملیات مجوز کافی ندارد؛ دسترسی readFiles و writeFiles برای همین Bucket را بررسی کنید.' : 'بارگذاری رسانه در فضای مرکزی ناموفق بود', code, stage, diagnostic }, {
       status: 503, headers: { 'Cache-Control': 'no-store, private' },
     });
   }
