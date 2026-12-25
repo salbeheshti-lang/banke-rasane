@@ -159,10 +159,7 @@ export async function b2Head(key: string): Promise<{ size: number; mime: string;
     await response.body?.cancel().catch(() => {});
     return null;
   }
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    throw new Error('B2 object verification failed (' + response.status + ')');
-  }
+  if (!response.ok) await throwB2ResponseError(response, 'object verification');
   const contentRange = response.headers.get('content-range') || '';
   const rangeMatch = contentRange.match(/\/(\d+)$/);
   const size = rangeMatch ? Number(rangeMatch[1]) : Number(response.headers.get('content-length') || 0);
