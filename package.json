@@ -64,7 +64,10 @@
     "test:cloudflare-central-routing": "node scripts/test-cloudflare-central-routing.cjs",
     "test:b2-migration": "node --test scripts/b2-media-migration.test.mjs",
     "load:test:main": "node scripts/load-test-main.mjs",
-    "test:load-test-runner": "node --test scripts/load-test-main.test.mjs"
+    "test:load-test-runner": "node --test scripts/load-test-main.test.mjs",
+    "test:b2-read-budget": "bun scripts/test-b2-read-budget.mjs",
+    "load:test:main:login": "node scripts/load-test-main-login.mjs",
+    "test:load-test-main:login": "node --test scripts/load-test-main-login.test.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
