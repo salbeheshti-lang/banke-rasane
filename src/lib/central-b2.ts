@@ -201,7 +201,7 @@ export const CENTRAL_MEDIA_MAX_BYTES = MAX_BYTES;
 export const CENTRAL_MEDIA_MIME_EXTENSIONS = MIME_EXTENSIONS;
 
 
-export async function getB2ProviderErrorDetails(response: Response, operation: string): Promise<{ status: number; code: string; requestId: string }> {
+export async function getB2ProviderErrorDetails(response: Response, operation: string): Promise<{ operation: string; status: number; code: string; requestId: string }> {
   // Read only a clone; never log response bodies, credentials, signatures, or object URLs.
   const body = await response.clone().text().catch(() => '');
   const code = body.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1] ||
@@ -209,7 +209,7 @@ export async function getB2ProviderErrorDetails(response: Response, operation: s
   const requestId = body.match(/<(?:RequestId|RequestID)>([^<]{1,160})<\/(?:RequestId|RequestID)>/i)?.[1] ||
     response.headers.get('x-amz-request-id') || response.headers.get('x-bz-request-id') || '';
   const safe = (value: string) => value.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 100);
-  return { status: response.status, code: safe(code) || 'UNKNOWN', requestId: safe(requestId) };
+  return { operation: safe(operation) || 'UNKNOWN', status: response.status, code: safe(code) || 'UNKNOWN', requestId: safe(requestId) };
 }
 
 function b2ProviderError(details: { status: number; code: string; requestId: string }, operation: string): Error {
