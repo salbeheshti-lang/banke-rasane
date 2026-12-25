@@ -109,11 +109,15 @@ export async function POST(request: Request) {
     if (uploaded) await deleteB2Object(key).catch(() => {});
     const message = error instanceof Error ? error.message : '';
     const errorName = error instanceof Error ? error.name : 'UnknownError';
-    const code = /^B2_UPLOAD_FAILED_\d{3}$/.test(message) ? message :
+    const code = /^B2_UPLOAD_FAILED_\\d{3}$/.test(message) ? message :
+      message === 'B2 object verification failed (403)' ? 'B2_READ_PERMISSION_DENIED' :
       message === 'B2_CHECKSUM_MISMATCH' ? message :
       message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE' : 'UNCLASSIFIED';
     console.error('[profile-avatar-upload] failed', { stage, errorName, code });
-    return NextResponse.json({ error: 'ذخیره تصویر پروفایل در فضای مرکزی ناموفق بود', code, stage }, {
+    const errorMessage = code === 'B2_READ_PERMISSION_DENIED'
+      ? 'تصویر ارسال شد، اما کلید B2 مجوز خواندن فایل را ندارد؛ دسترسی readFiles برای Bucket بانک‌رسانه لازم است.'
+      : 'ذخیره تصویر پروفایل در فضای مرکزی ناموفق بود';
+    return NextResponse.json({ error: errorMessage, code, stage }, {
       status: 503, headers: { 'Cache-Control': 'no-store, private' },
     });
   }
