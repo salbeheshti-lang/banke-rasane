@@ -121,7 +121,7 @@ export async function POST(request: Request) {
     const diagnostic = getB2ProviderDiagnostic(error);
     console.error('[profile-avatar-upload] failed', { stage, errorName, code, ...diagnostic });
     const errorMessage = code === 'B2_ACCESS_DENIED'
-      ? 'دسترسی کلید Backblaze برای عملیات لازم کافی نیست؛ مجوزهای خواندن و نوشتن فایل در همین Bucket را بررسی کنید.'
+      ? 'کلید Backblaze برای این عملیات مجوز کافی ندارد؛ دسترسی readFiles و writeFiles برای همین Bucket را بررسی کنید.'
       : 'ذخیره تصویر پروفایل در فضای مرکزی ناموفق بود';
     return NextResponse.json({ error: errorMessage, code, stage, diagnostic }, {
       status: 503, headers: { 'Cache-Control': 'no-store, private' },
