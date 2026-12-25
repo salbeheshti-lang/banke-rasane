@@ -2488,7 +2488,7 @@ function DrawerMenu({
             </button>
           )}
 
-          <DeveloperSignature />
+          {currentUser && (currentUser.role === 'viewer' || (currentUser.isSuperAdmin && currentUser.username.trim().toLowerCase() === 'admin')) && <DeveloperSignature />}
 
           <button
             onClick={onLogout}
@@ -2922,17 +2922,25 @@ function UserProfileModal({ user, onClose, showToast }: {
     try {
       let avatarToSave = avatar;
       if (avatarFile) {
-        if (!usesCentralApi()) throw new Error('بارگذاری تصویر پروفایل به فضای مرکزی Cloudflare + B2 نیاز دارد.');
-        const formData = new FormData();
-        formData.append('file', avatarFile);
-        const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
-          method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
-        });
-        if (await confirmSessionExpiry(uploadResponse)) return;
-        const uploadResult = await uploadResponse.json().catch(() => ({}));
-        if (!uploadResponse.ok || uploadResult.error) throw new Error(uploadResult.error || 'بارگذاری تصویر پروفایل ناموفق بود.');
-        avatarToSave = String(uploadResult.avatar || '').trim();
-        if (!avatarToSave.startsWith('/api/media/')) throw new Error('نشانی رسانهٔ پروفایل معتبر نیست.');
+        if (usesCentralApi()) {
+          const formData = new FormData();
+          formData.append('file', avatarFile);
+          const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
+            method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
+          });
+          if (await confirmSessionExpiry(uploadResponse)) return;
+          const uploadResult = await uploadResponse.json().catch(() => ({}));
+          if (!uploadResponse.ok || uploadResult.error) throw new Error(uploadResult.error || 'بارگذاری تصویر پروفایل ناموفق بود.');
+          avatarToSave = String(uploadResult.avatar || '').trim();
+          if (!avatarToSave.startsWith('/api/media/')) throw new Error('نشانی رسانهٔ پروفایل معتبر نیست.');
+        } else {
+          avatarToSave = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.readAsDataURL(avatarFile);
+          });
+        }
       }
       const savedProfile = await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
@@ -3195,10 +3203,10 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
   const withImages = talkShows.filter(s => (s.programImages && s.programImages.length > 0) || (s.images && s.images.length > 0)).length;
   const uploadedPct = totalShows > 0 ? Math.round((uploadedCount / totalShows) * 100) : 0;
 
-  // Three actionable completeness alerts for managers/admins. Decor fields are
-  // required only for programme types that can genuinely have a studio set.
+  // Actionable completeness alerts: text, structure, capacity and missing media.
+  // Media checks are independent, so one programme may appear in more than one list.
   const qualityAlerts = useMemo(() => talkShows.flatMap(show => {
-    const alerts: Array<{ kind: 'text' | 'structure' | 'capacity'; show: TalkShow; missing: string }> = [];
+    const alerts: Array<{ kind: 'text' | 'structure' | 'capacity' | 'cover' | 'decorImages' | 'video'; show: TalkShow; missing: string }> = [];
     const missingStructure = [
       !String(show.category || '').trim() ? 'دسته‌بندی' : '',
       !String(show.format || '').trim() ? 'ساختار اصلی' : '',
@@ -3214,11 +3222,25 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
     ].filter(Boolean);
     if (missingText.length) alerts.push({ kind: 'text', show, missing: missingText.join('، ') });
     if (!String(show.operationalCapacity || '').trim()) alerts.push({ kind: 'capacity', show, missing: 'ظرفیت بهره‌برداری ثبت نشده است' });
+
+    const hasCover = Boolean(String(show.coverImageReference || '').trim()) ||
+      Boolean(show.programImages?.some(image => String(image || '').trim())) ||
+      show.hasImage === true;
+    if (!hasCover) alerts.push({ kind: 'cover', show, missing: 'عکس کاور ثبت نشده است' });
+    if (canAnalyzeDecor(show) && !show.images?.some(image => String(image || '').trim())) {
+      alerts.push({ kind: 'decorImages', show, missing: 'عکس دکور ثبت نشده است' });
+    }
+    if (!show.videos?.some(video => String(video || '').trim())) {
+      alerts.push({ kind: 'video', show, missing: 'ویدیو ثبت نشده است' });
+    }
     return alerts;
   }), [talkShows]);
   const textAlerts = qualityAlerts.filter(item => item.kind === 'text');
   const structureAlerts = qualityAlerts.filter(item => item.kind === 'structure');
   const capacityAlerts = qualityAlerts.filter(item => item.kind === 'capacity');
+  const coverAlerts = qualityAlerts.filter(item => item.kind === 'cover');
+  const decorImageAlerts = qualityAlerts.filter(item => item.kind === 'decorImages');
+  const videoAlerts = qualityAlerts.filter(item => item.kind === 'video');
   const [qualityAlertsVisible, setQualityAlertsVisible] = useState(() => {
     if (typeof window === 'undefined') return true;
     try { return localStorage.getItem('bankresaneh_quality_alerts_visible_v1') !== 'false'; }
@@ -3568,6 +3590,9 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
               { kind: 'text' as const, title: 'کمبود متن', count: textAlerts.length, color: '#eab308', background: 'rgba(234,179,8,0.09)', border: 'rgba(234,179,8,0.28)', items: textAlerts },
               { kind: 'structure' as const, title: 'ساختار و دسته‌بندی', count: structureAlerts.length, color: '#f87171', background: 'rgba(239,68,68,0.09)', border: 'rgba(248,113,113,0.3)', items: structureAlerts },
               { kind: 'capacity' as const, title: 'ظرفیت بهره‌برداری', count: capacityAlerts.length, color: '#7dd3fc', background: 'rgba(56,189,248,0.08)', border: 'rgba(125,211,252,0.26)', items: capacityAlerts },
+              { kind: 'cover' as const, title: 'برنامه‌های بدون عکس کاور', count: coverAlerts.length, color: '#f9a8d4', background: 'rgba(236,72,153,0.08)', border: 'rgba(249,168,212,0.26)', items: coverAlerts },
+              { kind: 'decorImages' as const, title: 'برنامه‌های بدون عکس دکور', count: decorImageAlerts.length, color: '#5eead4', background: 'rgba(20,184,166,0.08)', border: 'rgba(94,234,212,0.26)', items: decorImageAlerts },
+              { kind: 'video' as const, title: 'برنامه‌های بدون ویدیو', count: videoAlerts.length, color: '#c4b5fd', background: 'rgba(139,92,246,0.08)', border: 'rgba(196,181,253,0.26)', items: videoAlerts },
             ]).map(group => (
               <div key={group.kind} className="rounded-xl p-3 min-w-0" style={{ background: group.background, border: '1px solid ' + group.border }}>
                 <div className="flex items-center justify-between gap-2 mb-2">
@@ -3575,8 +3600,8 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
                   <span className="text-sm font-extrabold tabular-nums" style={{ color: group.color }}>{group.count.toLocaleString('fa-IR')}</span>
                 </div>
                 {group.items.length ? (
-                  <div className="space-y-1.5">
-                    {group.items.slice(0, 5).map(item => (
+                  <div className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
+                    {group.items.map(item => (
                       <button key={item.show.num + '-' + group.kind} type="button" onClick={() => onEditShow?.(item.show)}
                         className="w-full text-right rounded-lg px-2.5 py-2 transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2"
                         style={{ color: '#f0fdf4', background: 'rgba(255,255,255,0.035)' }}>
@@ -3584,7 +3609,6 @@ function Dashboard({ onGenreClick, talkShows, uploadedCount, onAdd, canEdit, isA
                         <span className="block text-[10px] mt-1 truncate" style={{ color: 'rgba(244,255,255,0.66)' }}>{item.missing}</span>
                       </button>
                     ))}
-                    {group.items.length > 5 && <p className="text-[10px] pt-1" style={{ color: 'rgba(244,255,255,0.6)' }}>و { (group.items.length - 5).toLocaleString('fa-IR') } برنامهٔ دیگر</p>}
                   </div>
                 ) : <p className="text-xs py-2" style={{ color: 'rgba(244,255,255,0.55)' }}>موردی وجود ندارد.</p>}
               </div>
@@ -5448,13 +5472,19 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetching, setFetching] = useState(false);
   const [specialistDecorLoading, setSpecialistDecorLoading] = useState(false);
   const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null>(null);
-  const [decorTextProvider, setDecorTextProvider] = useState<'web' | 'tavily' | 'serper' | 'firecrawl'>('web');
-  const [decorTextWebEngine, setDecorTextWebEngine] = useState<'both' | 'google' | 'bing'>('both');
+  const [decorTextProvider, setDecorTextProvider] = useState<'tavily' | 'serper' | 'firecrawl'>('tavily');
   const [decorTextManualQuery, setDecorTextManualQuery] = useState('');
   const [decorTextLoading, setDecorTextLoading] = useState(false);
   const [decorTextStatus, setDecorTextStatus] = useState('');
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; provider?: string; seasonLabel?: string }>>([]);
+  const [decorTextSearchProgramme, setDecorTextSearchProgramme] = useState('');
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; domain?: string; snippet: string; reason: string; status?: string; decision?: 'approved_for_recheck' | 'rejected' }>>([]);
+  const [decorTextOptimizationLoading, setDecorTextOptimizationLoading] = useState(false);
+  const [decorTextOptimizationPreview, setDecorTextOptimizationPreview] = useState<{
+    model: string; originalDecorDescription: string; originalDecorSummary: string;
+    decorDescription: string; decorSummary: string; usedSourceUrls: string[];
+    changes: string[]; warnings: string[];
+  } | null>(null);
   const [translating, setTranslating] = useState(false);
   const [translatePreview, setTranslatePreview] = useState<Record<string, string> | null>(null);
   const [programAnalysisLoading, setProgramAnalysisLoading] = useState(false);
@@ -5782,6 +5812,80 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
+  // Shared automatic Persian translation for manager and authorized admins.
+  // Authentication/rate limiting stays on our API; Google GTX requests run in
+  // the user's browser to avoid Cloudflare shared-egress throttling.
+  const translateFieldsToPersianInBrowser = async (
+    fields: Record<string, string>,
+    preserveTerms: string[] = [],
+  ): Promise<{ translations: Record<string, string>; failed: string[] }> => {
+    const candidates = Object.entries(fields).filter(([, value]) => {
+      const text = String(value || '').trim();
+      const persianCount = (text.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+      const latinCount = (text.match(/[A-Za-z]/g) || []).length;
+      return text.length >= 8 && latinCount >= 4 && !(persianCount >= 3 && persianCount >= latinCount * 1.25);
+    });
+    if (!candidates.length || typeof window === 'undefined') return { translations: {}, failed: [] };
+
+    const authRoute = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
+    try {
+      const authorization = await fetchWithSessionRecovery(authRoute, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ authorizeOnly: true }),
+      });
+      if (await confirmSessionExpiry(authorization)) {
+        return { translations: {}, failed: candidates.map(([key]) => key) };
+      }
+      const authorizationData = await authorization.json().catch(() => ({}));
+      if (!authorization.ok || !authorizationData.authorized) {
+        console.warn('[auto-persian-translation] authorization failed', authorization.status, authorizationData.error || '');
+        return { translations: {}, failed: candidates.map(([key]) => key) };
+      }
+    } catch (error) {
+      console.warn('[auto-persian-translation] authorization request failed', error instanceof Error ? error.message : 'unknown');
+      return { translations: {}, failed: candidates.map(([key]) => key) };
+    }
+
+    const translations: Record<string, string> = {};
+    const failed: string[] = [];
+    const protectedValues = [...new Set(
+      preserveTerms.map(value => String(value || '').trim()).filter(value => value.length >= 2),
+    )].sort((a, b) => b.length - a.length);
+
+    for (const [key, original] of candidates) {
+      let protectedText = String(original || '').trim();
+      const replacements: Array<{ token: string; value: string }> = [];
+      const values = [...protectedValues, ...(protectedText.match(/\b\d+(?:[.,]\d+)?\b/g) || [])]
+        .filter((value, index, all) => all.indexOf(value) === index)
+        .sort((a, b) => b.length - a.length);
+      for (const value of values) {
+        const escaped = value.replace(/[|\\{}()[\]^$+*?.]/g, char => '\\' + char);
+        const pattern = new RegExp(escaped, 'gi');
+        if (!pattern.test(protectedText)) continue;
+        const token = 'ZXQKEEPTERM' + replacements.length + 'ZXQ';
+        protectedText = protectedText.replace(pattern, token);
+        replacements.push({ token, value });
+      }
+      try {
+        const translated = await translateWithGoogleFromBrowser(protectedText);
+        if (!translated || !/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/.test(translated)) {
+          failed.push(key);
+          continue;
+        }
+        let restored = translated.trim();
+        for (const item of replacements) {
+          restored = restored.replace(new RegExp(item.token, 'gi'), item.value);
+        }
+        translations[key] = fixZwnj(normalizePersianDisplay(restored));
+      } catch (error) {
+        console.warn('[auto-persian-translation] field translation failed', key, error instanceof Error ? error.message : 'unknown');
+        failed.push(key);
+      }
+    }
+    return { translations, failed };
+  };
+
   const handleAutoFetch = async () => {
     const nameQuery = String(form.name || '').trim();
     const autoFetchInput = String(fetchUrl || '').trim();
@@ -5863,6 +5967,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
 
       const info = data.info || {};
+      const metadataTranslations = await translateFieldsToPersianInBrowser({
+        description: String(info.description || ''),
+        summary: String(info.summary || ''),
+      }, [
+        String(info.title || lookupName || form.name || ''),
+        String(info.source || form.source || ''),
+        ...(Array.isArray(info.hosts) ? info.hosts : []),
+        ...(Array.isArray(info.actors) ? info.actors : []),
+      ]);
+      if (metadataTranslations.translations.description) info.description = metadataTranslations.translations.description;
+      if (metadataTranslations.translations.summary) info.summary = metadataTranslations.translations.summary;
+      if (metadataTranslations.failed.length) {
+        console.info('[show-import] some metadata fields remain in source language', metadataTranslations.failed);
+      }
       setAssistantSourceInfo(buildAssistantSourceInfo(info, sourceUrl || lookupName));
       // Restore the established import behavior: fill missing descriptive fields
       // from IMDb/Wikipedia without overwriting existing curated programme data.
@@ -5984,6 +6102,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (updated.name && !updated.socialPost) {
         updated.socialPost = `🎬 ${updated.name}\n\n📝 ${normalizePersianDisplay(updated.descriptionFa || '')}\n\n#بانک_رسانه #تاک_شو`;
       }
+      // Re-check the final text after structured fallbacks (Wikipedia/Wikidata may
+      // populate summary after the initial metadata translation step).
+      const finalMetadataTranslations = await translateFieldsToPersianInBrowser({
+        descriptionFa: String(updated.descriptionFa || ''),
+        summary: String(updated.summary || ''),
+      }, [
+        String(updated.name || info.title || lookupName || ''),
+        String(updated.source || info.source || ''),
+        ...(updated.keyCredits?.hosts || []),
+        ...(updated.keyCredits?.cast || []),
+        String(updated.releaseYear || ''),
+      ]);
+      if (finalMetadataTranslations.translations.descriptionFa) updated.descriptionFa = finalMetadataTranslations.translations.descriptionFa;
+      if (finalMetadataTranslations.translations.summary) updated.summary = finalMetadataTranslations.translations.summary;
+
       // Apply metadata first; automatic web décor research runs afterward using the final programme title.
       setForm(updated);
 
@@ -6141,6 +6274,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setDecorTextStatus('در حال جست‌وجوی مستقل منابع متن دکور با نام کامل برنامه…');
     setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
+    setDecorTextSearchProgramme('');
+    setDecorTextOptimizationPreview(null);
     try {
       const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
         method: 'POST',
@@ -6151,12 +6286,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           isDecor: true,
           showName: title,
           decorTextProvider,
-          decorWebEngine: decorTextProvider === 'web' ? decorTextWebEngine : undefined,
           decorSearchContext: {
             manualTextQuery,
             textKeywords: ['set design', 'set decoration', 'production design', 'television studio', 'stage design', 'behind the scenes'],
             category: form.category || '',
             format: form.format || '',
+            network: form.source || '',
+            country: form.country || '',
+            year: form.releaseYear || '',
             titleAliases: [title],
           },
         }),
@@ -6166,12 +6303,32 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.error) throw new Error(payload.error || 'جست‌وجوی متن دکور ناموفق بود.');
       const info = payload.info || {};
-      const suggestions = Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [];
+      const rawSuggestions = Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [];
+      const untranslatedFields: Record<string, string> = {};
+      rawSuggestions.slice(0, 4).forEach((item: any, index: number) => {
+        untranslatedFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
+      });
+      const browserTranslations = await translateFieldsToPersianInBrowser(untranslatedFields, [
+        title, String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || []),
+      ]);
+      const suggestions = rawSuggestions.map((item: any, index: number) => {
+        const excerpt = String(item?.excerpt || item?.originalExcerpt || '');
+        const persianCount = (excerpt.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+        const latinCount = (excerpt.match(/[A-Za-z]/g) || []).length;
+        const translated = browserTranslations.translations['source_' + index] || '';
+        const isPersian = persianCount >= 3 && persianCount >= latinCount * 1.25;
+        return {
+          ...item,
+          excerpt: translated || excerpt,
+          translationStatus: translated || isPersian ? 'translated' : 'untranslated',
+        };
+      });
       const reviewCandidates = Array.isArray(info.decorResearch?.reviewCandidates) ? info.decorResearch.reviewCandidates : [];
       const diagnostics = info.decorResearch?.diagnostics || {};
       setDecorTextSuggestions(suggestions);
       setDecorTextReviewCandidates(reviewCandidates);
-      const providerLabel = decorTextProvider === 'web' ? 'وب آزاد (' + decorTextWebEngine + ')' : decorTextProvider.toUpperCase();
+      setDecorTextSearchProgramme(suggestions.length ? title : '');
+      const providerLabel = decorTextProvider.toUpperCase();
       setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
       if (!suggestions.length) showToast('منبع متنِ قابل‌تطبیق پیدا نشد؛ نامزدهای نیازمند بررسی در پایین نمایش داده می‌شوند.');
     } catch (error) {
@@ -6183,6 +6340,99 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
+  const handleOptimizeDecorText = async () => {
+    if (decorTextSearchProgramme !== String(form.name || '').trim()) {
+      showToast('نتایج جست‌وجو مربوط به نام فعلی برنامه نیست؛ ابتدا جست‌وجوی متن دکور را دوباره اجرا کنید.');
+      return;
+    }
+    const acceptedSources = decorTextSuggestions.filter(item =>
+      typeof item?.url === 'string' && /^https:\/\//i.test(item.url) &&
+      String(item.excerpt || item.originalExcerpt || '').trim().length >= 80
+    );
+    if (!acceptedSources.length) {
+      showToast('ابتدا جست‌وجو کنید و دست‌کم یک منبع پذیرفته‌شده داشته باشید.');
+      return;
+    }
+    if (!usesCentralApi()) {
+      showToast('بهینه‌سازی متن دکور فقط از طریق سرور مرکزی Cloudflare در دسترس است.');
+      return;
+    }
+    setDecorTextOptimizationLoading(true);
+    setDecorTextOptimizationPreview(null);
+    try {
+      const originalDecorDescription = String(form.decorDescription || '').trim();
+      const originalDecorSummary = String(form.decorSummary || '').trim();
+      const response = await fetchWithSessionRecovery('/api/central/v1/optimize-decor-text', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          current: {
+            name: String(form.name || ''),
+            category: String(form.category || ''),
+            format: String(form.format || ''),
+            source: String(form.source || ''),
+            country: String(form.country || ''),
+            releaseYear: String(form.releaseYear || ''),
+            decorDescription: originalDecorDescription,
+            decorSummary: originalDecorSummary,
+            sources: acceptedSources.map(item => ({
+              title: item.title, url: item.url, originalExcerpt: item.originalExcerpt || item.excerpt,
+              translatedExcerpt: item.translationStatus === 'translated' ? item.excerpt : '',
+              provider: item.provider || item.sourceType,
+            })),
+          },
+        }),
+        signal: AbortSignal.timeout(120000),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن دکور ناموفق بود.');
+      let decorDescription = String(result.decorDescription || '').trim();
+      let decorSummary = String(result.decorSummary || '').trim();
+      const decorOutputTranslations = await translateFieldsToPersianInBrowser({
+        decorDescription, decorSummary,
+      }, [String(form.name || ''), String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || [])]);
+      decorDescription = decorOutputTranslations.translations.decorDescription || decorDescription;
+      decorSummary = decorOutputTranslations.translations.decorSummary || decorSummary;
+      const usedSourceUrls = Array.isArray(result.usedSourceUrls)
+        ? result.usedSourceUrls.filter((url: unknown) => acceptedSources.some(item => item.url === url))
+        : [];
+      if ((decorDescription || decorSummary) && !usedSourceUrls.length) {
+        throw new Error('مدل منبع قابل استنادی برای متن پیشنهادی برنگرداند؛ متن اصلی حفظ شد.');
+      }
+      setDecorTextOptimizationPreview({
+        model: String(result.model || '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
+        originalDecorDescription, originalDecorSummary, decorDescription, decorSummary, usedSourceUrls,
+        changes: Array.isArray(result.changes) ? result.changes.filter((item: unknown) => typeof item === 'string').slice(0, 8) : [],
+        warnings: Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string').slice(0, 8) : [],
+      });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'بهینه‌سازی متن دکور انجام نشد.');
+    } finally {
+      setDecorTextOptimizationLoading(false);
+    }
+  };
+
+  const applyDecorTextOptimization = () => {
+    if (!decorTextOptimizationPreview) return;
+    const preview = decorTextOptimizationPreview;
+    setForm(current => ({
+      ...current,
+      ...(preview.decorDescription && String(current.decorDescription || '').trim() === preview.originalDecorDescription ? { decorDescription: preview.decorDescription } : {}),
+      ...(preview.decorSummary && String(current.decorSummary || '').trim() === preview.originalDecorSummary ? { decorSummary: preview.decorSummary } : {}),
+      decorSources: [...(Array.isArray(current.decorSources) ? current.decorSources : []),
+        ...decorTextSuggestions.filter(item => preview.usedSourceUrls.includes(item.url)).map(item => ({
+          title: String(item.title || 'منبع پژوهش دکور').slice(0, 300),
+          url: String(item.url), sourceType: String(item.sourceType || item.provider || 'web'),
+          seasonLabel: String(item.seasonLabel || ''),
+        })).filter(source => !(Array.isArray(current.decorSources) ? current.decorSources : []).some(existing => existing.url === source.url))
+      ].slice(0, 40),
+    }));
+    setDecorTextOptimizationPreview(null);
+    showToast('پیشنهاد بهینه‌سازی دکور در فیلدهای خالی/بدون تغییر اعمال شد؛ متن‌های ویرایش‌شده حفظ شدند.');
+  };
+
   // Automatic web décor research runs independent providers in a bounded fallback chain.
   // The full programme title is sent on every request; a provider is skipped only
   // after a previous provider returned at least one programme-specific accepted source.
@@ -6192,15 +6442,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextStatus(!title ? 'نام کامل برنامه برای پژوهش دکور لازم است.' : 'پژوهش خودکار دکور به سرور مرکزی نیاز دارد.');
       return researchForm;
     }
-    const providers = ['tavily', 'serper', 'firecrawl', 'web'] as const;
+    const providers = ['tavily', 'serper', 'firecrawl'] as const;
     const collectedSources: any[] = [];
     const collectedReviews: any[] = [];
     const providerDiagnostics: Array<{ provider: string; sources: number; candidates: number; errors: string[]; error?: string }> = [];
     let enrichedForm: Partial<TalkShow> = { ...researchForm };
     setDecorTextLoading(true);
-    setDecorTextStatus('در حال پژوهش خودکار دکور با نام کامل برنامه و مسیرهای مستقل وب…');
+    setDecorTextStatus('در حال پژوهش خودکار دکور با نام کامل برنامه از سرویس‌های تخصصی…');
     setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
+    setDecorTextSearchProgramme('');
+    setDecorTextOptimizationPreview(null);
     try {
       for (const provider of providers) {
         try {
@@ -6213,11 +6465,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               isDecor: true,
               showName: title,
               decorTextProvider: provider,
-              decorWebEngine: provider === 'web' ? 'both' : undefined,
               decorSearchContext: {
                 titleAliases: [title],
                 category: String(researchForm.category || ''),
                 format: String(researchForm.format || ''),
+                network: String(researchForm.source || ''),
+                country: String(researchForm.country || ''),
+                year: String(researchForm.releaseYear || ''),
                 textKeywords: ['set design', 'set decoration', 'production design', 'television studio', 'stage design', 'behind the scenes', 'lighting design'],
               },
             }),
@@ -6256,10 +6510,30 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
       }
 
-      const uniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
+      const rawUniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
+      const automaticTranslationFields: Record<string, string> = {};
+      rawUniqueSources.slice(0, 4).forEach((item: any, index: number) => {
+        automaticTranslationFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
+      });
+      const automaticTranslations = await translateFieldsToPersianInBrowser(automaticTranslationFields, [
+        title, String(researchForm.source || ''), ...(researchForm.keyCredits?.hosts || []), ...(researchForm.keyCredits?.cast || []),
+      ]);
+      const uniqueSources = rawUniqueSources.map((item: any, index: number) => {
+        const excerpt = String(item?.excerpt || item?.originalExcerpt || '');
+        const persianCount = (excerpt.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
+        const latinCount = (excerpt.match(/[A-Za-z]/g) || []).length;
+        const translated = automaticTranslations.translations['source_' + index] || '';
+        const isPersian = persianCount >= 3 && persianCount >= latinCount * 1.25;
+        return {
+          ...item,
+          excerpt: translated || excerpt,
+          translationStatus: translated || isPersian ? 'translated' : 'untranslated',
+        };
+      });
       const uniqueReviews = [...new Map(collectedReviews.filter(item => item?.url).map(item => [item.url, item])).values()].slice(0, 72);
       setDecorTextSuggestions(uniqueSources);
       setDecorTextReviewCandidates(uniqueReviews);
+      setDecorTextSearchProgramme(uniqueSources.length ? title : '');
 
       if (uniqueSources.length) {
         const sourceBlocks = uniqueSources.slice(0, 4).map((item: any) => {
@@ -6386,8 +6660,13 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن ناموفق بود.');
-      const nextDescription = String(result.descriptionFa || '').trim();
-      const nextSummary = String(result.summary || '').trim();
+      let nextDescription = String(result.descriptionFa || '').trim();
+      let nextSummary = String(result.summary || '').trim();
+      const programmeOutputTranslations = await translateFieldsToPersianInBrowser({
+        descriptionFa: nextDescription, summary: nextSummary,
+      }, [String(form.name || ''), String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || [])]);
+      nextDescription = programmeOutputTranslations.translations.descriptionFa || nextDescription;
+      nextSummary = programmeOutputTranslations.translations.summary || nextSummary;
       if ((originalDescription && !nextDescription) || (originalSummary && !nextSummary)) {
         throw new Error('مدل برای یکی از فیلدهای دارای متن، خروجی معتبر نداد؛ متن اصلی حفظ شد.');
       }
@@ -7315,25 +7594,16 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
         <div className="mt-4 rounded-xl p-3 space-y-3" style={{ background: 'rgba(56,169,177,0.08)', border: '1px solid rgba(56,169,177,0.28)' }}>
           <div className="text-sm font-bold" style={{ color: '#a5f3fc' }}>جست‌وجوی مستقل متن دکور</div>
-          <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>نام کامل برنامه در تمام Queryها اجباری است. هر مسیر مستقل اجرا می‌شود؛ نتایج این جست‌وجوی دستی با Google ترجمه می‌شوند و فقط با انتخاب شما به فیلدها افزوده خواهند شد.</p>
+          <p className="text-xs leading-6" style={{ color: 'rgba(244,255,255,0.72)' }}>نام کامل برنامه در تمام Queryها اجباری است. هر سرویس مستقل اجرا می‌شود؛ نتایج این جست‌وجوی دستی با Google Translate ترجمه می‌شوند و فقط با انتخاب شما به فیلدها افزوده خواهند شد.</p>
           <div className="flex flex-wrap gap-2">
             {([
-              ['web', 'Google / Bing · وب آزاد'],
-              ['firecrawl', 'Firecrawl'],
               ['tavily', 'Tavily'],
               ['serper', 'Serper'],
+              ['firecrawl', 'Firecrawl'],
             ] as const).map(([provider, label]) => (
               <button key={provider} type="button" onClick={() => setDecorTextProvider(provider)} className="rounded-full px-3 py-1.5 text-xs font-bold" style={{ background: decorTextProvider === provider ? 'rgba(16,185,129,0.24)' : 'rgba(255,255,255,0.08)', color: decorTextProvider === provider ? '#a7f3d0' : '#eafff6', border: decorTextProvider === provider ? '1px solid rgba(16,185,129,0.6)' : '1px solid rgba(56,169,177,0.25)' }}>{label}</button>
             ))}
           </div>
-          {decorTextProvider === 'web' && (
-            <div className="flex flex-wrap gap-2 items-center">
-              <span className="text-xs" style={{ color: '#cbd5e1' }}>موتور وب:</span>
-              {(['both', 'google', 'bing'] as const).map(engine => (
-                <button key={engine} type="button" onClick={() => setDecorTextWebEngine(engine)} className="rounded-full px-3 py-1 text-xs" style={{ background: decorTextWebEngine === engine ? 'rgba(56,169,177,0.22)' : 'rgba(255,255,255,0.06)', color: '#eafff6', border: '1px solid rgba(56,169,177,0.25)' }}>{engine === 'both' ? 'هر دو' : engine === 'google' ? 'Google' : 'Bing'}</button>
-              ))}
-            </div>
-          )}
           <div className="flex flex-wrap gap-2">
             <input value={decorTextManualQuery} onChange={event => setDecorTextManualQuery(event.target.value)} placeholder="عبارت تکمیلی انگلیسی (اختیاری)، مثل studio set behind the scenes" dir="ltr" className="min-w-[220px] flex-1 rounded-lg px-3 py-2 text-sm" style={{ background: '#fff', color: '#17352c', textAlign: 'left' }} />
             <button type="button" onClick={handleDecorTextSearch} disabled={decorTextLoading || !String(form.name || '').trim()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'جست‌وجوی متن دکور'}</button>
@@ -7341,7 +7611,39 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           {decorTextStatus ? <p className="text-xs leading-6" style={{ color: '#bae6fd' }}>{decorTextStatus}</p> : null}
           {decorTextSuggestions.length ? (
             <div className="space-y-2">
-              <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>منابع پذیرفته‌شده برای بررسی</div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>منابع پذیرفته‌شده برای بررسی</div>
+                <button type="button" onClick={handleOptimizeDecorText} disabled={decorTextOptimizationLoading || !decorTextSuggestions.length || decorTextSearchProgramme !== String(form.name || '').trim()} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>
+                  {decorTextOptimizationLoading ? 'در حال بهینه‌سازی مستند…' : 'بهینه‌سازی متن دکور با منابع'}
+                </button>
+              </div>
+              {decorTextOptimizationPreview ? (
+                <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(56,169,177,0.35)' }}>
+                  <div className="text-xs font-bold" style={{ color: '#a7f3d0' }}>پیش‌نمایش متن پیشنهادی — مدل {decorTextOptimizationPreview.model}</div>
+                  <div>
+                    <div className="text-xs font-bold mb-1" style={{ color: '#bae6fd' }}>خلاصه دکور</div>
+                    <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: '#f0fdfa' }}>{decorTextOptimizationPreview.decorSummary || 'شواهد کافی برای خلاصه مستقل پیدا نشد.'}</p>
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold mb-1" style={{ color: '#bae6fd' }}>توضیحات تفصیلی دکور</div>
+                    <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: '#f0fdfa' }}>{decorTextOptimizationPreview.decorDescription || 'شواهد کافی برای توضیح تفصیلی پیدا نشد.'}</p>
+                  </div>
+                  {decorTextOptimizationPreview.usedSourceUrls.length ? (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-bold" style={{ color: '#a7f3d0' }}>منابع استفاده‌شده در متن پیشنهادی</div>
+                      {decorTextOptimizationPreview.usedSourceUrls.map(url => {
+                        const source = decorTextSuggestions.find(item => item.url === url);
+                        return <a key={url} href={url} target="_blank" rel="noreferrer" className="block text-[11px] underline break-all" style={{ color: '#7dd3fc' }}>{source?.title || url}</a>;
+                      })}
+                    </div>
+                  ) : null}
+                  {decorTextOptimizationPreview.warnings.length ? <ul className="list-disc pr-5 text-[11px] leading-5" style={{ color: '#fcd34d' }}>{decorTextOptimizationPreview.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul> : null}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={applyDecorTextOptimization} disabled={!decorTextOptimizationPreview.decorDescription && !decorTextOptimizationPreview.decorSummary} className="rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40" style={{ background: 'rgba(16,185,129,0.22)', color: '#a7f3d0' }}>تأیید و اعمال متن</button>
+                    <button type="button" onClick={() => setDecorTextOptimizationPreview(null)} className="rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(255,255,255,0.08)', color: '#e2e8f0' }}>رد پیشنهاد</button>
+                  </div>
+                </div>
+              ) : null}
               {decorTextSuggestions.map((item, index) => (
                 <div key={item.url + '-' + index} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.18)' }}>
                   <a href={item.url} target="_blank" rel="noreferrer" className="text-xs font-bold underline break-all" style={{ color: '#7dd3fc' }}>{item.title || item.url}</a>
@@ -9890,11 +10192,15 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
   const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
-  const effectiveDestination = !hasPersonalBot && hasPrimaryBot
-    ? 'official'
-    : !hasPrimaryBot && hasPersonalBot
-      ? 'personal'
-      : destination;
+  // Never let an un-designated admin/viewer fall through to the organisation bot
+  // when they have no personal bot. The central API independently enforces this rule.
+  const effectiveDestination = canPublishOfficial
+    ? (!hasPersonalBot && hasPrimaryBot
+      ? 'official'
+      : !hasPrimaryBot && hasPersonalBot
+        ? 'personal'
+        : destination)
+    : 'personal';
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
 
   useEffect(() => {
@@ -11765,7 +12071,6 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
   const [category, setCategory] = useState('پیشنهاد');
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [sending, setSending] = useState(false);
-  const [developerSending, setDeveloperSending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<Array<{ id: number; username: string; message: string; category: string; status: string; adminNote: string; createdAt: number }>>([]);
   const [notes, setNotes] = useState<Record<number, string>>({});
@@ -11828,24 +12133,6 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
       showToast(feedback);
     } finally { setSending(false); }
   };
-  const submitToDeveloper = async () => {
-    const text = message.trim();
-    if (text.length < 8) { showToast('متن پیام باید حداقل ۸ نویسه باشد'); return; }
-    if (text.length > 2000) { showToast('برای ارسال مستقیم به توسعه‌دهنده، پیام حداکثر ۲۰۰۰ نویسه باشد'); return; }
-    setDeveloperSending(true);
-    setSubmitFeedback(null);
-    try {
-      const result = await api.submitDeveloperContact(text);
-      if (!(result as any)?.success) throw new Error((result as any)?.error || 'سرور ارسال پیام را تأیید نکرد؛ دوباره تلاش کنید.');
-      setMessage('');
-      setSubmitFeedback({ type: 'success', text: 'پیام با موفقیت به ربات تلگرام توسعه‌دهنده ارسال شد.' });
-      showToast('پیام به تلگرام توسعه‌دهنده ارسال شد');
-    } catch (error) {
-      const feedback = isAuthError(error) ? 'نشست ورود معتبر نیست یا منقضی شده است؛ خارج شوید و دوباره وارد شوید.' : (error instanceof Error ? error.message : 'ارسال پیام به توسعه‌دهنده ناموفق بود');
-      setSubmitFeedback({ type: 'error', text: feedback });
-      showToast(feedback);
-    } finally { setDeveloperSending(false); }
-  };
   const update = async (item: typeof items[number], status: string) => {
     setSavingId(item.id);
     try {
@@ -11898,7 +12185,6 @@ function SuggestionsView({ currentUser, showToast }: { currentUser: User; showTo
             <span className="text-xs" style={{ color: '#b6e8d7' }}>{message.length.toLocaleString('fa-IR')} / ۵۰۰۰</span>
             <div className="flex items-center gap-2 flex-wrap" style={{ position: 'relative', zIndex: 20, pointerEvents: 'auto' }}>
               <button type="button" disabled={sending} onClick={() => void submit()} className="rounded-xl px-5 py-3 font-bold disabled:opacity-60" style={{ color: '#052e24', background: sending ? '#9ca3af' : '#6ee7b7', minHeight: 48, cursor: sending ? 'wait' : 'pointer', position: 'relative', zIndex: 21, pointerEvents: 'auto' }}>{sending ? 'در حال ثبت…' : 'ثبت در صندوق مدیر'}</button>
-              <button type="button" disabled={developerSending} onClick={() => void submitToDeveloper()} className="rounded-xl px-5 py-3 font-bold disabled:opacity-60" style={{ color: '#ffffff', background: developerSending ? '#64748b' : '#087f8c', minHeight: 48, cursor: developerSending ? 'wait' : 'pointer', position: 'relative', zIndex: 21, pointerEvents: 'auto' }}>{developerSending ? 'در حال ارسال به تلگرام…' : '✈ ارسال مستقیم به توسعه‌دهنده'}</button>
             </div>
           </div>
         </section>
@@ -12802,7 +13088,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
       </div>
       <div className="rounded-2xl p-4" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(56,169,177,0.22)' }}>
         <div className="text-base font-bold mb-1" style={{ color: '#f0fdf4' }}>Qwen خارجی برای تحلیل تصویر دکور</div>
-        <p className="text-xs mb-3" style={{ color: 'rgba(240,253,244,0.66)' }}>این کلید مستقل از Qwen روی Cloudflare است و برای مسیر تحلیل تصویر دکور استفاده می‌شود؛ در بهینه‌سازی متن برنامه به‌عنوان ارائه‌دهندهٔ متنی انتخاب نمی‌شود.</p>
+        <p className="text-xs mb-3" style={{ color: 'rgba(240,253,244,0.66)' }}>این کلید برای اتصال آزمایشی به Qwen خارجی است. مسیر فعال تحلیل دکور اکنون از Qwen Workers AI روی Cloudflare استفاده می‌کند و این کلید/Endpoint خارجی در تحلیل جاری مصرف نمی‌شود؛ برای Qwen فعال، کلید جداگانه لازم نیست.</p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="space-y-2">
             <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>کلید API Qwen خارجی</label>
@@ -12811,7 +13097,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
             <button type="button" onClick={() => void testProvider('qwen')} disabled={loading || saving || !providers.qwen} className="rounded-lg px-3 py-2 text-xs" style={{ color: '#f0fdf4', background: 'rgba(56,169,177,0.2)', opacity: !providers.qwen ? 0.5 : 1 }}>تست اتصال Qwen خارجی</button>
           </div>
           <div className="space-y-2">
-            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>Endpoint سفارشی (اختیاری)</label>
+            <label className="block text-xs font-bold" style={{ color: '#99f6e4' }}>Endpoint سفارشی Qwen خارجی (در مسیر فعلی غیرفعال)</label>
             <input type="text" value={qwenEndpoint} onChange={(event) => setQwenEndpoint(event.target.value)} placeholder="در صورت استفاده از endpoint اختصاصی" disabled={loading || saving} className="w-full rounded-xl p-3" dir="ltr" style={{ color: '#f0fdf4', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.2)' }} />
             <p className="text-[10px]" style={{ color: 'rgba(240,253,244,0.55)' }}>برای ذخیرهٔ کلید و endpoint از دکمهٔ «ذخیره تنظیمات مشترک» پایین همین صفحه استفاده کن.</p>
           </div>
@@ -12916,6 +13202,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
   const [jobTitle, setJobTitle] = useState(currentUser.jobTitle || '');
   const [deputy, setDeputy] = useState(currentUser.deputy || '');
   const [avatar, setAvatar] = useState(currentUser.avatar || '');
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const roleLabels: Record<string, string> = { admin: 'مدیر سیستم', manager: 'مدیر', viewer: 'بیننده' };
@@ -12923,7 +13210,30 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
   const handleSave = async () => {
     setSaving(true);
     try {
-      const savedProfile = await api.updateProfile({ username: username.trim(), name, phone, jobTitle, deputy, avatar });
+      let avatarToSave = avatar;
+      if (avatarFile) {
+        const preparedFile = avatarFile;
+        if (usesCentralApi()) {
+          const formData = new FormData();
+          formData.append('file', preparedFile);
+          const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
+            method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
+          });
+          if (await confirmSessionExpiry(uploadResponse)) return;
+          const uploadResult = await uploadResponse.json().catch(() => ({}));
+          if (!uploadResponse.ok || uploadResult.error) throw new Error(uploadResult.error || 'بارگذاری تصویر پروفایل ناموفق بود.');
+          avatarToSave = String(uploadResult.avatar || '').trim();
+          if (!avatarToSave.startsWith('/api/media/')) throw new Error('نشانی رسانهٔ پروفایل معتبر نیست.');
+        } else {
+          avatarToSave = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
+            reader.readAsDataURL(preparedFile);
+          });
+        }
+      }
+      const savedProfile = await api.updateProfile({ username: username.trim(), name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
       showToast(t('settings.profile.saved'));
       setEditing(false);
@@ -12935,14 +13245,18 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
     }
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setAvatar(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    try {
+      const prepared = await prepareProfileAvatar(file);
+      setAvatarFile(prepared);
+      setAvatar(URL.createObjectURL(prepared));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'پردازش عکس ناموفق بود');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -12992,7 +13306,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.66-.9l.82-1.2A2 2 0 0110.07 4h3.86a2 2 0 011.66.9l.82 1.2a2 2 0 001.66.9H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
-              <input type="file" accept="image/*" onChange={handleAvatarUpload} style={{ display: 'none' }} />
+              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleAvatarUpload} style={{ display: 'none' }} />
             </label>
           )}
         </div>
@@ -13076,7 +13390,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
               {saving ? 'در حال ذخیره...' : '✓ ذخیره'}
             </button>
             <button
-              onClick={() => { setEditing(false); setUsername(currentUser.username || ''); setName(currentUser.name || ''); setPhone(currentUser.phone || ''); setJobTitle(currentUser.jobTitle || ''); setDeputy(currentUser.deputy || ''); setAvatar(currentUser.avatar || ''); }}
+              onClick={() => { setEditing(false); setUsername(currentUser.username || ''); setName(currentUser.name || ''); setPhone(currentUser.phone || ''); setJobTitle(currentUser.jobTitle || ''); setDeputy(currentUser.deputy || ''); setAvatar(currentUser.avatar || ''); setAvatarFile(null); }}
               style={{
                 flex: 1, padding: '12px', borderRadius: '14px',
                 background: 'rgba(255, 255, 255, 0.1)',
@@ -13245,9 +13559,15 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
   };
 
   const analyticsFieldLabels: Record<string, string> = {
-    name: 'نام برنامه', summary: 'خلاصه دکور', descriptionFa: 'توضیحات فارسی',
-    materials: 'متریال', style: 'سبک دکور', colors: 'رنگ‌بندی',
-    layout: 'چیدمان', lighting: 'نورپردازی', elements: 'عناصر صحنه',
+    name: 'نام برنامه', summary: 'خلاصه برنامه', descriptionFa: 'توضیحات برنامه',
+    decor_summary: 'خلاصه دکور', decor_description: 'توضیحات تفصیلی دکور',
+    style: 'سبک دکور', size: 'مقیاس فضا', viewers: 'وضعیت تماشاگر',
+    space_type: 'نوع فضا', color_mood: 'حال‌وهوای رنگی', effects: 'افکت‌ها', lighting: 'نورپردازی',
+  };
+  const analyticsDecorStatLabels: Record<string, string> = {
+    withSummary: 'دارای خلاصه دکور', withDescription: 'دارای توضیحات دکور',
+    withStyle: 'دارای سبک دکور', withDetails: 'دارای جزئیات دکور',
+    withImages: 'دارای تصویر', markedAsDecor: 'ثبت‌شده در ژانر دکور',
   };
 
   const buildAnalyticsRows = () => {
@@ -13265,7 +13585,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     add('شاخص‌های کلی', 'عملیات لغوشده', report.totals?.cancelledEvents || 0);
     add('آرشیو', 'کل برنامه‌ها', report.totalShows || 0);
     add('آرشیو', 'برنامه‌های ناقص', report.incompleteCount || 0);
-    Object.entries(report.decorStats || {}).forEach(([key, value]) => add('وضعیت دکور', key, value));
+    Object.entries(report.decorStats || {}).forEach(([key, value]) => add('وضعیت دکور', analyticsDecorStatLabels[key] || key, value));
     (report.actionsByType || []).forEach((item: any) => add('نوع فعالیت', analyticsActionLabels[item.action] || item.action, item.count));
     (report.activityByRole || []).forEach((item: any) => add('فعالیت بر اساس نقش', item.role, item.count));
     (report.categoryDistribution || []).forEach((item: any) => add('توزیع دسته‌بندی', item.category, item.count));
@@ -13487,8 +13807,9 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     ['خلاصه دکور', report.decorStats?.withSummary],
+                    ['توضیحات تفصیلی دکور', report.decorStats?.withDescription],
                     ['سبک دکور', report.decorStats?.withStyle],
-                    ['ویژگی‌های دکور', report.decorStats?.withFeatures],
+                    ['جزئیات دکور', report.decorStats?.withDetails],
                     ['دارای تصویر', report.decorStats?.withImages],
                     ['در ژانر دکور', report.decorStats?.markedAsDecor],
                   ].map(([label, value]) => (
