@@ -6,6 +6,32 @@ const signerSource = await readFile(new URL('../src/lib/central-b2.ts', import.m
 assert.match(signerSource, /String\(env\.B2_APPLICATION_KEY \|\| ''\)\.trim\(\)/, 'B2 application key must be normalized before SigV4 signing');
 assert.match(signerSource, /String\(env\.B2_KEY_ID \|\| ''\)\.trim\(\)/, 'B2 key ID must be normalized before SigV4 signing');
 
+const providerResponse = new Response(
+  '<Error><Code>AccessDenied</Code><Message>Download bandwidth or transaction cap exceeded.</Message><RequestId>req-12345</RequestId></Error>',
+  { status: 403, headers: { 'x-amz-request-id': 'header-request-id' } },
+);
+await assert.rejects(
+  () => throwB2ResponseError(providerResponse, 'read'),
+  (error) => {
+    assert.ok(error instanceof B2ProviderError);
+    assert.equal(error.status, 403);
+    assert.equal(error.providerCode, 'AccessDenied');
+    assert.equal(error.requestId, 'req-12345');
+    assert.equal(error.operation, 'read');
+    assert.equal(error.providerMessage, 'Download bandwidth or transaction cap exceeded.');
+    assert.equal(classifyB2ProviderError(error), 'B2_ACCESS_DENIED');
+    assert.deepEqual(getB2ProviderDiagnostic(error), {
+      providerStatus: 403,
+      providerCode: 'AccessDenied',
+      requestId: 'req-12345',
+      operation: 'read',
+      providerMessage: 'Download bandwidth or transaction cap exceeded.',
+    });
+    assert.ok(!error.message.includes('cap exceeded') && !error.message.includes('req-12345'));
+    return true;
+  },
+);
+
 const encoder = new TextEncoder();
 const config = {
   endpoint: new URL('https://s3.us-east-005.backblazeb2.com'),
@@ -66,7 +92,7 @@ await assert.rejects(
     assert.equal(error.operation, 'read');
     assert.equal(classifyB2ProviderError(error), 'B2_ACCESS_DENIED');
     assert.deepEqual(getB2ProviderDiagnostic(error), {
-      providerStatus: 403, providerCode: 'AccessDenied', requestId: 'b2-request-123', operation: 'read',
+      providerStatus: 403, providerCode: 'AccessDenied', requestId: 'b2-request-123', operation: 'read', providerMessage: 'denied',
     });
     assert.ok(!error.message.includes('denied') && !error.message.includes('b2-request-123'));
     return true;
