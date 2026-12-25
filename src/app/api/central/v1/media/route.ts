@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import {
   b2Head,
+  classifyB2ProviderError,
+  getB2ProviderDiagnostic,
+  throwB2ResponseError,
   CENTRAL_MEDIA_CATEGORIES,
   CENTRAL_MEDIA_MAX_BYTES,
   CENTRAL_MEDIA_MIME_EXTENSIONS,
