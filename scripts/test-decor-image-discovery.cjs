@@ -41,23 +41,32 @@ assert.match(discovery, /page\.imageAlt/, 'image alt text should be retained as 
 assert.doesNotMatch(discovery, /imageTitleMatched/, 'opaque CDN image paths must not be required to contain the programme title');
 assert.doesNotMatch(discovery, /imageDecorContext/, 'opaque CDN image paths must not be required to contain studio/decor keywords');
 assert.ok(decorTextSourceStart >= 0 && decorTextSourceEnd > decorTextSourceStart, 'décor text source allowlist must exist');
-assert.match(researchProviders, /BLOCKED_DECOR_TEXT_SOURCE_HOSTS = new Set\(\[/, 'social platforms must be explicitly excluded from décor text research');
-for (const domain of ['instagram.com', 'facebook.com', 'fb.com', 'tiktok.com', 'x.com', 'twitter.com', 'threads.net', 'pinterest.com']) {
-  assert.ok(researchProviders.includes("'" + domain + "'"), 'décor text research must block social source ' + domain);
+assert.match(researchProviders, /BLOCKED_DECOR_TEXT_SOURCE_HOSTS = new Set\(\[/, 'low-trust social networks remain excluded from décor text research');
+for (const domain of ['tiktok.com', 'x.com', 'twitter.com', 'threads.net', 'pinterest.com']) {
+  assert.ok(researchProviders.includes("'" + domain + "'"), 'décor text research must block low-trust social source ' + domain);
+}
+for (const domain of ['instagram.com', 'facebook.com', 'fb.com']) {
+  assert.ok(!researchProviders.includes("'" + domain + "'"), 'décor text research must allow ' + domain);
 }
 assert.match(decorTextSourceGuard, /isSocialNetwork/);
-assert.match(decorTextSourceGuard, /!isSocialNetwork/, 'social sources must be excluded from text research');
-assert.ok(researchProviders.includes('decor-free-public-search-v4-text-social-excluded::'), 'old social-inclusive text-search cache entries must not be reused');
+assert.match(decorTextSourceGuard, /!isSocialNetwork/, 'only non-approved social sources are excluded from text research');
+assert.ok(researchProviders.includes('decor-free-public-search-v5-text-social-inclusive::'), 'text-search cache must be versioned for Instagram/Facebook inclusion');
+assert.ok(researchProviders.includes('decor-searxng-public-fallback-v3-paged-text-social-inclusive::'), 'SearXNG cache must be versioned for Instagram/Facebook inclusion');
 assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separate image-search path must remain able to discover public Instagram/Facebook images');
 const lowTrustGuardStart = route.indexOf('function isLowTrustDecorSourceHost(');
 const lowTrustGuardEnd = route.indexOf('/**', lowTrustGuardStart);
 const lowTrustGuard = route.slice(lowTrustGuardStart, lowTrustGuardEnd);
 assert.ok(lowTrustGuard.includes('instagram.com') && lowTrustGuard.includes('facebook.com'),
-  'web décor research must reject social-network publisher pages');
-assert.match(route, /isPrivateOrReservedHost\(pageUrl\.hostname\) \|\| isLowTrustDecorSourceHost\(pageUrl\.hostname\)/,
-  'initial publisher URLs must reject social-network hosts');
-assert.match(route, /isPrivateOrReservedHost\(finalUrl\.hostname\) \|\| isLowTrustDecorSourceHost\(finalUrl\.hostname\)/,
-  'redirect destinations must also reject social-network hosts');
+  'image discovery must retain its social-network source guard');
+const lowTrustTextGuardStart = route.indexOf('function isLowTrustDecorTextSourceHost(');
+const lowTrustTextGuardEnd = route.indexOf('\n}', lowTrustTextGuardStart) + 2;
+const lowTrustTextGuard = route.slice(lowTrustTextGuardStart, lowTrustTextGuardEnd);
+assert.ok(!lowTrustTextGuard.includes('instagram.com') && !lowTrustTextGuard.includes('facebook.com'),
+  'text research must allow Instagram/Facebook while retaining other low-trust filters');
+assert.ok(route.includes('isLowTrustDecorTextSourceHost(pageUrl.hostname)'),
+  'text research must inspect public Instagram/Facebook publisher pages');
+assert.ok(route.includes('isLowTrustDecorTextSourceHost(finalUrl.hostname)'),
+  'text research must allow Instagram/Facebook after safe redirects');
 const decorProviderStart = researchProviders.indexOf('export async function searchDecorResearchSources(');
 const decorProviderFlow = researchProviders.slice(decorProviderStart);
 assert.match(route, /const requestedTextProvider = \['serper', 'tavily', 'firecrawl'\]/);
@@ -66,13 +75,13 @@ assert.match(route, /searchDecorResearchSources\(db, providerQueries, decorTextP
 assert.match(decorProviderFlow, /const isSerper = selectedProvider === 'serper'/);
 assert.match(decorProviderFlow, /SERPER_API_KEY/);
 assert.match(decorProviderFlow, /TAVILY_DECOR_API_KEY/);
-assert.match(decorProviderFlow, /callSerper\(serperKey, query \+ ' -site:instagram\.com -site:facebook\.com', page\)/, 'Serper décor text research must exclude Instagram/Facebook');
+assert.ok(decorProviderFlow.includes('callSerper(serperKey, query, page)'), 'Serper décor text research must retain Instagram/Facebook candidates');
 assert.match(decorProviderFlow, /callTavilyDecorText\(tavilyKey, queries\[index\]\)/);
 assert.match(page, /decorTextProvider/);
 assert.ok(!route.includes('function isSocialDecorTextSourceHost(') && !route.includes('function safeFreeWebResultUrl(') && !route.includes("decorTextProvider === 'web'"), 'the free Google/Bing décor text engine must stay removed while image discovery remains separate');
-assert.ok(researchProviders.includes("callTavily(apiKey, query, [], ['instagram.com', 'facebook.com']"), 'Tavily décor text search must exclude Instagram/Facebook at request time');
-assert.ok(researchProviders.includes("excludeDomains: ['instagram.com', 'facebook.com'"), 'Firecrawl décor text search must exclude Instagram/Facebook at request time');
-assert.ok(researchProviders.includes("-site:instagram.com -site:facebook.com"), 'Serper décor text research must exclude Instagram/Facebook');
+assert.ok(researchProviders.includes('callTavily(apiKey, query, [], [...BLOCKED_DECOR_TEXT_SOURCE_HOSTS]'), 'Tavily décor text search must retain Instagram/Facebook while filtering other low-trust social sites');
+assert.ok(!researchProviders.includes("excludeDomains: ['instagram.com', 'facebook.com'"), 'Firecrawl décor text search must not exclude Instagram/Facebook at request time');
+assert.ok(!researchProviders.includes('-site:instagram.com -site:facebook.com'), 'Serper décor text research must not exclude Instagram/Facebook');
 assert.ok(researchProviders.includes("const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY'])"), 'general Tavily research must use only the dedicated search key');
 assert.ok(researchProviders.includes('const generalKey = dedicatedSearchKey;') && researchProviders.includes('const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;'), 'Tavily usage reporting must keep general-search and image-key attribution separate');
 assert.ok(researchProviders.includes("readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])"), 'TAVILY_API_KEY must be the primary image-search key');
