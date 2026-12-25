@@ -1,11 +1,12 @@
 // API client for BankResaneh API
 import { centralChangePassword, centralLogin, deriveCentralPasswordCredential } from '@/lib/central-auth-client';
+import { getCentralApiUrl, getDesktopCentralWorkerOrigin, isDesktopCentralWorkerEnabled } from '@/lib/central-api-url';
 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
 const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source';
 
-export function usesCentralApi(): boolean { return isHostedPreview() && !getStoredApiBase(); }
+export function usesCentralApi(): boolean { return (isHostedPreview() && !getStoredApiBase()) || isDesktopCentralWorkerEnabled(); }
 export function getApiFeatureUrl(legacyPath: string, centralPath: string): string {
   return getApiUrl(usesCentralApi() ? centralPath : legacyPath);
 }
@@ -65,7 +66,7 @@ function getStoredApiBase(): string | null {
 export function getApiBase(): string {
   // Hosted Cloudflare previews use central D1 by default, but an explicitly
   // configured server URL remains selectable for a future VPS migration.
-  return getStoredApiBase() || defaultApiBase();
+  return getDesktopCentralWorkerOrigin() || getStoredApiBase() || defaultApiBase();
 }
 
 export function getApiUrl(path: string, baseOverride?: string): string {
@@ -218,7 +219,7 @@ export async function confirmSessionExpiry(res: Response): Promise<boolean> {
   const token = localStorage.getItem(TOKEN_KEY);
   if (!token) return handleAuthFailure(res);
   try {
-    const sessionUrl = usesCentralApi() ? '/api/central/v1/auth/me' : getApiUrl('api/auth/me');
+    const sessionUrl = usesCentralApi() ? getCentralApiUrl('auth/me') : getApiUrl('api/auth/me');
     const sessionResponse = await fetch(sessionUrl, {
       headers: authHeaders(),
       cache: 'no-store',
@@ -293,7 +294,7 @@ async function centralRequest<T = any>(path: string, options: RequestInit = {}):
   const isMultipart = typeof FormData !== 'undefined' && options.body instanceof FormData;
   if (!isMultipart && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (token && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + token);
-  const response = await fetch('/api/central/v1' + path, {
+  const response = await fetch(getCentralApiUrl(path), {
     ...options,
     cache: 'no-store',
     headers,
@@ -525,7 +526,7 @@ export const api = {
     return centralRequest<{ permissions: string[] }>('/permissions');
   },
   async getCentralHealth() {
-    return fetch('/api/central/v1/health', { cache: 'no-store' }).then(async (response) => {
+    return fetch(getCentralApiUrl('health'), { cache: 'no-store' }).then(async (response) => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'مرکز داده در دسترس نیست');
       return data;
@@ -692,7 +693,7 @@ export const api = {
   async downloadGenreFile(genreId: string) {
     const id = encodeURIComponent(genreId);
     const url = usesCentralApi()
-      ? '/api/central/v1/genres/' + id + '/file?download=1'
+      ? getCentralApiUrl('genres/' + id + '/file?download=1')
       : getApiUrl('api/genres/' + id + '/file?download=1');
     const response = await fetch(url, { headers: authHeaders(), cache: 'no-store' });
     if (!response.ok) {
