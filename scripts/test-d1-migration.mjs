@@ -33,47 +33,10 @@ try {
     '0026_ai_provider_usage_and_attempts.sql',
     '0027_activity_log_pagination_indexes.sql',
     '0028_activity_log_user_action_index.sql',
+    '0029_developer_contact_inbox.sql',
   ];
   for (const migration of migrations) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
-  }
-
-  // Seed one pre-existing active object before 0029 to verify the one-time backfill.
-  db.prepare('INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)')
-    .run('legacy-media', 'media/images/legacy.jpg', 'images', 'image/jpeg', 1024, 'a'.repeat(64), 0, 1);
-  const mediaUsageMigration = readFileSync(new URL('../migrations/0029_media_storage_usage_counter.sql', import.meta.url), 'utf8');
-  db.exec(mediaUsageMigration);
-  const mediaUsage = () => Number(db.prepare('SELECT used_bytes FROM media_storage_usage WHERE id = 1').get()?.used_bytes || 0);
-  assert.equal(mediaUsage(), 1024, 'migration 0029 must backfill the active-media byte total once');
-  db.exec(mediaUsageMigration);
-  assert.equal(mediaUsage(), 1024, 'migration 0029 must be idempotent and must not double-count on retry');
-
-  db.prepare('INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)')
-    .run('trigger-media', 'media/images/trigger.jpg', 'images', 'image/jpeg', 2048, 'b'.repeat(64), 0, 2);
-  assert.equal(mediaUsage(), 3072, 'active media inserts must increment the storage counter');
-  db.prepare('UPDATE media_objects SET size_bytes = 4096 WHERE id = ?').run('trigger-media');
-  assert.equal(mediaUsage(), 5120, 'active media size updates must adjust the storage counter');
-  db.prepare('UPDATE media_objects SET deleted_at = 123 WHERE id = ?').run('trigger-media');
-  assert.equal(mediaUsage(), 1024, 'soft-deleting media must decrement the storage counter');
-  db.prepare('UPDATE media_objects SET deleted_at = NULL WHERE id = ?').run('trigger-media');
-  assert.equal(mediaUsage(), 5120, 'restoring media must increment the storage counter');
-  db.prepare('DELETE FROM media_objects WHERE id = ?').run('trigger-media');
-  assert.equal(mediaUsage(), 1024, 'hard-deleting active media must decrement the storage counter');
-  db.prepare('DELETE FROM media_objects WHERE id = ?').run('legacy-media');
-  assert.equal(mediaUsage(), 0, 'deleting the last active media object must return the counter to zero');
-
-  const mediaQuotaRoutes = [
-    'src/app/api/central/v1/media/route.ts',
-    'src/app/api/central/v1/profile/avatar/route.ts',
-    'src/app/api/central/v1/genres/[id]/file/route.ts',
-    'src/app/api/central/v1/media/import-image/route.ts',
-    'src/app/api/central/v1/settings/logo/route.ts',
-    'src/app/api/genres/[id]/file/route.ts',
-  ];
-  for (const routePath of mediaQuotaRoutes) {
-    const source = readFileSync(new URL('../' + routePath, import.meta.url), 'utf8');
-    assert.ok(source.includes('media_storage_usage'), routePath + ' must use the incremental media quota counter');
-    assert.doesNotMatch(source, /SUM\(size_bytes\)\s+FROM media_objects/, routePath + ' must not SUM-scan all media_objects during quota checks');
   }
 
   const columns = (table) => new Set(
@@ -109,6 +72,17 @@ try {
   const aiAttemptIndexes = new Set(db.prepare('PRAGMA index_list(ai_usage_attempts)').all().map((row) => row.name));
   assert.ok(aiAttemptIndexes.has('idx_ai_usage_attempts_provider_day'), 'provider-specific AI attempts must be indexed');
   const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => row.name));
+  assert.ok(!tables.has('media_storage_usage'), 'retired global media quota counter must not be part of the D1 schema');
+  assert.ok(tables.has('developer_contact_threads'), 'developer contact inbox threads must exist after migration 0029');
+  assert.ok(tables.has('developer_contact_messages'), 'developer contact inbox messages must exist after migration 0029');
+  const contactMessageColumns = columns('developer_contact_messages');
+  for (const name of ['thread_id', 'user_id', 'direction', 'message_text', 'telegram_update_id', 'delivery_status', 'is_read']) {
+    assert.ok(contactMessageColumns.has(name), 'developer_contact_messages.' + name + ' must exist');
+  }
+  const contactMessageIndexes = new Set(db.prepare('PRAGMA index_list(developer_contact_messages)').all().map((row) => row.name));
+  assert.ok(contactMessageIndexes.has('idx_developer_contact_messages_thread_created'), 'developer contact thread history must be indexed');
+  assert.ok(contactMessageIndexes.has('idx_developer_contact_messages_user_unread'), 'developer contact unread messages must be indexed');
+  assert.ok(contactMessageIndexes.has('idx_developer_contact_telegram_message'), 'Telegram message mapping must be unique');
   assert.ok(tables.has('ai_usage_meta'), 'ai_usage_meta must record when app-level quota tracking begins');
   for (const name of ['image_window_start', 'image_window_count']) {
     assert.ok(columns('program_analysis_rate_limits').has(name), `program_analysis_rate_limits.${name} must exist after migration 0014`);
@@ -143,6 +117,21 @@ try {
   const mediaAuditPagePlan = db.prepare("EXPLAIN QUERY PLAN SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num, created_at FROM media_objects WHERE deleted_at IS NULL ORDER BY created_at, id LIMIT 11 OFFSET 0").all();
   assert.ok(mediaAuditPagePlan.some((row) => String(row.detail || '').includes('idx_media_objects_active_created_id')), 'B2 media audit pages must use the active-media index rather than count the whole table');
   const mediaAuditRoute = readFileSync(new URL('../src/app/api/central/v1/media/audit/route.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(mediaAuditRoute, /SELECT COUNT\\(\\*\\) AS total FROM media_objects/, 'B2 media audit must not count the entire media table on every page');
+  const mediaUploadRoutes = [
+    'src/app/api/central/v1/media/route.ts',
+    'src/app/api/central/v1/media/import-image/route.ts',
+    'src/app/api/central/v1/profile/avatar/route.ts',
+    'src/app/api/central/v1/settings/logo/route.ts',
+    'src/app/api/central/v1/genres/[id]/file/route.ts',
+    'src/app/api/genres/[id]/file/route.ts',
+  ];
+  for (const routePath of mediaUploadRoutes) {
+    const source = readFileSync(new URL('../' + routePath, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /media_storage_usage|CENTRAL_MEDIA_LIMIT_BYTES|سهمیهٔ ۱۰۰ گیگابایتی/, routePath + ' must not enforce a retired global media quota');
+    assert.doesNotMatch(source, /SUM\\(size_bytes\\)\\s+FROM media_objects/, routePath + ' must not full-scan media_objects for a global quota');
+  }
+
   assert.doesNotMatch(mediaAuditRoute, /SELECT COUNT\(\*\) AS total FROM media_objects/, 'B2 media audit must not run a full active-media count on every page');
 
   db.exec("INSERT INTO shows (num, name) VALUES (1, 'One'), (2, 'Two'), (3, 'Three')");
