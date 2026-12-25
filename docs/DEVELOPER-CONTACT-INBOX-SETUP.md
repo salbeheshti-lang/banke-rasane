@@ -1,6 +1,21 @@
-# راه‌اندازی صندوق خصوصی ارتباط با توسعه‌دهنده در QA
+# راه‌اندازی صندوق خصوصی ارتباط با توسعه‌دهنده
 
-این راهنما فقط برای Worker محیط QA است. هیچ Secret یا Webhook را روی Production تنظیم نکنید.
+## Main (نسخهٔ اصلی)
+
+در Worker اصلی این دو Secret باید تنظیم باشند:
+
+- `DEVELOPER_TELEGRAM_BOT_TOKEN`
+- `DEVELOPER_TELEGRAM_CHAT_ID` — شناسهٔ چت خصوصی توسعه‌دهنده با همان Bot.
+
+`DEVELOPER_TELEGRAM_WEBHOOK_SECRET` اختیاری است. اگر تنظیم نشده باشد، Main از SHA-256 توکن ربات به‌عنوان `secret_token` استفاده می‌کند؛ توکن خام هرگز به تلگرام به‌عنوان secret ارسال نمی‌شود.
+
+پس از استقرار این اصلاح، اولین پیام خروجی از Main به‌صورت خودکار Webhook را روی همان دامنهٔ Main ثبت/به‌روزرسانی می‌کند و سپس پیام را با `ForceReply` می‌فرستد. این مسیر `drop_pending_updates=false` دارد و پیام‌های در صف را حذف نمی‌کند.
+
+برای بررسی، `getWebhookInfo` ربات را با توکن امن اجرا کنید. مقدار `url` باید به مسیر `/api/central/v1/developer-contact/webhook` روی دامنهٔ Main اشاره کند و `last_error_message` خطای فعال نداشته باشد.
+
+## QA (محیط آزمایش)
+
+تنظیمات QA مستقل است. این راهنما را فقط برای Worker محیط QA به‌کار ببرید و Secretهای QA را به Worker اصلی کپی نکنید.
 
 ## ۱. ساخت Secret اختصاصی Webhook
 

@@ -8,10 +8,20 @@ export const dynamic = 'force-dynamic';
 type DeveloperContactEnv = {
   DEVELOPER_TELEGRAM_BOT_TOKEN?: string;
   DEVELOPER_TELEGRAM_CHAT_ID?: string;
+  DEVELOPER_TELEGRAM_WEBHOOK_SECRET?: string;
 };
 
 function fail(error: string, status: number) {
   return NextResponse.json({ success: false, error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
+}
+
+async function resolveWebhookSecret(token: string, configuredSecret?: string): Promise<string> {
+  const configured = String(configuredSecret || '').trim();
+  if (/^[A-Za-z0-9_-]{32,256}$/.test(configured)) return configured;
+  // Main can self-configure its Telegram webhook without requiring a second secret.
+  // The token never leaves the server; only its SHA-256 digest is sent as Telegram's secret_token.
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export async function POST(request: Request) {
@@ -87,6 +97,23 @@ export async function POST(request: Request) {
   if (!messageId) return fail('ثبت پیام در صندوق انجام نشد', 500);
 
   try {
+    // Register the Main Worker endpoint before sending. The QA branch has its own
+    // deployment and does not execute this Main-only registration path.
+    const webhookSecret = await resolveWebhookSecret(token, env.DEVELOPER_TELEGRAM_WEBHOOK_SECRET);
+    const webhookUrl = new URL('/api/central/v1/developer-contact/webhook', request.url).toString();
+    const webhookResponse = await fetch('https://api.telegram.org/bot' + token + '/setWebhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: webhookUrl, secret_token: webhookSecret, allowed_updates: ['message'], drop_pending_updates: false }),
+      signal: AbortSignal.timeout(12000),
+    });
+    const webhookResult = await webhookResponse.json() as { ok?: boolean; error_code?: number };
+    if (!webhookResponse.ok || webhookResult.ok !== true) {
+      console.error('[developer-contact] Telegram webhook registration rejected', { status: webhookResponse.status, errorCode: webhookResult.error_code });
+      await db.prepare("UPDATE developer_contact_messages SET delivery_status = 'failed' WHERE id = ?").bind(messageId).run();
+      return fail('مسیر دریافت پاسخ تلگرام روی سرور فعال نشد؛ تنظیمات Webhook را بررسی کنید', 502);
+    }
+
     const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

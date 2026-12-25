@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 
 type WebhookEnv = {
   DEVELOPER_TELEGRAM_WEBHOOK_SECRET?: string;
+  DEVELOPER_TELEGRAM_BOT_TOKEN?: string;
   DEVELOPER_TELEGRAM_CHAT_ID?: string;
 };
 
@@ -23,6 +24,13 @@ function reply(status = 200) {
   return NextResponse.json({ ok: status === 200 }, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
+async function resolveWebhookSecret(token: string, configuredSecret?: string): Promise<string> {
+  const configured = String(configuredSecret || '').trim();
+  if (/^[A-Za-z0-9_-]{32,256}$/.test(configured)) return configured;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export async function POST(request: Request) {
   let env: WebhookEnv;
   try {
@@ -30,9 +38,10 @@ export async function POST(request: Request) {
   } catch {
     return reply(503);
   }
-  const expectedSecret = String(env.DEVELOPER_TELEGRAM_WEBHOOK_SECRET || '');
-  const configuredChatId = String(env.DEVELOPER_TELEGRAM_CHAT_ID || '');
-  if (!/^[A-Za-z0-9_-]{32,256}$/.test(expectedSecret) || !/^-?\d{5,}$/.test(configuredChatId)) return reply(503);
+  const botToken = String(env.DEVELOPER_TELEGRAM_BOT_TOKEN || '').trim();
+  const configuredChatId = String(env.DEVELOPER_TELEGRAM_CHAT_ID || '').trim();
+  if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(botToken) || !/^-?\d{5,}$/.test(configuredChatId)) return reply(503);
+  const expectedSecret = await resolveWebhookSecret(botToken, env.DEVELOPER_TELEGRAM_WEBHOOK_SECRET);
   const receivedSecret = request.headers.get('x-telegram-bot-api-secret-token') || '';
   if (!constantTimeEqual(receivedSecret, expectedSecret)) return reply(403);
 

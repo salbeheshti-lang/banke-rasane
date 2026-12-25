@@ -46,6 +46,9 @@ assert.match(page, /currentUser\.role === 'viewer' \|\| \(currentUser\.isSuperAd
 
 assert.match(sendRoute, /DEVELOPER_TELEGRAM_BOT_TOKEN/);
 assert.match(webhookRoute, /DEVELOPER_TELEGRAM_WEBHOOK_SECRET/);
+assert.match(webhookRoute, /DEVELOPER_TELEGRAM_BOT_TOKEN/);
+assert.match(webhookRoute, /resolveWebhookSecret/);
+assert.ok(webhookRoute.includes('const expectedSecret = await resolveWebhookSecret(botToken, env.DEVELOPER_TELEGRAM_WEBHOOK_SECRET)'), 'Webhook must validate the configured or derived secret');
 assert.match(webhookRoute, /DEVELOPER_TELEGRAM_CHAT_ID/);
 assert.match(webhookRoute, /x-telegram-bot-api-secret-token/);
-console.log('Developer-contact inbox guardrails passed: @admin and viewers only; reply webhook requires its dedicated secret.');
+console.log('Developer-contact inbox guardrails passed: @admin and viewers only; Main registers its Telegram webhook and validates the configured or derived secret.');
