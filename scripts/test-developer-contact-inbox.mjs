@@ -18,6 +18,7 @@ assert.match(migration, /idx_developer_contact_telegram_message/);
 assert.match(sendRoute, /user\.role === 'viewer' \|\| \(user\.isSuperAdmin && user\.username\.trim\(\)\.toLowerCase\(\) === 'admin'\)/);
 assert.match(sendRoute, /INSERT INTO developer_contact_messages/);
 assert.match(sendRoute, /telegram_message_id = \?/);
+assert.match(sendRoute, /reply_markup: \{ force_reply: true, input_field_placeholder:/, 'Telegram must open the reply input on the notification message');
 assert.match(sendRoute, /delivery_status = 'failed'/);
 assert.match(sendRoute, /developer_contact_sent/);
 
