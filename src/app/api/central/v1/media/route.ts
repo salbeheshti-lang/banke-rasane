@@ -105,12 +105,21 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     if (uploaded && key) await deleteB2Object(key).catch(() => {});
     const message = error instanceof Error ? error.message : '';
     const errorName = error instanceof Error ? error.name : 'UnknownError';
-    const code = /^B2_UPLOAD_FAILED_\d{3}_[A-Z0-9_-]{1,100}$/i.test(message) ? message
+    const b2Error = error instanceof B2ProviderError ? error : null;
+    const code = b2Error
+      ? b2Error.providerCode === 'SignatureDoesNotMatch' ? 'B2_SIGNATURE_MISMATCH'
+        : b2Error.providerCode === 'AccessDenied' ? 'B2_READ_PERMISSION_DENIED'
+        : b2Error.status === 404 ? 'B2_OBJECT_NOT_FOUND' : 'B2_PROVIDER_ERROR'
+      : /^B2_UPLOAD_FAILED_\\d{3}_[A-Z0-9_-]{1,100}$/i.test(message) ? message
       : message === 'B2_CHECKSUM_MISMATCH' ? message
       : message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE'
-      : /^B2 object verification failed \(\d{3}\)$/i.test(message) ? message
       : 'UNCLASSIFIED';
-    console.error('[central-media-upload] failed', { stage, errorName, code });
+    console.error('[central-media-upload] failed', {
+      stage, errorName, code,
+      providerStatus: b2Error?.status,
+      providerCode: b2Error?.providerCode,
+      requestId: b2Error?.requestId || undefined,
+    });
     const outcome = errorName === 'AbortError' ? 'cancelled' : 'failed';
     await db.prepare(
       'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
