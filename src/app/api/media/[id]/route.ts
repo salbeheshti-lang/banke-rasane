@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
-import { B2ProviderError, presignB2 } from '@/lib/central-b2';
+import { classifyB2ProviderError, getB2ProviderDiagnostic, presignB2, throwB2ResponseError } from '@/lib/central-b2';
 import { getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
@@ -77,16 +77,7 @@ export async function GET(request: NextRequest, context: Context) {
       headers: range ? { Range: range } : undefined,
       signal: AbortSignal.timeout(30000),
     });
-    if (!stored.ok && stored.status !== 206) {
-      await stored.body?.cancel().catch(() => {});
-      if (stored.status === 403) {
-        return NextResponse.json({
-          error: 'کلید فضای ذخیره‌سازی B2 مجوز خواندن فایل را ندارد؛ دسترسی readFiles برای Bucket بانک‌رسانه لازم است.',
-          code: 'B2_READ_PERMISSION_DENIED',
-        }, { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
-      }
-      return NextResponse.json({ error: stored.status === 404 ? 'فایل پیدا نشد' : 'دریافت رسانه از B2 ناموفق بود' }, { status: stored.status === 404 ? 404 : 503 });
-    }
+    if (!stored.ok && stored.status !== 206) await throwB2ResponseError(stored, 'read');
     const headers = copyHeaders(stored.headers);
     const fileName = media.object_key.split('/').pop() || id;
     headers.set('Content-Type', media.mime_type);
@@ -96,13 +87,19 @@ export async function GET(request: NextRequest, context: Context) {
     headers.set('Accept-Ranges', 'bytes');
     return new Response(stored.body, { status: stored.status, headers });
   } catch (error) {
-    const b2Error = error instanceof B2ProviderError ? error : null;
+    const diagnostic = getB2ProviderDiagnostic(error);
+    const code = classifyB2ProviderError(error) || (error instanceof TypeError ? 'B2_NETWORK_ERROR' : 'B2_READ_FAILED');
     console.error('[central-media] read failed', {
       errorName: error instanceof Error ? error.name : 'UnknownError',
-      providerStatus: b2Error?.status,
-      providerCode: b2Error?.providerCode,
-      requestId: b2Error?.requestId || undefined,
+      code,
+      ...diagnostic,
     });
-    return NextResponse.json({ error: 'دریافت رسانه از فضای B2 ناموفق بود' }, { status: 503 });
+    return NextResponse.json({
+      error: code === 'B2_ACCESS_DENIED'
+        ? 'کلید Backblaze مجوز خواندن این فایل را ندارد؛ دسترسی readFiles را بررسی کنید.'
+        : 'دریافت رسانه از فضای B2 ناموفق بود',
+      code,
+      diagnostic,
+    }, { status: diagnostic?.providerStatus === 404 ? 404 : 503 });
   }
 }
