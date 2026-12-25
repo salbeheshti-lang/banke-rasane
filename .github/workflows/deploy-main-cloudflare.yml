@@ -1,0 +1,120 @@
+name: Deploy Main Cloudflare Worker
+
+on:
+  workflow_run:
+    workflows: ["Quality checks"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bankresaneh-main-cloudflare-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-main:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout the exact commit that passed quality checks
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Skip stale quality runs
+        id: gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          tested_sha="${{ github.event.workflow_run.head_sha }}"
+          current_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          if [[ -z "$current_sha" || "$tested_sha" != "$current_sha" ]]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping stale commit $tested_sha; current main is $current_sha."
+            exit 0
+          fi
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+          echo "The tested commit is still the current Main head: $tested_sha"
+
+      - name: Verify Cloudflare credentials and production target
+        if: steps.gate.outputs.deploy == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN is missing."; exit 1; }
+          node <<'NODE'
+          const fs = require('node:fs');
+          const config = JSON.parse(fs.readFileSync('wrangler.jsonc', 'utf8'));
+          const qa = config.env?.qa;
+          if (config.name !== 'bankresaneh-visual-preview') throw new Error('Unexpected Main Worker name');
+          if (config.d1_databases?.[0]?.database_name !== 'bankresaneh-central' ||
+              config.d1_databases?.[0]?.database_id !== '4ee05a5f-ae95-4113-8b50-fc12e7b803ea') {
+            throw new Error('Main D1 binding does not match the approved production database');
+          }
+          if (config.vars?.B2_BUCKET !== 'bankresaneh-media-prod' ||
+              config.vars?.B2_REGION !== 'us-east-005' ||
+              config.vars?.B2_ENDPOINT !== 'https://s3.us-east-005.backblazeb2.com') {
+            throw new Error('Main B2 configuration does not match the approved production bucket');
+          }
+          if (qa?.name !== 'bankresaneh-visual-preview-qa' ||
+              qa?.d1_databases?.[0]?.database_name !== 'bankresaneh-central-qa' ||
+              qa?.vars?.B2_BUCKET !== 'bankresaneh-media-test') {
+            throw new Error('QA isolation guard failed; refusing deployment');
+          }
+          console.log('Verified Main Worker, production D1/B2, and distinct QA targets.');
+          NODE
+
+      - name: Set up Bun
+        if: steps.gate.outputs.deploy == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        if: steps.gate.outputs.deploy == 'true'
+        run: bun install --no-save
+
+      - name: Verify B2 signing diagnostics and local Worker preview
+        if: steps.gate.outputs.deploy == 'true'
+        run: |
+          bun run test:central-b2-presign
+          bun run test:cloudflare-preview
+        env:
+          DATABASE_URL: file:./db/custom.db
+
+      - name: Build Cloudflare Worker
+        if: steps.gate.outputs.deploy == 'true'
+        run: bun run cloudflare:build
+        env:
+          DATABASE_URL: file:./db/custom.db
+
+      - name: Deploy Main Worker only (no D1 migrations or data operations)
+        if: steps.gate.outputs.deploy == 'true'
+        run: bunx wrangler deploy --config wrangler.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Verify live Main health and probe the affected media endpoint
+        if: steps.gate.outputs.deploy == 'true'
+        shell: bash
+        env:
+          WORKER_URL: https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev
+          MEDIA_ID: e529cb11-933e-4fed-8388-460d7ae324ea
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 4 --retry-all-errors "$WORKER_URL/api/health" -o /tmp/main-health.json
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/main-health.json','utf8'));if(h.status!=='ok'||h.service!=='bankresaneh')throw Error('Main Worker health check failed: '+JSON.stringify(h));console.log('Main Worker health: OK');"
+          media_status="$(curl --silent --show-error --max-time 30 -o /tmp/main-media-probe.json -w '%{http_code}' "$WORKER_URL/api/media/$MEDIA_ID" || true)"
+          echo "media_probe_http=$media_status" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Main Worker deployment"
+            echo "- Deployed commit: ${{ github.event.workflow_run.head_sha }}"
+            echo "- Main Worker health endpoint: passed."
+            echo "- Affected media endpoint HTTP status: $media_status (probe only; B2 access is diagnosed separately)."
+            echo "- No D1 migrations, data writes, media copies, or secret changes were performed."
+          } >> "$GITHUB_STEP_SUMMARY"
