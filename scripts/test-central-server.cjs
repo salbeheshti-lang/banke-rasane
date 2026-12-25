@@ -26,10 +26,20 @@ async function main() {
     assert.equal(validateCentralServerUrl('https://api.example.com/?token=x').ok, false);
     assert.equal(validateCentralServerUrl('https://api.example.com/#fragment').ok, false);
 
+    assert.equal(writeCentralServerConfig(temp, 'http://127.0.0.1:3002').ok, false,
+      'new Cloudflare Worker selections must require HTTPS while local standalone mode remains separate');
+
     const saved = writeCentralServerConfig(temp, 'https://api.example.com/');
     assert.equal(saved.ok, true);
     assert.equal(saved.requiresRestart, true);
     assert.equal(readCentralServerConfig(temp).url, 'https://api.example.com');
+    assert.equal(readCentralServerConfig(temp).mode, 'cloudflare-worker');
+
+    fs.writeFileSync(configPath(temp), JSON.stringify({ url: 'https://api.example.com', lastCentralUrl: 'https://api.example.com' }), 'utf8');
+    assert.equal(readCentralServerConfig(temp).mode, 'legacy', 'existing desktop settings must remain legacy until deliberately upgraded');
+    const upgradedMode = writeCentralServerConfig(temp, 'https://api.example.com');
+    assert.equal(upgradedMode.requiresRestart, true, 'switching legacy to Worker mode on the same origin must restart the backend session');
+    assert.equal(readCentralServerConfig(temp).mode, 'cloudflare-worker');
 
     const unchanged = writeCentralServerConfig(temp, 'https://api.example.com');
     assert.equal(unchanged.ok, true);
@@ -41,22 +51,27 @@ async function main() {
     assert.equal(reverted.config.url, null);
     assert.equal(reverted.config.lastCentralUrl, 'https://api.example.com');
 
-    global.fetch = async () => new Response(JSON.stringify({ status: 'ok', showsCount: 1302, mediaStorage: { ready: true } }), {
+    let healthRequestUrl = '';
+    global.fetch = async (url) => {
+      healthRequestUrl = String(url);
+      return new Response(JSON.stringify({ status: 'ok', provider: 'cloudflare-d1', showsCount: 1302 }), {
       status: 200, headers: { 'content-type': 'application/json' },
-    });
+      });
+    };
     const healthy = await testCentralServer('https://api.example.com');
+    assert.equal(healthRequestUrl, 'https://api.example.com/api/central/v1/health');
     assert.equal(healthy.ok, true);
     assert.equal(healthy.showsCount, 1302);
-    assert.equal(healthy.mediaStorageReady, true);
+    assert.equal(healthy.mediaStorageReady, null);
 
     global.fetch = async () => new Response('unavailable', { status: 503 });
     const unavailable = await testCentralServer('https://api.example.com');
     assert.equal(unavailable.ok, false);
 
     fs.writeFileSync(configPath(temp), '{broken json', 'utf8');
-    assert.deepEqual(readCentralServerConfig(temp), { url: null, lastCentralUrl: null, updatedAt: null });
+    assert.deepEqual(readCentralServerConfig(temp), { url: null, lastCentralUrl: null, mode: 'local', updatedAt: null });
 
-    console.log('PASS central-server URL validation, persistence, local revert, B2 readiness health-check and corrupt-config recovery (29 assertions).');
+    console.log('PASS central-server URL validation, explicit Worker mode, legacy upgrade, D1 health-check and local revert.');
   } finally {
     global.fetch = originalFetch;
     fs.rmSync(temp, { recursive: true, force: true });
