@@ -33,6 +33,7 @@ const centralMediaImport = read('src/app/api/central/v1/media/import-image/route
 const edgeImageFetch = read('src/lib/edge-image-fetch.ts');
 const centralMediaRoute = read('src/app/api/central/v1/media/route.ts');
 const centralMediaFile = read('src/app/api/media/[id]/route.ts');
+const centralAvatar = read('src/app/api/central/v1/profile/avatar/route.ts');
 const imageFetchProxy = read('src/app/api/internal/image-fetch/route.ts');
 const legacyImageImport = read('src/app/api/import-image/route.ts');
 const deepSeekProxy = read('src/app/api/internal/ai/route.ts');
@@ -103,6 +104,8 @@ assert.ok(centralMediaRoute.includes('B2_READ_PERMISSION_DENIED') && centralMedi
   'media upload diagnostics explain missing B2 readFiles permission without exposing credentials');
 assert.ok(centralMediaFile.includes('B2_READ_PERMISSION_DENIED') && centralMediaFile.includes('readFiles'),
   'media retrieval exposes an actionable B2 read permission error');
+assert.ok(centralAvatar.includes('B2_READ_PERMISSION_DENIED') && centralAvatar.includes('readFiles'),
+  'profile avatar upload explains B2 read permission failures with a safe actionable message');
 assert.ok(centralMetadata.includes('lookup/shows?imdb=') && centralMetadata.includes('candidate?.externals?.imdb') && centralMetadata.includes('expectedId'),
   'IMDb imports resolve the exact external IMDb ID directly before falling back to title search');
 assert.ok(centralMetadata.includes('fetchImdbPoster(resolvedImdbId)') && centralMetadata.includes('optional_imdb_poster_lookup_failed'),
