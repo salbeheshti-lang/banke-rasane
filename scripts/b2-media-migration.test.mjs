@@ -166,7 +166,10 @@ test('manifest exporter validates show-number filters before invoking Wrangler',
   assert.match(malformed.stderr,/Invalid --show-nums list/);
   const conflicting = spawnSync(process.execPath,[exporter,'--object-id','123e4567-e89b-42d3-a456-426614174000','--show-nums','1303'],{encoding:'utf8'});
   assert.notEqual(conflicting.status,0);
-  assert.match(conflicting.stderr,/Use either --object-id or --show-nums/);
+  assert.match(conflicting.stderr,/Use only one of --object-id, --show-nums or --referenced-only/);
+  const referencedConflict = spawnSync(process.execPath,[exporter,'--object-id','123e4567-e89b-42d3-a456-426614174000','--referenced-only'],{encoding:'utf8'});
+  assert.notEqual(referencedConflict.status,0);
+  assert.match(referencedConflict.stderr,/Use only one of --object-id, --show-nums or --referenced-only/);
 });
 
 test('migration CLI rejects a missing supplement path before reading credentials', () => {
