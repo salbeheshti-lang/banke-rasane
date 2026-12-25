@@ -103,7 +103,7 @@ assert.ok(decorResearchBlock.includes("searchDecorResearchSources(db, queries.sl
   !decorResearchBlock.includes('html.duckduckgo.com/html'),
   'Qwen décor analysis source discovery must use keyed providers only, with no free Bing/Google/DuckDuckGo fallback');
 assert.ok(decorResearchBlock.includes("matchesTitle(candidate.title + ' ' + candidate.snippet)") &&
-  decorResearchBlock.includes('isLowTrustDecorTextSourceHost'),
+  decorResearchBlock.includes('isLowTrustDecorSourceHost'),
   'provider search candidates must still pass programme-title and low-trust publisher checks');
 assert.ok(specialistResearchRoute.includes('searchDecorResearchSources') &&
   !specialistResearchRoute.includes('www.bing.com/search'),
