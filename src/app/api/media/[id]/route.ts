@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
-import { presignB2 } from '@/lib/central-b2';
+import { getB2ProviderErrorDetails, presignB2 } from '@/lib/central-b2';
 import { getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
@@ -78,6 +78,8 @@ export async function GET(request: NextRequest, context: Context) {
       signal: AbortSignal.timeout(30000),
     });
     if (!stored.ok && stored.status !== 206) {
+      const details = await getB2ProviderErrorDetails(stored, 'READ_GET');
+      console.error('[central-media] B2 read rejected', details);
       await stored.body?.cancel().catch(() => {});
       return NextResponse.json({ error: stored.status === 404 ? 'فایل پیدا نشد' : 'دریافت رسانه از B2 ناموفق بود' }, { status: stored.status === 404 ? 404 : 503 });
     }

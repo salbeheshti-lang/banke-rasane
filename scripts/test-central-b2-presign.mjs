@@ -1,10 +1,30 @@
 import assert from 'node:assert/strict';
-import { buildB2PresignedUrl } from '../src/lib/central-b2.ts';
+import { buildB2PresignedUrl, getB2ProviderErrorDetails } from '../src/lib/central-b2.ts';
 import { readFile } from 'node:fs/promises';
 
 const signerSource = await readFile(new URL('../src/lib/central-b2.ts', import.meta.url), 'utf8');
 assert.match(signerSource, /String\(env\.B2_APPLICATION_KEY \|\| ''\)\.trim\(\)/, 'B2 application key must be normalized before SigV4 signing');
 assert.match(signerSource, /String\(env\.B2_KEY_ID \|\| ''\)\.trim\(\)/, 'B2 key ID must be normalized before SigV4 signing');
+
+const providerResponse = new Response(
+  '<Error><Code>AccessDenied</Code><RequestId>req-12345</RequestId></Error>',
+  { status: 403, headers: { 'x-amz-request-id': 'header-request-id' } },
+);
+const providerDetails = await getB2ProviderErrorDetails(providerResponse, 'VERIFY_GET');
+assert.deepEqual(providerDetails, {
+  operation: 'VERIFY_GET',
+  status: 403,
+  code: 'AccessDenied',
+  requestId: 'req-12345',
+}, 'provider diagnostics should extract only safe error identifiers');
+assert.match(await providerResponse.text(), /AccessDenied/, 'diagnostic parsing must preserve the original response body');
+const unsafeProviderResponse = new Response(
+  '<Error><Code>Access Denied!</Code><RequestId>request/id:42</RequestId></Error>',
+  { status: 403 },
+);
+const unsafeDetails = await getB2ProviderErrorDetails(unsafeProviderResponse, 'READ_GET');
+assert.equal(unsafeDetails.code, 'AccessDenied', 'provider codes should be sanitized');
+assert.equal(unsafeDetails.requestId, 'requestid42', 'request IDs should be sanitized');
 
 const encoder = new TextEncoder();
 const config = {
