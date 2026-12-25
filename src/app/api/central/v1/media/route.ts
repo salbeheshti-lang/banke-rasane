@@ -76,7 +76,7 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     }
     uploaded = true;
 
-    stage = 'verify-b2-head';
+    stage = 'verify-b2-read';
     const head = await b2Head(key);
     stage = 'verify-b2-sha256';
     if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
@@ -115,7 +115,10 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     await db.prepare(
       'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).bind(user.id, user.username, outcome === 'cancelled' ? 'upload_cancelled' : 'upload_failed', 'media', id || '', 'status=' + outcome + '; stage=' + stage + '; code=' + code, Math.floor(Date.now() / 1000)).run().catch(() => {});
-    return NextResponse.json({ error: 'بارگذاری رسانه در فضای مرکزی ناموفق بود', code, stage }, {
+    const errorMessage = code === 'B2_READ_PERMISSION_DENIED'
+      ? 'فایل به B2 ارسال شد، اما کلید فضای ذخیره‌سازی مجوز خواندن فایل را ندارد. دسترسی readFiles برای کلید همین Bucket لازم است.'
+      : 'بارگذاری رسانه در فضای مرکزی ناموفق بود';
+    return NextResponse.json({ error: errorMessage, code, stage }, {
       status: 503, headers: { 'Cache-Control': 'no-store, private' },
     });
   }
