@@ -79,7 +79,7 @@ export async function GET(request: NextRequest, context: Context) {
     });
     if (!stored.ok && stored.status !== 206) {
       const details = await getB2ProviderErrorDetails(stored, 'READ_GET');
-      console.error('[central-media] B2 read rejected', details);
+      console.error('[central-media] B2 read rejected', { operation: details.operation, status: details.status, code: details.code, providerMessage: details.providerMessage, requestId: details.requestId });
       await stored.body?.cancel().catch(() => {});
       return NextResponse.json({ error: stored.status === 404 ? 'فایل پیدا نشد' : 'دریافت رسانه از B2 ناموفق بود' }, { status: stored.status === 404 ? 404 : 503 });
     }
