@@ -36,10 +36,16 @@ export async function GET(request: Request) {
   const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(rawDays, 365)) : 30;
   const now = Math.floor(Date.now() / 1000);
   const requestedFrom = parseDateBoundary(url.searchParams.get('from'));
-  const requestedTo = parseDateBoundary(url.searchParams.get('to'), true);
-  const since = requestedFrom ?? (requestedTo !== null ? requestedTo - days * 86400 : now - days * 86400);
+  const requestedToStart = parseDateBoundary(url.searchParams.get('to'));
+  const requestedTo = requestedToStart !== null ? requestedToStart + 86400 - 1 : null;
+  // Rollups are day-granular; align the implicit start boundary to UTC midnight.
+  const since = requestedFrom ?? (requestedToStart !== null
+    ? requestedToStart - days * 86400
+    : Math.floor(now / 86400) * 86400 - days * 86400);
   const until = requestedTo ?? now;
   if (until < since) return fail('بازه زمانی نامعتبر است؛ تاریخ پایان باید بعد از تاریخ شروع باشد.', 400);
+  const sinceDay = new Date(since * 1000).toISOString().slice(0, 10);
+  const untilDay = new Date(until * 1000).toISOString().slice(0, 10);
 
   const [
     dailyResult, totals, activeUsersRow, topShowsResult, topExportsResult,
@@ -47,20 +53,20 @@ export async function GET(request: Request) {
     roleActivityResult,
   ] = await Promise.all([
     db.prepare(
-      "SELECT date(created_at, 'unixepoch') AS day, COUNT(DISTINCT user_id) AS users FROM activity_log WHERE created_at >= ? AND created_at <= ? AND user_id > 0 GROUP BY day ORDER BY day ASC",
-    ).bind(since, until).all<DailyRow>(),
+      'SELECT day, COUNT(DISTINCT user_id) AS users FROM activity_daily_rollups WHERE day >= ? AND day <= ? AND user_id > 0 GROUP BY day ORDER BY day ASC',
+    ).bind(sinceDay, untilDay).all<DailyRow>(),
     db.prepare(
-      "SELECT COUNT(*) AS events, SUM(CASE WHEN action = 'view_show' THEN 1 ELSE 0 END) AS views, SUM(CASE WHEN action = 'export_pdf' THEN 1 ELSE 0 END) AS pdfExports, SUM(CASE WHEN action = 'export_excel' THEN 1 ELSE 0 END) AS excelExports, SUM(CASE WHEN action IN ('publish_show', 'publish_social_post') THEN 1 ELSE 0 END) AS publishes, SUM(CASE WHEN SUBSTR(action, -7) = '_failed' THEN 1 ELSE 0 END) AS failedEvents, SUM(CASE WHEN SUBSTR(action, -10) = '_cancelled' THEN 1 ELSE 0 END) AS cancelledEvents FROM activity_log WHERE created_at >= ? AND created_at <= ?",
-    ).bind(since, until).first<{ events: number; views: number; pdfExports: number; excelExports: number; publishes: number; failedEvents: number; cancelledEvents: number }>(),
+      "SELECT SUM(event_count) AS events, SUM(CASE WHEN action = 'view_show' THEN event_count ELSE 0 END) AS views, SUM(CASE WHEN action = 'export_pdf' THEN event_count ELSE 0 END) AS pdfExports, SUM(CASE WHEN action = 'export_excel' THEN event_count ELSE 0 END) AS excelExports, SUM(CASE WHEN action IN ('publish_show', 'publish_social_post') THEN event_count ELSE 0 END) AS publishes, SUM(CASE WHEN SUBSTR(action, -7) = '_failed' THEN event_count ELSE 0 END) AS failedEvents, SUM(CASE WHEN SUBSTR(action, -10) = '_cancelled' THEN event_count ELSE 0 END) AS cancelledEvents FROM activity_daily_rollups WHERE day >= ? AND day <= ?",
+    ).bind(sinceDay, untilDay).first<{ events: number; views: number; pdfExports: number; excelExports: number; publishes: number; failedEvents: number; cancelledEvents: number }>(),
     db.prepare(
-      'SELECT COUNT(DISTINCT user_id) AS count FROM activity_log WHERE created_at >= ? AND created_at <= ? AND user_id > 0',
-    ).bind(since, until).first<{ count: number }>(),
+      'SELECT COUNT(DISTINCT user_id) AS count FROM activity_daily_rollups WHERE day >= ? AND day <= ? AND user_id > 0',
+    ).bind(sinceDay, untilDay).first<{ count: number }>(),
     db.prepare(
-      "SELECT a.target_id AS num, COALESCE(s.name, 'برنامه شماره ' || a.target_id) AS name, COUNT(*) AS views FROM activity_log a LEFT JOIN shows s ON CAST(s.num AS TEXT) = a.target_id WHERE a.action = 'view_show' AND a.created_at >= ? AND a.created_at <= ? AND a.target_id <> '' GROUP BY a.target_id, s.name ORDER BY views DESC LIMIT 10",
-    ).bind(since, until).all<{ num: string; views: number }>(),
+      "SELECT r.target_id AS num, COALESCE(s.name, 'برنامه شماره ' || r.target_id) AS name, SUM(r.event_count) AS views FROM activity_daily_rollups r LEFT JOIN shows s ON CAST(s.num AS TEXT) = r.target_id WHERE r.action = 'view_show' AND r.day >= ? AND r.day <= ? AND r.target_id <> '' GROUP BY r.target_id, s.name ORDER BY views DESC LIMIT 10",
+    ).bind(sinceDay, untilDay).all<{ num: string; views: number }>(),
     db.prepare(
-      "SELECT a.target_id AS num, COALESCE(s.name, 'برنامه شماره ' || a.target_id) AS name, COUNT(*) AS exports FROM activity_log a LEFT JOIN shows s ON CAST(s.num AS TEXT) = a.target_id WHERE a.action IN ('export_pdf', 'export_excel') AND a.created_at >= ? AND a.created_at <= ? AND a.target_id <> '' GROUP BY a.target_id, s.name ORDER BY exports DESC LIMIT 10",
-    ).bind(since, until).all<{ num: string; exports: number }>(),
+      "SELECT r.target_id AS num, COALESCE(s.name, 'برنامه شماره ' || r.target_id) AS name, SUM(r.event_count) AS exports FROM activity_daily_rollups r LEFT JOIN shows s ON CAST(s.num AS TEXT) = r.target_id WHERE r.action IN ('export_pdf', 'export_excel') AND r.day >= ? AND r.day <= ? AND r.target_id <> '' GROUP BY r.target_id, s.name ORDER BY exports DESC LIMIT 10",
+    ).bind(sinceDay, untilDay).all<{ num: string; exports: number }>(),
     db.prepare(
       'SELECT num, name, category, summary, descriptionFa, size, viewers, style, effects, lighting, decor_summary, decor_description, space_type, color_mood, release_year, runtime, broadcast_status, source, country, format, program_images, images, decor_included FROM shows ORDER BY num',
     ).all<ShowRow>(),
@@ -68,17 +74,17 @@ export async function GET(request: Request) {
       'SELECT id, username, name, role, last_seen FROM users WHERE is_active = 1 AND last_seen > ? ORDER BY last_seen DESC',
     ).bind(now - 120).all<OnlineRow>(),
     db.prepare(
-      'SELECT action, COUNT(*) AS count FROM activity_log WHERE created_at >= ? AND created_at <= ? GROUP BY action ORDER BY count DESC, action',
-    ).bind(since, until).all<{ action: string; count: number }>(),
+      'SELECT action, SUM(event_count) AS count FROM activity_daily_rollups WHERE day >= ? AND day <= ? GROUP BY action ORDER BY count DESC, action',
+    ).bind(sinceDay, untilDay).all<{ action: string; count: number }>(),
     db.prepare(
       "SELECT COALESCE(NULLIF(TRIM(category), ''), 'بدون دسته‌بندی') AS category, COUNT(*) AS count FROM shows GROUP BY category ORDER BY count DESC, category",
     ).all<{ category: string; count: number }>(),
     db.prepare(
-      "SELECT date(created_at, 'unixepoch') AS day, COUNT(*) AS events FROM activity_log WHERE created_at >= ? AND created_at <= ? GROUP BY day ORDER BY day ASC",
-    ).bind(since, until).all<DailyRow>(),
+      'SELECT day, SUM(event_count) AS events FROM activity_daily_rollups WHERE day >= ? AND day <= ? GROUP BY day ORDER BY day ASC',
+    ).bind(sinceDay, untilDay).all<DailyRow>(),
     db.prepare(
-      "SELECT COALESCE(u.role, 'نامشخص') AS role, COUNT(*) AS count FROM activity_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.created_at >= ? AND a.created_at <= ? AND a.user_id > 0 GROUP BY role ORDER BY count DESC",
-    ).bind(since, until).all<{ role: string; count: number }>(),
+      "SELECT COALESCE(u.role, 'نامشخص') AS role, SUM(r.event_count) AS count FROM activity_daily_rollups r LEFT JOIN users u ON u.id = r.user_id WHERE r.day >= ? AND r.day <= ? AND r.user_id > 0 GROUP BY role ORDER BY count DESC",
+    ).bind(sinceDay, untilDay).all<{ role: string; count: number }>(),
   ]);
 
   const shows = showsResult.results || [];
