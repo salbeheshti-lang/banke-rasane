@@ -209,13 +209,14 @@ export async function getB2ProviderErrorDetails(response: Response, operation: s
   const message = body.match(/<Message>([\s\S]{1,500}?)<\/Message>/i)?.[1] || '';
   const requestId = body.match(/<(?:RequestId|RequestID)>([^<]{1,160})<\/(?:RequestId|RequestID)>/i)?.[1] ||
     response.headers.get('x-amz-request-id') || response.headers.get('x-bz-request-id') || '';
-  const safe = (value: string) => value.replace(/[\r\n\t]+/g, ' ').replace(/[^A-Za-z0-9 ._:/=-]/g, '').trim().slice(0, 240);
+  const safeText = (value: string) => value.replace(/[\r\n\t]+/g, ' ').replace(/[^A-Za-z0-9 ._:/=-]/g, '').trim().slice(0, 240);
+  const safeIdentifier = (value: string) => value.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 100);
   return {
-    operation: safe(operation) || 'UNKNOWN',
+    operation: safeIdentifier(operation) || 'UNKNOWN',
     status: response.status,
-    code: safe(code) || 'UNKNOWN',
-    message: safe(message) || 'NO_PROVIDER_MESSAGE',
-    requestId: safe(requestId),
+    code: safeIdentifier(code) || 'UNKNOWN',
+    message: safeText(message) || 'NO_PROVIDER_MESSAGE',
+    requestId: safeIdentifier(requestId),
   };
 }
 
