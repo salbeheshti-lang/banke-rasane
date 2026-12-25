@@ -519,6 +519,14 @@ export const api = {
   async getReportSettingsCentral() {
     return centralRequest<any>('/settings/report');
   },
+  async getMediaOptimizationSettingsCentral() {
+    return centralRequest<any>('/settings/media-optimization');
+  },
+  async updateMediaOptimizationSettingsCentral(enabled: boolean) {
+    return centralRequest<any>('/settings/media-optimization', {
+      method: 'POST', body: JSON.stringify({ enabled }),
+    });
+  },
   async updateReportSettingsCentral(data: { title?: string; subtitle?: string; organization?: string; reportText?: string }) {
     return centralRequest<any>('/settings/report', { method: 'POST', body: JSON.stringify(data) });
   },
