@@ -135,8 +135,9 @@ export async function b2Head(key: string): Promise<{ size: number; mime: string;
     return null;
   }
   if (!response.ok) {
+    const details = await getB2ProviderErrorDetails(response, 'VERIFY_GET');
     await response.body?.cancel().catch(() => {});
-    throw new Error('B2 object verification failed (' + response.status + ')');
+    throw b2ProviderError(details, 'VERIFY_GET');
   }
   const contentRange = response.headers.get('content-range') || '';
   const rangeMatch = contentRange.match(/\/(\d+)$/);
@@ -172,7 +173,8 @@ export async function deleteB2Object(key: string): Promise<void> {
 export async function verifyB2ObjectSha256(key: string, expectedSize: number, expectedSha256: string): Promise<boolean> {
   const url = await presignB2('GET', key, '', '', 600);
   const response = await fetch(url, { method: 'GET' });
-  if (!response.ok || !response.body) return false;
+  if (!response.ok) throw b2ProviderError(await getB2ProviderErrorDetails(response, 'SHA256_GET'), 'SHA256_GET');
+  if (!response.body) throw new Error('B2_EMPTY_RESPONSE_SHA256_GET');
   const reader = response.body.getReader();
   const hash = nobleSha256.create();
   let size = 0;
@@ -198,6 +200,21 @@ export const CENTRAL_MEDIA_CATEGORIES = CATEGORIES;
 export const CENTRAL_MEDIA_MAX_BYTES = MAX_BYTES;
 export const CENTRAL_MEDIA_MIME_EXTENSIONS = MIME_EXTENSIONS;
 
+
+export async function getB2ProviderErrorDetails(response: Response, operation: string): Promise<{ status: number; code: string; requestId: string }> {
+  // Read only a clone; never log response bodies, credentials, signatures, or object URLs.
+  const body = await response.clone().text().catch(() => '');
+  const code = body.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1] ||
+    response.headers.get('x-amz-error-code') || 'UNKNOWN';
+  const requestId = body.match(/<(?:RequestId|RequestID)>([^<]{1,160})<\/(?:RequestId|RequestID)>/i)?.[1] ||
+    response.headers.get('x-amz-request-id') || response.headers.get('x-bz-request-id') || '';
+  const safe = (value: string) => value.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 100);
+  return { status: response.status, code: safe(code) || 'UNKNOWN', requestId: safe(requestId) };
+}
+
+function b2ProviderError(details: { status: number; code: string; requestId: string }, operation: string): Error {
+  return new Error('B2_PROVIDER_ERROR_' + operation + '_' + details.status + '_' + details.code + '_' + (details.requestId || 'NO_REQUEST_ID'));
+}
 
 function xmlText(xml: string, tag: string): string {
   const match = xml.match(new RegExp('<' + tag + '>([\\s\\S]*?)</' + tag + '>'));
