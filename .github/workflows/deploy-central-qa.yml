@@ -85,6 +85,9 @@ jobs:
       - name: Verify text optimization fallback and settings UI contracts
         run: bun run test:preview-output-contracts
 
+      - name: Test B2 SigV4 signing and provider error diagnostics
+        run: bun run test:central-b2-presign
+
       - name: Type-check QA Worker before touching D1 migrations
         run: bun run typecheck
 
