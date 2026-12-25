@@ -33,6 +33,7 @@ const centralMediaImport = read('src/app/api/central/v1/media/import-image/route
 const edgeImageFetch = read('src/lib/edge-image-fetch.ts');
 const centralMediaRoute = read('src/app/api/central/v1/media/route.ts');
 const centralMediaFile = read('src/app/api/media/[id]/route.ts');
+const centralAvatar = read('src/app/api/central/v1/profile/avatar/route.ts');
 const imageFetchProxy = read('src/app/api/internal/image-fetch/route.ts');
 const legacyImageImport = read('src/app/api/import-image/route.ts');
 const deepSeekProxy = read('src/app/api/internal/ai/route.ts');
@@ -93,6 +94,35 @@ assert.ok(centralSocialPublish.includes("'/sendPhoto'") && centralSocialPublish.
 assert.ok(apiClient.includes('publishSocialCentral') && apiClient.includes('uploadCentralMedia'), 'Central social publishing and direct B2 media upload client methods are available');
 assert.ok(centralB2.includes("presignB2('GET', key") && centralB2.includes("Range: 'bytes=0-0'"), 'B2 object verification uses a minimal presigned ranged GET instead of the failing signed HEAD request');
 assert.ok(centralMediaRoute.includes('uploadMultipartMedia') && centralMediaRoute.includes("includes('multipart/form-data')") && centralMediaRoute.includes('put-b2-object'), 'Central media route accepts same-origin multipart uploads and stores them server-side');
+assert.ok(centralB2.includes('class B2ProviderError') && centralB2.includes('providerCode') && centralB2.includes('requestId') && centralB2.includes('throwB2ResponseError'), 'B2 verification preserves safe provider status, error code and request ID instead of collapsing failures to a boolean');
+assert.ok(centralB2.includes("await throwB2ResponseError(response, 'object verification')") && centralB2.includes("await throwB2ResponseError(response, 'SHA-256 verification')"), 'Both metadata and full-object verification expose typed B2 provider failures');
+assert.ok(centralB2.includes("throwB2ResponseError(response, 'delete')") && centralB2.includes('classifyB2ProviderError'), 'B2 cleanup and common provider error classifications are covered');
+assert.ok(centralAvatar.includes('classifyB2ProviderError') && centralAvatar.includes('getB2ProviderDiagnostic') && centralAvatar.includes('diagnostic'), 'Avatar diagnostics log and return only safe B2 provider fields');
+assert.ok(centralMediaRoute.includes('classifyB2ProviderError') && centralMediaRoute.includes('getB2ProviderDiagnostic') && centralMediaRoute.includes('diagnostic'), 'Media upload diagnostics log and return only safe B2 provider fields');
+assert.ok(centralMediaFile.includes('classifyB2ProviderError') && centralMediaFile.includes('getB2ProviderDiagnostic') && centralMediaFile.includes('throwB2ResponseError') && centralMediaFile.includes('diagnostic'), 'Media read diagnostics expose safe B2 provider fields');
+
+assert.ok(centralMetadata.includes('lookup/shows?imdb=') && centralMetadata.includes('candidate?.externals?.imdb') && centralMetadata.includes('expectedId'),
+  'IMDb imports resolve the exact external IMDb ID directly before falling back to title search');
+assert.ok(centralMetadata.includes('fetchImdbPoster(resolvedImdbId)') && centralMetadata.includes('optional_imdb_poster_lookup_failed'),
+  'IMDb poster artwork is fetched by exact title ID before Wikipedia image fallback');
+assert.ok(centralMetadata.includes('castHostNames') && centralMetadata.includes('item?.character?.name') && centralMetadata.includes('crewHostNames'),
+  'explicit presenter/host character credits are merged with crew host credits without relabeling ordinary cast');
+assert.ok(centralMediaRoute.includes('B2_ACCESS_DENIED') && centralMediaRoute.includes('verify-b2-read') && centralMediaRoute.includes('readFiles'),
+  'media upload diagnostics explain missing B2 readFiles permission without exposing credentials');
+assert.ok(centralMediaFile.includes('B2_ACCESS_DENIED') && centralMediaFile.includes('readFiles'),
+  'media retrieval exposes an actionable B2 read permission error');
+assert.ok(centralAvatar.includes('B2_ACCESS_DENIED') && centralAvatar.includes('readFiles'),
+  'profile avatar upload explains B2 read permission failures with a safe actionable message');
+assert.ok(centralMetadata.includes('lookup/shows?imdb=') && centralMetadata.includes('candidate?.externals?.imdb') && centralMetadata.includes('expectedId'),
+  'IMDb imports resolve the exact external IMDb ID directly before falling back to title search');
+assert.ok(centralMetadata.includes('fetchImdbPoster(resolvedImdbId)') && centralMetadata.includes('optional_imdb_poster_lookup_failed'),
+  'IMDb poster artwork is fetched by exact title ID before Wikipedia image fallback');
+assert.ok(centralMetadata.includes('castHostNames') && centralMetadata.includes('item?.character?.name') && centralMetadata.includes('crewHostNames'),
+  'explicit presenter/host character credits are merged with crew host credits without relabeling ordinary cast');
+assert.ok(centralMediaRoute.includes('B2_ACCESS_DENIED') && centralMediaRoute.includes('verify-b2-read') && centralMediaRoute.includes('readFiles'),
+  'media upload diagnostics explain missing B2 readFiles permission without exposing credentials');
+assert.ok(centralMediaFile.includes('B2_ACCESS_DENIED') && centralMediaFile.includes('readFiles'),
+  'media retrieval exposes an actionable B2 read permission error');
 const centralUploadClient = apiClient.slice(apiClient.indexOf('async uploadCentralMedia'), apiClient.indexOf('\n  },', apiClient.indexOf('async uploadCentralMedia')) + 5);
 assert.ok(centralUploadClient.includes('new FormData()') && centralUploadClient.includes("'/media'") && !centralUploadClient.includes('fetch(created.uploadUrl'), 'Browser media uploads stay same-origin and no longer depend on B2 CORS');
 assert.ok(centralMediaImport.includes('safeErrorCode') && centralMediaImport.includes('stage,') && centralMediaImport.includes('ثبت تصویر در فضای رسانه مرکزی'), 'Image import exposes only a safe failure code and stage for diagnostics');

@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import {
   b2Head,
+  classifyB2ProviderError,
+  getB2ProviderDiagnostic,
+  throwB2ResponseError,
   CENTRAL_MEDIA_CATEGORIES,
   CENTRAL_MEDIA_MAX_BYTES,
   CENTRAL_MEDIA_MIME_EXTENSIONS,
@@ -69,14 +72,10 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
       body: bytes.buffer as ArrayBuffer,
       signal: AbortSignal.timeout(30000),
     });
-    if (!upload.ok) {
-      const responseBody = (await upload.text().catch(() => '')).slice(0, 4000);
-      const providerCode = responseBody.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1] || 'UNKNOWN';
-      throw new Error('B2_UPLOAD_FAILED_' + upload.status + '_' + providerCode.replace(/[^A-Za-z0-9_-]/g, ''));
-    }
+    if (!upload.ok) await throwB2ResponseError(upload, 'upload');
     uploaded = true;
 
-    stage = 'verify-b2-head';
+    stage = 'verify-b2-read';
     const head = await b2Head(key);
     stage = 'verify-b2-sha256';
     if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
@@ -102,20 +101,28 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
   } catch (error) {
     if (id) await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
     if (registered && id) await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ?').bind(Math.floor(Date.now() / 1000), id).run().catch(() => {});
-    if (uploaded && key) await deleteB2Object(key).catch(() => {});
+    if (uploaded && key) await deleteB2Object(key).catch((cleanupError) => {
+      console.error('[central-media-upload] B2 cleanup failed', {
+        errorName: cleanupError instanceof Error ? cleanupError.name : 'UnknownError',
+        ...getB2ProviderDiagnostic(cleanupError),
+      });
+    });
     const message = error instanceof Error ? error.message : '';
     const errorName = error instanceof Error ? error.name : 'UnknownError';
-    const code = /^B2_UPLOAD_FAILED_\d{3}_[A-Z0-9_-]{1,100}$/i.test(message) ? message
-      : message === 'B2_CHECKSUM_MISMATCH' ? message
-      : message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE'
-      : /^B2 object verification failed \(\d{3}\)$/i.test(message) ? message
-      : 'UNCLASSIFIED';
-    console.error('[central-media-upload] failed', { stage, errorName, code });
+    const providerCode = classifyB2ProviderError(error);
+    const code = providerCode || (message === 'B2_CHECKSUM_MISMATCH' ? message :
+      message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE' :
+      errorName === 'TypeError' ? 'B2_NETWORK_ERROR' : 'UNCLASSIFIED');
+    const diagnostic = getB2ProviderDiagnostic(error);
+    console.error('[central-media-upload] failed', { stage, errorName, code, ...diagnostic });
     const outcome = errorName === 'AbortError' ? 'cancelled' : 'failed';
     await db.prepare(
       'INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).bind(user.id, user.username, outcome === 'cancelled' ? 'upload_cancelled' : 'upload_failed', 'media', id || '', 'status=' + outcome + '; stage=' + stage + '; code=' + code, Math.floor(Date.now() / 1000)).run().catch(() => {});
-    return NextResponse.json({ error: 'بارگذاری رسانه در فضای مرکزی ناموفق بود', code, stage }, {
+    const errorMessage = code === 'B2_ACCESS_DENIED'
+      ? 'کلید Backblaze برای این عملیات مجوز کافی ندارد؛ دسترسی readFiles و writeFiles برای همین Bucket را بررسی کنید.'
+      : 'بارگذاری رسانه در فضای مرکزی ناموفق بود';
+    return NextResponse.json({ error: errorMessage, code, stage, diagnostic }, {
       status: 503, headers: { 'Cache-Control': 'no-store, private' },
     });
   }
