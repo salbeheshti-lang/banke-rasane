@@ -1756,25 +1756,38 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     sources.push(source);
   };
 
-  // Use public, title-matched catalogues and Bing RSS research; no external paid AI search dependency.\n\n  // Public, no-key international TV catalogue. It is a useful structured
-  // cross-check, but only exact title matches are accepted as programme facts.
+  // Use public, title-matched catalogues and Bing RSS research; no external paid AI search dependency.\n\n  // Resolve IMDb identifiers directly before searching by title. This avoids
+  // missing an exact catalogue record when IMDb uses a localized or alternate title.
   try {
-    const response = await fetchRetry(
-      'https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(query),
-      { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(8000) }, 1,
-    );
-    if (response) {
-      const results = await response.json();
-      const exactMatches = (Array.isArray(results) ? results : []).filter((entry: any) =>
-        normalizeKey(String(entry?.show?.name || '')) === queryKey);
-      const expectedId = String(expectedImdbId || '').trim().toLowerCase();
-      // A title-only match is not enough for ambiguous programme names.
-      // When the user supplied an IMDb title ID, require TVmaze's external IMDb
-      // ID to match it exactly; otherwise accept only a unique exact-title result.
-      const exact = expectedId
-        ? exactMatches.find((entry: any) => String(entry?.show?.externals?.imdb || '').trim().toLowerCase() === expectedId)
-        : exactMatches.length === 1 ? exactMatches[0] : null;
-      const show = exact?.show;
+    const expectedId = String(expectedImdbId || '').trim().toLowerCase();
+    let show: any = null;
+    if (/^tt\\d+$/i.test(expectedId)) {
+      try {
+        const lookup = await fetchRetry(
+          'https://api.tvmaze.com/lookup/shows?imdb=' + encodeURIComponent(expectedId),
+          { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(8000) }, 1,
+        );
+        if (lookup?.ok) {
+          const candidate = await lookup.json();
+          if (String(candidate?.externals?.imdb || '').trim().toLowerCase() === expectedId) show = candidate;
+        }
+      } catch { /* fall through to exact-title catalogue lookup */ }
+    }
+    if (!show) {
+      const response = await fetchRetry(
+        'https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(query),
+        { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(8000) }, 1,
+      );
+      if (response?.ok) {
+        const results = await response.json();
+        const exactMatches = (Array.isArray(results) ? results : []).filter((entry: any) =>
+          normalizeKey(String(entry?.show?.name || '')) === queryKey);
+        const exact = expectedId
+          ? exactMatches.find((entry: any) => String(entry?.show?.externals?.imdb || '').trim().toLowerCase() === expectedId)
+          : exactMatches.length === 1 ? exactMatches[0] : null;
+        show = exact?.show || null;
+      }
+    }
       if (show?.url) {
         const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         const network = show.network?.name || show.webChannel?.name || '';
@@ -1837,9 +1850,15 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           const castNames = [...new Set((Array.isArray(castPayload) ? castPayload : [])
             .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 40);
           const crewItems = Array.isArray(crewPayload) ? crewPayload : [];
-          const hostNames = [...new Set(crewItems
+          const crewHostNames = crewItems
             .filter((item: any) => /host|presenter/i.test(String(item?.type || '')))
-            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 20);
+            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean);
+          // Some catalogue entries store presenters as cast characters. Only
+          // explicit Host/Presenter labels are promoted; ordinary cast stays cast.
+          const castHostNames = (Array.isArray(castPayload) ? castPayload : [])
+            .filter((item: any) => /host|presenter/i.test(String(item?.character?.name || item?.self || '')))
+            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean);
+          const hostNames = [...new Set([...crewHostNames, ...castHostNames])].slice(0, 20);
           if (castNames.length) facts.tvmazeCast = castNames.join(', ');
           if (hostNames.length) facts.tvmazeHosts = hostNames.join(', ');
           if (castNames.length || hostNames.length) {
@@ -3129,10 +3148,19 @@ if (mode === 'decorTextOnly') {
     // made the slowest optional image lookup delay every metadata field.
     const researchTitle = String(info.title || showName || '').trim();
     const posterTask = !info.programImage && !info.titleMismatch && researchTitle && (isImdb || isWikipedia)
-      ? fetchWikipediaShowImage(researchTitle).catch((error) => {
-          console.warn('[fetch-show-info] optional_poster_lookup_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
-          return null;
-        })
+      ? (async () => {
+          if (isImdb && /^tt\\d+$/i.test(resolvedImdbId)) {
+            const imdbPoster = await fetchImdbPoster(resolvedImdbId).catch((error) => {
+              console.warn('[fetch-show-info] optional_imdb_poster_lookup_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+              return null;
+            });
+            if (imdbPoster) return imdbPoster;
+          }
+          return fetchWikipediaShowImage(researchTitle).catch((error) => {
+            console.warn('[fetch-show-info] optional_poster_lookup_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+            return null;
+          });
+        })()
       : Promise.resolve(null);
     const decorTask = !skipDecorSearch && isDecor && !info.decorImage && researchTitle
       ? fetchDecorImage(String(info.title || researchTitle), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, researchTitle)).catch((error) => {
