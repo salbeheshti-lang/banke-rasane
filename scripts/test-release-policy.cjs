@@ -120,7 +120,7 @@ assert(socialPost.includes("blocks.join('\\n\\n')") && socialPost.includes('maxL
 assert(profileTabStart >= 0 && profileTabEnd > profileTabStart, 'the main Profile tab must remain independently testable');
 assert(profileTab.includes('const [avatarFile, setAvatarFile] = useState<File | null>(null)') &&
   profileTab.includes('prepareProfileAvatar(file)') &&
-  profileTab.includes("'/api/central/v1/profile/avatar'") &&
+  profileTab.includes("getCentralApiUrl('profile/avatar')") &&
   profileTab.includes("avatarToSave = String(uploadResult.avatar || '').trim()") &&
   profileTab.includes('reader.readAsDataURL(preparedFile)'),
   'Profile tab avatar saves must use compressed B2 media on Cloudflare and preserve the local/offline data-URL path');
