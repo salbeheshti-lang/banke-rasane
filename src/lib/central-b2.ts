@@ -197,7 +197,8 @@ export async function deleteB2Object(key: string): Promise<void> {
 export async function verifyB2ObjectSha256(key: string, expectedSize: number, expectedSha256: string): Promise<boolean> {
   const url = await presignB2('GET', key, '', '', 600);
   const response = await fetch(url, { method: 'GET' });
-  if (!response.ok) await throwB2ResponseError(response, 'SHA-256 verification');\n  if (!response.body) throw new Error('B2 response body is missing during SHA-256 verification');
+  if (!response.ok) await throwB2ResponseError(response, 'SHA-256 verification');
+  if (!response.body) throw new Error('B2 response body is missing during SHA-256 verification');
   const reader = response.body.getReader();
   const hash = nobleSha256.create();
   let size = 0;
