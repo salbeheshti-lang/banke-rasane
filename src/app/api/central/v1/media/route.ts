@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import {
   b2Head,
+  getB2ProviderErrorDetails,
   CENTRAL_MEDIA_CATEGORIES,
   CENTRAL_MEDIA_MAX_BYTES,
   CENTRAL_MEDIA_MIME_EXTENSIONS,
@@ -70,9 +71,8 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
       signal: AbortSignal.timeout(30000),
     });
     if (!upload.ok) {
-      const responseBody = (await upload.text().catch(() => '')).slice(0, 4000);
-      const providerCode = responseBody.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1] || 'UNKNOWN';
-      throw new Error('B2_UPLOAD_FAILED_' + upload.status + '_' + providerCode.replace(/[^A-Za-z0-9_-]/g, ''));
+      const details = await getB2ProviderErrorDetails(upload, 'PUT');
+      throw new Error('B2_PROVIDER_ERROR_PUT_' + details.status + '_' + details.code + '_' + (details.requestId || 'NO_REQUEST_ID'));
     }
     uploaded = true;
 
@@ -108,6 +108,7 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     const code = /^B2_UPLOAD_FAILED_\d{3}_[A-Z0-9_-]{1,100}$/i.test(message) ? message
       : message === 'B2_CHECKSUM_MISMATCH' ? message
       : message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE'
+      : /^B2_PROVIDER_ERROR_[A-Z0-9_]+_\d{3}_[A-Z0-9._-]+_[A-Z0-9._-]+$/i.test(message) ? message
       : /^B2 object verification failed \(\d{3}\)$/i.test(message) ? message
       : 'UNCLASSIFIED';
     console.error('[central-media-upload] failed', { stage, errorName, code });
