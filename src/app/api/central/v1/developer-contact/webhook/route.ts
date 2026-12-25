@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 
 type WebhookEnv = {
   DEVELOPER_TELEGRAM_WEBHOOK_SECRET?: string;
+  DEVELOPER_TELEGRAM_BOT_TOKEN?: string;
   DEVELOPER_TELEGRAM_CHAT_ID?: string;
 };
 
@@ -21,6 +22,13 @@ function constantTimeEqual(left: string, right: string): boolean {
 
 function reply(status = 200) {
   return NextResponse.json({ ok: status === 200 }, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+async function resolveWebhookSecret(token: string, configuredSecret?: string): Promise<string> {
+  const configured = String(configuredSecret || '').trim();
+  if (/^[A-Za-z0-9_-]{32,256}$/.test(configured)) return configured;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export async function POST(request: Request) {
