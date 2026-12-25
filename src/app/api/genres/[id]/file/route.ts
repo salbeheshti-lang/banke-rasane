@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
-import { b2Head, CENTRAL_MEDIA_LIMIT_BYTES, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
+import { b2Head, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -104,11 +104,6 @@ export async function POST(request: Request, context: Context) {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const checksum = await sha256(bytes);
-    const used = await db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM media_objects WHERE deleted_at IS NULL')
-      .first<{ total: number }>();
-    if (Number(used?.total || 0) + bytes.byteLength > CENTRAL_MEDIA_LIMIT_BYTES) {
-      return jsonError('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
-    }
     const previous = await db.prepare('SELECT media_id FROM genre_files WHERE genre_id = ?').bind(id).first<{ media_id: string }>();
     const mediaId = crypto.randomUUID();
     const category = mime === 'application/pdf' ? 'pdf' : 'documents';
@@ -130,12 +125,8 @@ export async function POST(request: Request, context: Context) {
 
     const now = Math.floor(Date.now() / 1000);
     const mediaInsert = await db.prepare(
-      'INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, NULL WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM media_objects WHERE deleted_at IS NULL) + ? <= ?',
-    ).bind(mediaId, objectKey, category, mime, bytes.byteLength, checksum, user.id, now, bytes.byteLength, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
-    if (!Number(mediaInsert.meta?.changes || 0)) {
-      await deleteB2Object(objectKey).catch(() => {});
-      return jsonError('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
-    }
+      'INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)',
+    ).bind(mediaId, objectKey, category, mime, bytes.byteLength, checksum, user.id, now).run() as { meta?: { changes?: number } };
     await db.prepare(
       'INSERT INTO genre_files (genre_id, file_name, mime_type, data, size, updated_by, updated_at, media_id) VALUES (?, ?, ?, NULL, ?, ?, ?, ?) ON CONFLICT(genre_id) DO UPDATE SET file_name = excluded.file_name, mime_type = excluded.mime_type, data = NULL, size = excluded.size, updated_by = excluded.updated_by, updated_at = excluded.updated_at, media_id = excluded.media_id',
     ).bind(id, fileName, mime, bytes.byteLength, user.id, now, mediaId).run();
