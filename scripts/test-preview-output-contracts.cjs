@@ -33,6 +33,7 @@ const centralMediaImport = read('src/app/api/central/v1/media/import-image/route
 const edgeImageFetch = read('src/lib/edge-image-fetch.ts');
 const centralMediaRoute = read('src/app/api/central/v1/media/route.ts');
 const centralMediaFile = read('src/app/api/media/[id]/route.ts');
+const centralAvatar = read('src/app/api/central/v1/profile/avatar/route.ts');
 const imageFetchProxy = read('src/app/api/internal/image-fetch/route.ts');
 const legacyImageImport = read('src/app/api/import-image/route.ts');
 const deepSeekProxy = read('src/app/api/internal/ai/route.ts');
