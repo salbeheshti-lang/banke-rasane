@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import {
+  B2ProviderError,
   b2Head,
   deleteB2Object,
   presignB2,
