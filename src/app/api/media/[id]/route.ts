@@ -79,6 +79,12 @@ export async function GET(request: NextRequest, context: Context) {
     });
     if (!stored.ok && stored.status !== 206) {
       await stored.body?.cancel().catch(() => {});
+      if (stored.status === 403) {
+        return NextResponse.json({
+          error: 'کلید فضای ذخیره‌سازی B2 مجوز خواندن فایل را ندارد؛ دسترسی readFiles برای Bucket بانک‌رسانه لازم است.',
+          code: 'B2_READ_PERMISSION_DENIED',
+        }, { status: 503, headers: { 'Cache-Control': 'no-store, private' } });
+      }
       return NextResponse.json({ error: stored.status === 404 ? 'فایل پیدا نشد' : 'دریافت رسانه از B2 ناموفق بود' }, { status: stored.status === 404 ? 404 : 503 });
     }
     const headers = copyHeaders(stored.headers);
