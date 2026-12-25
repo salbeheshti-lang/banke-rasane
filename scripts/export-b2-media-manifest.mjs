@@ -4,9 +4,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 function parseArgs(argv) {
-  const args = { database:'bankresaneh-central', output:'tool-results/b2-media-manifest.json', env:null, objectId:null, showNums:[] };
+  const args = { database:'bankresaneh-central', output:'tool-results/b2-media-manifest.json', env:null, objectId:null, showNums:[], referencedOnly:false };
   for (let i=0;i<argv.length;i++) {
     const flag = argv[i];
+    if (flag === '--referenced-only') { args.referencedOnly = true; continue; }
     if (['--database','--env','--output','--object-id','--show-nums'].includes(flag)) {
       const value = argv[i + 1];
       if (!value || value.startsWith('--')) throw new Error(flag + ' requires a value');
@@ -31,19 +32,32 @@ function parseArgs(argv) {
     }
     args.showNums = [...new Set(args.showNums.map(Number))];
   }
-  if (args.objectId && args.showNums.length) throw new Error('Use either --object-id or --show-nums, not both');
+  if ((args.objectId && args.showNums.length) || (args.referencedOnly && (args.objectId || args.showNums.length))) throw new Error('Use only one of --object-id, --show-nums or --referenced-only');
   return args;
 }
 
 const args = parseArgs(process.argv.slice(2));
 if (args.help) {
-  process.stdout.write('Usage: node scripts/export-b2-media-manifest.mjs [--database NAME] [--env NAME] [--object-id UUID | --show-nums 1303,1304] [--output FILE]\n');
+  process.stdout.write('Usage: node scripts/export-b2-media-manifest.mjs [--database NAME] [--env NAME] [--object-id UUID | --show-nums 1303,1304 | --referenced-only] [--output FILE]\n');
   process.exit(0);
 }
 const root = process.cwd();
 const output = resolve(root,args.output);
 const cli = resolve(root,'node_modules','wrangler','bin','wrangler.js');
 let filter = args.objectId ? " AND id = '" + args.objectId + "'" : '';
+if (args.referencedOnly) {
+  filter += ` AND (show_num IS NOT NULL OR id IN (
+    SELECT substr(j.value,12) FROM shows s JOIN json_each(s.images) j WHERE j.value LIKE '/api/media/%'
+    UNION
+    SELECT substr(j.value,12) FROM shows s JOIN json_each(s.program_images) j WHERE j.value LIKE '/api/media/%'
+    UNION
+    SELECT substr(avatar,12) FROM users WHERE avatar LIKE '/api/media/%'
+    UNION
+    SELECT media_id FROM genre_files WHERE media_id <> ''
+    UNION
+    SELECT media_id FROM media_attributions
+  ))`;
+}
 if (args.showNums.length) {
   const nums = args.showNums.join(',');
   filter += ` AND id IN (
