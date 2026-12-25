@@ -74,6 +74,9 @@ try {
   const expectedSorted = [...expected].sort((a, b) => Number(a.num) - Number(b.num));
   const normalize = value => String(value || '').normalize('NFKC').trim();
 
+  const numberedCategoryRows = actual.filter(row => /^\s*[0-9۰-۹٠-٩]+[.．٫]\s*/u.test(String(row.category || '')));
+  if (numberedCategoryRows.length) throw new Error(`Fresh install contains ${numberedCategoryRows.length} numbered category labels.`);
+
   if (actual.length !== expectedSorted.length || health.showsCount !== expectedSorted.length) {
     throw new Error(`Fresh install count mismatch: JSON=${expectedSorted.length}, SQLite=${actual.length}, API health=${health.showsCount}`);
   }

@@ -1,4 +1,5 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { cleanReportCategory } from './report-category';
 
 type D1Statement = {
   bind: (...values: unknown[]) => D1Statement;
@@ -144,7 +145,7 @@ export function centralRowToShow(row: Record<string, unknown>) {
   return {
     num: Number(row.num),
     name: fa(row.name),
-    category: fa(row.category),
+    category: cleanReportCategory(fa(row.category)),
     source: fa(row.source),
     size: fa(row.size),
     viewers: fa(row.viewers),

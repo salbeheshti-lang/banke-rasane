@@ -30,6 +30,11 @@ const result = serializeCentralShow({
 assert.ok(result, 'valid show payload should serialize');
 assert.equal(result.num, 2048);
 assert.equal(result.object.operational_capacity, 'دو دوربین');
+
+const normalizedCategory = serializeCentralShow({ num: 2049, name: 'برنامه با دسته‌بندی پاک‌سازی‌شده', category: '۱۳. تاک‌شوی تخصصی و سبک زندگی | ۳. تاک‌شوی مصاحبه‌محور' });
+assert.equal(normalizedCategory?.object.category, 'تاک‌شوی تخصصی و سبک زندگی | تاک‌شوی مصاحبه‌محور');
+const manualCategory = serializeCentralShow({ num: 2050, name: 'برنامه دستی', category: 'جاسوسی' });
+assert.equal(manualCategory?.object.category, 'جاسوسی', 'unprefixed manual categories must remain unchanged');
 assert.equal(result.object.program_analysis, 'تحلیل ساختاری');
 assert.equal(result.object.program_images, JSON.stringify(['https://example.invalid/program.jpg']));
 assert.equal(result.object.images, JSON.stringify(['https://example.invalid/cover.jpg']));
@@ -111,6 +116,8 @@ const hydrated = centralRowToShow({
   decor_sources: JSON.stringify([{ title: 'آرشیو طراح صحنه', url: 'https://example.com/set-design', sourceType: 'specialist-archive', seasonLabel: 'فصل اول' }]),
   cover_image: 'https://example.invalid/decor-cover.jpg',
 });
+assert.equal(hydrated.category, 'مستند');
+assert.equal(centralRowToShow({ num: 2049, name: 'برنامه', category: '۱۳. تاک‌شوی تخصصی و سبک زندگی' }).category, 'تاک‌شوی تخصصی و سبک زندگی');
 assert.equal(hydrated.spaceType, 'استودیویی');
 assert.equal(hydrated.colorMood, 'گرم');
 assert.equal(hydrated.coverImageReference, 'https://example.invalid/decor-cover.jpg');
