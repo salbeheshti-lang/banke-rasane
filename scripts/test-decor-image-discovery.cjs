@@ -349,7 +349,7 @@ assert.match(page, /جست‌وجوی تخصصی دکور از آرشیو طرا
 assert.match(page, /جست‌وجوی خودکار اطلاعات و تصاویر دکور/, 'the specialist decor action label must remain stable');
 assert.match(page, /setForm\(current =>/, 'specialist suggestions must merge into the latest form state');
 assert.match(page, /if \(!String\(\(current as any\)\[field\] \|\| ''\)\.trim\(\)\)/, 'specialist suggestions must never overwrite fields populated while the search was running');
-assert.match(page, /api\/central\/v1\/translate/, 'the publisher excerpt must use the existing central Persian translation path before filling decor fields');
+assert.ok(page.includes("getCentralApiUrl('translate')"), 'the publisher excerpt must use the configured central Worker Persian translation path before filling decor fields');
 assert.match(page, /next\.decorDescription = translatedDecorDescription/, 'translated evidence populates detailed decor description');
 assert.match(page, /handleSpecialistDecorResearch\(updated, \{ silent: true \}/, 'automatic metadata import starts specialist research with the resolved programme name');
 assert.match(sourceReviewMigration, /CREATE TABLE IF NOT EXISTS decor_source_reviews/, 'source review history migration is present for fresh QA deployments');
