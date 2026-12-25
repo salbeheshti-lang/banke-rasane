@@ -54,6 +54,9 @@ jobs:
       - name: Test guarded B2 migration dry-run and copy workflow
         run: bun run test:b2-migration
 
+      - name: Test QA/Main B2 manifest reconciliation
+        run: node --test scripts/b2-media-manifest-filter.test.mjs
+
       - name: Ensure Cloudflare clients default to central D1/B2, not stale Render URLs
         run: bun run test:cloudflare-central-routing
 
