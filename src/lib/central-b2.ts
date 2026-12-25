@@ -170,11 +170,28 @@ export async function deleteB2Object(key: string): Promise<void> {
 }
 
 
-export async function verifyB2ObjectSha256(key: string, expectedSize: number, expectedSha256: string): Promise<boolean> {
+export async function verifyB2ObjectSha256(
+  key: string,
+  expectedSize: number,
+  expectedSha256: string,
+  expectedMime?: string,
+): Promise<boolean> {
+  // One full GET supplies object metadata and the bytes needed for SHA-256.
+  // Upload callers no longer need a separate ranged b2Head() request first.
   const url = await presignB2('GET', key, '', '', 600);
   const response = await fetch(url, { method: 'GET' });
   if (!response.ok) throw b2ProviderError(await getB2ProviderErrorDetails(response, 'SHA256_GET'), 'SHA256_GET');
   if (!response.body) throw new Error('B2_EMPTY_RESPONSE_SHA256_GET');
+
+  if (expectedMime) {
+    const actualMime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const storedChecksum = (response.headers.get('x-amz-meta-sha256') || '').trim().toLowerCase();
+    if (actualMime !== expectedMime.trim().toLowerCase() || storedChecksum !== expectedSha256.toLowerCase()) {
+      await response.body.cancel().catch(() => {});
+      return false;
+    }
+  }
+
   const reader = response.body.getReader();
   const hash = nobleSha256.create();
   let size = 0;

@@ -87,7 +87,14 @@ export async function GET(request: NextRequest, context: Context) {
     const fileName = media.object_key.split('/').pop() || id;
     headers.set('Content-Type', media.mime_type);
     headers.set('Content-Disposition', (privateCategory ? 'attachment' : 'inline') + '; filename="' + fileName.replace(/["\\\\]/g, '_') + '"');
-    headers.set('Cache-Control', privateCategory ? 'private, no-store' : 'private, max-age=3600');
+    if (privateCategory) {
+      headers.set('Cache-Control', 'private, no-store');
+    } else {
+      // Public image/video IDs are immutable. Share complete responses through
+      // Workers Cache; Range responses stay out of the shared cache.
+      headers.set('Vary', 'Range');
+      headers.set('Cache-Control', range ? 'private, max-age=60' : 'public, max-age=60, s-maxage=300');
+    }
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Accept-Ranges', 'bytes');
     return new Response(stored.body, { status: stored.status, headers });
