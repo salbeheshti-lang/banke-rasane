@@ -38,7 +38,7 @@ function parseArgs(argv) {
 
 const args = parseArgs(process.argv.slice(2));
 if (args.help) {
-  process.stdout.write('Usage: node scripts/export-b2-media-manifest.mjs [--database NAME] [--env NAME] [--object-id UUID | --show-nums 1303,1304] [--output FILE]\n');
+  process.stdout.write('Usage: node scripts/export-b2-media-manifest.mjs [--database NAME] [--env NAME] [--object-id UUID | --show-nums 1303,1304 | --referenced-only] [--output FILE]\n');
   process.exit(0);
 }
 const root = process.cwd();
