@@ -127,11 +127,11 @@
   </section>
 
   <section class="card">
-    <label class="field-label" for="server-url">آدرس ریشهٔ سرویس API مرکزی</label>
+    <label class="field-label" for="server-url">آدرس ریشهٔ Cloudflare Worker مرکزی</label>
     <input id="server-url" type="text" placeholder="https://api.example.com" spellcheck="false" autocomplete="off">
     <p class="hint" style="margin-top:8px">
-      آدرس باید HTTPS باشد، بدون مسیر اضافه (مثلاً بدون <span dir="ltr">/api</span>).
-      سرور مرکزی باید طبق راهنمای <span dir="ltr">API-SERVER-SWITCHING.md</span> مستقر شده باشد.
+      نشانی Worker باید HTTPS باشد و فقط ریشهٔ دامنه را وارد کنید؛ مسیر <span dir="ltr">/api</span> را اضافه نکنید. این اتصال مستقیماً به D1 و B2 ابری بانک‌رسانه وصل می‌شود.
+      نشانی باید به Worker فعال بانک‌رسانه اشاره کند و پاسخ سلامت آن، سرویس مرکزی D1 را تأیید کند.
     </p>
     <div class="actions" style="margin-top:14px">
       <button class="ghost" id="btn-test" disabled>🔍 تست اتصال</button>
@@ -145,17 +145,16 @@
   <section class="card">
     <p class="hint">
       <b>راهنما:</b> هر سیستم فقط یک‌بار این تنظیم را لازم دارد و پس از آن، در هر بار اجرا به‌صورت خودکار با سرور مرکزی همگام می‌شود.
-      سرور محلی (همین سیستم) به‌عنوان پشتیبان روشن می‌ماند و با «بازگشت به حالت محلی» می‌توانید بدون از دست رفتن داده‌ها برگردید.
+      سرویس محلی فقط برای حالت آفلاین مستقل باقی می‌ماند. اگر Worker در دسترس نباشد، برنامه به‌صورت خودکار روی دیتابیس محلی نمی‌نویسد؛ برای جلوگیری از دوپارگی داده، باید آگاهانه به حالت محلی برگردید.
       با تغییر سرور، نشست قبلی باطل می‌شود و باید دوباره وارد شوید.
     </p>
   </section>
 
   <footer class="note">
-    <b>پیش‌نیاز سرور مرکزی (یک‌بار روی VPS):</b>
-    سرویس API با <code>BANKRESANEH_HOST=0.0.0.0</code> پشت پروکسی HTTPS معتبر،
-    <code>CORS_ORIGINS</code> شامل <code>http://127.0.0.1:3000</code>،
-    <code>BANKRESANEH_ADMIN_PASSWORD</code> در اولین اجرا و <code>DB_PATH</code> روی دیسک پایدار.
-    جزئیات کامل: <code>API-SERVER-SWITCHING.md</code>
+    <b>پیش‌نیاز اتصال ابری:</b>
+    نشانی Worker فعال بانک‌رسانه با D1 و B2 تنظیم‌شده. اتصال نسخهٔ دسکتاپ از مبدأ محلی
+    <code>http://127.0.0.1:3000</code> با CORS محدودشده در Worker مجاز می‌شود.
+    اطلاعات ورود و درخواست‌های مدیریتی مستقیماً به Worker ارسال می‌شوند؛ کلیدهای B2 در برنامهٔ دسکتاپ قرار نمی‌گیرند.
   </footer>
 
 <script>
