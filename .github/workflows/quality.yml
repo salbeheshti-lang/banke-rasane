@@ -157,6 +157,9 @@ jobs:
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit
 
+      - name: Test guarded read-only Main load-test harness
+        run: bun run test:load-test-runner
+
       - name: Lint
         run: bun run lint
 
