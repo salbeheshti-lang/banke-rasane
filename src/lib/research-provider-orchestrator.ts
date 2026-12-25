@@ -501,8 +501,8 @@ const BLOCKED_DECOR_TEXT_SOURCE_HOSTS = new Set([
 ]);
 
 function isAllowedDecorTextSource(url: string): boolean {
-  // Text research uses publisher, broadcaster and specialist-design evidence.
-  // Social networks remain available only in the separate image-discovery path.
+  // Text research uses publisher, broadcaster, specialist-design and public Instagram/Facebook evidence.
+  // Other low-trust social networks remain available only in the separate image-discovery path.
   try {
     const parsed = new URL(url);
     const hostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
