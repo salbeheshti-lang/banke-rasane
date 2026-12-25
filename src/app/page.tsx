@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { api, setApiBase, getApiBase, getApiUrl, getApiFeatureUrl, getShowImageUrl, usesCentralApi, User, authHeaders, confirmSessionExpiry, fetchWithSessionRecovery, isAuthError, getCachedCurrentUser } from '@/lib/api';
+import { getCentralApiUrl } from '@/lib/central-api-url';
 import { useTheme } from '@/hooks/use-theme';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { LangProvider, useLang } from '@/lib/i18n-context';
@@ -2925,7 +2926,7 @@ function UserProfileModal({ user, onClose, showToast }: {
         if (usesCentralApi()) {
           const formData = new FormData();
           formData.append('file', avatarFile);
-          const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
+          const uploadResponse = await fetchWithSessionRecovery(getCentralApiUrl('profile/avatar'), {
             method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
           });
           if (await confirmSessionExpiry(uploadResponse)) return;
@@ -5560,7 +5561,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       // Keep authentication, edit permission and the persistent per-user quota
       // on our own server, but make the actual free Google GTX request from the
       // user's browser to avoid Cloudflare's shared egress-IP 429 limit.
-      const authRoute = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
+      const authRoute = usesCentralApi() ? getCentralApiUrl('translate') : '/api/translate';
       const authorization = await fetchWithSessionRecovery(authRoute, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -5736,7 +5737,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       let translatedDecorDescription = '';
       if (!String(researchForm.decorDescription || '').trim() && typeof payload.excerpt === 'string' && payload.excerpt.trim()) {
         try {
-          const translationResponse = await fetchWithSessionRecovery('/api/central/v1/translate', {
+          const translationResponse = await fetchWithSessionRecovery(getCentralApiUrl('translate'), {
             method: 'POST', cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({ fields: { decorDescription: payload.excerpt.slice(0, 50000) } }),
@@ -5827,7 +5828,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     });
     if (!candidates.length || typeof window === 'undefined') return { translations: {}, failed: [] };
 
-    const authRoute = usesCentralApi() ? '/api/central/v1/translate' : '/api/translate';
+    const authRoute = usesCentralApi() ? getCentralApiUrl('translate') : '/api/translate';
     try {
       const authorization = await fetchWithSessionRecovery(authRoute, {
         method: 'POST',
@@ -5925,7 +5926,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }));
     try {
       const metadataStartedAt = Date.now();
-      const res = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+      const res = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('fetch-show-info') : '/api/fetch-show-info', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -6141,7 +6142,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (/^https?:\/\//i.test(importedImage)) {
           const imageStartedAt = Date.now();
           try {
-            const imageResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
+            const imageResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ url: importedImage }),
@@ -6171,7 +6172,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               // server-side candidate chain can pick artwork that exists.
               if (pageImageFallback && pageImageFallback !== importedImage) {
                 try {
-                  const retryResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
+                  const retryResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', ...authHeaders() },
                     body: JSON.stringify({ url: pageImageFallback }),
@@ -6277,7 +6278,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setDecorTextSearchProgramme('');
     setDecorTextOptimizationPreview(null);
     try {
-      const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
+      const response = await fetchWithSessionRecovery(getCentralApiUrl('fetch-show-info'), {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -6362,7 +6363,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     try {
       const originalDecorDescription = String(form.decorDescription || '').trim();
       const originalDecorSummary = String(form.decorSummary || '').trim();
-      const response = await fetchWithSessionRecovery('/api/central/v1/optimize-decor-text', {
+      const response = await fetchWithSessionRecovery(getCentralApiUrl('optimize-decor-text'), {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -6456,7 +6457,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     try {
       for (const provider of providers) {
         try {
-          const response = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
+          const response = await fetchWithSessionRecovery(getCentralApiUrl('fetch-show-info'), {
             method: 'POST',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -6638,7 +6639,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setProgramTextOptimizationLoading(true);
     setProgramTextOptimizationPreview(null);
     try {
-      const response = await fetchWithSessionRecovery('/api/central/v1/optimize-program-text', {
+      const response = await fetchWithSessionRecovery(getCentralApiUrl('optimize-program-text'), {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -6744,7 +6745,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       } catch { /* Continue with a live web search when the local cache is unavailable. */ }
       if (!discoveryInfo) {
         showToast('در حال جست‌وجوی منابع وب، فصل‌ها و تصاویر دکور…');
-        const discoveryResponse = await fetchWithSessionRecovery('/api/central/v1/fetch-show-info', {
+        const discoveryResponse = await fetchWithSessionRecovery(getCentralApiUrl('fetch-show-info'), {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -6783,7 +6784,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       let canUseAnalysisCache = true;
       if (usesCentralApi()) {
         try {
-          const settingsResponse = await fetchWithSessionRecovery('/api/central/v1/settings/ai', {
+          const settingsResponse = await fetchWithSessionRecovery(getCentralApiUrl('settings/ai'), {
             method: 'GET', cache: 'no-store', headers: authHeaders(),
           });
           if (await confirmSessionExpiry(settingsResponse)) return;
@@ -6836,7 +6837,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
       if (!result) {
         showToast('منابع وب آماده شدند؛ در حال تحلیل تصاویر و تدوین گزارش دکور…');
-        const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
+        const response = await fetchWithSessionRecovery(getCentralApiUrl('program-analysis'), {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -7162,7 +7163,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   ) => {
     if (!candidate.url || !String(form.name || '').trim()) return;
     try {
-      const response = await fetchWithSessionRecovery('/api/central/v1/decor-source-reviews', {
+      const response = await fetchWithSessionRecovery(getCentralApiUrl('decor-source-reviews'), {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -8072,7 +8073,7 @@ function ProgramAIEngineStatus() {
   const [loadError, setLoadError] = useState(false);
   useEffect(() => {
     let active = true;
-    fetch('/api/central/v1/settings/ai', { headers: authHeaders(), cache: 'no-store' })
+    fetch(getCentralApiUrl('settings/ai'), { headers: authHeaders(), cache: 'no-store' })
       .then(async (response) => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'settings unavailable');
@@ -8201,7 +8202,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     }
     setSearchingDecor(true);
     try {
-      const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+      const response = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('fetch-show-info') : '/api/fetch-show-info', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -8294,7 +8295,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       // then import all verified decor candidates into the selected gallery.
       if (!trimmed.startsWith('data:image/')) {
         try {
-          const infoResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/fetch-show-info' : '/api/fetch-show-info', {
+          const infoResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('fetch-show-info') : '/api/fetch-show-info', {
             method: 'POST',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -8355,7 +8356,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         }
       }
       const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
-        const attemptResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
+        const attemptResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: candidateUrl }),
@@ -8432,7 +8433,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
 
   const classifyDecorImage = async (imageReference: string, sourceUrl: string, sourceContext?: { sourceUrl?: string; description?: string }) => {
     try {
-      const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
+      const response = await fetchWithSessionRecovery(getCentralApiUrl('program-analysis'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ action: 'classify-image', imageReference }),
@@ -8494,7 +8495,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     }
     setCheckingCandidate(candidate.url);
     try {
-      const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+      const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
@@ -8541,7 +8542,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
@@ -8631,7 +8632,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery('/api/central/v1/media/import-image', {
+        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
@@ -8688,7 +8689,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/media/import-image' : '/api/import-image', {
+        const response = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
@@ -8770,7 +8771,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     setMovingImageReference(imageReference);
     try {
       if (imageKind === 'program') {
-        const response = await fetchWithSessionRecovery('/api/central/v1/program-analysis', {
+        const response = await fetchWithSessionRecovery(getCentralApiUrl('program-analysis'), {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -10401,7 +10402,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     setSending(true);
     setSendResult(null);
     try {
-      const res = await fetch(usesCentralApi() ? '/api/central/v1/social-bot/publish' : '/api/publish-social', {
+      const res = await fetch(usesCentralApi() ? getCentralApiUrl('social-bot/publish') : '/api/publish-social', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform: selectedPlatformId, destination: effectiveDestination, ...(usesCentralApi() ? { coverOrientation } : {}), showNums: [...shows].sort((a, b) => a.num - b.num).map((show) => show.num), ...(effectiveCoverImageReference ? { coverImageReference: effectiveCoverImageReference } : {}) }),
@@ -11236,7 +11237,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     let cancelled = false;
     (async () => {
       try {
-        const settingsResponse = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
+        const settingsResponse = await fetch(usesCentralApi() ? getCentralApiUrl('settings/report') : '/api/settings/report', {
           headers: authHeaders(),
           cache: 'no-store',
           // Report preferences are optional. A stalled settings endpoint must
@@ -11343,7 +11344,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
         };
         const fetchSettingsLogoDataUrl = async (): Promise<string> => {
           try {
-            const logoResponse = await fetchWithSessionRecovery(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', {
+            const logoResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('settings/logo') : '/api/settings/logo', {
               headers: authHeaders(),
               cache: 'no-store',
               signal: controller.signal,
@@ -11430,7 +11431,7 @@ function ExportPreviewModal({ shows, format, onClose, onDownload, title, subtitl
     setSavingDefaults(true);
     setDefaultsStatus(null);
     try {
-      const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
+      const res = await fetch(usesCentralApi() ? getCentralApiUrl('settings/report') : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
@@ -12248,7 +12249,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', { headers: { ...authHeaders() } });
+        const res = await fetch(usesCentralApi() ? getCentralApiUrl('settings/report') : '/api/settings/report', { headers: { ...authHeaders() } });
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled) return;
@@ -12268,7 +12269,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     let objectUrl = '';
     (async () => {
       try {
-        const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', { headers: { ...authHeaders() } });
+        const res = await fetch(usesCentralApi() ? getCentralApiUrl('settings/logo') : '/api/settings/logo', { headers: { ...authHeaders() } });
         if (!res.ok) throw new Error('Custom logo is unavailable');
         const blob = await res.blob();
         if (cancelled) return;
@@ -12287,7 +12288,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
   const handleSaveSettings = async () => {
     setSavingSettings(true);
     try {
-      const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
+      const res = await fetch(usesCentralApi() ? getCentralApiUrl('settings/report') : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ title: rTitle, subtitle: rSubtitle, organization: rOrg, reportText: rText }),
@@ -12311,7 +12312,7 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
       fd.append('file', file);
       // NOTE: no Content-Type here — the browser must set the multipart
       // boundary; we only attach the Bearer token.
-      const res = await fetch(usesCentralApi() ? '/api/central/v1/settings/logo' : '/api/settings/logo', { method: 'POST', headers: { ...authHeaders() }, body: fd });
+      const res = await fetch(usesCentralApi() ? getCentralApiUrl('settings/logo') : '/api/settings/logo', { method: 'POST', headers: { ...authHeaders() }, body: fd });
       if (res.ok) {
         setLogoVersion(v => v + 1);    // force <img> to reload from new file
         showToast(t('reports.logoUpdated'));
@@ -12706,11 +12707,11 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/central/v1/ai-usage', { headers: authHeaders(), cache: 'no-store' });
+      const response = await fetch(getCentralApiUrl('ai-usage'), { headers: authHeaders(), cache: 'no-store' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
       setQuota(data);
-      const balanceResponse = await fetch('/api/central/v1/settings/ai/balance', { headers: authHeaders(), cache: 'no-store' }).catch(() => null);
+      const balanceResponse = await fetch(getCentralApiUrl('settings/ai/balance'), { headers: authHeaders(), cache: 'no-store' }).catch(() => null);
       if (balanceResponse) setDeepSeekBalance(await balanceResponse.json().catch(() => ({ error: 'دریافت موجودی DeepSeek ناموفق بود' })));
       if (notify) showToast('آمار مصرف سرویس‌ها و موجودی DeepSeek به‌روزرسانی شد.');
     } catch (cause) {
@@ -12725,11 +12726,11 @@ function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void })
     let active = true;
     const loadQuota = async () => {
       try {
-        const response = await fetch('/api/central/v1/ai-usage', { headers: authHeaders(), cache: 'no-store' });
+        const response = await fetch(getCentralApiUrl('ai-usage'), { headers: authHeaders(), cache: 'no-store' });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'دریافت سهمیه هوش مصنوعی ناموفق بود');
         if (active) setQuota(data);
-        const balanceResponse = await fetch('/api/central/v1/settings/ai/balance', { headers: authHeaders(), cache: 'no-store' }).catch(() => null);
+        const balanceResponse = await fetch(getCentralApiUrl('settings/ai/balance'), { headers: authHeaders(), cache: 'no-store' }).catch(() => null);
         if (active && balanceResponse) setDeepSeekBalance(await balanceResponse.json().catch(() => ({ error: 'دریافت موجودی DeepSeek ناموفق بود' })));
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : 'دریافت سهمیه هوش مصنوعی ناموفق بود');
@@ -12886,7 +12887,7 @@ function SettingsResearchProviderUsage() {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/central/v1/research-usage', {
+      const response = await fetch(getCentralApiUrl('research-usage'), {
         headers: authHeaders(),
         cache: 'no-store',
       });
@@ -12903,7 +12904,7 @@ function SettingsResearchProviderUsage() {
     let active = true;
     const loadInitialSnapshot = async () => {
       try {
-        const response = await fetch('/api/central/v1/research-usage', {
+        const response = await fetch(getCentralApiUrl('research-usage'), {
           headers: authHeaders(),
           cache: 'no-store',
         });
@@ -12986,7 +12987,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   const refreshBalance = useCallback(async (notify = false) => {
     setBalanceLoading(true);
     try {
-      const response = await fetch('/api/central/v1/settings/ai/balance', { headers: authHeaders(), cache: 'no-store' });
+      const response = await fetch(getCentralApiUrl('settings/ai/balance'), { headers: authHeaders(), cache: 'no-store' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'دریافت موجودی DeepSeek ناموفق بود');
       setBalance(data);
@@ -13001,7 +13002,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
     let cancelled = false;
     (async () => {
       try {
-        const response = await fetch('/api/central/v1/settings/ai', { headers: authHeaders(), cache: 'no-store' });
+        const response = await fetch(getCentralApiUrl('settings/ai'), { headers: authHeaders(), cache: 'no-store' });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'دریافت تنظیمات هوش مصنوعی ناموفق بود');
         if (cancelled) return;
@@ -13032,7 +13033,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
         ...(openaiApiKey.trim() ? { openaiApiKey: openaiApiKey.trim() } : {}),
         ...(qwenApiKey.trim() ? { qwenApiKey: qwenApiKey.trim() } : {}),
       };
-      const response = await fetch('/api/central/v1/settings/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(payload) });
+      const response = await fetch(getCentralApiUrl('settings/ai'), { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(payload) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات مدل ناموفق بود');
       setGeminiApiKey('');
@@ -13046,7 +13047,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   const testProvider = async (provider: 'gemini' | 'openai' | 'qwen' | 'qwen-workers-ai' | 'moondream-workers-ai' | 'mistral-workers-ai') => {
     setSaving(true);
     try {
-      const response = await fetch('/api/central/v1/settings/ai/test', {
+      const response = await fetch(getCentralApiUrl('settings/ai/test'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ provider }),
@@ -13216,7 +13217,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
         if (usesCentralApi()) {
           const formData = new FormData();
           formData.append('file', preparedFile);
-          const uploadResponse = await fetchWithSessionRecovery('/api/central/v1/profile/avatar', {
+          const uploadResponse = await fetchWithSessionRecovery(getCentralApiUrl('profile/avatar'), {
             method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
           });
           if (await confirmSessionExpiry(uploadResponse)) return;
@@ -13492,7 +13493,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
     let cancelled = false;
     (async () => {
       try {
-        const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', { headers: { ...authHeaders() } });
+        const response = await fetch(usesCentralApi() ? getCentralApiUrl('settings/report') : '/api/settings/report', { headers: { ...authHeaders() } });
         if (!response.ok) throw new Error('Unable to load report defaults');
         const settings = await response.json();
         if (!cancelled) {
@@ -13533,7 +13534,7 @@ function SettingsReportTab({ showToast }: { showToast: (msg: string) => void }) 
   const handleSave = async () => {
     setSaving(true);
     try {
-      const response = await fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', {
+      const response = await fetch(usesCentralApi() ? getCentralApiUrl('settings/report') : '/api/settings/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ title, subtitle, analyticsTitle, analyticsSubtitle, activityTitle, activitySubtitle }),
@@ -14815,7 +14816,7 @@ function SettingsActivityTab({ showToast }: { showToast: (msg: string) => void }
 
   useEffect(() => {
     let cancelled = false;
-    fetch(usesCentralApi() ? '/api/central/v1/settings/report' : '/api/settings/report', { headers: { ...authHeaders() } })
+    fetch(usesCentralApi() ? getCentralApiUrl('settings/report') : '/api/settings/report', { headers: { ...authHeaders() } })
       .then((response) => response.ok ? response.json() : null)
       .then((settings) => {
         if (!cancelled && settings) {
