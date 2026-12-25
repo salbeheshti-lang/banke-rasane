@@ -1238,7 +1238,7 @@ let mediaStorageReady = false;
 try {
   const storageInfo = await mediaStorage.init();
   mediaStorageReady = true;
-  console.log('[media-storage] ready at ' + storageInfo.root + ' (100 GiB hard quota)');
+  console.log('[media-storage] ready at ' + storageInfo.root);
 } catch (error) {
   console.error('[media-storage] unavailable; media endpoints are disabled until storage is configured:', error.message);
 }
@@ -1278,7 +1278,7 @@ const server = Bun.serve({
       return json({ status: 'ready' }, req);
     }
 
-    // ----- Local media storage: quota-limited filesystem with stable IDs -----
+    // ----- B2-backed media storage: stable IDs, no local filesystem fallback -----
     if (pathname === '/api/media/manifest' && method === 'GET') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
@@ -2022,7 +2022,7 @@ const server = Bun.serve({
     // ----- Health -----
     if (pathname === '/api/health' && method === 'GET') {
       const showsCount = db.prepare('SELECT COUNT(*) AS count FROM shows').get()?.count || 0;
-      return json({ status: 'ok', time: nowSec(), showsCount, mediaStorage: { ready: mediaStorageReady, limitBytes: mediaStorage.limitBytes } }, req);
+      return json({ status: 'ok', time: nowSec(), showsCount, mediaStorage: { ready: mediaStorageReady } }, req);
     }
 
     // Server-to-server QA migration bridge. The dedicated secret is never exposed to clients.

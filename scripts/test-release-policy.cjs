@@ -147,11 +147,17 @@ assert(!/token\s*:|chatId\s*:|imageUrl\s*:|videoUrl\s*:|text\s*:/.test(publish),
 assert(api.includes('social_bot_credentials'));
 assert(api.includes("['platform', 'token', 'chatId', 'isPrimary']") && api.includes("['platform', 'destination', 'showNums']"), 'configuration and publishing APIs must accept only their own field sets');
 assert(api.includes("import { mediaStorage } from './media-storage.mjs'"));
-assert(api.includes("mediaStorage.store('images'") && api.includes("mediaStorage.store('videos'") && api.includes("mediaStorage.store('backups'"), 'images, transcoded video and database backups must use the 100 GiB media store');
-assert(api.includes("mediaStorage.store(mediaCategory") && api.includes("mediaStorage.manifest()"), 'genre attachments and migration checksums must use filesystem storage');
+const mediaStorageModule = read('mini-services/api-service/media-storage.mjs');
+const b2StorageModule = read('mini-services/api-service/backblaze-b2-storage.mjs');
+assert(mediaStorageModule.includes('createBackblazeB2Storage') && !mediaStorageModule.includes('node:fs')
+  && !mediaStorageModule.includes('BANKRESANEH_STORAGE_ROOT'), 'API media storage must use B2 only and never access a user-selected local directory');
+assert(!b2StorageModule.includes('100 GiB') && !b2StorageModule.includes('limitBytes')
+  && !b2StorageModule.includes('skipQuotaCheck'), 'B2 uploads must not enforce a global storage quota');
+assert(api.includes("mediaStorage.store('images'") && api.includes("mediaStorage.store('videos'") && api.includes("mediaStorage.store('backups'"), 'images, transcoded video and database backups use the B2 media adapter without a global size quota');
+assert(api.includes("mediaStorage.store(mediaCategory") && api.includes("mediaStorage.manifest()"), 'genre attachments and migration checksums use the B2 media adapter');
 assert(api.includes("pathname === '/api/media/backup-database'") && api.includes("VACUUM INTO"), 'manager backup must be a consistent SQLite snapshot');
 assert(/['"]Accept-Ranges['"]:\s*['"]bytes['"]/.test(api) && api.includes('mediaStorage.readRange'), 'saved videos must support browser byte-range playback');
-assert(api.includes("pathname === '/api/media/storage'") && api.includes("pathname === '/api/media/manifest'"), 'manager must be able to inspect quota and migration checksums');
+assert(api.includes("pathname === '/api/media/storage'") && api.includes("pathname === '/api/media/manifest'"), 'manager can explicitly inspect B2 usage and migration checksums');
 assert(api.includes('social_official_publishers'));
 assert(api.includes('social_publish_rate_limits') && api.includes('windowCount >= 5') && api.includes('dayCount >= 50')
   && api.includes('rate_limit_social_publish'), 'social publishing must be rate-limited per user and audited');

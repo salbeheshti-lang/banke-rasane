@@ -33,6 +33,7 @@ try {
     '0026_ai_provider_usage_and_attempts.sql',
     '0027_activity_log_pagination_indexes.sql',
     '0028_activity_log_user_action_index.sql',
+    '0029_developer_contact_inbox.sql',
   ]) {
     db.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
   }
@@ -89,6 +90,17 @@ try {
   for (const name of ['id', 'object_key', 'media_type', 'mime_type', 'size_bytes', 'checksum_sha256', 'created_by', 'created_at', 'expires_at']) {
     assert.ok(reservationColumns.has(name), `media_upload_reservations.${name} must exist`);
   }
+  assert.ok(tables.has('developer_contact_threads'), 'developer contact inbox threads must exist after migration 0029');
+  assert.ok(tables.has('developer_contact_messages'), 'developer contact inbox messages must exist after migration 0029');
+  const contactMessageColumns = columns('developer_contact_messages');
+  for (const name of ['thread_id', 'user_id', 'direction', 'message_text', 'telegram_update_id', 'delivery_status', 'is_read']) {
+    assert.ok(contactMessageColumns.has(name), 'developer_contact_messages.' + name + ' must exist');
+  }
+  const contactMessageIndexes = new Set(db.prepare('PRAGMA index_list(developer_contact_messages)').all().map((row) => row.name));
+  assert.ok(contactMessageIndexes.has('idx_developer_contact_messages_thread_created'), 'developer contact thread history must be indexed');
+  assert.ok(contactMessageIndexes.has('idx_developer_contact_messages_user_unread'), 'developer contact unread messages must be indexed');
+  assert.ok(contactMessageIndexes.has('idx_developer_contact_telegram_message'), 'Telegram message mapping must be unique');
+
   const reservationIndexes = new Set(db.prepare('PRAGMA index_list(media_upload_reservations)').all().map((row) => row.name));
   assert.ok(reservationIndexes.has('idx_media_upload_reservations_expiry'), 'expired B2 reservations must be indexed');
   assert.ok(reservationIndexes.has('idx_media_upload_reservations_user'), 'B2 reservation user history must be indexed');
@@ -125,8 +137,23 @@ try {
   const viewAnalyticsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT target_id, COUNT(*) FROM activity_log WHERE action = 'view_show' AND created_at >= ? AND created_at <= ? AND target_id <> '' GROUP BY target_id").all(0, 1000);
   assert.ok(viewAnalyticsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_action_created_target')), 'view analytics must use the action/date/target index');
 
-  const activityActionsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT DISTINCT action FROM activity_log WHERE action IS NOT NULL AND action <> '' ORDER BY action").all();
-  assert.ok(activityActionsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_action_created_target')), 'activity action dropdown must use the covering action index');
+  const activityActionsPlan = db.prepare("EXPLAIN QUERY PLAN SELECT DISTINCT action FROM (SELECT action FROM activity_log ORDER BY created_at DESC, id DESC LIMIT 1000) recent WHERE action IS NOT NULL AND action <> '' ORDER BY action").all();
+  assert.ok(activityActionsPlan.some((row) => String(row.detail || '').includes('idx_activity_log_created_id')), 'activity action dropdown must read only the newest 1,000 events through the created_at/id index');
+
+  const mediaAuditRoute = readFileSync(new URL('../src/app/api/central/v1/media/audit/route.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(mediaAuditRoute, /SELECT COUNT\\(\\*\\) AS total FROM media_objects/, 'B2 media audit must not count the entire media table on every page');
+  const mediaUploadRoutes = [
+    'src/app/api/central/v1/media/route.ts',
+    'src/app/api/central/v1/media/import-image/route.ts',
+    'src/app/api/central/v1/profile/avatar/route.ts',
+    'src/app/api/central/v1/genres/[id]/file/route.ts',
+    'src/app/api/genres/[id]/file/route.ts',
+  ];
+  for (const routePath of mediaUploadRoutes) {
+    const source = readFileSync(new URL('../' + routePath, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /SUM\\(size_bytes\\)\\s+FROM media_objects/, routePath + ' must not full-scan media_objects to enforce a retired global quota');
+    assert.doesNotMatch(source, /CENTRAL_MEDIA_LIMIT_BYTES|سهمیهٔ ۱۰۰ گیگابایتی/, routePath + ' must not enforce a global media storage quota');
+  }
 
   const activityUserFilterPlan = db.prepare(`EXPLAIN QUERY PLAN SELECT u.id AS userId, u.username, u.name AS userName FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id AND a.action <> 'developer_contact_sent') ORDER BY userName, u.username`).all();
   assert.ok(activityUserFilterPlan.some((row) => String(row.detail || '').includes('idx_activity_log_user_action')), 'activity user dropdown must use the user/action index instead of scanning all activity rows');

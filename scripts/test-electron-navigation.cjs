@@ -12,10 +12,9 @@ assert(mainSource.includes('اتصال به سرور مرکزی'), 'Windows menu
 assert(mainSource.includes("preload: path.join(__dirname, 'preload.js')"), 'main window must load the isolated preload bridge');
 assert(mainSource.includes('buildContextMenuTemplate(params)'), 'central-server changes must preserve the native Paste/context menu');
 assert(preloadSource.includes('contextBridge.exposeInMainWorld'), 'preload must expose only the narrow desktop bridge');
-assert(mainSource.includes('central-server:choose-storage') && mainSource.includes('central-server:set-storage'), 'main process must own the native media directory picker and persistence');
-assert(preloadSource.includes('chooseStorageDirectory') && preloadSource.includes('setStorageRoot'), 'storage path selection must be exposed only through preload IPC');
 const centralSettingsSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'central-server.html'), 'utf8');
-assert(centralSettingsSource.includes('btn-choose-storage') && centralSettingsSource.includes('btn-save-storage'), 'central settings window must expose the storage directory controls');
+assert(!centralSettingsSource.includes('storage-root') && !centralSettingsSource.includes('BankResaneh-Storage'), 'desktop settings must not expose a machine-specific media directory');
+assert(!mainSource.includes('BANKRESANEH_STORAGE_ROOT') && !preloadSource.includes('setStorageRoot'), 'desktop must not configure local filesystem media storage');
 assert(!mainSource.includes('toPrismaSqliteUrl'), 'Electron must not construct an obsolete Prisma SQLite URL');
 assert(!mainSource.includes('translation-rate-limit.sqlite'), 'Electron must not create an unused Prisma translation database');
 assert(!mainSource.includes('DATABASE_URL'), 'Electron must not inject the obsolete Prisma DATABASE_URL into the Next.js runtime');

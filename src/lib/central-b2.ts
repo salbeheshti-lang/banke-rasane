@@ -10,7 +10,6 @@ type B2Env = {
 };
 
 const encoder = new TextEncoder();
-const LIMIT_BYTES = 100 * 1024 * 1024 * 1024;
 const CATEGORIES = ['images', 'videos', 'social-videos', 'pdf', 'documents', 'backups'] as const;
 const MAX_BYTES: Record<string, number> = {
   images: 50 * 1024 * 1024,
@@ -195,7 +194,6 @@ export async function verifyB2ObjectSha256(key: string, expectedSize: number, ex
   return size === expectedSize && digest === expectedSha256.toLowerCase();
 }
 
-export const CENTRAL_MEDIA_LIMIT_BYTES = LIMIT_BYTES;
 export const CENTRAL_MEDIA_CATEGORIES = CATEGORIES;
 export const CENTRAL_MEDIA_MAX_BYTES = MAX_BYTES;
 export const CENTRAL_MEDIA_MIME_EXTENSIONS = MIME_EXTENSIONS;
