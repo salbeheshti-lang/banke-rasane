@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
-import { b2Head, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
+import { deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -91,9 +91,7 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(15000),
     });
     if (!upload.ok) { await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {}); return fail('بارگذاری لوگو در B2 ناموفق بود', 502); }
-    const head = await b2Head(objectKey);
-    if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
-        !(await verifyB2ObjectSha256(objectKey, bytes.byteLength, checksum))) {
+    if (!(await verifyB2ObjectSha256(objectKey, bytes.byteLength, checksum, mime))) {
       await deleteB2Object(objectKey).catch(() => {});
       await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
       return fail('تطبیق محتوای لوگوی بارگذاری‌شده ناموفق بود', 422);
