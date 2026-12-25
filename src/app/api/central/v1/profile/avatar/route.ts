@@ -106,7 +106,12 @@ export async function POST(request: Request) {
   } catch (error) {
     await db.prepare('DELETE FROM media_upload_reservations WHERE id = ?').bind(id).run().catch(() => {});
     if (registered) await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ?').bind(Math.floor(Date.now() / 1000), id).run().catch(() => {});
-    if (uploaded) await deleteB2Object(key).catch(() => {});
+    if (uploaded) await deleteB2Object(key).catch((cleanupError) => {
+      console.error('[profile-avatar-upload] B2 cleanup failed', {
+        errorName: cleanupError instanceof Error ? cleanupError.name : 'UnknownError',
+        ...getB2ProviderDiagnostic(cleanupError),
+      });
+    });
     const message = error instanceof Error ? error.message : '';
     const errorName = error instanceof Error ? error.name : 'UnknownError';
     const providerCode = classifyB2ProviderError(error);
