@@ -198,7 +198,7 @@ function printHelp() {
     'Default stages: 1,2,4,8; max 36 login flows across all stages.',
     '',
     'PowerShell:',
-    '  $env:BANKRESANEH_LOGIN_LOAD_TEST_ACCOUNTS = ''[{"username":"loadtest-01","password":"<test-password>"}]''',
+    "  $env:BANKRESANEH_LOGIN_LOAD_TEST_ACCOUNTS = '[{\"username\":\"loadtest-01\",\"password\":\"<test-password>\"}]'",
     '  $env:BANKRESANEH_LOGIN_LOAD_TEST_CONFIRM_MAIN = "' + CONFIRMATION_VALUE + '"',
     '  bun run load:test:main:login --execute --confirm-main --stages 1',
     '',

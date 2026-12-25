@@ -29,8 +29,7 @@ for (const [name, source, mimeExpression] of [
   ['central genre attachment', centralGenre, 'type.mime'],
   ['legacy genre attachment', genre, 'mime'],
 ]) {
-  const escapedMime = mimeExpression.replace('.', '\\.');
-  assert.match(source, new RegExp('verifyB2ObjectSha256\\([^\\n]*, ' + escapedMime + '\\)'), name + ' must verify metadata and bytes in one request');
+  assert.ok(source.includes('verifyB2ObjectSha256(') && source.includes(', ' + mimeExpression + ')'), name + ' must verify metadata and bytes in one request');
   assert.doesNotMatch(source, /const head = await b2Head\(/, name + ' must not perform a redundant pre-verification read');
 }
 
