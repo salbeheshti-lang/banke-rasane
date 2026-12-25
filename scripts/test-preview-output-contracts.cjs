@@ -94,6 +94,12 @@ assert.ok(centralSocialPublish.includes("'/sendPhoto'") && centralSocialPublish.
 assert.ok(apiClient.includes('publishSocialCentral') && apiClient.includes('uploadCentralMedia'), 'Central social publishing and direct B2 media upload client methods are available');
 assert.ok(centralB2.includes("presignB2('GET', key") && centralB2.includes("Range: 'bytes=0-0'"), 'B2 object verification uses a minimal presigned ranged GET instead of the failing signed HEAD request');
 assert.ok(centralMediaRoute.includes('uploadMultipartMedia') && centralMediaRoute.includes("includes('multipart/form-data')") && centralMediaRoute.includes('put-b2-object'), 'Central media route accepts same-origin multipart uploads and stores them server-side');
+assert.ok(centralB2.includes('class B2ProviderError') && centralB2.includes('providerCode') && centralB2.includes('requestId') && centralB2.includes('throwB2ResponseError'), 'B2 verification preserves safe provider status, error code and request ID instead of collapsing failures to a boolean');
+assert.ok(centralB2.includes("await throwB2ResponseError(response, 'object verification')") && centralB2.includes("await throwB2ResponseError(response, 'SHA-256 verification')"), 'Both metadata and full-object verification expose typed B2 provider failures');
+assert.ok(centralAvatar.includes('B2ProviderError') && centralAvatar.includes('providerStatus') && centralAvatar.includes('providerCode') && centralAvatar.includes('requestId'), 'Avatar diagnostics log only safe B2 provider fields');
+assert.ok(centralMediaRoute.includes('B2ProviderError') && centralMediaRoute.includes('providerStatus') && centralMediaRoute.includes('providerCode') && centralMediaRoute.includes('requestId'), 'Media upload diagnostics log only safe B2 provider fields');
+assert.ok(centralMediaFile.includes('B2ProviderError') && centralMediaFile.includes('providerStatus') && centralMediaFile.includes('providerCode') && centralMediaFile.includes('requestId'), 'Media read diagnostics log only safe B2 provider fields');
+
 assert.ok(centralMetadata.includes('lookup/shows?imdb=') && centralMetadata.includes('candidate?.externals?.imdb') && centralMetadata.includes('expectedId'),
   'IMDb imports resolve the exact external IMDb ID directly before falling back to title search');
 assert.ok(centralMetadata.includes('fetchImdbPoster(resolvedImdbId)') && centralMetadata.includes('optional_imdb_poster_lookup_failed'),
