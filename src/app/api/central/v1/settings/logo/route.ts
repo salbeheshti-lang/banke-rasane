@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
-import { b2Head, CENTRAL_MEDIA_LIMIT_BYTES, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
+import { b2Head, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -79,11 +79,9 @@ export async function POST(request: Request) {
   let settingSaved = false;
   const now = Math.floor(Date.now() / 1000);
   try {
-    // Reserve against the shared 100 GiB quota before writing to B2.
     const reservation = await db.prepare(
-      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT used_bytes FROM media_storage_usage WHERE id = 1) + (SELECT COALESCE(SUM(size_bytes), 0) FROM media_upload_reservations WHERE expires_at > ?) + ? <= ?',
-    ).bind(id, objectKey, 'images', mime, bytes.byteLength, checksum, user.id, now, now + 900, now, bytes.byteLength, CENTRAL_MEDIA_LIMIT_BYTES).run() as { meta?: { changes?: number } };
-    if (!Number(reservation.meta?.changes || 0)) return fail('سهمیهٔ ۱۰۰ گیگابایتی رسانه تکمیل شده است', 413);
+      'INSERT INTO media_upload_reservations (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(id, objectKey, 'images', mime, bytes.byteLength, checksum, user.id, now, now + 900).run() as { meta?: { changes?: number } };
 
     const uploadUrl = await presignB2('PUT', objectKey, mime, checksum, 300);
     const upload = await fetch(uploadUrl, {
