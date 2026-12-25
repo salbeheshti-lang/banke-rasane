@@ -37,7 +37,7 @@ async function main() {
       PORT: String(port),
       BANKRESANEH_HOST: '127.0.0.1',
       BANKRESANEH_SEED_PATH: seedPath,
-      BANKRESANEH_STORAGE_ROOT: path.join(tempDir, 'media-storage'),
+      B2_ENDPOINT: '', B2_BUCKET: '', B2_REGION: '', B2_KEY_ID: '', B2_APPLICATION_KEY: '',
       DB_PATH: dbPath,
     },
   });
@@ -78,9 +78,8 @@ async function main() {
     }
     assert(ready, 'isolated API starts with a fresh SQLite database');
     const health = await request('/api/health');
-    assert(health.data.mediaStorage?.ready === true
-      && health.data.mediaStorage.limitBytes === 100 * 1024 * 1024 * 1024,
-      'health check reports the writable media store and exact 100 GiB quota');
+    assert(health.data.mediaStorage?.ready === false && !('limitBytes' in (health.data.mediaStorage || {})),
+      'health check confirms media storage stays disabled without B2 and reports no local quota');
 
     const login = await request('/api/auth/login', {
       method: 'POST',
@@ -90,39 +89,15 @@ async function main() {
     assert(login.data.user?.mustChangePassword === false, 'default admin session has no forced password-change flag');
     const token = login.data.token;
 
-    // Exercise the new local media path independently of the archive BLOB fallback.
-    const mediaForm = new FormData();
-    mediaForm.set('category', 'images');
-    mediaForm.set('file', new Blob([Buffer.from('test-image-bytes')], { type: 'image/jpeg' }), 'test.jpg');
+    // No local filesystem fallback is permitted. Media APIs fail closed until
+    // the cloud B2 provider is configured; the desktop must not write to this host.
     const mediaUploadResponse = await fetch(base + '/api/media/upload', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token },
-      body: mediaForm,
+      body: new FormData(),
     });
-    const mediaUpload = await mediaUploadResponse.json().catch(() => ({}));
-    assert(mediaUploadResponse.status === 201 && /^\/api\/media\//.test(mediaUpload.url || ''),
-      'authenticated media upload stores image under stable media ID');
-    const mediaDownloadResponse = await fetch(base + mediaUpload.url, { headers: { Authorization: 'Bearer ' + token } });
-    const mediaDownload = Buffer.from(await mediaDownloadResponse.arrayBuffer());
-    assert(mediaDownloadResponse.status === 200 && mediaDownload.toString() === 'test-image-bytes',
-      'media ID downloads the exact stored bytes');
-    const mediaRangeResponse = await fetch(base + mediaUpload.url, {
-      headers: { Authorization: 'Bearer ' + token, Range: 'bytes=0-4' },
-    });
-    const mediaRange = Buffer.from(await mediaRangeResponse.arrayBuffer());
-    assert(mediaRangeResponse.status === 206 && mediaRange.toString() === 'test-'
-      && mediaRangeResponse.headers.get('content-range') === 'bytes 0-4/16',
-      'media endpoint supports byte ranges for video seeking');
-    const mediaStats = await request('/api/media/storage', { token });
-    assert(mediaStats.status === 200 && mediaStats.data.usedBytes >= mediaDownload.length,
-      'manager can inspect current media quota usage');
-    const mediaManifest = await request('/api/media/manifest', { token });
-    assert(mediaManifest.status === 200 && mediaManifest.data.entries.some(entry => entry.id === mediaUpload.id && entry.sha256 === mediaUpload.sha256),
-      'manager migration manifest includes stable ID and SHA-256');
-    const mediaDeleteResponse = await fetch(base + mediaUpload.url, {
-      method: 'DELETE', headers: { Authorization: 'Bearer ' + token },
-    });
-    assert(mediaDeleteResponse.status === 200, 'manager can delete a stored media object');
+    assert(mediaUploadResponse.status === 503,
+      'media upload is disabled rather than falling back to a local machine directory');
 
     const uploadPng = await sharp({
       create: { width: 64, height: 48, channels: 3, background: { r: 24, g: 112, b: 168 } },
@@ -136,16 +111,12 @@ async function main() {
     });
     const importedImage = await importedImageResponse.json().catch(() => ({}));
     assert(importedImageResponse.status === 200 && /^data:image\/webp;base64,/.test(importedImage.dataUrl || '')
-      && /^\/api\/media\//.test(importedImage.mediaUrl || ''),
-      'image upload is optimized to WebP and persisted under the media quota');
+      && importedImage.mediaUrl === null,
+      'image import retains its compatibility data URL without writing to a local media directory');
 
     const backupResult = await request('/api/media/backup-database', { method: 'POST', token });
-    assert(backupResult.status === 201 && /^\/api\/media\//.test(backupResult.data.url || ''),
-      'manager can create a consistent SQLite backup in the backups category');
-    const backupResponse = await fetch(base + backupResult.data.url, { headers: { Authorization: 'Bearer ' + token } });
-    const backupBytes = Buffer.from(await backupResponse.arrayBuffer());
-    assert(backupResponse.status === 200 && backupBytes.subarray(0, 15).toString('ascii') === 'SQLite format 3',
-      'database backup downloads as a valid SQLite file');
+    assert(backupResult.status === 503,
+      'database media backup fails closed when B2 is not configured instead of writing to local disk');
 
     const immediateArchive = await request('/api/shows', { token });
     assert(immediateArchive.status === 200, 'admin archive permissions are available immediately after login');
