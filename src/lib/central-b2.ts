@@ -171,7 +171,7 @@ export async function throwB2ResponseError(response: Response, operation: string
   throw new B2ProviderError(operation, response.status, providerCode, requestId.slice(0, 160));
 }
 
-export async function b2Head(key: string): Promise<{ size: number; mime: string; checksum: string } | null> {
+export async function b2Head(key: string): Promise<{ size: number; mime: string; checksum: string }> {
   // Backblaze's S3-compatible HEAD authorization has returned 403 in the QA
   // Worker even though the same credentials can PUT and GET the object.
   // Use a short-lived presigned GET with a one-byte range instead. This checks
@@ -213,7 +213,8 @@ export async function deleteB2Object(key: string): Promise<void> {
 export async function verifyB2ObjectSha256(key: string, expectedSize: number, expectedSha256: string): Promise<boolean> {
   const url = await presignB2('GET', key, '', '', 600);
   const response = await fetch(url, { method: 'GET' });
-  if (!response.ok || !response.body) return false;
+  if (!response.ok) await throwB2ResponseError(response, 'SHA-256 verification');
+  if (!response.body) throw new Error('B2 response body is missing during SHA-256 verification');
   const reader = response.body.getReader();
   const hash = nobleSha256.create();
   let size = 0;
