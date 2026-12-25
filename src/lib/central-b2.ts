@@ -164,7 +164,7 @@ export function getB2ProviderDiagnostic(error: unknown): {
 /** Extract only non-secret provider diagnostics; never retain signed URLs or XML bodies. */
 export async function throwB2ResponseError(response: Response, operation: string): Promise<never> {
   const body = await response.text().catch(() => '');
-  const providerCode = body.match(/<Code>([^<]{1,100})<\\/Code>/i)?.[1]
+  const providerCode = body.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1]
     ?.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 100) || 'UNKNOWN';
   const requestId = response.headers.get('x-amz-request-id') ||
     response.headers.get('x-bz-request-id') || response.headers.get('x-amz-id-2') || '';
