@@ -128,13 +128,15 @@ export class B2ProviderError extends Error {
   readonly providerCode: string;
   readonly requestId: string;
   readonly operation: string;
-  constructor(operation: string, status: number, providerCode: string, requestId: string) {
+  readonly providerMessage: string;
+  constructor(operation: string, status: number, providerCode: string, requestId: string, providerMessage = '') {
     super('B2 ' + operation + ' failed (' + status + ')');
     this.name = 'B2ProviderError';
     this.operation = operation;
     this.status = status;
     this.providerCode = providerCode || 'UNKNOWN';
     this.requestId = requestId || '';
+    this.providerMessage = providerMessage || 'NO_PROVIDER_MESSAGE';
   }
 }
 
@@ -150,7 +152,7 @@ export function classifyB2ProviderError(error: unknown): string | null {
 }
 
 export function getB2ProviderDiagnostic(error: unknown): {
-  providerStatus: number; providerCode: string; requestId?: string; operation: string;
+  providerStatus: number; providerCode: string; requestId?: string; operation: string; providerMessage: string;
 } | undefined {
   if (!(error instanceof B2ProviderError)) return undefined;
   return {
@@ -158,6 +160,7 @@ export function getB2ProviderDiagnostic(error: unknown): {
     providerCode: error.providerCode,
     requestId: error.requestId || undefined,
     operation: error.operation,
+    providerMessage: error.providerMessage,
   };
 }
 
@@ -166,9 +169,12 @@ export async function throwB2ResponseError(response: Response, operation: string
   const body = await response.text().catch(() => '');
   const providerCode = body.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1]
     ?.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 100) || 'UNKNOWN';
-  const requestId = response.headers.get('x-amz-request-id') ||
-    response.headers.get('x-bz-request-id') || response.headers.get('x-amz-id-2') || '';
-  throw new B2ProviderError(operation, response.status, providerCode, requestId.slice(0, 160));
+  const rawMessage = body.match(/<Message>([\s\S]{1,500}?)<\/Message>/i)?.[1] || '';
+  const providerMessage = rawMessage.replace(/[\r\n\t]+/g, ' ')
+    .replace(/[^A-Za-z0-9 ._:/=-]/g, '').trim().slice(0, 240);
+  const requestId = body.match(/<(?:RequestId|RequestID)>([^<]{1,160})<\/(?:RequestId|RequestID)>/i)?.[1] ||
+    response.headers.get('x-amz-request-id') || response.headers.get('x-bz-request-id') || response.headers.get('x-amz-id-2') || '';
+  throw new B2ProviderError(operation, response.status, providerCode, requestId.slice(0, 160), providerMessage);
 }
 
 export async function b2Head(key: string): Promise<{ size: number; mime: string; checksum: string }> {
