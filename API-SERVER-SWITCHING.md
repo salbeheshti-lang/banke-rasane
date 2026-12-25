@@ -46,22 +46,9 @@ Deploy the Bun API service per `mini-services/api-service/DEPLOYMENT.md`, specif
 
 Each desktop machine then only needs the one-time connect flow above — no reinstall, no new build.
 
-### Free temporary host on a Windows PC (no domain or router port forwarding)
+### Media storage
 
-For a preview/test central server, the always-on Windows PC can host the API locally and expose it through a Cloudflare Quick Tunnel:
-
-1. On the host PC, open the BankResaneh EXE once so its local API is running on `http://127.0.0.1:3002`.
-2. Install/run `cloudflared` on that same PC and start a temporary tunnel in PowerShell:
-
-   ```powershell
-   cloudflared tunnel --url http://127.0.0.1:3002
-   ```
-
-3. Cloudflare prints a temporary `https://<random-name>.trycloudflare.com` URL. Copy only that HTTPS origin (without `/api`) into **ویندوز ← اتصال به سرور مرکزی…** on each client PC and press **تست اتصال**.
-4. On the host PC, select `D:\BankResaneh-Storage` in the same settings window. The connected clients will use the host's media directory.
-5. Keep the host PC and the tunnel process running. The URL changes when the Quick Tunnel is restarted, so update the clients if it changes.
-
-This temporary method is free, needs no paid domain and does not open a modem/router port. It is intended for testing: the URL is temporary and the service is unavailable whenever the host PC, API or tunnel is offline. A stable named tunnel requires a domain configured in Cloudflare.
+The desktop application does not use a personal computer as a shared media host and does not expose a local folder picker. Media reads and writes go through the configured cloud API and Backblaze B2. A personal PC, local drive or temporary tunnel is not part of the production storage path.
 
 ## Local/legacy Node host configuration
 
