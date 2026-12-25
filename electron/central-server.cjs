@@ -79,18 +79,15 @@ function validateCentralServerUrl(raw, options = {}) {
  * Shape: { url: string|null, lastCentralUrl: string|null, updatedAt: string|null }
  */
 function readCentralServerConfig(userDataDir) {
-  const empty = { url: null, lastCentralUrl: null, storageRoot: null, updatedAt: null };
+  const empty = { url: null, lastCentralUrl: null, updatedAt: null };
   try {
     const raw = fs.readFileSync(configPath(userDataDir), 'utf-8');
     const parsed = JSON.parse(raw);
     const url = typeof parsed.url === 'string' ? parsed.url.trim() : '';
     const lastCentralUrl = typeof parsed.lastCentralUrl === 'string' ? parsed.lastCentralUrl.trim() : '';
-    const storageRootRaw = typeof parsed.storageRoot === 'string' ? parsed.storageRoot.trim() : '';
-    const storageRoot = storageRootRaw && path.isAbsolute(storageRootRaw) ? path.resolve(storageRootRaw) : null;
     return {
       url: url || null,
       lastCentralUrl: lastCentralUrl || null,
-      storageRoot,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch {
@@ -117,33 +114,6 @@ function writeConfigAtomically(userDataDir, config) {
   }
 }
 
-function writeStorageRootConfig(userDataDir, rawPath) {
-  const before = readCentralServerConfig(userDataDir);
-  const trimmed = String(rawPath == null ? '' : rawPath).trim();
-  let storageRoot = null;
-  if (trimmed) {
-    if (!path.isAbsolute(trimmed)) return { ok: false, error: 'مسیر ذخیره‌سازی باید یک مسیر کامل باشد' };
-    storageRoot = path.resolve(trimmed);
-    if (storageRoot === path.parse(storageRoot).root) {
-      return { ok: false, error: 'انتخاب ریشهٔ دیسک به‌عنوان پوشهٔ ذخیره‌سازی مجاز نیست' };
-    }
-    try {
-      fs.mkdirSync(storageRoot, { recursive: true });
-      const stat = fs.lstatSync(storageRoot);
-      if (stat.isSymbolicLink() || !stat.isDirectory()) {
-        return { ok: false, error: 'مسیر انتخاب‌شده باید یک پوشه واقعی و بدون پیوند نمادین باشد' };
-      }
-      fs.accessSync(storageRoot, fs.constants.R_OK | fs.constants.W_OK);
-    } catch (error) {
-      return { ok: false, error: 'پوشهٔ انتخاب‌شده قابل‌خواندن یا نوشتن نیست: ' + error.message };
-    }
-  }
-  const next = { ...before, storageRoot, updatedAt: new Date().toISOString() };
-  const saved = writeConfigAtomically(userDataDir, next);
-  if (!saved.ok) return { ok: false, error: 'ذخیره مسیر ذخیره‌سازی ناموفق بود: ' + saved.error };
-  return { ok: true, config: next, requiresRestart: before.storageRoot !== storageRoot };
-}
-
 function writeCentralServerConfig(userDataDir, rawUrl, options = {}) {
   const trimmed = String(rawUrl == null ? '' : rawUrl).trim();
   const before = readCentralServerConfig(userDataDir);
@@ -152,13 +122,12 @@ function writeCentralServerConfig(userDataDir, rawUrl, options = {}) {
     next = {
       url: null,
       lastCentralUrl: before.lastCentralUrl || before.url,
-      storageRoot: before.storageRoot || null,
       updatedAt: new Date().toISOString(),
     };
   } else {
     const validated = validateCentralServerUrl(trimmed, options);
     if (!validated.ok) return { ok: false, error: validated.error };
-    next = { url: validated.origin, lastCentralUrl: validated.origin, storageRoot: before.storageRoot || null, updatedAt: new Date().toISOString() };
+    next = { url: validated.origin, lastCentralUrl: validated.origin, updatedAt: new Date().toISOString() };
   }
   const saved = writeConfigAtomically(userDataDir, next);
   if (!saved.ok) return { ok: false, error: 'نوشتن فایل تنظیمات ناموفق بود: ' + saved.error };
@@ -189,7 +158,6 @@ async function testCentralServer(rawUrl, options = {}) {
         status: 'ok',
         showsCount: typeof data.showsCount === 'number' ? data.showsCount : null,
         mediaStorageReady: typeof data.mediaStorage?.ready === 'boolean' ? data.mediaStorage.ready : null,
-        mediaStorageLimitBytes: typeof data.mediaStorage?.limitBytes === 'number' ? data.mediaStorage.limitBytes : null,
         url: validated.origin,
       };
     }
@@ -209,6 +177,5 @@ module.exports = {
   validateCentralServerUrl,
   readCentralServerConfig,
   writeCentralServerConfig,
-  writeStorageRootConfig,
   testCentralServer,
 };
