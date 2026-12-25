@@ -292,7 +292,7 @@ function startNextServer() {
     // Add the selected shared API origin to the Next.js allow-list so every
     // authenticated route uses the same backend as the archive UI.
     const centralConfig = readCentralServerConfig(userDataDir);
-    if (centralConfig.url) {
+    if (centralConfig.url && centralConfig.mode !== 'cloudflare-worker') {
       const validated = validateCentralServerUrl(centralConfig.url);
       if (validated.ok) {
         const existing = (env.BANKRESANEH_ALLOWED_API_ORIGINS || '')
@@ -641,7 +641,7 @@ ipcMain.handle('check-for-updates', async () => {
 ipcMain.on('central-server:get-sync', (event) => {
   try {
     const config = readCentralServerConfig(app.getPath('userData'));
-    event.returnValue = { active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, updatedAt: config.updatedAt };
+    event.returnValue = { active: !!config.url, mode: config.mode, url: config.url, lastCentralUrl: config.lastCentralUrl, updatedAt: config.updatedAt };
   } catch (error) {
     log('central-server:get-sync failed: ' + error.message);
     event.returnValue = null;
@@ -650,7 +650,7 @@ ipcMain.on('central-server:get-sync', (event) => {
 
 ipcMain.handle('central-server:get', async () => {
   const config = readCentralServerConfig(app.getPath('userData'));
-  return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, updatedAt: config.updatedAt };
+  return { ok: true, active: !!config.url, mode: config.mode, url: config.url, lastCentralUrl: config.lastCentralUrl, updatedAt: config.updatedAt };
 });
 
 ipcMain.handle('central-server:set', async (_event, rawUrl) => {
@@ -660,7 +660,7 @@ ipcMain.handle('central-server:set', async (_event, rawUrl) => {
     const config = result.config;
     if (result.requiresRestart) applyServerSelectionToRenderer(config.url);
     log('Central server selection saved: ' + (config.url || '(local mode)'));
-    return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, requiresRestart: !!result.requiresRestart };
+    return { ok: true, active: !!config.url, mode: config.mode, url: config.url, lastCentralUrl: config.lastCentralUrl, requiresRestart: !!result.requiresRestart };
   } catch (error) {
     log('central-server:set failed: ' + error.message);
     return { ok: false, error: 'ذخیره تنظیمات سرور مرکزی ناموفق بود: ' + error.message };
