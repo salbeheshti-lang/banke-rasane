@@ -50,4 +50,4 @@ assert.match(webhookRoute, /DEVELOPER_TELEGRAM_BOT_TOKEN/);
 assert.match(webhookRoute, /resolveWebhookSecret/);
 assert.match(webhookRoute, /DEVELOPER_TELEGRAM_CHAT_ID/);
 assert.match(webhookRoute, /x-telegram-bot-api-secret-token/);
-console.log('Developer-contact inbox guardrails passed: @admin and viewers only; reply webhook requires its dedicated secret.');
+console.log('Developer-contact inbox guardrails passed: @admin and viewers only; Main registers its Telegram webhook and validates the configured or derived secret.');
