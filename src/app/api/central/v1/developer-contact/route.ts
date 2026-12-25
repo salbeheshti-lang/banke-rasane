@@ -90,7 +90,7 @@ export async function POST(request: Request) {
     const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true, reply_markup: { force_reply: true, input_field_placeholder: 'پاسخ خود را بنویسید…' } }),
       signal: AbortSignal.timeout(12000),
     });
     const telegram = await response.json() as {
