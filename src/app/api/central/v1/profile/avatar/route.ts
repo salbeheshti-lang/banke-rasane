@@ -74,10 +74,7 @@ export async function POST(request: Request) {
       body: bytes.buffer as ArrayBuffer,
       signal: AbortSignal.timeout(30000),
     });
-    if (!upload.ok) {
-      await upload.body?.cancel().catch(() => {});
-      throw new Error('B2_UPLOAD_FAILED_' + upload.status);
-    }
+    if (!upload.ok) await throwB2ResponseError(upload, 'upload');
     uploaded = true;
 
     stage = 'verify-b2-object';
@@ -109,11 +106,16 @@ export async function POST(request: Request) {
     if (uploaded) await deleteB2Object(key).catch(() => {});
     const message = error instanceof Error ? error.message : '';
     const errorName = error instanceof Error ? error.name : 'UnknownError';
-    const code = /^B2_UPLOAD_FAILED_\d{3}$/.test(message) ? message :
-      message === 'B2_CHECKSUM_MISMATCH' ? message :
-      message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE' : 'UNCLASSIFIED';
-    console.error('[profile-avatar-upload] failed', { stage, errorName, code });
-    return NextResponse.json({ error: 'ذخیره تصویر پروفایل در فضای مرکزی ناموفق بود', code, stage }, {
+    const providerCode = classifyB2ProviderError(error);
+    const code = providerCode || (message === 'B2_CHECKSUM_MISMATCH' ? message :
+      message === 'Backblaze B2 is not fully configured' ? 'B2_CONFIG_INCOMPLETE' :
+      errorName === 'TypeError' ? 'B2_NETWORK_ERROR' : 'UNCLASSIFIED');
+    const diagnostic = getB2ProviderDiagnostic(error);
+    console.error('[profile-avatar-upload] failed', { stage, errorName, code, ...diagnostic });
+    const errorMessage = code === 'B2_ACCESS_DENIED'
+      ? 'دسترسی کلید Backblaze برای عملیات لازم کافی نیست؛ مجوزهای خواندن و نوشتن فایل در همین Bucket را بررسی کنید.'
+      : 'ذخیره تصویر پروفایل در فضای مرکزی ناموفق بود';
+    return NextResponse.json({ error: errorMessage, code, stage, diagnostic }, {
       status: 503, headers: { 'Cache-Control': 'no-store, private' },
     });
   }
