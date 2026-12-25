@@ -12,7 +12,6 @@ const { classifyNavigation } = require('./navigation-policy.cjs');
 const {
   readCentralServerConfig,
   writeCentralServerConfig,
-  writeStorageRootConfig,
   testCentralServer,
   validateCentralServerUrl,
 } = require('./central-server.cjs');
@@ -250,11 +249,6 @@ async function startApiService() {
       BANKRESANEH_HOST: '127.0.0.1',
       DB_PATH: dbPath,
       BANKRESANEH_DATA_DIR: userData,
-      // Local media lives outside the SQLite user-data folder so large images
-      // and videos do not inflate the database or slow down in-place updates.
-      BANKRESANEH_STORAGE_ROOT: process.env.BANKRESANEH_STORAGE_ROOT ||
-        readCentralServerConfig(userData).storageRoot ||
-        (process.platform === 'win32' ? 'D:\\BankResaneh-Storage' : path.join(userData, 'BankResaneh-Storage')),
       BANKRESANEH_SEED_PATH: seedPath,
       BANKRESANEH_STARTUP_TOKEN: STARTUP_TOKEN,
     },
@@ -647,7 +641,7 @@ ipcMain.handle('check-for-updates', async () => {
 ipcMain.on('central-server:get-sync', (event) => {
   try {
     const config = readCentralServerConfig(app.getPath('userData'));
-    event.returnValue = { active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, storageRoot: config.storageRoot, updatedAt: config.updatedAt };
+    event.returnValue = { active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, updatedAt: config.updatedAt };
   } catch (error) {
     log('central-server:get-sync failed: ' + error.message);
     event.returnValue = null;
@@ -656,7 +650,7 @@ ipcMain.on('central-server:get-sync', (event) => {
 
 ipcMain.handle('central-server:get', async () => {
   const config = readCentralServerConfig(app.getPath('userData'));
-  return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, storageRoot: config.storageRoot, updatedAt: config.updatedAt };
+  return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, updatedAt: config.updatedAt };
 });
 
 ipcMain.handle('central-server:set', async (_event, rawUrl) => {
@@ -666,36 +660,10 @@ ipcMain.handle('central-server:set', async (_event, rawUrl) => {
     const config = result.config;
     if (result.requiresRestart) applyServerSelectionToRenderer(config.url);
     log('Central server selection saved: ' + (config.url || '(local mode)'));
-    return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, storageRoot: config.storageRoot, requiresRestart: !!result.requiresRestart };
+    return { ok: true, active: !!config.url, url: config.url, lastCentralUrl: config.lastCentralUrl, requiresRestart: !!result.requiresRestart };
   } catch (error) {
     log('central-server:set failed: ' + error.message);
     return { ok: false, error: 'ذخیره تنظیمات سرور مرکزی ناموفق بود: ' + error.message };
-  }
-});
-
-ipcMain.handle('central-server:choose-storage', async () => {
-  try {
-    const result = await dialog.showOpenDialog({
-      title: 'انتخاب پوشهٔ ذخیره‌سازی رسانه',
-      properties: ['openDirectory', 'createDirectory'],
-      buttonLabel: 'انتخاب این پوشه',
-    });
-    if (result.canceled || !result.filePaths?.[0]) return { ok: false, canceled: true };
-    return { ok: true, path: result.filePaths[0] };
-  } catch (error) {
-    return { ok: false, error: 'انتخاب پوشه ناموفق بود: ' + error.message };
-  }
-});
-
-ipcMain.handle('central-server:set-storage', async (_event, rawPath) => {
-  try {
-    const result = writeStorageRootConfig(app.getPath('userData'), rawPath);
-    if (!result.ok) return result;
-    log('Local media storage root saved: ' + (result.config.storageRoot || '(platform default)'));
-    return { ok: true, storageRoot: result.config.storageRoot, requiresRestart: !!result.requiresRestart };
-  } catch (error) {
-    log('central-server:set-storage failed: ' + error.message);
-    return { ok: false, error: 'ذخیره مسیر ذخیره‌سازی ناموفق بود: ' + error.message };
   }
 });
 
