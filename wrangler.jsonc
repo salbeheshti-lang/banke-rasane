@@ -59,10 +59,16 @@
         "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
         "B2_BUCKET": "bankresaneh-media-test",
         "B2_REGION": "us-east-005"
+      },
+      "cache": {
+        "enabled": false
       }
     }
   },
   "observability": {
+    "enabled": true
+  },
+  "cache": {
     "enabled": true
   }
 }

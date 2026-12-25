@@ -83,6 +83,12 @@ jobs:
       - name: Test central Backblaze B2 presigned upload signatures
         run: bun run test:central-b2-presign
 
+      - name: Test B2 upload read budget and safe media caching
+        run: bun run test:b2-read-budget
+
+      - name: Test guarded Main login load-test runner
+        run: bun run test:load-test-main:login
+
       - name: Test central show save response normalization
         run: bun run test:central-show-response
 

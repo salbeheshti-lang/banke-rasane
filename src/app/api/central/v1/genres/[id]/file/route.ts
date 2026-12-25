@@ -159,9 +159,7 @@ export async function POST(request: Request, context: RouteContext) {
     if (!uploadedResponse.ok) throw new Error('B2_UPLOAD_FAILED_' + uploadedResponse.status);
     uploaded = true;
 
-    const head = await b2Head(objectKey);
-    if (!head || head.size !== bytes.byteLength || head.mime !== type.mime || head.checksum !== checksum ||
-        !(await verifyB2ObjectSha256(objectKey, bytes.byteLength, checksum))) {
+    if (!(await verifyB2ObjectSha256(objectKey, bytes.byteLength, checksum, type.mime))) {
       throw new Error('B2_CHECKSUM_MISMATCH');
     }
 

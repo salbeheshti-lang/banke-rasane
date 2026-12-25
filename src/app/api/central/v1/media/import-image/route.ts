@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
-import { b2Head, deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
+import { deleteB2Object, presignB2, verifyB2ObjectSha256 } from '@/lib/central-b2';
 import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 
 export const runtime = 'nodejs';
@@ -163,11 +163,8 @@ export async function POST(request: Request) {
     }
     uploaded = true;
 
-    stage = 'verify-b2-head';
-    const head = await b2Head(key);
     stage = 'verify-b2-sha256';
-    if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
-        !(await verifyB2ObjectSha256(key, bytes.byteLength, checksum))) {
+    if (!(await verifyB2ObjectSha256(key, bytes.byteLength, checksum, mime))) {
       throw new Error('B2_CHECKSUM_MISMATCH');
     }
 

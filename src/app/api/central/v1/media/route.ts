@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import {
-  b2Head,
   getB2ProviderErrorDetails,
   CENTRAL_MEDIA_CATEGORIES,
   CENTRAL_MEDIA_MAX_BYTES,
@@ -76,11 +75,8 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     }
     uploaded = true;
 
-    stage = 'verify-b2-head';
-    const head = await b2Head(key);
     stage = 'verify-b2-sha256';
-    if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
-        !(await verifyB2ObjectSha256(key, bytes.byteLength, checksum))) {
+    if (!(await verifyB2ObjectSha256(key, bytes.byteLength, checksum, mime))) {
       throw new Error('B2_CHECKSUM_MISMATCH');
     }
 
@@ -204,14 +200,9 @@ export async function POST(request: Request) {
           reservation.mime_type !== mime || Number(reservation.size_bytes) !== size || reservation.checksum_sha256 !== checksum) {
         return fail('رزرو بارگذاری پیدا نشد یا مشخصات فایل تغییر کرده است', 409);
       }
-      const object = await b2Head(key);
-      if (!object || object.size !== size || object.mime !== mime || object.checksum !== checksum) {
-        return fail('فایل بارگذاری‌شده در B2 با مشخصات اعلام‌شده تطبیق ندارد', 409);
-      }
-      // B2's S3-compatible API does not validate a custom x-amz-meta checksum.
-      // Stream the object through the Worker and hash incrementally so large files
-      // are never buffered entirely in Worker memory.
-      const checksumVerified = await verifyB2ObjectSha256(key, size, checksum);
+      // Validate MIME and stored checksum metadata in the same streamed GET
+      // that verifies the actual content hash, avoiding a second Class B read.
+      const checksumVerified = await verifyB2ObjectSha256(key, size, checksum, mime);
       if (!checksumVerified) {
         await deleteB2Object(key).catch(() => {});
         return fail('تطبیق SHA-256 محتوای واقعی فایل ناموفق بود؛ فایل حذف شد', 422);

@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import {
-  b2Head,
   deleteB2Object,
   presignB2,
   verifyB2ObjectSha256,
@@ -81,9 +80,7 @@ export async function POST(request: Request) {
     uploaded = true;
 
     stage = 'verify-b2-object';
-    const head = await b2Head(key);
-    if (!head || head.size !== bytes.byteLength || head.mime !== mime || head.checksum !== checksum ||
-        !(await verifyB2ObjectSha256(key, bytes.byteLength, checksum))) {
+    if (!(await verifyB2ObjectSha256(key, bytes.byteLength, checksum, mime))) {
       throw new Error('B2_CHECKSUM_MISMATCH');
     }
 
