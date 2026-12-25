@@ -1278,7 +1278,7 @@ const server = Bun.serve({
       return json({ status: 'ready' }, req);
     }
 
-    // ----- Local media storage: quota-limited filesystem with stable IDs -----
+    // ----- B2-backed media storage: stable IDs, no local filesystem fallback -----
     if (pathname === '/api/media/manifest' && method === 'GET') {
       const user = requireUser(req);
       if (!user) return json({ error: 'Unauthorized' }, 401, req);
