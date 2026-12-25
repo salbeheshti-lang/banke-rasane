@@ -47,22 +47,23 @@ node --env-file=.env.b2-migration.local scripts/export-b2-media-manifest.mjs
 
 The output is written to ignored local path `tool-results/b2-media-manifest.json`. It contains object keys, sizes, MIME/media types and SHA-256 values, not application rows or credentials.
 
-## Export the one QA-only referenced image (read-only)
+## Export and reconcile QA-referenced media (read-only)
 
-The current reconciliation audit found one image referenced by QA program 1 but absent from Main D1. Export only that exact media row; do not export all QA-only objects:
+Export only QA media objects that have an active D1 reference through programme galleries, profile avatars, genre files, media attributions, or `show_num`. Then compare those rows with the complete Main manifest. The filter keeps only QA object keys absent from Main; if a key exists with a different size, MIME type or SHA-256, it stops instead of overwriting or guessing.
 
 ```powershell
-node scripts/export-b2-media-manifest.mjs --database bankresaneh-central-qa --env qa --object-id 61153a46-2af6-460c-ae85-1c376cc86e82 --output tool-results/qa-show-1-media.json
+node scripts/export-b2-media-manifest.mjs --database bankresaneh-central-qa --env qa --referenced-only --output tool-results/b2-media-manifest-qa-referenced.json
+node scripts/filter-b2-media-manifest.mjs --source tool-results/b2-media-manifest-qa-referenced.json --destination tool-results/b2-media-manifest.json --output tool-results/b2-media-manifest-qa-missing.json
 ```
 
-This command reads QA D1 only and writes a local manifest. It does not upload anything. The exporter requires exactly one active row for the requested ID.
+The latest read-only D1 comparison found 86 QA programme media references versus 74 in Main, with 12 QA-only image IDs and no missing D1 metadata rows. The generated filter manifest contains only those 12 QA-only references if the inventories remain unchanged at run time; it recalculates from live manifests and does not hardcode the IDs.
 
 ## Dry run (read-only)
 
-Merge the Main manifest with the single QA-only image manifest. The migration utility rejects duplicate object keys across manifests.
+Merge the complete Main manifest with the dynamically filtered QA-only manifest. Identical keys are removed from the supplement; conflicting metadata aborts before any B2 request.
 
 ```powershell
-node --env-file=.env.b2-migration.local scripts/b2-media-migration.mjs --manifest tool-results/b2-media-manifest.json --supplement-manifest tool-results/qa-show-1-media.json
+node --env-file=.env.b2-migration.local scripts/b2-media-migration.mjs --manifest tool-results/b2-media-manifest.json --supplement-manifest tool-results/b2-media-manifest-qa-missing.json
 ```
 
 The tool downloads each expected source object and verifies its actual byte length and SHA-256 against Main D1. For destination objects, it downloads and hashes any existing object. It aborts before any writes if a source object is missing/corrupt, a manifest row is invalid, or an existing destination object differs. Identical destination objects are skipped. The report lists the exact objects that would be copied.
@@ -79,7 +80,7 @@ B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE=YES
 Then run:
 
 ```powershell
-node --env-file=.env.b2-migration.local scripts/b2-media-migration.mjs --manifest tool-results/b2-media-manifest.json --supplement-manifest tool-results/qa-show-1-media.json --apply
+node --env-file=.env.b2-migration.local scripts/b2-media-migration.mjs --manifest tool-results/b2-media-manifest.json --supplement-manifest tool-results/b2-media-manifest-qa-missing.json --apply
 ```
 
 Apply rechecks every destination key immediately before upload, copies missing objects serially, preserves MIME type and SHA-256/category metadata, then downloads and verifies each destination object. If a destination key appears after preflight, the tool stops rather than replacing it.
