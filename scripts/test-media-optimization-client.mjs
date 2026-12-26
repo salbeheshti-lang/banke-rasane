@@ -21,7 +21,8 @@ assert.ok(client.includes("'-map', '0:a?'") && client.includes('verifyAudioDecod
 assert.ok(client.includes('outputMeta.width !== sourceMeta.width') && client.includes('outputProbe.frameCount !== sourceProbe.frameCount'), 'video dimensions and frame count must be preserved');
 assert.ok(client.includes('ssim < 0.96') && client.includes('Parsed_showinfo'), 'video must be fully decoded and pass SSIM >= 0.96');
 assert.ok(client.includes('data.byteLength >= file.size'), 'larger output must be rejected rather than storing the original');
-assert.ok(api.includes('optimizeCentralMediaFile(file, optimization?.enabled === true)'), 'central media uploads must consult the D1 setting');
+assert.ok(api.includes('const enabled = optimization?.enabled === true;') && api.includes('optimizeCentralMediaFile(sourceFile, enabled)'), 'central media uploads must consult the D1 setting and normalize source MIME only when optimization is enabled');
+assert.ok(api.includes('normalizeImageFileForOptimization') && api.includes("declared === 'image/jpg'") && api.includes("file.type === 'application/octet-stream'"), 'external image sources must normalize JPEG MIME aliases and sniff generic binary CDN responses before optimization');
 assert.ok(api.includes("category === 'social-videos' ? file : await api.prepareCentralMediaFile(file)"), 'pre-branded social clips must not be re-encoded');
 assert.ok(api.includes("file.name !== 'bankresaneh-social.mp4'") && mediaRoute.includes('bankresaneh-social-v1'), 'social bypass must accept only the official branded MP4 output');
 assert.ok(mediaRoute.includes('expectedMime') && mediaRoute.includes("mime !== expectedMime"), 'B2 ingress must require optimized MIME when enabled');
