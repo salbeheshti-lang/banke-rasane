@@ -2894,7 +2894,7 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
     </div>
   );
 }
-// Compress profile photos before the authenticated B2 upload. D1 stores only the verified media URL.
+// Validate profile photos without changing their bytes or pixel dimensions.
 async function prepareProfileAvatar(file: File): Promise<File> {
   const extension = file.name.split('.').pop()?.toLowerCase() || '';
   const mime = file.type || ({
