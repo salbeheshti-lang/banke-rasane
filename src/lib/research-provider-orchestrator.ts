@@ -16,6 +16,16 @@ export type ResearchSearchResult = {
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
+
+function upgradePublicHttpUrl(raw: string): string {
+  try {
+    const parsed = new URL(String(raw || '').trim());
+    if (parsed.protocol === 'http:') parsed.protocol = 'https:';
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || (parsed.port && parsed.port !== '443')) return '';
+    return parsed.href;
+  } catch { return ''; }
+}
+
 const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, tavily_decor_images: 30, firecrawl_decor: 30, firecrawl_decor_images: 30 };
 
 function getResearchEnv(): Record<string, unknown> {
@@ -132,10 +142,10 @@ async function callSerperImages(apiKey: string, query: string, page = 1): Promis
   const payload = await response.json() as any;
   if (payload?.error) throw new Error('SERPER_IMAGE_RESPONSE_ERROR');
   return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
-    const url = String(item?.imageUrl || '').trim();
-    if (!url.toLowerCase().startsWith('https://')) return [];
-    const sourceUrl = String(item?.link || '').trim();
-    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
+    const url = upgradePublicHttpUrl(String(item?.imageUrl || ''));
+    if (!url) return [];
+    const sourceUrl = upgradePublicHttpUrl(String(item?.link || ''));
+    return [{ url, sourceUrl: sourceUrl && sourceUrl !== url ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
   });
 }
 
@@ -197,12 +207,12 @@ async function callFirecrawlDecorImages(query: string, apiKey = ''): Promise<Dec
   const rows = Array.isArray(data?.images) ? data.images
     : Array.isArray(payload?.images) ? payload.images : [];
   return rows.flatMap((item: any) => {
-    const url = String(item?.imageUrl || item?.url || '').trim();
-    if (!url.startsWith('https://')) return [];
-    const sourceUrl = String(item?.url || item?.sourceUrl || item?.source_url || '').trim();
+    const url = upgradePublicHttpUrl(String(item?.imageUrl || item?.url || ''));
+    if (!url) return [];
+    const sourceUrl = upgradePublicHttpUrl(String(item?.url || item?.sourceUrl || item?.source_url || ''));
     return [{
       url,
-      sourceUrl: sourceUrl.startsWith('https://') && sourceUrl !== url ? sourceUrl : '',
+      sourceUrl: sourceUrl && sourceUrl !== url ? sourceUrl : '',
       description: String(item?.title || item?.description || '').slice(0, 1200),
       provider: 'firecrawl-images',
     }];
