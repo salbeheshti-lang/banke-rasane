@@ -51,7 +51,7 @@ function detectMime(bytes: Uint8Array, declared: string): string {
   if (bytes.length >= 4 && new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, false) === 0x00000100) return 'image/x-icon';
   if (bytes.length >= 4 && new TextDecoder().decode(bytes.subarray(0,4)) === 'II*\\u0000') return 'image/tiff';
   if (bytes.length >= 4 && new TextDecoder().decode(bytes.subarray(0,4)) === 'MM\\u0000*') return 'image/tiff';
-  if (mime === 'image/svg+xml' && /^\\s*(?:<\\?xml[^>]*>\\s*)?<svg[\\s>]/i.test(new TextDecoder().decode(bytes.subarray(0, 2048)))) return mime;
+  if (mime === 'image/svg+xml') { const text = new TextDecoder().decode(bytes.subarray(0, 2048)).trimStart(); if (text.startsWith('<svg') || text.startsWith('<?xml')) return mime; }
   return mime.startsWith('image/') && EXTENSIONS[mime] ? mime : '';
 }
 
