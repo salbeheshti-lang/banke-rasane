@@ -116,20 +116,22 @@ async function transformPngDeflate(data: Uint8Array, mode: 'compress' | 'decompr
  * original file and let the normal upload continue.
  */
 async function optimizeImage(file: File): Promise<File> {
-  if (inferImageMime(file) !== 'image/png' || typeof CompressionStream === 'undefined' ||
-      typeof DecompressionStream === 'undefined') return file;
+  const mime = inferImageMime(file);
+  const original = mime && file.type !== mime ? fileWithType(file, file.name, mime) : file;
+  if (mime !== 'image/png' || typeof CompressionStream === 'undefined' ||
+      typeof DecompressionStream === 'undefined') return original;
 
   try {
     const source = new Uint8Array(await file.arrayBuffer());
     const signature = [137, 80, 78, 71, 13, 10, 26, 10];
-    if (source.length < 45 || !signature.every((value, index) => source[index] === value)) return file;
-    if (hasAnimatedImageMarkers(source, 'image/png')) return file;
+    if (source.length < 45 || !signature.every((value, index) => source[index] === value)) return original;
+    if (hasAnimatedImageMarkers(source, 'image/png')) return original;
 
     const headerLength = new DataView(source.buffer, source.byteOffset + 8, 4).getUint32(0, false);
-    if (headerLength !== 13 || new TextDecoder().decode(source.subarray(12, 16)) !== 'IHDR') return file;
+    if (headerLength !== 13 || new TextDecoder().decode(source.subarray(12, 16)) !== 'IHDR') return original;
     const width = new DataView(source.buffer, source.byteOffset + 16, 4).getUint32(0, false);
     const height = new DataView(source.buffer, source.byteOffset + 20, 4).getUint32(0, false);
-    if (!width || !height) return file;
+    if (!width || !height) return original;
 
     const parts: Array<{ type: 'raw'; bytes: Uint8Array } | { type: 'idat' }> = [];
     const idatChunks: Uint8Array[] = [];
@@ -138,29 +140,29 @@ async function optimizeImage(file: File): Promise<File> {
     let sawIend = false;
     for (let offset = 8; offset + 12 <= source.length;) {
       const length = new DataView(source.buffer, source.byteOffset + offset, 4).getUint32(0, false);
-      if (length > source.length - offset - 12) return file;
+      if (length > source.length - offset - 12) return original;
       const type = new TextDecoder().decode(source.subarray(offset + 4, offset + 8));
       const dataStart = offset + 8;
       const dataEnd = dataStart + length;
       const chunkEnd = dataEnd + 4;
       if (type === 'IDAT') {
-        if (idatClosed) return file;
+        if (idatClosed) return original;
         if (!sawIdat) parts.push({ type: 'idat' });
         sawIdat = true;
         idatChunks.push(source.slice(dataStart, dataEnd));
       } else {
         if (sawIdat) idatClosed = true;
-        if (type === 'acTL') return file;
+        if (type === 'acTL') return original;
         parts.push({ type: 'raw', bytes: source.slice(offset, chunkEnd) });
       }
       offset = chunkEnd;
       if (type === 'IEND') {
         sawIend = true;
-        if (offset !== source.length) return file;
+        if (offset !== source.length) return original;
         break;
       }
     }
-    if (!sawIdat || !sawIend || !idatChunks.length) return file;
+    if (!sawIdat || !sawIend || !idatChunks.length) return original;
 
     const compressedLength = idatChunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
     const originalDeflate = new Uint8Array(compressedLength);
@@ -172,12 +174,12 @@ async function optimizeImage(file: File): Promise<File> {
 
     const decoded = await transformPngDeflate(originalDeflate, 'decompress');
     const recompressed = await transformPngDeflate(decoded, 'compress');
-    if (!recompressed.length || recompressed.byteLength >= originalDeflate.byteLength) return file;
+    if (!recompressed.length || recompressed.byteLength >= originalDeflate.byteLength) return original;
 
     const verification = await transformPngDeflate(recompressed, 'decompress');
-    if (verification.byteLength !== decoded.byteLength) return file;
+    if (verification.byteLength !== decoded.byteLength) return original;
     for (let i = 0; i < decoded.byteLength; i++) {
-      if (decoded[i] !== verification[i]) return file;
+      if (decoded[i] !== verification[i]) return original;
     }
 
     const outputParts: Uint8Array[] = [];
@@ -187,7 +189,7 @@ async function optimizeImage(file: File): Promise<File> {
       outputParts.push(bytes);
       totalLength += bytes.byteLength;
     }
-    if (totalLength >= source.byteLength) return file;
+    if (totalLength >= source.byteLength) return original;
     const output = new Uint8Array(totalLength);
     cursor = 0;
     for (const part of outputParts) {
@@ -198,12 +200,12 @@ async function optimizeImage(file: File): Promise<File> {
     // IHDR is copied verbatim: the encoded pixel width and height cannot change.
     const outputWidth = new DataView(output.buffer, 16, 4).getUint32(0, false);
     const outputHeight = new DataView(output.buffer, 20, 4).getUint32(0, false);
-    if (outputWidth !== width || outputHeight !== height) return file;
+    if (outputWidth !== width || outputHeight !== height) return original;
     return fileWithType(new Blob([output.buffer as ArrayBuffer], { type: 'image/png' }), file.name, 'image/png');
   } catch {
     // Optimization is optional. Decoder, memory or browser API failures must
     // never block the original image upload.
-    return file;
+    return original;
   }
 }
 async function toBlobURL(url: string, type: string): Promise<string> {
@@ -379,8 +381,8 @@ async function optimizeVideo(file: File): Promise<File> {
   }
 }
 export async function optimizeCentralMediaFile(file: File, enabled: boolean): Promise<File> {
-  if (!enabled) return file;
+  if (!enabled) return original;
   if (file.type.startsWith('image/') || /\.(?:jpe?g|jpe|png|apng|webp|gif|avif|heic|heif|tiff?|bmp|svg|ico|jp2|j2k|jpx|jxl)$/i.test(file.name)) return optimizeImage(file);
   if (file.type.startsWith('video/')) return optimizeVideo(file);
-  return file;
+  return original;
 }
