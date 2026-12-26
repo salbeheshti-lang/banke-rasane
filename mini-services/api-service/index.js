@@ -2519,15 +2519,15 @@ const server = Bun.serve({
         }
         try {
           const output = await optimizeImageBuffer(Buffer.from(await file.arrayBuffer()));
-          const stored = mediaStorageReady ? await mediaStorage.store('images', output, 'image/webp') : null;
+          const stored = mediaStorageReady ? await mediaStorage.store('images', output.bytes, output.mime) : null;
           if (stored && !stored.ok) return json({ error: stored.error || 'فضای ذخیره‌سازی تصویر کافی نیست' }, stored.status || 413, req);
           logActivity(user, 'import_image_upload', 'image', String(file.name || 'uploaded image').slice(0, 120),
-            'Optimized to WebP (' + output.length + ' bytes)' + (stored?.ok ? '; media_id=' + stored.id : '; legacy_data_url'));
+            'Lossless image processing (' + output.mime + ', ' + output.bytes.length + ' bytes)' + (stored?.ok ? '; media_id=' + stored.id : '; legacy_data_url'));
           return json({
-            dataUrl: 'data:image/webp;base64,' + output.toString('base64'),
+            dataUrl: 'data:' + output.mime + ';base64,' + output.bytes.toString('base64'),
             mediaUrl: stored?.url || null,
             mediaId: stored?.id || null,
-            size: output.length,
+            size: output.bytes.length,
           }, 200, req);
         } catch (error) {
           const message = error instanceof Error ? error.message : '';
@@ -2718,13 +2718,14 @@ const server = Bun.serve({
       const raw = new Uint8Array(buf);
       if (raw.length < 200) return json({ error: 'image too small' }, 500, req);
 
-      let processed;
-      try {
-        const sharp = (await import('sharp')).default;
-        processed = await sharp(Buffer.from(raw)).resize(400, 600, { fit:'inside', withoutEnlargement:true }).jpeg({ quality:85, mozjpeg:true }).toBuffer();
-      } catch(e) { processed = Buffer.from(raw); }
-
-      db.prepare('UPDATE shows SET image_data = ?, image_mime = ?, image_source = ? WHERE num = ?').run(new Uint8Array(processed), 'image/jpeg', source, num);
+      let storedMime = String(ires.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (raw.length >= 8 && raw[0] === 137 && raw[1] === 80 && raw[2] === 78 && raw[3] === 71) storedMime = 'image/png';
+      else if (raw.length >= 3 && raw[0] === 0xff && raw[1] === 0xd8 && raw[2] === 0xff) storedMime = 'image/jpeg';
+      else if (raw.length >= 12 && Buffer.from(raw.subarray(0, 4)).toString('ascii') === 'RIFF' && Buffer.from(raw.subarray(8, 12)).toString('ascii') === 'WEBP') storedMime = 'image/webp';
+      else if (raw.length >= 6 && Buffer.from(raw.subarray(0, 6)).toString('ascii').startsWith('GIF8')) storedMime = 'image/gif';
+      if (!storedMime.startsWith('image/')) return json({ error: 'قالب تصویر دریافت‌شده معتبر نیست' }, 415, req);
+      const processed = Buffer.from(raw);
+      db.prepare('UPDATE shows SET image_data = ?, image_mime = ?, image_source = ? WHERE num = ?').run(new Uint8Array(processed), storedMime, source, num);
       // SECURITY: only persist the wikipedia URL if it points to a valid
       // Wikipedia/Wikimedia host. Previously the raw user-supplied URL was
       // stored without hostname validation, which could allow a
@@ -2737,7 +2738,7 @@ const server = Bun.serve({
         // (the image was already saved successfully).
         console.warn(`[fetch-image] rejected non-Wikipedia URL for show ${num}: ${wikiUrl.substring(0, 80)}`);
       }
-      return json({ success: true, source, size: processed.length }, req);
+      return json({ success: true, source, size: processed.length, mimeType: storedMime }, req);
     }
 
     // ----- Auth: login -----
