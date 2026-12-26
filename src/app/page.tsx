@@ -6083,7 +6083,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (inferredCategory) updated.category = inferredCategory;
       }
       const importedNetworkName = [info.source, researchFacts.wikidataNetwork, researchFacts.tvmazeNetwork]
-        .map(value => String(value || '').trim()).find(value => value && !/^Q\\d+$/i.test(value));
+        .map(value => String(value || '').trim()).find(value => value && !/^Q\d+$/i.test(value));
       if (!updated.source && importedNetworkName) updated.source = normalizePersianDisplay(importedNetworkName);
       if (!updated.country && (researchFacts.tvmazeCountry || researchFacts.wikidataCountry)) updated.country = normalizePersianDisplay(String(researchFacts.tvmazeCountry || researchFacts.wikidataCountry));
       if (!updated.summary && (researchFacts.wikipediaExtract || researchFacts.wikidataDescription)) updated.summary = normalizePersianDisplay(String(researchFacts.wikipediaExtract || researchFacts.wikidataDescription));
