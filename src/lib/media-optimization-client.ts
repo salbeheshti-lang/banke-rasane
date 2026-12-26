@@ -83,12 +83,15 @@ function compareImageQuality(source: ImageBitmap, output: ImageBitmap): { psnr: 
 
 async function optimizeImage(file: File): Promise<File> {
   const mime = file.type.split(';')[0].trim().toLowerCase();
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
-    throw new Error('برای فشرده‌سازی امن، فعلاً فقط JPG، PNG و WebP ثابت پشتیبانی می‌شوند. فایل متحرک یا AVIF را پس از تکمیل مسیر سازگار بارگذاری کنید.');
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(mime)) {
+    throw new Error('قالب تصویر برای پردازش امن پشتیبانی نمی‌شود؛ فایل اصلی ذخیره نشد.');
   }
   const source = new Uint8Array(await file.arrayBuffer());
-  if (hasAnimatedImageMarkers(source, mime)) {
-    throw new Error('تصویر متحرک شناسایی شد؛ برای جلوگیری از حذف فریم‌ها، این فایل در حالت بهینه‌سازی ذخیره نمی‌شود.');
+  // Preserve animated/unsupported-to-transcode image formats byte-for-byte.
+  // Never flatten GIF/APNG/animated WebP or force AVIF through a lossy canvas
+  // conversion. The API independently validates these pass-through formats.
+  if (mime === 'image/gif' || mime === 'image/avif' || hasAnimatedImageMarkers(source, mime)) {
+    return file;
   }
   const bitmap = await createImageBitmap(file);
   try {
