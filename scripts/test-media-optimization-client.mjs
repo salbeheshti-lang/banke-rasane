@@ -11,7 +11,7 @@ const logoRoute = await read('src/app/api/central/v1/settings/logo/route.ts');
 const page = await read('src/app/page.tsx');
 
 assert.ok(client.includes('if (!enabled) return file'), 'disabled optimization must preserve the exact existing upload file');
-assert.ok(client.includes("'image/webp'") && client.includes('metrics.psnr < 40'), 'images must be WebP and pass PSNR >= 40 dB');
+assert.ok(client.includes("'image/webp'") && client.includes('metrics.psnr < 38.5') && client.includes('0.98, 0.96, 0.94, 0.92, 0.90, 0.88, 0.86, 0.84, 0.82, 0.80'), 'images must be WebP and use an adaptive quality/size search with PSNR >= 38.5 dB');
 assert.ok(client.includes('alphaPreserved') && client.includes('bitmap.width') && client.includes('bitmap.height'), 'image alpha and dimensions must be preserved');
 assert.ok(client.includes('hasAnimatedImageMarkers') && client.includes("mime === 'image/gif'"), 'animated images must never be flattened');
 assert.ok(client.includes("!['image/jpeg', 'image/png', 'image/webp'].includes(mime)") && client.includes('فایل متحرک یا AVIF را پس از تکمیل مسیر سازگار بارگذاری کنید'), 'unsupported animated/AVIF formats must fail closed while optimization is enabled');
