@@ -38,6 +38,49 @@ function hasAnimatedImageMarkers(bytes: Uint8Array, mime: string): boolean {
   return false;
 }
 
+function compareImageQuality(source: ImageBitmap, output: ImageBitmap): { psnr: number; alphaPreserved: boolean } {
+  const maxDimension = 1024;
+  const scale = Math.min(1, maxDimension / Math.max(source.width, source.height));
+  const width = Math.max(1, Math.round(source.width * scale));
+  const height = Math.max(1, Math.round(source.height * scale));
+  const pixels = (bitmap: ImageBitmap) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { alpha: true, willReadFrequently: true });
+    if (!context) throw new Error('اندازه‌گیری کیفیت تصویر در این مرورگر در دسترس نیست.');
+    context.drawImage(bitmap, 0, 0, width, height);
+    return context.getImageData(0, 0, width, height).data;
+  };
+  const original = pixels(source);
+  const compressed = pixels(output);
+  let squaredError = 0;
+  let weightedChannels = 0;
+  let alphaMismatch = 0;
+  let sourceHasTransparency = false;
+  let outputHasTransparency = false;
+  for (let i = 0; i < original.length; i += 4) {
+    const sourceAlpha = original[i + 3];
+    const outputAlpha = compressed[i + 3];
+    if (sourceAlpha < 255) sourceHasTransparency = true;
+    if (outputAlpha < 255) outputHasTransparency = true;
+    if (Math.abs(sourceAlpha - outputAlpha) > 1) alphaMismatch++;
+    const weight = sourceAlpha / 255;
+    if (weight === 0) continue;
+    for (let channel = 0; channel < 3; channel++) {
+      const difference = original[i + channel] - compressed[i + channel];
+      squaredError += difference * difference * weight;
+      weightedChannels += weight;
+    }
+  }
+  const mse = weightedChannels ? squaredError / weightedChannels : 0;
+  const psnr = mse === 0 ? Number.POSITIVE_INFINITY : 10 * Math.log10((255 * 255) / mse);
+  return {
+    psnr,
+    alphaPreserved: alphaMismatch === 0 && (!sourceHasTransparency || outputHasTransparency),
+  };
+}
+
 async function optimizeImage(file: File): Promise<File> {
   const mime = file.type.split(';')[0].trim().toLowerCase();
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
@@ -57,27 +100,37 @@ async function optimizeImage(file: File): Promise<File> {
     if (!context) throw new Error('پردازش تصویر در این مرورگر در دسترس نیست.');
     context.drawImage(bitmap, 0, 0);
     let output: Blob | null = null;
-    for (const quality of [0.96, 0.94, 0.92]) {
-      output = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality));
-      if (output && output.size < file.size) break;
-    }
-    if (!output || output.type !== 'image/webp' || output.size >= file.size) {
-      throw new Error('کاهش حجم تصویر با حفظ ابعاد و کیفیت قابل قبول ممکن نشد؛ فایل اصلی ذخیره نشد.');
-    }
-    const check = await createImageBitmap(output);
-    try {
-      if (check.width !== bitmap.width || check.height !== bitmap.height) {
-        throw new Error('اعتبارسنجی ابعاد تصویر فشرده‌شده ناموفق بود.');
+    let qualityFailure = false;
+    for (const quality of [0.98, 0.96, 0.94, 0.92]) {
+      const candidate = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality));
+      if (!candidate || candidate.type !== 'image/webp' || candidate.size >= file.size) continue;
+      const check = await createImageBitmap(candidate);
+      try {
+        if (check.width !== bitmap.width || check.height !== bitmap.height) {
+          throw new Error('اعتبارسنجی ابعاد تصویر فشرده‌شده ناموفق بود.');
+        }
+        const metrics = compareImageQuality(bitmap, check);
+        if (!metrics.alphaPreserved) throw new Error('کانال شفافیت تصویر در خروجی حفظ نشده است؛ فایل اصلی ذخیره نشد.');
+        if (metrics.psnr < 40) {
+          qualityFailure = true;
+          break;
+        }
+        output = candidate;
+        break;
+      } finally {
+        check.close();
       }
-    } finally {
-      check.close();
+    }
+    if (!output) {
+      throw new Error(qualityFailure
+        ? 'کیفیت تصویر فشرده‌شده به حداقل PSNR برابر ۴۰ دسی‌بل نرسید؛ فایل اصلی ذخیره نشد.'
+        : 'کاهش حجم تصویر با حفظ ابعاد و کیفیت قابل قبول ممکن نشد؛ فایل اصلی ذخیره نشد.');
     }
     return fileWithType(output, file.name.replace(/\.[^.]+$/, '') + '.webp', 'image/webp');
   } finally {
     bitmap.close();
   }
 }
-
 async function toBlobURL(url: string, type: string): Promise<string> {
   const response = await fetch(url, { mode: 'cors', cache: 'force-cache' });
   if (!response.ok) throw new Error('دریافت موتور فشرده‌سازی ویدئو ناموفق بود.');
@@ -137,6 +190,62 @@ function readVideoMetadata(file: File): Promise<{ width: number; height: number;
   });
 }
 
+type VideoProbe = { frameCount: number; hasAudio: boolean };
+
+async function probeVideo(ffmpeg: FFmpeg, name: string): Promise<VideoProbe> {
+  let frameCount = 0;
+  let hasAudio = false;
+  const onLog = ({ message }: { message: string }) => {
+    if (/\bAudio:/i.test(message)) hasAudio = true;
+    const frames = message.match(/\bn:\s*\d+/g);
+    if (frames) frameCount += frames.length;
+  };
+  ffmpeg.on('log', onLog);
+  let code = -1;
+  try {
+    code = await ffmpeg.exec([
+      '-hide_banner', '-loglevel', 'info', '-i', name,
+      '-map', '0:v:0', '-vf', 'showinfo', '-fps_mode', 'passthrough',
+      '-f', 'null', '-',
+    ]);
+  } finally {
+    ffmpeg.off('log', onLog);
+  }
+  if (code !== 0 || frameCount < 1) throw new Error('رمزگشایی کامل فریم‌های ویدئو ناموفق بود؛ نسخه اصلی ذخیره نشد.');
+  return { frameCount, hasAudio };
+}
+
+async function verifyAudioDecode(ffmpeg: FFmpeg, name: string, hasAudio: boolean): Promise<void> {
+  if (!hasAudio) return;
+  const code = await ffmpeg.exec([
+    '-hide_banner', '-loglevel', 'error', '-i', name,
+    '-map', '0:a:0', '-f', 'null', '-',
+  ]);
+  if (code !== 0) throw new Error('رمزگشایی صدای ویدئو ناموفق بود؛ نسخه اصلی ذخیره نشد.');
+}
+
+async function measureVideoSsim(ffmpeg: FFmpeg, sourceName: string, outputName: string): Promise<number> {
+  const messages: string[] = [];
+  const onLog = ({ message }: { message: string }) => { messages.push(message); };
+  ffmpeg.on('log', onLog);
+  let code = -1;
+  try {
+    code = await ffmpeg.exec([
+      '-hide_banner', '-loglevel', 'info',
+      '-i', sourceName, '-i', outputName,
+      '-lavfi', '[0:v:0][1:v:0]ssim',
+      '-f', 'null', '-',
+    ]);
+  } finally {
+    ffmpeg.off('log', onLog);
+  }
+  if (code !== 0) throw new Error('اندازه‌گیری کیفیت ویدئو (SSIM) ناموفق بود؛ نسخه اصلی ذخیره نشد.');
+  const matches = [...messages.join('\n').matchAll(/All:\s*([0-9]+(?:\.[0-9]+)?)/g)];
+  const score = Number(matches.at(-1)?.[1]);
+  if (!Number.isFinite(score)) throw new Error('امتیاز کیفیت ویدئو قابل محاسبه نبود؛ نسخه اصلی ذخیره نشد.');
+  return score;
+}
+
 async function optimizeVideo(file: File): Promise<File> {
   if (!file.type.startsWith('video/')) throw new Error('نوع فایل ویدئو معتبر نیست.');
   if (file.size > MAX_VIDEO_INPUT_BYTES) throw new Error('برای جلوگیری از مصرف بیش از حد حافظه، ویدئوهای بالاتر از ۲۰۰ مگابایت فعلاً پشتیبانی نمی‌شوند.');
@@ -147,6 +256,8 @@ async function optimizeVideo(file: File): Promise<File> {
   const outputName = 'archive-optimized.mp4';
   try {
     await ffmpeg.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
+    const sourceProbe = await probeVideo(ffmpeg, inputName);
+    await verifyAudioDecode(ffmpeg, inputName, sourceProbe.hasAudio);
     const code = await ffmpeg.exec([
       '-hide_banner', '-loglevel', 'error', '-y',
       '-i', inputName,
@@ -169,14 +280,29 @@ async function optimizeVideo(file: File): Promise<File> {
     const outputMeta = await readVideoMetadata(optimized);
     if (outputMeta.width !== sourceMeta.width || outputMeta.height !== sourceMeta.height ||
         Math.abs(outputMeta.duration - sourceMeta.duration) > Math.max(0.5, sourceMeta.duration * 0.01)) {
-      throw new Error('اعتبارسنجی ابعاد یا مدت ویدئوی فشرده‌شده ناموفق بود؛ نسخه اصلی ذخیره نشد.');
+      throw new Error('اعتبارسنجی ابعاد، جهت یا مدت ویدئوی فشرده‌شده ناموفق بود؛ نسخه اصلی ذخیره نشد.');
     }
+    const outputProbe = await probeVideo(ffmpeg, outputName);
+    if (outputProbe.frameCount !== sourceProbe.frameCount) {
+      throw new Error('تعداد فریم‌های ویدئو پس از فشرده‌سازی تغییر کرده است؛ نسخه اصلی ذخیره نشد.');
+    }
+    if (outputProbe.hasAudio !== sourceProbe.hasAudio) {
+      throw new Error('وجود یا نبود صدای ویدئو پس از فشرده‌سازی تغییر کرده است؛ نسخه اصلی ذخیره نشد.');
+    }
+    await verifyAudioDecode(ffmpeg, outputName, outputProbe.hasAudio);
+    const sourceFps = sourceProbe.frameCount / sourceMeta.duration;
+    const outputFps = outputProbe.frameCount / outputMeta.duration;
+    if (!Number.isFinite(sourceFps) || !Number.isFinite(outputFps) ||
+        Math.abs(outputFps - sourceFps) / Math.max(sourceFps, 0.001) > 0.005) {
+      throw new Error('نرخ فریم ویدئو پس از فشرده‌سازی حفظ نشده است؛ نسخه اصلی ذخیره نشد.');
+    }
+    const ssim = await measureVideoSsim(ffmpeg, inputName, outputName);
+    if (ssim < 0.97) throw new Error('کیفیت ویدئوی فشرده‌شده به حداقل SSIM برابر ۰٫۹۷ نرسید؛ نسخه اصلی ذخیره نشد.');
     return optimized;
   } finally {
     await Promise.all([inputName, outputName].map(name => ffmpeg.deleteFile(name).catch(() => {})));
   }
 }
-
 export async function optimizeCentralMediaFile(file: File, enabled: boolean): Promise<File> {
   if (!enabled) return file;
   if (file.type.startsWith('image/')) return optimizeImage(file);

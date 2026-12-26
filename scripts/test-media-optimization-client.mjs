@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 const client = await readFile(new URL('../src/lib/media-optimization-client.ts', import.meta.url), 'utf8');
 const api = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
+const optimizer = await readFile(new URL('../src/lib/media-optimization-client.ts', import.meta.url), 'utf8');
 const mediaRoute = await readFile(new URL('../src/app/api/central/v1/media/route.ts', import.meta.url), 'utf8');
 const importRoute = await readFile(new URL('../src/app/api/central/v1/media/import-image/route.ts', import.meta.url), 'utf8');
 const avatarRoute = await readFile(new URL('../src/app/api/central/v1/profile/avatar/route.ts', import.meta.url), 'utf8');
@@ -29,4 +30,9 @@ assert.ok(avatarRoute.includes("mime !== 'image/webp'"), 'avatar uploads must re
 assert.ok(logoRoute.includes('validWebp') && logoRoute.includes("mime !== 'image/webp'"), 'report logo uploads must accept WebP and reject originals when enabled');
 assert.ok(page.includes('SettingsMediaOptimizationTab') && page.includes('requestImportedImage'), 'manager switch and external image-import optimizer must be connected in the UI');
 assert.ok(page.includes('prepareCentralMediaFile(avatarFile)') && page.includes('api.importCentralImageFile(file'), 'avatar and gallery image uploads must use the D1-controlled optimizer');
+assert.ok(optimizer.includes('metrics.psnr < 40') && optimizer.includes('alphaPreserved'), 'image output must pass a PSNR quality floor and preserve alpha');
+assert.ok(optimizer.includes('ssim < 0.97'), 'video output must pass the SSIM quality floor');
+assert.ok(optimizer.includes('outputProbe.frameCount !== sourceProbe.frameCount'), 'video output must preserve the decoded frame count');
+assert.ok(optimizer.includes('outputProbe.hasAudio !== sourceProbe.hasAudio'), 'video output must preserve audio presence');
+assert.ok(optimizer.includes('verifyAudioDecode') && optimizer.includes('probeVideo'), 'source and output video streams must be fully decoded and checked');
 process.stdout.write('PASS: optimized-only browser media pipeline contract.\\n');
