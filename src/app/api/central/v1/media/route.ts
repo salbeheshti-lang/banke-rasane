@@ -62,7 +62,7 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     let optimizationEnabled = false;
     try { optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true; }
     catch { optimizationEnabled = false; }
-    const expectedOptimizedMime = category === 'images' ? 'image/webp' : ['videos', 'social-videos'].includes(category) ? 'video/mp4' : null;
+    const expectedOptimizedMime = ['videos', 'social-videos'].includes(category) ? 'video/mp4' : null;
     if (optimizationEnabled && expectedOptimizedMime && mime !== expectedOptimizedMime) {
       return fail('قالب فایل با سیاست بهینه‌سازی فعال سازگار نیست؛ نسخه فشرده‌شده را دوباره بارگذاری کنید. فایل اصلی ذخیره نشد.', 415);
     }
