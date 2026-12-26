@@ -237,7 +237,10 @@ async function main() {
 main().catch(error => {
   console.error(error);
   process.exitCode = 1;
-}).finally(() => {
+}).finally(async () => {
+  if (worker && worker.exitCode === null && createdMediaIds.size) {
+    try { await cleanup(tokens.manager); } catch {}
+  }
   try { if (worker && worker.exitCode === null) worker.kill('SIGTERM'); } catch {}
   if (wroteDevVars) { try { rmSync(devVarsPath, { force: true }); } catch {} }
   try { rmSync(persistDir, { recursive: true, force: true }); } catch {}
