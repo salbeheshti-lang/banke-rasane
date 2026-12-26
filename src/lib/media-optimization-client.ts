@@ -65,48 +65,6 @@ function hasAnimatedImageMarkers(bytes: Uint8Array, mime: string): boolean {
   return false;
 }
 
-function compareImageQuality(source: { source: CanvasImageSource; width: number; height: number }, output: { source: CanvasImageSource; width: number; height: number }): { psnr: number; alphaPreserved: boolean } {
-  const maxDimension = 1024;
-  const scale = Math.min(1, maxDimension / Math.max(source.width, source.height));
-  const width = Math.max(1, Math.round(source.width * scale));
-  const height = Math.max(1, Math.round(source.height * scale));
-  const pixels = (bitmap: { source: CanvasImageSource }) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext('2d', { alpha: true, willReadFrequently: true });
-    if (!context) throw new Error('اندازه‌گیری کیفیت تصویر در این مرورگر در دسترس نیست.');
-    context.drawImage(bitmap.source, 0, 0, width, height);
-    return context.getImageData(0, 0, width, height).data;
-  };
-  const original = pixels(source);
-  const compressed = pixels(output);
-  let squaredError = 0;
-  let weightedChannels = 0;
-  let alphaMismatch = 0;
-  let sourceHasTransparency = false;
-  let outputHasTransparency = false;
-  for (let i = 0; i < original.length; i += 4) {
-    const sourceAlpha = original[i + 3];
-    const outputAlpha = compressed[i + 3];
-    if (sourceAlpha < 255) sourceHasTransparency = true;
-    if (outputAlpha < 255) outputHasTransparency = true;
-    if (Math.abs(sourceAlpha - outputAlpha) > 1) alphaMismatch++;
-    const weight = sourceAlpha / 255;
-    if (weight === 0) continue;
-    for (let channel = 0; channel < 3; channel++) {
-      const difference = original[i + channel] - compressed[i + channel];
-      squaredError += difference * difference * weight;
-      weightedChannels += weight;
-    }
-  }
-  const mse = weightedChannels ? squaredError / weightedChannels : 0;
-  const psnr = mse === 0 ? Number.POSITIVE_INFINITY : 10 * Math.log10((255 * 255) / mse);
-  return {
-    psnr,
-    alphaPreserved: alphaMismatch === 0 && (!sourceHasTransparency || outputHasTransparency),
-  };
-}
 
 function inferImageMime(file: File): string {
   const declared = file.type.split(';')[0].trim().toLowerCase();
@@ -123,71 +81,129 @@ function inferImageMime(file: File): string {
   return byExtension[extension] || '';
 }
 
+function pngCrc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type: string, data: Uint8Array): Uint8Array {
+  const chunk = new Uint8Array(12 + data.byteLength);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, data.byteLength, false);
+  for (let i = 0; i < 4; i++) chunk[4 + i] = type.charCodeAt(i);
+  chunk.set(data, 8);
+  view.setUint32(8 + data.byteLength, pngCrc32(chunk.subarray(4, 8 + data.byteLength)), false);
+  return chunk;
+}
+
+async function transformPngDeflate(data: Uint8Array, mode: 'compress' | 'decompress'): Promise<Uint8Array> {
+  const copy = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+  const stream = new Blob([copy]).stream();
+  const transformed = mode === 'compress'
+    ? stream.pipeThrough(new CompressionStream('deflate'))
+    : stream.pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(transformed).arrayBuffer());
+}
+
+/**
+ * Recompress only the PNG zlib stream. The decompressed scanline bytes,
+ * IHDR dimensions, color data and every non-IDAT chunk remain unchanged.
+ * If the browser cannot prove a smaller, byte-identical result, keep the
+ * original file and let the normal upload continue.
+ */
 async function optimizeImage(file: File): Promise<File> {
-  const mime = inferImageMime(file);
-  if (!mime.startsWith('image/')) {
-    throw new Error('قالب فایل تصویری معتبر نیست؛ فایل باید از نوع تصویر باشد.');
-  }
-  const source = new Uint8Array(await file.arrayBuffer());
-  if (hasAnimatedImageMarkers(source, mime)) {
-    throw new Error('تصویر متحرک شناسایی شد؛ برای جلوگیری از حذف فریم‌ها، این فایل در حالت بهینه‌سازی ذخیره نمی‌شود.');
-  }
-  let decoded: { source: CanvasImageSource; width: number; height: number; close: () => void };
+  if (inferImageMime(file) !== 'image/png' || typeof CompressionStream === 'undefined' ||
+      typeof DecompressionStream === 'undefined') return file;
+
   try {
-    const bitmap = await createImageBitmap(file);
-    decoded = { source: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() };
-  } catch {
-    const objectUrl = URL.createObjectURL(file);
-    try {
-      const image = new Image();
-      image.decoding = 'async';
-      image.src = objectUrl;
-      await image.decode();
-      decoded = { source: image, width: image.naturalWidth, height: image.naturalHeight, close: () => URL.revokeObjectURL(objectUrl) };
-    } catch {
-      URL.revokeObjectURL(objectUrl);
-      throw new Error('مرورگر قادر به رمزگشایی این قالب تصویر نیست؛ فایل اصلی دست‌نخورده باقی ماند.');
-    }
-  }
-  try {
-    if (!decoded.width || !decoded.height) throw new Error('ابعاد تصویر معتبر نیست.');
-    const canvas = document.createElement('canvas');
-    canvas.width = decoded.width;
-    canvas.height = decoded.height;
-    const context = canvas.getContext('2d', { alpha: true });
-    if (!context) throw new Error('پردازش تصویر در این مرورگر در دسترس نیست.');
-    context.drawImage(decoded.source, 0, 0);
-    let output: Blob | null = null;
-    let qualityFailure = false;
-    for (const quality of [1, 0.995, 0.99, 0.985, 0.98, 0.96]) {
-      const candidate = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality));
-      if (!candidate || candidate.type !== 'image/webp' || candidate.size >= file.size) continue;
-      const checkBitmap = await createImageBitmap(candidate);
-      try {
-        if (checkBitmap.width !== decoded.width || checkBitmap.height !== decoded.height) {
-          throw new Error('اعتبارسنجی ابعاد تصویر فشرده‌شده ناموفق بود.');
-        }
-        const metrics = compareImageQuality(decoded, { source: checkBitmap, width: checkBitmap.width, height: checkBitmap.height });
-        if (!metrics.alphaPreserved) throw new Error('کانال شفافیت تصویر در خروجی حفظ نشده است؛ فایل اصلی ذخیره نشد.');
-        if (metrics.psnr < 40) {
-          qualityFailure = true;
-          break;
-        }
-        output = candidate;
+    const source = new Uint8Array(await file.arrayBuffer());
+    const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (source.length < 45 || !signature.every((value, index) => source[index] === value)) return file;
+    if (hasAnimatedImageMarkers(source, 'image/png')) return file;
+
+    const headerLength = new DataView(source.buffer, source.byteOffset + 8, 4).getUint32(0, false);
+    if (headerLength !== 13 || new TextDecoder().decode(source.subarray(12, 16)) !== 'IHDR') return file;
+    const width = new DataView(source.buffer, source.byteOffset + 16, 4).getUint32(0, false);
+    const height = new DataView(source.buffer, source.byteOffset + 20, 4).getUint32(0, false);
+    if (!width || !height) return file;
+
+    const parts: Array<{ type: 'raw'; bytes: Uint8Array } | { type: 'idat' }> = [];
+    const idatChunks: Uint8Array[] = [];
+    let sawIdat = false;
+    let idatClosed = false;
+    let sawIend = false;
+    for (let offset = 8; offset + 12 <= source.length;) {
+      const length = new DataView(source.buffer, source.byteOffset + offset, 4).getUint32(0, false);
+      if (length > source.length - offset - 12) return file;
+      const type = new TextDecoder().decode(source.subarray(offset + 4, offset + 8));
+      const dataStart = offset + 8;
+      const dataEnd = dataStart + length;
+      const chunkEnd = dataEnd + 4;
+      if (type === 'IDAT') {
+        if (idatClosed) return file;
+        if (!sawIdat) parts.push({ type: 'idat' });
+        sawIdat = true;
+        idatChunks.push(source.slice(dataStart, dataEnd));
+      } else {
+        if (sawIdat) idatClosed = true;
+        if (type === 'acTL') return file;
+        parts.push({ type: 'raw', bytes: source.slice(offset, chunkEnd) });
+      }
+      offset = chunkEnd;
+      if (type === 'IEND') {
+        sawIend = true;
+        if (offset !== source.length) return file;
         break;
-      } finally {
-        checkBitmap.close();
       }
     }
-    if (!output && mime === 'image/webp') return file;
-    if (!output) {
-      throw new Error(qualityFailure
-        ? 'کیفیت تصویر پس از تبدیل در حد قابل‌قبول تأیید نشد؛ فایل اصلی ذخیره نشد.'
-        : 'با حفظ ابعاد و حد کیفیت، حجم این تصویر کمتر نشد؛ فایل اصلی ذخیره نشد.');
+    if (!sawIdat || !sawIend || !idatChunks.length) return file;
+
+    const compressedLength = idatChunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+    const originalDeflate = new Uint8Array(compressedLength);
+    let cursor = 0;
+    for (const chunk of idatChunks) {
+      originalDeflate.set(chunk, cursor);
+      cursor += chunk.byteLength;
     }
-    return fileWithType(output, file.name.replace(/\.[^.]+$/, '') + '.webp', 'image/webp');
-  } finally {
-    decoded.close();
+
+    const decoded = await transformPngDeflate(originalDeflate, 'decompress');
+    const recompressed = await transformPngDeflate(decoded, 'compress');
+    if (!recompressed.length || recompressed.byteLength >= originalDeflate.byteLength) return file;
+
+    const verification = await transformPngDeflate(recompressed, 'decompress');
+    if (verification.byteLength !== decoded.byteLength) return file;
+    for (let i = 0; i < decoded.byteLength; i++) {
+      if (decoded[i] !== verification[i]) return file;
+    }
+
+    const outputParts: Uint8Array[] = [];
+    let totalLength = 0;
+    for (const part of parts) {
+      const bytes = part.type === 'idat' ? makePngChunk('IDAT', recompressed) : part.bytes;
+      outputParts.push(bytes);
+      totalLength += bytes.byteLength;
+    }
+    if (totalLength >= source.byteLength) return file;
+    const output = new Uint8Array(totalLength);
+    cursor = 0;
+    for (const part of outputParts) {
+      output.set(part, cursor);
+      cursor += part.byteLength;
+    }
+
+    // IHDR is copied verbatim: the encoded pixel width and height cannot change.
+    const outputWidth = new DataView(output.buffer, 16, 4).getUint32(0, false);
+    const outputHeight = new DataView(output.buffer, 20, 4).getUint32(0, false);
+    if (outputWidth !== width || outputHeight !== height) return file;
+    return fileWithType(new Blob([output.buffer as ArrayBuffer], { type: 'image/png' }), file.name, 'image/png');
+  } catch {
+    // Optimization is optional. Decoder, memory or browser API failures must
+    // never block the original image upload.
+    return file;
   }
 }
 async function toBlobURL(url: string, type: string): Promise<string> {
