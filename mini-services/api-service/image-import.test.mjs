@@ -44,7 +44,7 @@ test('imports a direct Wikimedia PNG without changing its dimensions or format',
     async () => imageResponse(),
   );
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
   assert.ok(result.body.size > 0 && result.body.size <= 4 * 1024 * 1024);
 });
 
@@ -88,7 +88,7 @@ test('still imports the Wikipedia summary PNG when the pageimages fallback retur
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('resolves an IMDb title page through the OMDb API poster', async () => {
@@ -114,7 +114,7 @@ test('resolves an IMDb title page through the OMDb API poster', async () => {
   assert.equal(result.status, 200);
   // Three calls: OMDb → suggestion fallback → the poster image.
   assert.equal(calls.length, 3);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('resolves a blocked IMDb title page through its Open Graph poster', async () => {
@@ -132,7 +132,7 @@ test('resolves a blocked IMDb title page through its Open Graph poster', async (
   // Four calls: OMDb (non-JSON) → suggestion (non-JSON) → page scrape → image.
   assert.equal(calls.length, 4);
   assert.ok(calls.some(c => c.includes('omdbapi.com')));
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('falls back from a blocked IMDb page to the exact P3383/P18 Wikidata artwork', async () => {
@@ -153,7 +153,7 @@ test('falls back from a blocked IMDb page to the exact P3383/P18 Wikidata artwor
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
   // Five calls: OMDb → suggestion → blocked page scrape → Wikidata → image.
   assert.equal(calls.length, 5);
 });
@@ -217,7 +217,7 @@ test('resolves a generic public page through its Open Graph image', async () => 
   });
   assert.equal(result.status, 200);
   assert.equal(calls.length, 2);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('resolves a Wikimedia Commons file page through the Commons imageinfo API', async () => {
@@ -234,7 +234,7 @@ test('resolves a Wikimedia Commons file page through the Commons imageinfo API',
   assert.equal(result.status, 200);
   assert.equal(calls.length, 2);
   assert.ok(calls[0].includes('commons.wikimedia.org/w/api.php'));
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('sniffs valid image bytes when the source server sends application/octet-stream', async () => {
@@ -243,7 +243,7 @@ test('sniffs valid image bytes when the source server sends application/octet-st
     async () => new Response(png, { status: 200, headers: { 'content-type': 'application/octet-stream' } }),
   );
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('tries the next candidate when a resolved poster URL was deleted from the CDN', async () => {
@@ -267,5 +267,5 @@ test('tries the next candidate when a resolved poster URL was deleted from the C
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
