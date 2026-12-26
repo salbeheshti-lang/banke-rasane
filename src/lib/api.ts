@@ -530,8 +530,7 @@ export const api = {
     return optimizeCentralMediaFile(file, optimization?.enabled === true);
   },
   async importCentralImageFile(file: File, attribution?: Record<string, unknown>) {
-    // Social clips are already branded and H.264-encoded by transcodeAndBrandSocialVideo; avoid a second lossy encode.
-    const storedFile = category === 'social-videos' ? file : await api.prepareCentralMediaFile(file);
+    const storedFile = await api.prepareCentralMediaFile(file);
     const form = new FormData();
     form.set('file', storedFile, storedFile.name);
     if (attribution) form.set('attribution', JSON.stringify(attribution));
@@ -880,8 +879,8 @@ export const api = {
   },
   async uploadCentralMedia(file: File, category: 'social-videos' | 'videos' | 'images' = 'social-videos') {
     if (!usesCentralApi()) throw new Error('بارگذاری مرکزی رسانه در این سرور فعال نیست');
-    // D1 is authoritative. When enabled, only a successfully optimized output is uploaded.
-    const storedFile = await api.prepareCentralMediaFile(file);
+    // Social clips are already branded and H.264-encoded by transcodeAndBrandSocialVideo; avoid a second lossy encode.
+    const storedFile = category === 'social-videos' ? file : await api.prepareCentralMediaFile(file);
     // Keep the browser on the same origin. Uploading directly to the
     // presigned B2 URL depends on bucket CORS and was surfacing as "Failed to fetch".
     const form = new FormData();
