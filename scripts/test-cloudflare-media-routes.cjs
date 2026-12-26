@@ -241,9 +241,9 @@ async function main() {
 
   // PDFs, office documents, and backups are deliberately outside the
   // compression policy and must retain the existing byte-for-byte path.
-  const pdf = Buffer.from('%PDF-1.4\\n1 0 obj<</Type/Catalog>>endobj\\n%%EOF\\n');
-  const document = Buffer.from('PK\\x03\\x04BankResaneh DOCX fixture');
-  const backup = Buffer.from('PK\\x03\\x04BankResaneh ZIP backup fixture');
+  const pdf = Buffer.from([0x25,0x50,0x44,0x46,0x2d,0x31,0x2e,0x34,0x0a,0x31,0x20,0x30,0x20,0x6f,0x62,0x6a,0x0a,0x3c,0x3c,0x2f,0x54,0x79,0x70,0x65,0x2f,0x43,0x61,0x74,0x61,0x6c,0x6f,0x67,0x3e,0x3e,0x0a,0x65,0x6e,0x64,0x6f,0x62,0x6a,0x0a,0x25,0x25,0x45,0x4f,0x46,0x0a]);
+  const document = Buffer.concat([Buffer.from([0x50,0x4b,0x03,0x04]), Buffer.from('BankResaneh DOCX fixture')]);
+  const backup = Buffer.concat([Buffer.from([0x50,0x4b,0x03,0x04]), Buffer.from('BankResaneh ZIP backup fixture')]);
   const savedPdf = await uploadForm('/api/central/v1/media', manager, pdf, 'application/pdf', 'report.pdf', { category: 'pdf' });
   await verifyStoredMedia(manager, savedPdf.id, pdf, 'application/pdf');
   const savedDocument = await uploadForm('/api/central/v1/media', manager, document, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'document.docx', { category: 'documents' });
