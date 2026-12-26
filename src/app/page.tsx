@@ -13288,10 +13288,10 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
     try {
       let avatarToSave = avatar;
       if (avatarFile) {
-        const preparedFile = avatarFile;
+        const preparedFile = usesCentralApi() ? await api.prepareCentralMediaFile(avatarFile) : avatarFile;
         if (usesCentralApi()) {
           const formData = new FormData();
-          formData.append('file', preparedFile);
+          formData.append('file', preparedFile, preparedFile.name);
           const uploadResponse = await fetchWithSessionRecovery(getCentralApiUrl('profile/avatar'), {
             method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
           });
