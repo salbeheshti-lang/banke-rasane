@@ -14,6 +14,8 @@ assert.ok(client.includes('if (!enabled) return file'), 'disabled optimization m
 assert.ok(client.includes("'image/webp'") && client.includes('metrics.psnr < 40'), 'images must be WebP and pass PSNR >= 40 dB');
 assert.ok(client.includes('alphaPreserved') && client.includes('bitmap.width') && client.includes('bitmap.height'), 'image alpha and dimensions must be preserved');
 assert.ok(client.includes('hasAnimatedImageMarkers') && client.includes("mime === 'image/gif'"), 'animated images must never be flattened');
+assert.ok(client.includes("!['image/jpeg', 'image/png', 'image/webp'].includes(mime)") && client.includes('فایل متحرک یا AVIF را پس از تکمیل مسیر سازگار بارگذاری کنید'), 'unsupported animated/AVIF formats must fail closed while optimization is enabled');
+assert.ok(client.includes('if (!enabled) return file'), 'the same unsupported formats must retain the existing upload path while optimization is disabled');
 assert.ok(client.includes("'-crf', '19'") && client.includes("'-fps_mode', 'passthrough'"), 'video must use quality-based H.264 and preserve frame timing');
 assert.ok(client.includes("'-map', '0:a?'") && client.includes('verifyAudioDecode'), 'video audio must be retained and decoded');
 assert.ok(client.includes('outputMeta.width !== sourceMeta.width') && client.includes('outputProbe.frameCount !== sourceProbe.frameCount'), 'video dimensions and frame count must be preserved');
