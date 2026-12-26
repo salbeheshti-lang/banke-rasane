@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import sharp from 'sharp';
+import { optimizeCentralMediaFile } from '../src/lib/media-optimization-client.ts';
 
 const client = await readFile(new URL('../src/lib/media-optimization-client.ts', import.meta.url), 'utf8');
 const api = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
@@ -47,4 +49,28 @@ assert.ok(optimizer.includes('setpts=PTS-STARTPTS[ref]') && optimizer.includes('
 assert.ok(optimizer.includes('outputProbe.frameCount !== sourceProbe.frameCount'), 'video output must preserve the decoded frame count');
 assert.ok(optimizer.includes('outputProbe.hasAudio !== sourceProbe.hasAudio'), 'video output must preserve audio presence');
 assert.ok(optimizer.includes('verifyAudioDecode') && optimizer.includes('probeVideo'), 'source and output video streams must be fully decoded and checked');
-process.stdout.write('PASS: optimized-only browser media pipeline contract.\\n');
+const pngSource = await sharp({
+  create: { width: 512, height: 384, channels: 3, background: { r: 24, g: 112, b: 168 } },
+}).png({ compressionLevel: 1 }).toBuffer();
+const pngFile = new File([pngSource], 'lossless-test.png', { type: 'image/png' });
+const pngOutput = await optimizeCentralMediaFile(pngFile, true);
+const pngOutputBytes = Buffer.from(await pngOutput.arrayBuffer());
+const sourcePngMeta = await sharp(pngSource).metadata();
+const outputPngMeta = await sharp(pngOutputBytes).metadata();
+assert.equal(outputPngMeta.width, sourcePngMeta.width, 'lossless PNG compression must preserve pixel width');
+assert.equal(outputPngMeta.height, sourcePngMeta.height, 'lossless PNG compression must preserve pixel height');
+assert.deepEqual(
+  await sharp(pngOutputBytes).raw().toBuffer(),
+  await sharp(pngSource).raw().toBuffer(),
+  'lossless PNG compression must preserve every decoded pixel byte',
+);
+assert.ok(pngOutputBytes.length <= pngSource.length, 'PNG optimizer must fall back to the original when no smaller lossless output exists');
+
+const jpegSource = await sharp({
+  create: { width: 321, height: 197, channels: 3, background: { r: 180, g: 64, b: 30 } },
+}).jpeg({ quality: 88 }).toBuffer();
+const jpegFile = new File([jpegSource], 'source.jpg', { type: 'image/jpeg' });
+const jpegOutput = await optimizeCentralMediaFile(jpegFile, true);
+assert.deepEqual(Buffer.from(await jpegOutput.arrayBuffer()), jpegSource, 'JPEG must be uploaded byte-for-byte unchanged because no safe lossless browser encoder is enabled');
+
+process.stdout.write('PASS: lossless image dimensions, byte integrity and video pipeline contract.\\n');
