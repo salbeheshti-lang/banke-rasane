@@ -4,6 +4,10 @@ import { readFile } from 'node:fs/promises';
 const client = await readFile(new URL('../src/lib/media-optimization-client.ts', import.meta.url), 'utf8');
 const api = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
 const mediaRoute = await readFile(new URL('../src/app/api/central/v1/media/route.ts', import.meta.url), 'utf8');
+const importRoute = await readFile(new URL('../src/app/api/central/v1/media/import-image/route.ts', import.meta.url), 'utf8');
+const avatarRoute = await readFile(new URL('../src/app/api/central/v1/profile/avatar/route.ts', import.meta.url), 'utf8');
+const logoRoute = await readFile(new URL('../src/app/api/central/v1/settings/logo/route.ts', import.meta.url), 'utf8');
+const page = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 
 assert.ok(client.includes('if (!enabled) return file'), 'disabled optimization must preserve the exact existing upload file');
 assert.ok(client.includes("'image/webp'"), 'optimized still images must be encoded as WebP');
