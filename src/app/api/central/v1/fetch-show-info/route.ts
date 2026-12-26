@@ -2607,7 +2607,7 @@ if (mode === 'decorTextOnly') {
         (/cookie policy|accept all cookies|reject all cookies|manage cookies/i.test(String(entry.pageText || '').slice(0, 1800)) &&
           !/(production design|set design|set decoration|scenography|طراحی صحنه|دکور)/i.test(String(entry.pageText || '').slice(0, 4500)));
       const cookieInterstitials = inspected.filter(isCookieConsentInterstitial);
-      const relevantInspected = inspected.filter(entry => !isCookieConsentInterstitial(entry) && entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource({
+      const relevantInspected = inspected.filter(entry => !isCookieConsentInterstitial(entry) && ['full_text', 'provider_excerpt'].includes(entry.status) && entry.url && entry.pageText.trim().length >= 160 && isProgrammeSpecificDecorSource({
         title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
         pageTitle: entry.pageTitle, pageText: entry.pageText,
       }, programmeNames));
@@ -2719,22 +2719,46 @@ if (mode === 'decorTextOnly') {
         ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
         ...(decorResearch?.searchTerms || []),
       ])].slice(0, 8);
-      // Image discovery is API-provider-only. The unreliable free web/Bing image engine is removed.
+      // Keep two independent image-discovery lanes: keyed image APIs and
+      // web/specialist discovery (Bing Images, DuckDuckGo, direct portfolios,
+      // Openverse). A temporary provider outage must not erase the web lane.
       const requestedImageProvider = ['tavily', 'serper', 'firecrawl'].includes(String(requestBody?.decorImageProvider || '').toLowerCase())
         ? String(requestBody.decorImageProvider).toLowerCase() as 'tavily' | 'serper' | 'firecrawl'
         : 'tavily';
       if (mode === 'decorOnly') {
         const imageQuery = [decorTitle, decorSearchContext.manualSearchQuery, ...(decorSearchContext.searchTerms || [])].filter(Boolean).join(' ').slice(0, 1000);
-        const providerImages = await searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider);
-        info.decorImages = providerImages.items
-          .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        const [providerImages, webDecor] = await Promise.all([
+          searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider),
+          fetchDecorImage(decorTitle, imdbId, {
+            ...decorSearchContext,
+            maxCandidates: 20,
+            titleAliases: [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])])].slice(0, 5),
+          }).catch(error => {
+            console.warn('[fetch-show-info] decor web image lane unavailable', error instanceof Error ? error.name : 'UnknownError');
+            return null;
+          }),
+        ]);
+        const webCandidates = Array.isArray(webDecor?.images) ? webDecor.images : [];
+        const combined = [
+          ...providerImages.items.map((item: any) => ({ ...item, sourceUrl: item.sourceUrl || item.url })),
+          ...webCandidates,
+        ];
+        const seenImageUrls = new Set<string>();
+        info.decorImages = combined
+          .filter((item: any) => typeof item?.url === 'string' && /^https:\\/\\//i.test(item.url))
+          .filter((item: any) => {
+            const url = String(item.url);
+            if (seenImageUrls.has(url)) return false;
+            seenImageUrls.add(url);
+            return true;
+          })
           .slice(0, 20)
           .map((item: any) => ({
             url: item.url,
             sourceUrl: item.sourceUrl || item.url,
             description: String(item.description || item.title || '').slice(0, 1200),
             licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown',
-            license: item.license || '',
+            license: item.license || 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
             licenseUrl: item.licenseUrl || '',
             creator: item.creator || '',
             date: item.date || '',
@@ -2747,6 +2771,7 @@ if (mode === 'decorTextOnly') {
           pagesRequested: providerImages.pagesRequested || 0,
           pagesFetched: providerImages.pagesFetched || 0,
           error: providerImages.error || '',
+          webCandidates: webCandidates.length,
           resultCount: info.decorImages.length,
         };
         if (info.decorImages.length) {
@@ -2754,7 +2779,7 @@ if (mode === 'decorTextOnly') {
           info.decorImageSource = info.decorImages[0].sourceUrl;
           info.decorImageDescription = info.decorImages[0].description;
         }
-        return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private', 'x-request-id': requestId } });
+      return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private', 'x-request-id': requestId } });
       }
       const decor = await fetchDecorImage(decorTitle, imdbId, {
         ...decorSearchContext,
