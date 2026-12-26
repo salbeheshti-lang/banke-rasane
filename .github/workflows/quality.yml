@@ -92,6 +92,9 @@ jobs:
       - name: Test optimized-only browser media pipeline
         run: bun run test:media-optimization-client
 
+      - name: Test all optimized-only media upload entry points
+        run: bun run test:media-optimization-upload-paths
+
       - name: Test measurable video quality and stream preservation
         run: bun run test:media-optimization-quality
 
