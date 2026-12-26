@@ -33,5 +33,5 @@ assert.ok(importRoute.includes('prepareOnly') && importRoute.includes("mime !== 
 assert.ok(avatarRoute.includes("mime !== 'image/webp'"), 'avatar uploads must reject unoptimized originals when enabled');
 assert.ok(logoRoute.includes('validWebp') && logoRoute.includes("mime !== 'image/webp'"), 'report logo uploads must reject unoptimized originals when enabled');
 assert.ok(page.includes('SettingsMediaOptimizationTab') && page.includes('requestImportedImage'), 'manager switch and external image-import optimizer must be connected in the UI');
-assert.ok(page.includes('prepareCentralMediaFile(avatarFile)') && api.includes('api.importCentralImageFile(file'), 'avatar and gallery image uploads must use the D1-controlled optimizer');
+assert.ok(page.includes('prepareCentralMediaFile(avatarFile)') && page.includes('api.importCentralImageFile(file'), 'avatar and gallery image uploads must use the D1-controlled optimizer');
 process.stdout.write('PASS: optimized-only browser media pipeline contract.\\n');
