@@ -186,7 +186,7 @@ export async function POST(request: Request) {
     const createOptimization = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
     let createOptimizationEnabled = false;
     try { createOptimizationEnabled = JSON.parse(createOptimization?.setting_json || '{}')?.enabled === true; } catch { createOptimizationEnabled = false; }
-    if (createOptimizationEnabled && ['images', 'videos', 'social-videos'].includes(category)) return fail('در حالت بهینه‌سازی، بارگذاری مستقیم B2 برای تصویر و ویدئو غیرفعال است؛ از مسیر امن بارگذاری مرکزی استفاده کنید.', 409);
+    if (createOptimizationEnabled && ['images', 'videos', 'social-videos'].includes(category)) return fail('در حالت بهینه‌سازی، مسیر بارگذاری مستقیم B2 برای تصویر و ویدئو غیرفعال است؛ از مسیر امن بارگذاری مرکزی استفاده کنید.', 409);
 
     try {
       const now = Math.floor(Date.now() / 1000);
