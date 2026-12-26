@@ -7,9 +7,9 @@ export const dynamic = 'force-dynamic';
 const SETTING_KEY = 'media_optimization';
 const DEFAULT_SETTINGS = {
   enabled: false,
-  image: { format: 'webp', quality: 92, preserveDimensions: true },
+  image: { format: 'png-lossless-deflate', preserveDimensions: true },
   video: { codec: 'h264', crf: 19, preserveDimensions: true, preserveFrameRate: true, preserveAudio: true },
-  storagePolicy: 'optimized-only',
+  storagePolicy: 'lossless-with-original-fallback',
   updatedAt: null as string | null,
 };
 
@@ -28,7 +28,7 @@ async function readSettings(db: NonNullable<Awaited<ReturnType<typeof getCentral
       ...saved,
       image: { ...DEFAULT_SETTINGS.image, ...(saved.image || {}) },
       video: { ...DEFAULT_SETTINGS.video, ...(saved.video || {}) },
-      storagePolicy: 'optimized-only',
+      storagePolicy: 'lossless-with-original-fallback',
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
   if (typeof body.enabled !== 'boolean') return fail('وضعیت بهینه‌سازی باید روشن یا خاموش باشد', 400);
 
   const current = await readSettings(db);
-  const settings = { ...current, enabled: body.enabled, storagePolicy: 'optimized-only', updatedAt: new Date().toISOString() };
+  const settings = { ...current, enabled: body.enabled, storagePolicy: 'lossless-with-original-fallback', updatedAt: new Date().toISOString() };
   const now = Math.floor(Date.now() / 1000);
   try {
     await db.prepare(`INSERT INTO app_settings (setting_key, setting_json, updated_by, updated_at)
