@@ -10,9 +10,9 @@ assert.ok(filter.includes('overlay=x=0:y=0:shortest=1:format=auto[v]'), 'transpa
 assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
 assert.ok(source.includes("'-metadata', 'comment=bankresaneh-social-v1'"), 'branded MP4 marker must remain present');
 assert.ok(source.includes("'/api/ffmpeg'"), 'Cloudflare must load FFmpeg core from the same-origin proxy before public CDNs');
-assert.ok(source.includes("'-preset', 'ultrafast'") && source.includes("'-b:v', '1500k'") && source.includes("'-maxrate', '1700k'"), '60-second export must use the faster bounded H.264 encode profile');
-assert.ok(source.includes('240_000') && source.includes('ffmpeg.terminate()'), 'video processing must stop with a clear error instead of waiting indefinitely');
-assert.ok(source.includes('MAX_CLIP_SECONDS = 60') && source.includes('MAX_OUTPUT_BYTES = 16 * 1024 * 1024'), 'the branded export must support 60 seconds within a 16 MB output cap');
+assert.ok(source.includes("'-preset', 'ultrafast'") && source.includes("'-b:v', '1500k'") && source.includes("'-maxrate', '1700k'"), '30-second export must use the faster bounded H.264 encode profile');
+assert.ok(source.includes('readEncodedVideoDuration') && source.includes('actualDuration > MAX_CLIP_SECONDS + 0.35'), 'the actual encoded duration must be checked before upload');\nassert.ok(source.includes("'-ss', start.toFixed(3), '-t', duration.toFixed(3), '-noautorotate', '-i', inputName"), 'the source input itself must be duration-limited before encoding');\nassert.ok(source.includes('240_000') && source.includes('ffmpeg.terminate()'), 'video processing must stop with a clear error instead of waiting indefinitely');
+assert.ok(source.includes('MAX_CLIP_SECONDS = 30') && source.includes('MAX_OUTPUT_BYTES = 16 * 1024 * 1024'), 'the branded export must enforce a 30-second maximum within a 16 MB output cap');
 
 // Video branding is intentionally independent from the still-cover renderer.
 assert.ok(!source.includes("from '@/lib/social-cover'"), 'video must not import or reuse the still-cover design');
