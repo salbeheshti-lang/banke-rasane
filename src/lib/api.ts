@@ -530,7 +530,8 @@ export const api = {
     return optimizeCentralMediaFile(file, optimization?.enabled === true);
   },
   async importCentralImageFile(file: File, attribution?: Record<string, unknown>) {
-    const storedFile = await api.prepareCentralMediaFile(file);
+    // Social clips are already branded and H.264-encoded by transcodeAndBrandSocialVideo; avoid a second lossy encode.
+    const storedFile = category === 'social-videos' ? file : await api.prepareCentralMediaFile(file);
     const form = new FormData();
     form.set('file', storedFile, storedFile.name);
     if (attribution) form.set('attribution', JSON.stringify(attribution));
