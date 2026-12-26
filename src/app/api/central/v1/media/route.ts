@@ -28,29 +28,6 @@ function hasOptimizedSignature(bytes: Uint8Array, mime: string): boolean {
   if (mime === 'video/mp4') return bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4, 8)) === 'ftyp';
   return false;
 }
-function isPreservedImageFormat(bytes: Uint8Array, mime: string): boolean {
-  const text = (start: number, end: number) => new TextDecoder().decode(bytes.subarray(start, end));
-  if (mime === 'image/gif') return bytes.length >= 6 && (text(0, 6) === 'GIF87a' || text(0, 6) === 'GIF89a');
-  if (mime === 'image/avif') return bytes.length >= 12 && text(4, 8) === 'ftyp' && text(8, 12).includes('avif');
-  if (mime === 'image/png' && bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((v, i) => bytes[i] === v)) {
-    for (let i = 8; i + 12 <= bytes.length;) {
-      const length = new DataView(bytes.buffer, bytes.byteOffset + i, 4).getUint32(0);
-      if (text(i + 4, i + 8) === 'acTL') return true;
-      if (length > bytes.length || i + 12 + length > bytes.length) return false;
-      i += 12 + length;
-    }
-  }
-  if (mime === 'image/webp' && bytes.length >= 12 && text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP') {
-    for (let i = 12; i + 8 <= bytes.length;) {
-      const chunk = text(i, i + 4);
-      const length = new DataView(bytes.buffer, bytes.byteOffset + i + 4, 4).getUint32(0, true);
-      if (chunk === 'ANIM' || chunk === 'ANMF') return true;
-      if (length > bytes.length || i + 8 + length > bytes.length) return false;
-      i += 8 + length + (length % 2);
-    }
-  }
-  return false;
-}
 function containsByteSequence(haystack: Uint8Array, needle: Uint8Array): boolean {
   if (!needle.length || needle.length > haystack.length) return false;
   outer: for (let i = 0; i <= haystack.length - needle.length; i++) {
@@ -95,13 +72,13 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
       optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true;
     } catch { optimizationEnabled = false; }
     const expectedMime = category === 'images' ? 'image/webp' : ['videos', 'social-videos'].includes(category) ? 'video/mp4' : null;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (bytes.byteLength !== file.size || bytes.byteLength < 1) return fail('خواندن فایل رسانه ناموفق بود', 400);
-    const preservedImage = optimizationEnabled && category === 'images' && isPreservedImageFormat(bytes, mime);
-    if (optimizationEnabled && expectedMime && mime !== expectedMime && !preservedImage) {
+    if (optimizationEnabled && expectedMime && mime !== expectedMime) {
       return fail('قالب فایل با سیاست بهینه‌سازی فعال سازگار نیست؛ نسخه فشرده‌شده را دوباره بارگذاری کنید. فایل اصلی ذخیره نشد.', 415);
     }
-    if (optimizationEnabled && expectedMime && !preservedImage && !hasOptimizedSignature(bytes, mime)) return fail('ساختار واقعی فایل با نسخهٔ بهینه‌شدهٔ مورد انتظار مطابقت ندارد؛ فایل اصلی ذخیره نشد.', 415);
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.byteLength !== file.size || bytes.byteLength < 1) return fail('خواندن فایل رسانه ناموفق بود', 400);
+    if (optimizationEnabled && expectedMime && !hasOptimizedSignature(bytes, mime)) return fail('ساختار واقعی فایل با نسخهٔ بهینه‌شدهٔ مورد انتظار مطابقت ندارد؛ فایل اصلی ذخیره نشد.', 415);
     if (optimizationEnabled && category === 'social-videos' && !containsByteSequence(bytes, new TextEncoder().encode('bankresaneh-social-v1'))) return fail('کلیپ اجتماعی باید خروجی برندشدهٔ مسیر رسمی تبدیل بانک رسانه باشد؛ فایل اصلی ذخیره نشد.', 415);
     const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
       .map(value => value.toString(16).padStart(2, '0')).join('');
