@@ -12,6 +12,9 @@ const page = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'ut
 
 assert.ok(client.includes('if (!enabled) return file'), 'disabled optimization must preserve the exact existing upload file');
 assert.ok(client.includes("'image/webp'"), 'optimized still images must be encoded as WebP');
+assert.ok(client.includes('function inferImageMime(file: File)') && client.includes("return byExtension[extension] || ''"), 'mobile image uploads with an empty MIME must be recognized by extension');
+assert.ok(client.includes("await image.decode()") && client.includes('createImageBitmap(file)'), 'image decoding must support both ImageBitmap and mobile HTMLImageElement fallback');
+assert.ok(client.includes('frames > 1') && client.includes('image/gif'), 'static GIFs must be accepted without flattening multi-frame GIFs');
 assert.ok(client.includes("if (!mime.startsWith('image/'))"), 'all browser-decodable image MIME formats must reach the optimizer');
 assert.ok(client.includes('[1, 0.995, 0.99, 0.985, 0.98, 0.96]'), 'image optimization must try visually lossless quality before lower quality levels');
 assert.ok(client.includes('bitmap.width') && client.includes('bitmap.height'), 'image output must preserve original pixel dimensions');
