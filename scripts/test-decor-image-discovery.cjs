@@ -322,7 +322,7 @@ assert.match(mediaImportRoute, /ON CONFLICT\(media_id, source_url\)/, 're-import
 assert.match(mediaImportRoute, /(?:NC|ND)/, 'non-commercial and no-derivatives licenses are not automatically accepted');
 assert.match(page, /const importDecorCandidateImage = async/, 'discovered decor image imports use a shared retryable import path');
 assert.match(page, /const attribution = candidate\.discovered \?/, 'discovered image imports retain attribution metadata');
-assert.match(page, /sourceUrl: String\\(candidate\\.sourceUrl \\|\\| sourceUrl\\)\\.replace/, 'source-page retries preserve normalized HTTPS source attribution');
+assert.match(page, /sourceUrl: String\(candidate\.sourceUrl \|\| sourceUrl\)\.replace/, 'source-page retries preserve normalized HTTPS source attribution');
 assert.match(page, /candidate\.licenseStatus === 'reusable' \? candidate\.license : 'UNKNOWN — internal archive only; not licensed for redistribution'/, 'the browser retains the exact reuse license or marks unknown rights as internal-only');
 assert.match(page, /for \(const sourceUrl of sourceCandidates\)/, 'a failed direct image URL is retried through its originating source page');
 assert.match(attributionMigration, /CREATE TABLE IF NOT EXISTS media_attributions/, 'D1 has a durable attribution table for imported decor images');
