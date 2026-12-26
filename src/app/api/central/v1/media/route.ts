@@ -23,6 +23,12 @@ function validSha(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value);
 }
 
+function hasOptimizedSignature(bytes: Uint8Array, mime: string): boolean {
+  if (mime === 'image/webp') return bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === 'RIFF' && new TextDecoder().decode(bytes.subarray(8, 12)) === 'WEBP';
+  if (mime === 'video/mp4') return bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4, 8)) === 'ftyp';
+  return false;
+}
+
 type CentralDb = NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>;
 type CentralMediaUser = NonNullable<Awaited<ReturnType<typeof authenticateCentralRequest>>>;
 
@@ -66,6 +72,7 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
 
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.byteLength !== file.size || bytes.byteLength < 1) return fail('خواندن فایل رسانه ناموفق بود', 400);
+    if (optimizationEnabled && !hasOptimizedSignature(bytes, mime)) return fail('ساختار واقعی فایل با نسخهٔ بهینه‌شدهٔ مورد انتظار مطابقت ندارد؛ فایل اصلی ذخیره نشد.', 415);
     const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
       .map(value => value.toString(16).padStart(2, '0')).join('');
     id = crypto.randomUUID();
@@ -169,6 +176,10 @@ export async function POST(request: Request) {
         size > CENTRAL_MEDIA_MAX_BYTES[category] || !validSha(checksum)) {
       return fail('نوع، حجم یا checksum فایل معتبر نیست', 400);
     }
+    const createOptimization = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
+    let createOptimizationEnabled = false;
+    try { createOptimizationEnabled = JSON.parse(createOptimization?.setting_json || '{}')?.enabled === true; } catch { createOptimizationEnabled = false; }
+    if (createOptimizationEnabled && ['images', 'videos', 'social-videos'].includes(category)) return fail('در حالت بهینه‌سازی، بارگذاری مستقیم B2 برای تصویر و ویدئو غیرفعال است؛ از مسیر امن بارگذاری مرکزی استفاده کنید.', 409);
 
     try {
       const now = Math.floor(Date.now() / 1000);
@@ -216,6 +227,15 @@ export async function POST(request: Request) {
       if (!reservation || reservation.object_key !== key || reservation.media_type !== category ||
           reservation.mime_type !== mime || Number(reservation.size_bytes) !== size || reservation.checksum_sha256 !== checksum) {
         return fail('رزرو بارگذاری پیدا نشد یا مشخصات فایل تغییر کرده است', 409);
+      }
+      const completeOptimization = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
+      let completeOptimizationEnabled = false;
+      try { completeOptimizationEnabled = JSON.parse(completeOptimization?.setting_json || '{}')?.enabled === true; } catch { completeOptimizationEnabled = false; }
+      if (completeOptimizationEnabled && ['images', 'videos', 'social-videos'].includes(category)) {
+        try { await deleteB2Object(reservation.object_key); }
+        catch { return fail('پاکسازی فایل موقت در B2 ناموفق بود؛ رزرو برای تلاش مجدد نگه داشته شد.', 503); }
+        await db.prepare('DELETE FROM media_upload_reservations WHERE id = ? AND created_by = ?').bind(id, user.id).run().catch(() => {});
+        return fail('در حالت بهینه‌سازی، بارگذاری مستقیم B2 مجاز نیست؛ فایل موقت پاک شد و باید از مسیر امن بارگذاری مرکزی استفاده کنید.', 409);
       }
       // Validate MIME and stored checksum metadata in the same streamed GET
       // that verifies the actual content hash, avoiding a second Class B read.
