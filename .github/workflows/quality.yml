@@ -30,7 +30,7 @@ jobs:
       - name: Test real WebM to MP4 transcoding
         run: node --test mini-services/api-service/video-transcode.test.mjs
       # These tests exercise the Sharp pipeline used by the desktop and the transitional containerized API, not Cloudflare Workers.
-      - name: Test safe image import and WebP optimization
+      - name: Test safe image import and lossless dimension-preserving optimization
         run: node --test mini-services/api-service/image-import.test.mjs
 
       - name: Test Electron main-frame navigation policy
@@ -160,10 +160,10 @@ jobs:
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit
 
-      - name: Test manager-controlled optimized-only media settings
+      - name: Test manager-controlled lossless image optimization and original fallback
         run: bun run test:media-optimization-settings
 
-      - name: Test optimized-only browser media pipeline
+      - name: Test lossless browser image pipeline and video quality contracts
         run: bun run test:media-optimization-client
 
       - name: Test measurable image/video quality floors and stream preservation
