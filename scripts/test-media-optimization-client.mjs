@@ -25,6 +25,8 @@ assert.ok(api.includes("file.name !== 'bankresaneh-social.mp4'") && mediaRoute.i
 assert.ok(mediaRoute.includes('expectedMime') && mediaRoute.includes("mime !== expectedMime"), 'B2 ingress must require optimized MIME when enabled');
 assert.ok(mediaRoute.includes('hasOptimizedSignature') && mediaRoute.includes('فایل اصلی ذخیره نشد'), 'optimized file signatures must be validated and failures must fail closed');
 assert.ok(mediaRoute.includes("['images', 'videos', 'social-videos'].includes(category)"), 'PDFs, documents and backups must remain outside the compression scope');
+assert.ok(mediaRoute.includes("['videos', 'social-videos'].includes(category) ? 'video/mp4' : null"), 'PDFs, documents and backups must retain their original upload MIME and bytes');
+assert.ok(client.includes("if (file.type.startsWith('image/'))") && client.includes("if (file.type.startsWith('video/'))"), 'non-media files must bypass browser compression');
 assert.ok(mediaRoute.includes('مسیر بارگذاری مستقیم B2 برای تصویر و ویدئو غیرفعال است'), 'direct B2 upload must be disabled when optimization is enabled');
 assert.ok(mediaRoute.indexOf('if (!reservation ||') < mediaRoute.indexOf('deleteB2Object(reservation.object_key)'), 'rejected direct uploads may be deleted only after reservation ownership is verified');
 assert.ok(importRoute.includes('prepareOnly') && importRoute.includes("mime !== 'image/webp'"), 'external image imports must be transiently returned for browser optimization and only WebP stored');
