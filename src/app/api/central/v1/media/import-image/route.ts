@@ -47,7 +47,6 @@ function detectMime(bytes: Uint8Array, declared: string): string {
     if (brand === 'jxl ') return 'image/jxl';
   }
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0x0a) return 'image/jxl';
-  if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4,12)) === 'jP  \\r\\n\\x87\\n') return 'image/jp2';
   if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) return 'image/bmp';
   if (bytes.length >= 4 && new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, false) === 0x00000100) return 'image/x-icon';
   if (bytes.length >= 4 && new TextDecoder().decode(bytes.subarray(0,4)) === 'II*\\u0000') return 'image/tiff';
@@ -103,7 +102,8 @@ export async function POST(request: Request) {
     const file = form.get('file');
     if (!(file instanceof File) || file.size <= 0) return fail('فایل تصویر ارسال نشده است', 400);
     if (file.size > MAX_IMPORT_BYTES) return fail('حجم تصویر بیش از ۵۰ مگابایت است', 413);
-    declaredMime = file.type || '';
+    const extensionMime: Record<string, string> = { heic: 'image/heic', heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff', bmp: 'image/bmp', svg: 'image/svg+xml', jxl: 'image/jxl', jp2: 'image/jp2', jpx: 'image/jpx', ico: 'image/x-icon' };
+    declaredMime = file.type || extensionMime[file.name.split('.').pop()?.toLowerCase() || ''] || '';
     bytes = new Uint8Array(await file.arrayBuffer());
     const rawAttribution = form.get('attribution');
     if (typeof rawAttribution === 'string' && rawAttribution.trim()) {
