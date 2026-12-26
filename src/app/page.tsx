@@ -8541,6 +8541,43 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     }
   };
 
+  const importDecorCandidateImage = async (candidate: PendingDecorCandidate): Promise<string | null> => {
+    const sourceCandidates = [...new Set([candidate.url, candidate.sourceUrl]
+      .map(value => String(value || '').trim())
+      .filter(value => /^https:\/\//i.test(value)))];
+    let lastFailure = '';
+    for (const sourceUrl of sourceCandidates) {
+      const attribution = candidate.discovered ? {
+        sourceUrl: candidate.sourceUrl || sourceUrl,
+        license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
+        licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
+        creator: candidate.creator,
+        date: candidate.date,
+      } : undefined;
+      const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ url: sourceUrl, attribution }),
+        cache: 'no-store',
+      });
+      if (await confirmSessionExpiry(response)) return null;
+      const payload = await response.json().catch(() => ({}));
+      const mediaUrl = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+        ? payload.mediaUrl : '';
+      const dataUrl = typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/')
+        ? payload.dataUrl : '';
+      if (response.ok && (mediaUrl || dataUrl)) return mediaUrl || dataUrl;
+      lastFailure = [payload.error, payload.code, payload.stage].filter(Boolean).join(' — ') ||
+        'دریافت تصویر از این نشانی ناموفق بود';
+      let sourceHost = 'invalid-url';
+      try { sourceHost = new URL(sourceUrl).hostname; } catch {}
+      console.warn('[decor-gallery] candidate import failed', {
+        status: response.status, sourceHost, code: payload.code || null, stage: payload.stage || null,
+      });
+    }
+    throw new Error(lastFailure || 'هیچ منبع تصویری قابل دریافت نبود');
+  };
+
   const reviewPendingCandidate = async (candidate: PendingDecorCandidate) => {
     if (checkingCandidate) return;
     if (candidate.discovered && candidate.licenseStatus !== 'reusable') {
@@ -8551,26 +8588,8 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            url: candidate.url,
-            attribution: candidate.discovered && candidate.licenseStatus === 'reusable' ? {
-              sourceUrl: candidate.sourceUrl,
-              license: candidate.license,
-              licenseUrl: candidate.licenseUrl,
-              creator: candidate.creator,
-              date: candidate.date,
-            } : undefined,
-          }),
-          cache: 'no-store',
-        });
-        if (await confirmSessionExpiry(response)) return;
-        const payload = await response.json().catch(() => ({}));
-        imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
-          ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
-        if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
+        imageReference = await importDecorCandidateImage(candidate) || '';
+        if (!imageReference) return;
       }
       await classifyDecorImage(imageReference, candidate.url, candidate.discovered ? { sourceUrl: candidate.sourceUrl, description: candidate.sourceDescription } : undefined);
     } catch (error) {
@@ -8641,26 +8660,8 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            url: candidate.url,
-            attribution: {
-              sourceUrl: candidate.sourceUrl,
-              license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
-              licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
-              creator: candidate.creator,
-              date: candidate.date,
-            },
-          }),
-          cache: 'no-store',
-        });
-        if (await confirmSessionExpiry(response)) return;
-        const payload = await response.json().catch(() => ({}));
-        imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
-          ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
-        if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
+        imageReference = await importDecorCandidateImage(candidate) || '';
+        if (!imageReference) return;
       }
       const current = imagesRef.current;
       if (!current.includes(imageReference)) {
