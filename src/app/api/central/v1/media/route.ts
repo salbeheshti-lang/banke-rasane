@@ -62,16 +62,14 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     let optimizationEnabled = false;
     try { optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true; }
     catch { optimizationEnabled = false; }
-    if (optimizationEnabled) {
-      const expectedMime = category === 'images' ? 'image/webp' : 'video/mp4';
-      if (mime !== expectedMime) {
-        return fail('قالب فایل با سیاست بهینه‌سازی فعال سازگار نیست؛ نسخه فشرده‌شده را دوباره بارگذاری کنید. فایل اصلی ذخیره نشد.', 415);
-      }
+    const expectedOptimizedMime = category === 'images' ? 'image/webp' : ['videos', 'social-videos'].includes(category) ? 'video/mp4' : null;
+    if (optimizationEnabled && expectedOptimizedMime && mime !== expectedOptimizedMime) {
+      return fail('قالب فایل با سیاست بهینه‌سازی فعال سازگار نیست؛ نسخه فشرده‌شده را دوباره بارگذاری کنید. فایل اصلی ذخیره نشد.', 415);
     }
 
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.byteLength !== file.size || bytes.byteLength < 1) return fail('خواندن فایل رسانه ناموفق بود', 400);
-    if (optimizationEnabled && !hasOptimizedSignature(bytes, mime)) return fail('ساختار واقعی فایل با نسخهٔ بهینه‌شدهٔ مورد انتظار مطابقت ندارد؛ فایل اصلی ذخیره نشد.', 415);
+    if (optimizationEnabled && expectedOptimizedMime && !hasOptimizedSignature(bytes, mime)) return fail('ساختار واقعی فایل با نسخهٔ بهینه‌شدهٔ مورد انتظار مطابقت ندارد؛ فایل اصلی ذخیره نشد.', 415);
     const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
       .map(value => value.toString(16).padStart(2, '0')).join('');
     id = crypto.randomUUID();
@@ -182,7 +180,7 @@ export async function POST(request: Request) {
     const createOptimization = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
     let createOptimizationEnabled = false;
     try { createOptimizationEnabled = JSON.parse(createOptimization?.setting_json || '{}')?.enabled === true; } catch { createOptimizationEnabled = false; }
-    if (createOptimizationEnabled) return fail('در حالت بهینه‌سازی، مسیر بارگذاری مستقیم B2 غیرفعال است؛ از مسیر امن بارگذاری مرکزی استفاده کنید.', 409);
+    if (createOptimizationEnabled && ['images', 'videos', 'social-videos'].includes(category)) return fail('در حالت بهینه‌سازی، مسیر بارگذاری مستقیم B2 برای تصویر و ویدئو غیرفعال است؛ از مسیر امن بارگذاری مرکزی استفاده کنید.', 409);
 
     try {
       const now = Math.floor(Date.now() / 1000);
@@ -234,7 +232,7 @@ export async function POST(request: Request) {
           reservation.mime_type !== mime || Number(reservation.size_bytes) !== size || reservation.checksum_sha256 !== checksum) {
         return fail('رزرو بارگذاری پیدا نشد یا مشخصات فایل تغییر کرده است', 409);
       }
-      if (completeOptimizationEnabled) {
+      if (completeOptimizationEnabled && ['images', 'videos', 'social-videos'].includes(category)) {
         // Only delete after proving this reservation belongs to the authenticated uploader.
         try {
           await deleteB2Object(reservation.object_key);

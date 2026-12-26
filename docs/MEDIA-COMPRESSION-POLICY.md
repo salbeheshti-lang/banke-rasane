@@ -4,7 +4,7 @@
 
 The permanent B2 object is the optimized output only. The original upload may exist transiently in the browser or request memory while conversion and validation run, but it must never be written to B2, D1 BLOB storage, a local archive, or a permanent fallback location. Temporary processing buffers are discarded after the optimized object is verified and registered.
 
-Existing B2 objects are not rewritten by this feature. The switch applies to new uploads only.
+Existing B2 objects are not rewritten by this feature. The switch applies to new image/video uploads only; PDFs, documents, backups and other non-media categories retain their existing upload path.
 
 ## Reversion switch
 
@@ -38,6 +38,7 @@ The isolated QA-preview branch now connects the manager-controlled D1 switch to 
 
 - Images: decoded output, unchanged pixel dimensions, sampled PSNR of at least 40 dB, and preserved alpha values. Static JPG/PNG/WebP are supported; animated GIF/APNG/WebP and AVIF are rejected rather than flattened.
 - Video: complete source/output video decode, complete audio decode when an audio stream exists, unchanged decoded frame count, frame-rate drift no greater than 0.5%, unchanged dimensions/orientation, duration drift within the configured tolerance, preserved audio presence, and SSIM of at least 0.97. Output is H.264 MP4. Inputs above 200 MB are rejected.
+- Scope: only `images`, `videos`, and `social-videos` are covered. PDFs, documents, backups and other non-media categories are unchanged.
 - Server: optimized MIME/container signatures and SHA-256 are checked before registration. Direct presigned B2 uploads are disabled while the switch is on. A rejected in-flight direct upload is deleted only after its reservation is verified as belonging to the caller.
 
 These checks are quality gates, not a claim of lossless output. Audio fidelity itself is not scored. The browser/FFmpeg WASM path still requires live acceptance testing on iOS Safari, desktop Chromium, PWA and Electron before the switch is enabled in a real environment. The feature branch has not been merged or deployed to existing QA or Main.
