@@ -70,6 +70,7 @@
     "test:load-test-main:login": "node --test scripts/load-test-main-login.test.mjs",
     "test:media-optimization-settings": "node scripts/test-media-optimization-settings.mjs",
     "test:media-optimization-client": "node scripts/test-media-optimization-client.mjs",
+    "test:media-optimization-upload-paths": "node scripts/test-media-optimization-upload-paths.mjs",
     "test:media-optimization-quality": "node scripts/test-media-optimization-quality.mjs"
   },
   "dependencies": {
