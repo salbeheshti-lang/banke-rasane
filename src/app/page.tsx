@@ -6176,10 +6176,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               const sourceFile = new File([sourceBlob], 'imported-cover.' + extension, { type: sourceBlob.type });
               const formData = new FormData();
               formData.set('file', sourceFile, sourceFile.name);
-              const uploadResponse = await requestImportedImage('/api/import-image', { method: 'POST', headers: authHeaders(), body: formData });
-              if (await confirmSessionExpiry(uploadResponse)) return;
-              const uploadResult = await uploadResponse.json().catch(() => ({}));
-              if (!uploadResponse.ok) throw new Error(uploadResult.error || 'ذخیرهٔ تصویر کاور ناموفق بود');
+              let uploadResult: any;
+              if (usesCentralApi()) {
+                uploadResult = await api.importCentralImageFile(sourceFile);
+              } else {
+                const uploadResponse = await requestImportedImage('/api/import-image', { method: 'POST', headers: authHeaders(), body: formData });
+                if (await confirmSessionExpiry(uploadResponse)) return;
+                uploadResult = await uploadResponse.json().catch(() => ({}));
+                if (!uploadResponse.ok) throw new Error(uploadResult.error || 'ذخیرهٔ تصویر کاور ناموفق بود');
+              }
               const savedReference = typeof uploadResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(uploadResult.mediaUrl)
                 ? uploadResult.mediaUrl : typeof uploadResult.dataUrl === 'string' ? uploadResult.dataUrl : '';
               if (!savedReference) throw new Error('سرویس ذخیره‌سازی تصویر، نشانی معتبر برنگرداند');
