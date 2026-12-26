@@ -217,6 +217,15 @@ async function main() {
   const mainVideo = await uploadForm('/api/central/v1/media', manager, video, 'video/mp4', 'optimized.mp4', { category: 'videos' });
   await verifyStoredMedia(manager, mainVideo.id, video, 'video/mp4');
 
+  const unbrandedSocialForm = new FormData();
+  unbrandedSocialForm.set('file', new Blob([video], { type: 'video/mp4' }), 'unbranded-social.mp4');
+  unbrandedSocialForm.set('category', 'social-videos');
+  response = await api('/api/central/v1/media', { method: 'POST', token: manager, form: unbrandedSocialForm });
+  assertStatus(response, 415, 'social-video uploads without the official branding marker are rejected');
+  const socialVideo = Buffer.concat([video, Buffer.from('bankresaneh-social-v1')]);
+  const brandedSocial = await uploadForm('/api/central/v1/media', manager, socialVideo, 'video/mp4', 'branded-social.mp4', { category: 'social-videos' });
+  await verifyStoredMedia(manager, brandedSocial.id, socialVideo, 'video/mp4');
+
   const gallery = await uploadForm('/api/central/v1/media/import-image', manager, webp, 'image/webp', 'gallery.webp');
   await verifyStoredMedia(manager, gallery.id, webp, 'image/webp');
 
@@ -252,7 +261,7 @@ async function main() {
   await verifyStoredMedia(manager, savedBackup.id, backup, 'application/zip');
 
   await cleanup(manager);
-  console.log('PASS: authenticated Cloudflare Worker + isolated D1 + isolated B2 integration (settings, roles, image/video, gallery, avatar, report logo, read-back, SHA-256, direct-upload block, optimized-only rejection, disabled-mode compatibility, and byte-preserving PDF/document/backup uploads).');
+  console.log('PASS: authenticated Cloudflare Worker + isolated D1 + isolated B2 integration (settings, roles, image/video, branded social-video marker, gallery, avatar, report logo, read-back, SHA-256, direct-upload block, optimized-only rejection, disabled-mode compatibility, and byte-preserving PDF/document/backup uploads).');
 }
 
 main().catch(error => {
