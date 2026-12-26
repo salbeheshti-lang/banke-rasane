@@ -6,7 +6,7 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const MAX_PREPARE_BYTES = 50 * 1024 * 1024;
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -14,6 +14,10 @@ const EXTENSIONS: Record<string, string> = {
   'image/webp': 'webp',
   'image/gif': 'gif',
   'image/avif': 'avif',
+  'image/svg+xml': 'svg', 'image/bmp': 'bmp', 'image/x-ms-bmp': 'bmp',
+  'image/tiff': 'tif', 'image/x-tiff': 'tif', 'image/heic': 'heic', 'image/heif': 'heif',
+  'image/jp2': 'jp2', 'image/jpx': 'jpx', 'image/jpf': 'jpf', 'image/jxl': 'jxl',
+  'image/x-icon': 'ico', 'image/vnd.microsoft.icon': 'ico',
 };
 
 function fail(error: string, status: number) {
