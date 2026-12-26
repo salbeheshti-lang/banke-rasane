@@ -230,19 +230,27 @@ let browser;
       assert.ok(loginData.token, 'Preview login must return a session token');
       const archiveHeaders = { authorization: 'Bearer ' + loginData.token };
       let totalShows = 0;
-      let totalPages = 1;
+      let totalPages = 0;
+      let hasMore = true;
+      let totalRecords = 0;
       const loadedNumbers = new Set();
-      for (let archivePage = 1; archivePage <= totalPages; archivePage += 1) {
+      while (hasMore) {
+        const archivePage = totalPages + 1;
+        assert.ok(archivePage <= 10, 'Archive pagination exceeded the safety limit');
         const response = await fetch(baseURL + '/api/central/v1/shows?page=' + archivePage + '&limit=500', { headers: archiveHeaders });
         assert.equal(response.status, 200, 'Authenticated preview archive page ' + archivePage + ' must return HTTP 200');
         const payload = await response.json();
         assert.ok(Array.isArray(payload.shows), 'Archive page must contain a shows array');
+        assert.equal(Number(payload.pagination?.page), archivePage, 'Archive pagination must report the requested page');
         payload.shows.forEach(show => loadedNumbers.add(Number(show.num)));
-        totalShows = Number(payload.pagination?.total);
-        totalPages = Number(payload.pagination?.totalPages) || 1;
-        assert.ok(archivePage <= 10, 'Archive pagination exceeded the safety limit');
+        totalRecords += payload.shows.length;
+        totalPages = archivePage;
+        hasMore = Boolean(payload.pagination?.hasMore);
+        if (hasMore) assert.equal(payload.shows.length, 500, 'A page marked as having more records must be full');
       }
-      assert.equal(loadedNumbers.size, totalShows, 'Archive pages must contain unique program records');
+      totalShows = loadedNumbers.size;
+      assert.ok(totalShows > 0, 'QA archive must contain program records');
+      assert.equal(loadedNumbers.size, totalRecords, 'Archive pages must contain unique program records');
       const healthResponse = await fetch(baseURL + '/api/central/v1/health');
       assert.equal(healthResponse.status, 200, 'Connected Main/QA API health must return HTTP 200');
       const health = await healthResponse.json();
