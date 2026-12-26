@@ -6,13 +6,25 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
   'image/gif': 'gif',
   'image/avif': 'avif',
+  'image/svg+xml': 'svg',
+  'image/bmp': 'bmp',
+  'image/x-ms-bmp': 'bmp',
+  'image/tiff': 'tif',
+  'image/x-tiff': 'tif',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+  'image/jp2': 'jp2',
+  'image/jpx': 'jpx',
+  'image/jxl': 'jxl',
+  'image/x-icon': 'ico',
+  'image/vnd.microsoft.icon': 'ico',
 };
 
 function fail(error: string, status: number) {
@@ -25,7 +37,12 @@ function detectMime(bytes: Uint8Array, declared: string): string {
   if (bytes.length >= 6 && (new TextDecoder().decode(bytes.subarray(0,6)) === 'GIF87a' || new TextDecoder().decode(bytes.subarray(0,6)) === 'GIF89a')) return 'image/gif';
   if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(0,4)) === 'RIFF' && new TextDecoder().decode(bytes.subarray(8,12)) === 'WEBP') return 'image/webp';
   if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4,12)).startsWith('ftypavif')) return 'image/avif';
-  return EXTENSIONS[mime] ? mime : '';
+  if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) return 'image/bmp';
+  if (bytes.length >= 4 && new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, false) === 0x00000100) return 'image/x-icon';
+  if (bytes.length >= 4 && new TextDecoder().decode(bytes.subarray(0,4)) === 'II*\\u0000') return 'image/tiff';
+  if (bytes.length >= 4 && new TextDecoder().decode(bytes.subarray(0,4)) === 'MM\\u0000*') return 'image/tiff';
+  if (mime === 'image/svg+xml' && /^\\s*(?:<\\?xml[^>]*>\\s*)?<svg[\\s>]/i.test(new TextDecoder().decode(bytes.subarray(0, 2048)))) return mime;
+  return mime.startsWith('image/') && EXTENSIONS[mime] ? mime : '';
 }
 
 const INTERNAL_ONLY_LICENSE = 'UNKNOWN — internal archive only; not licensed for redistribution';
@@ -74,7 +91,7 @@ export async function POST(request: Request) {
     try { form = await request.formData(); } catch { return fail('فرم تصویر معتبر نیست', 400); }
     const file = form.get('file');
     if (!(file instanceof File) || file.size <= 0) return fail('فایل تصویر ارسال نشده است', 400);
-    if (file.size > MAX_IMPORT_BYTES) return fail('حجم تصویر بیش از ۲۰ مگابایت است', 413);
+    if (file.size > MAX_IMPORT_BYTES) return fail('حجم تصویر بیش از ۵۰ مگابایت است', 413);
     declaredMime = file.type || '';
     bytes = new Uint8Array(await file.arrayBuffer());
     const rawAttribution = form.get('attribution');
@@ -113,7 +130,7 @@ export async function POST(request: Request) {
   if (!bytes.length || bytes.byteLength > MAX_IMPORT_BYTES) return fail('حجم تصویر معتبر نیست', 413);
   const mime = detectMime(bytes, declaredMime);
   const extension = EXTENSIONS[mime];
-  if (!extension) return fail('فقط تصویر معتبر JPEG، PNG، WebP، GIF یا AVIF پذیرفته می‌شود', 415);
+  if (!extension) return fail('قالب تصویر معتبر یا قابل‌شناسایی نیست', 415);
   const optimizationRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
   let optimizationEnabled = false;
   try { optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true; } catch { optimizationEnabled = false; }
