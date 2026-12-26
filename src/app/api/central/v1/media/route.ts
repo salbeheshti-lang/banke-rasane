@@ -70,6 +70,9 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.byteLength !== file.size || bytes.byteLength < 1) return fail('خواندن فایل رسانه ناموفق بود', 400);
     if (optimizationEnabled && expectedOptimizedMime && !hasOptimizedSignature(bytes, mime)) return fail('ساختار واقعی فایل با نسخهٔ بهینه‌شدهٔ مورد انتظار مطابقت ندارد؛ فایل اصلی ذخیره نشد.', 415);
+    if (optimizationEnabled && category === 'social-videos' && !new TextDecoder().decode(bytes).includes('bankresaneh-social-v1')) {
+      return fail('کلیپ اجتماعی باید خروجی برندشدهٔ مسیر رسمی تبدیل بانک رسانه باشد؛ فایل اصلی ذخیره نشد.', 415);
+    }
     const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
       .map(value => value.toString(16).padStart(2, '0')).join('');
     id = crypto.randomUUID();

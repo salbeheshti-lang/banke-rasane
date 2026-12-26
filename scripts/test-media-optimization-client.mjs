@@ -21,6 +21,7 @@ assert.ok(client.includes('outputMeta.width !== sourceMeta.width') && client.inc
 assert.ok(client.includes('data.byteLength >= file.size'), 'larger output must be rejected rather than silently storing the original');
 assert.ok(api.includes('optimizeCentralMediaFile(file, optimization?.enabled === true)'), 'central media uploads must consult the D1 setting and process before upload');
 assert.ok(api.includes("category === 'social-videos' ? file : await api.prepareCentralMediaFile(file)"), 'pre-branded social clips must not be subjected to a second lossy encode');
+assert.ok(api.includes("file.name !== 'bankresaneh-social.mp4'") && mediaRoute.includes('bankresaneh-social-v1'), 'social-video bypass must accept only the official branded MP4 output');
 assert.ok(mediaRoute.includes('expectedOptimizedMime') && mediaRoute.includes("mime !== expectedOptimizedMime"), 'B2 ingress must require optimized MIME for image/video categories when enabled');
 assert.ok(mediaRoute.includes('فایل اصلی ذخیره نشد'), 'failed optimized uploads must fail closed instead of falling back to the original');
 assert.ok(mediaRoute.includes('hasOptimizedSignature'), 'multipart uploads must validate WebP/MP4 signatures');

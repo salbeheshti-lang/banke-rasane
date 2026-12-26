@@ -880,6 +880,9 @@ export const api = {
   async uploadCentralMedia(file: File, category: 'social-videos' | 'videos' | 'images' = 'social-videos') {
     if (!usesCentralApi()) throw new Error('بارگذاری مرکزی رسانه در این سرور فعال نیست');
     // Social clips are already branded and H.264-encoded by transcodeAndBrandSocialVideo; avoid a second lossy encode.
+    if (category === 'social-videos' && (file.type !== 'video/mp4' || file.name !== 'bankresaneh-social.mp4')) {
+      throw new Error('کلیپ اجتماعی باید خروجی نهایی مسیر تبدیل و برندینگ بانک رسانه باشد.');
+    }
     const storedFile = category === 'social-videos' ? file : await api.prepareCentralMediaFile(file);
     // Keep the browser on the same origin. Uploading directly to the
     // presigned B2 URL depends on bucket CORS and was surfacing as "Failed to fetch".
