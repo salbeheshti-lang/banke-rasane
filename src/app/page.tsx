@@ -8582,7 +8582,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
   const importDecorCandidateImage = async (candidate: PendingDecorCandidate): Promise<string | null> => {
     const sourceCandidates = [...new Set([candidate.url, candidate.sourceUrl]
       .map(value => String(value || '').trim())
-      .filter(value => /^https:\/\//i.test(value)))];
+      .filter(value => /^(?:https?:)?\/\//i.test(value)))];
     let lastFailure = '';
     for (const sourceUrl of sourceCandidates) {
       const attribution = candidate.discovered ? {
