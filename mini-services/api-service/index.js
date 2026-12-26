@@ -2527,6 +2527,7 @@ const server = Bun.serve({
             dataUrl: 'data:' + output.mime + ';base64,' + output.bytes.toString('base64'),
             mediaUrl: stored?.url || null,
             mediaId: stored?.id || null,
+            mimeType: output.mime,
             size: output.bytes.length,
           }, 200, req);
         } catch (error) {
