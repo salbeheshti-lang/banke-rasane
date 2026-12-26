@@ -41,6 +41,13 @@ function detectMime(bytes: Uint8Array, declared: string): string {
   if (bytes.length >= 6 && (new TextDecoder().decode(bytes.subarray(0,6)) === 'GIF87a' || new TextDecoder().decode(bytes.subarray(0,6)) === 'GIF89a')) return 'image/gif';
   if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(0,4)) === 'RIFF' && new TextDecoder().decode(bytes.subarray(8,12)) === 'WEBP') return 'image/webp';
   if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4,12)).startsWith('ftypavif')) return 'image/avif';
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4,8)) === 'ftyp') {
+    const brand = new TextDecoder().decode(bytes.subarray(8,12));
+    if (/^(?:heic|heix|hevc|hevx|mif1|msf1|heim|heis)$/.test(brand)) return brand.startsWith('hei') ? 'image/heic' : 'image/heif';
+    if (brand === 'jxl ') return 'image/jxl';
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0x0a) return 'image/jxl';
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4,12)) === 'jP  \\r\\n\\x87\\n') return 'image/jp2';
   if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) return 'image/bmp';
   if (bytes.length >= 4 && new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, false) === 0x00000100) return 'image/x-icon';
   if (bytes.length >= 4 && new TextDecoder().decode(bytes.subarray(0,4)) === 'II*\\u0000') return 'image/tiff';
