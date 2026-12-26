@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - 'fix/integration-to-main-hardening-*'
+      - 'feat/media-compression-toggle-2026-12-25'
   pull_request:
     branches:
       - main
@@ -60,7 +61,7 @@ jobs:
           echo "Cloudflare credentials, isolated QA D1 and B2 configuration are selected; no external API service is required." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify isolated QA deployment target and credentials
-        if: github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true
+        if: (github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true) || (github.event_name == 'push' && github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25')
         id: qa-storage
         shell: bash
         env:
@@ -168,7 +169,7 @@ jobs:
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
 
       - name: Apply D1 migrations to the selected environment
-        if: (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true') || (github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25' && github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true && steps.qa-storage.outputs.ready == 'true')
+        if: (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true') || (github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true)) && steps.qa-storage.outputs.ready == 'true')
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bunx wrangler d1 migrations apply bankresaneh-central --remote --config wrangler.jsonc
@@ -179,7 +180,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Deploy the selected Cloudflare Worker
-        if: (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true') || (github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25' && github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true && steps.qa-storage.outputs.ready == 'true')
+        if: (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true') || (github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true)) && steps.qa-storage.outputs.ready == 'true')
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bunx wrangler deploy --config wrangler.jsonc
@@ -190,7 +191,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Verify existing QA Worker and isolated D1 after deployment
-        if: github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25' && github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true && steps.qa-storage.outputs.ready == 'true'
+        if: github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true)) && steps.qa-storage.outputs.ready == 'true'
         shell: bash
         env:
           WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
