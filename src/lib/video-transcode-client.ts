@@ -4,7 +4,7 @@ import type { FFmpeg } from '@ffmpeg/ffmpeg';
 
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
-const MAX_CLIP_SECONDS = 30;
+const MAX_CLIP_SECONDS = 60;
 const CORE_BASES = [
   '/api/ffmpeg',
   'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd',
@@ -161,7 +161,7 @@ export async function transcodeAndBrandSocialVideo(
   }
   const duration = end - start;
   if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration <= 0 || duration > MAX_CLIP_SECONDS) {
-    throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۳۰ ثانیه باشد');
+    throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد');
   }
 
   const ffmpeg = await loadFFmpeg();
