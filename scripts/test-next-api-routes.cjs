@@ -223,9 +223,11 @@ async function main() {
     method: 'POST', token: adminToken, body: { url: 'https://127.0.0.1/private.png' },
   });
   assert(invalidImageImport.status === 400, 'Bun image import rejects private and loopback hosts before fetching');
+  const svgSource = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#167a50"/></svg>';
+  const svgSourceBytes = Buffer.from(svgSource, 'utf8');
   const imageUploadForm = new FormData();
   imageUploadForm.set('file', new Blob([
-    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#167a50"/></svg>',
+    svgSourceBytes,
   ], { type: 'image/svg+xml' }), 'program-logo.svg');
   const imageUploadResponse = await fetch(`${apiBase}/api/import-image`, {
     method: 'POST',
@@ -233,7 +235,13 @@ async function main() {
     body: imageUploadForm,
   });
   const imageUploadResult = await imageUploadResponse.json().catch(() => ({}));
-  assert(imageUploadResponse.status === 200 && typeof imageUploadResult.dataUrl === 'string' && imageUploadResult.dataUrl.startsWith('data:image/webp;base64,'), 'authenticated SVG upload is optimized to WebP on the API service');
+  const svgReturnedBytes = typeof imageUploadResult.dataUrl === 'string' && imageUploadResult.dataUrl.startsWith('data:image/svg+xml;base64,')
+    ? Buffer.from(imageUploadResult.dataUrl.slice('data:image/svg+xml;base64,'.length), 'base64')
+    : null;
+  assert(imageUploadResponse.status === 200 && imageUploadResult.mimeType === 'image/svg+xml' &&
+    Buffer.isBuffer(svgReturnedBytes) && svgReturnedBytes.equals(svgSourceBytes) &&
+    imageUploadResult.size === svgSourceBytes.length,
+    'authenticated SVG upload preserves its original MIME type and exact bytes without lossy conversion');
 
   // A second, independent API instance proves that Next.js authentication
   // follows the selected backend rather than the frontend's default server.
