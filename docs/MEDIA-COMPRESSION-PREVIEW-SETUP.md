@@ -14,7 +14,9 @@ The D1 database is newly created and empty. No QA/Main rows, user accounts, or B
 
 Create a new B2 bucket named `bankresaneh-media-compression-preview` in `us-east-005`. Do not reuse `bankresaneh-media-test` or `bankresaneh-media-prod`.
 
-Create an application key restricted to that bucket with file read/write access. Do not use the account master key.
+Create an application key restricted to that bucket with `readFiles`, `writeFiles`, `deleteFiles`, and `listFiles` capabilities. Do not grant `listBuckets` unless your Backblaze key setup requires it, and do not use the account master key.
+
+A separate bucket isolates objects, but it does not create a separate daily cap if it belongs to the same Backblaze account. Keep the first upload/read test small and monitor the account-level Class B transaction cap.
 
 ## GitHub Actions repository secrets
 
