@@ -49,6 +49,8 @@ assert.match(decorTextSourceGuard, /isSocialNetwork/);
 assert.match(decorTextSourceGuard, /!isSocialNetwork/, 'social sources must be excluded from text research');
 assert.ok(researchProviders.includes('decor-free-public-search-v4-text-social-excluded::'), 'old social-inclusive text-search cache entries must not be reused');
 assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separate image-search path must remain able to discover public Instagram/Facebook images');
+assert.ok(researchProviders.includes('function upgradePublicHttpUrl(raw: string)') && researchProviders.includes("upgradePublicHttpUrl(String(item?.url || ''))"), 'Tavily image results with public HTTP URLs must be upgraded to HTTPS instead of being discarded');
+assert.ok(discovery.includes("if (imageUrl.protocol === 'http:') imageUrl.protocol = 'https:'") && discovery.includes("if (sourceUrl.protocol === 'http:') sourceUrl.protocol = 'https:'"), 'Bing and Openverse HTTP image/source URLs must be upgraded before SSRF-safe HTTPS validation');
 const lowTrustGuardStart = route.indexOf('function isLowTrustDecorSourceHost(');
 const lowTrustGuardEnd = route.indexOf('/**', lowTrustGuardStart);
 const lowTrustGuard = route.slice(lowTrustGuardStart, lowTrustGuardEnd);
