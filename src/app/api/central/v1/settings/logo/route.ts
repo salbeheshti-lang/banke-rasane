@@ -132,7 +132,7 @@ export async function POST(request: Request) {
       await db.prepare('UPDATE media_objects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').bind(now, oldMediaId).run().catch(() => {});
       if (old?.object_key) await deleteB2Object(old.object_key).catch(() => {});
     }
-    return NextResponse.json({ ok: true, url: '/api/central/v1/settings/logo', size: bytes.byteLength }, {
+    return NextResponse.json({ ok: true, mediaId: id, url: '/api/central/v1/settings/logo', size: bytes.byteLength }, {
       headers: { 'Cache-Control': 'private, no-store' },
     });
   } catch (error) {
