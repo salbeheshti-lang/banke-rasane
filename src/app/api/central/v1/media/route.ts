@@ -222,12 +222,6 @@ export async function POST(request: Request) {
     const completeOptimization = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
     let completeOptimizationEnabled = false;
     try { completeOptimizationEnabled = JSON.parse(completeOptimization?.setting_json || '{}')?.enabled === true; } catch { completeOptimizationEnabled = false; }
-    if (completeOptimizationEnabled) {
-      const rejectedKey = 'media/' + category + '/' + String(id) + '.' + CENTRAL_MEDIA_MIME_EXTENSIONS[mime];
-      await deleteB2Object(rejectedKey).catch(() => {});
-      await db.prepare('DELETE FROM media_upload_reservations WHERE id = ? AND created_by = ?').bind(id, user.id).run().catch(() => {});
-      return fail('در حالت بهینه‌سازی، بارگذاری مستقیم B2 مجاز نیست؛ فایل موقت پاک شد و باید از مسیر امن بارگذاری مرکزی استفاده کنید.', 409);
-    }
     const extension = CENTRAL_MEDIA_MIME_EXTENSIONS[mime];
     const key = 'media/' + category + '/' + id + '.' + extension;
     try {
@@ -239,6 +233,12 @@ export async function POST(request: Request) {
       if (!reservation || reservation.object_key !== key || reservation.media_type !== category ||
           reservation.mime_type !== mime || Number(reservation.size_bytes) !== size || reservation.checksum_sha256 !== checksum) {
         return fail('رزرو بارگذاری پیدا نشد یا مشخصات فایل تغییر کرده است', 409);
+      }
+      if (completeOptimizationEnabled) {
+        // Only delete after proving this reservation belongs to the authenticated uploader.
+        await deleteB2Object(reservation.object_key).catch(() => {});
+        await db.prepare('DELETE FROM media_upload_reservations WHERE id = ? AND created_by = ?').bind(id, user.id).run().catch(() => {});
+        return fail('در حالت بهینه‌سازی، بارگذاری مستقیم B2 مجاز نیست؛ فایل موقت پاک شد و باید از مسیر امن بارگذاری مرکزی استفاده کنید.', 409);
       }
       const object = await b2Head(key);
       if (!object || object.size !== size || object.mime !== mime || object.checksum !== checksum) {
