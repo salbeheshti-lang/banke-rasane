@@ -2745,7 +2745,7 @@ if (mode === 'decorTextOnly') {
         ];
         const seenImageUrls = new Set<string>();
         info.decorImages = combined
-          .filter((item: any) => typeof item?.url === 'string' && /^https:\\/\\//i.test(item.url))
+          .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
           .filter((item: any) => {
             const url = String(item.url);
             if (seenImageUrls.has(url)) return false;
