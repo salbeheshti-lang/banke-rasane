@@ -6174,13 +6174,20 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
         const imageStartedAt = Date.now();
         try {
-          const imageResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ url: importedImage }),
-          });
+          let imageResponse: Response | null = null;
+          let imageResult: any;
+          if (usesCentralApi()) {
+            imageResult = await api.importCentralImageFromUrl(importedImage);
+          } else {
+            imageResponse = await requestImportedImage('/api/import-image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...authHeaders() },
+              body: JSON.stringify({ url: importedImage }),
+            });
+            if (await confirmSessionExpiry(imageResponse)) return;
+            imageResult = await imageResponse.json().catch(() => ({}));
+          }
           const imageDurationMs = Date.now() - imageStartedAt;
-          const imageResult = await imageResponse.json().catch(() => ({}));
           const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
           const mediaUrl = typeof imageResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(imageResult.mediaUrl)
             ? imageResult.mediaUrl : '';
@@ -6189,31 +6196,28 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           const imageBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
           const sourceHost = (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })();
           console.info('[show-import] image candidate completed ' + JSON.stringify({
-            status: imageResponse.status, ok: imageResponse.ok, durationMs: imageDurationMs,
+            status: imageResponse?.status ?? 200, ok: imageResponse?.ok ?? true, durationMs: imageDurationMs,
             outputBytes: imageBytes, sourceHost,
             contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
             code: imageResult.code || null, stage: imageResult.stage || null,
           }));
-          if (await confirmSessionExpiry(imageResponse)) return;
-          if (imageResponse.ok && (dataUrl.startsWith('data:image/') || mediaUrl)) {
+          if ((imageResponse?.ok ?? true) && (dataUrl.startsWith('data:image/') || mediaUrl)) {
             optimizedImage = imageReference;
             imageFailure = '';
             break;
           }
           const detail = [imageResult.error, imageResult.code, imageResult.stage ? 'مرحله ' + imageResult.stage : '']
             .filter(Boolean).join(' — ');
-          imageFailure = imageResponse.status === 401
-            ? 'نشست برنامه معتبر است، اما سرویس دریافت تصویر این درخواست را نپذیرفت؛ فرم و تصاویر قبلی حفظ شدند.'
-            : (detail || 'تصویر از این منبع دریافت نشد؛ منبع تصویری بعدی بررسی می‌شود.');
+          imageFailure = (detail || 'تصویر از این منبع دریافت نشد؛ منبع تصویری بعدی بررسی می‌شود.');
           console.warn('[show-import] cover candidate rejected ' + JSON.stringify({
-            status: imageResponse.status, sourceHost, code: imageResult.code || null, stage: imageResult.stage || null,
+            status: imageResponse?.status ?? 200, sourceHost, code: imageResult.code || null, stage: imageResult.stage || null,
           }));
         } catch (error) {
           console.error('[show-import] image candidate request failed', {
             durationMs: Date.now() - imageStartedAt,
             errorName: error instanceof Error ? error.name : 'UnknownError',
           });
-          imageFailure = 'دریافت تصویر از این منبع ناموفق بود؛ منبع تصویری بعدی بررسی می‌شود.';
+          imageFailure = error instanceof Error ? error.message : 'دریافت تصویر از این منبع ناموفق بود؛ منبع تصویری بعدی بررسی می‌شود.';
         }
       }
 
@@ -8364,20 +8368,28 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         }
       }
       const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
-        const attemptResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ url: candidateUrl }),
-        });
-        if (await confirmSessionExpiry(attemptResponse)) return { stopped: true };
-        const attemptPayload = await attemptResponse.json().catch(() => ({}));
-        const dataUrl = typeof attemptPayload?.dataUrl === 'string' ? attemptPayload.dataUrl : '';
-        const mediaUrl = typeof attemptPayload?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(attemptPayload.mediaUrl)
-          ? attemptPayload.mediaUrl : '';
-        if (!attemptResponse.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
-          return { error: typeof attemptPayload?.error === 'string' ? attemptPayload.error : 'دریافت تصویر از لینک ناموفق بود' };
+        try {
+          let attemptPayload: any;
+          if (usesCentralApi()) {
+            attemptPayload = await api.importCentralImageFromUrl(candidateUrl);
+          } else {
+            const attemptResponse = await requestImportedImage('/api/import-image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...authHeaders() },
+              body: JSON.stringify({ url: candidateUrl }),
+            });
+            if (await confirmSessionExpiry(attemptResponse)) return { stopped: true };
+            attemptPayload = await attemptResponse.json().catch(() => ({}));
+            if (!attemptResponse.ok) throw new Error(attemptPayload?.error || 'دریافت تصویر از لینک ناموفق بود');
+          }
+          const dataUrl = typeof attemptPayload?.dataUrl === 'string' ? attemptPayload.dataUrl : '';
+          const mediaUrl = typeof attemptPayload?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(attemptPayload.mediaUrl)
+            ? attemptPayload.mediaUrl : '';
+          if (!dataUrl.startsWith('data:image/') && !mediaUrl) throw new Error(attemptPayload?.error || 'سرویس تصویر خروجی قابل ثبت برنگرداند');
+          return { imageReference: mediaUrl || dataUrl };
+        } catch (error) {
+          return { error: error instanceof Error ? error.message : 'دریافت و بهینه‌سازی تصویر ناموفق بود' };
         }
-        return { imageReference: mediaUrl || dataUrl };
       };
       if (gallerySourceUrls.length) {
         // Search results are only candidates. Never persist them in the decor
@@ -8553,21 +8565,30 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         creator: candidate.creator,
         date: candidate.date,
       } : undefined;
-      const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ url: sourceUrl, attribution }),
-        cache: 'no-store',
-      });
-      if (await confirmSessionExpiry(response)) return null;
-      const payload = await response.json().catch(() => ({}));
-      const mediaUrl = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
-        ? payload.mediaUrl : '';
-      const dataUrl = typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/')
-        ? payload.dataUrl : '';
-      if (response.ok && (mediaUrl || dataUrl)) return mediaUrl || dataUrl;
-      lastFailure = [payload.error, payload.code, payload.stage].filter(Boolean).join(' — ') ||
-        'دریافت تصویر از این نشانی ناموفق بود';
+      try {
+        const payload = usesCentralApi()
+          ? await api.importCentralImageFromUrl(sourceUrl, attribution)
+          : await (async () => {
+              const response = await fetchWithSessionRecovery('/api/import-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                body: JSON.stringify({ url: sourceUrl, attribution }),
+                cache: 'no-store',
+              });
+              if (await confirmSessionExpiry(response)) return {};
+              const result = await response.json().catch(() => ({}));
+              if (!response.ok) throw new Error([result.error, result.code, result.stage].filter(Boolean).join(' — ') || 'دریافت تصویر از این نشانی ناموفق بود');
+              return result;
+            })();
+        const mediaUrl = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+          ? payload.mediaUrl : '';
+        const dataUrl = typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/')
+          ? payload.dataUrl : '';
+        if (mediaUrl || dataUrl) return mediaUrl || dataUrl;
+        lastFailure = 'سرویس تصویر خروجی قابل ثبت برنگرداند';
+      } catch (error) {
+        lastFailure = error instanceof Error ? error.message : 'دریافت و بهینه‌سازی تصویر ناموفق بود';
+      }
       let sourceHost = 'invalid-url';
       try { sourceHost = new URL(sourceUrl).hostname; } catch {}
       console.warn('[decor-gallery] candidate import failed', {
@@ -9195,6 +9216,8 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const [start, setStart] = useState(0);
   const [end, setEnd] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [progressStage, setProgressStage] = useState('');
   const [error, setError] = useState('');
   const [exportedUrl, setExportedUrl] = useState('');
   const [exportedReference, setExportedReference] = useState('');
@@ -9398,12 +9421,19 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     }
 
     setBusy(true);
+    setProgress(0);
+    setProgressStage('آماده‌سازی موتور تبدیل');
     setError('');
     try {
       let reference: string;
       if (usesCentralApi()) {
         const { transcodeAndBrandSocialVideo } = await import('@/lib/video-transcode-client');
-        const brandedFile = await transcodeAndBrandSocialVideo(file, start, end);
+        const brandedFile = await transcodeAndBrandSocialVideo(file, start, end, value => {
+          setProgress(value);
+          setProgressStage('تبدیل و برندینگ ویدیو');
+        });
+        setProgress(100);
+        setProgressStage('بارگذاری نسخه نهایی در فضای رسانه');
         const uploaded = await api.uploadCentralMedia(brandedFile, 'social-videos');
         reference = uploaded.mediaUrl;
       } else {
@@ -9425,6 +9455,8 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
           throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
         }
       }
+      setProgress(100);
+      setProgressStage('آماده شد');
       setExportedReference(reference);
       setExportedUrl(reference.startsWith('/api/media/') ? getApiUrl(reference.slice(1)) : reference);
     } catch (error) {
@@ -9437,7 +9469,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   return (
     <div className="p-3 rounded-xl mb-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۳۰ ثانیه)</strong>
+        <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۶۰ ثانیه)</strong>
         <p className="w-full text-[11px]" style={{ color: 'rgba(209,250,229,.78)' }}>برای پیش‌نمایش، ورودی باید MP4 با H.264/AAC یا WebM با VP8/VP9 باشد؛ خروجی نهایی همیشه MP4 با H.264/AAC، برش مرکزی ۱۶:۹ و صدای حفظ‌شده است. {usesCentralApi() && 'در اولین استفاده، موتور تبدیل فقط هنگام نیاز از CDN دریافت می‌شود و به حجم پایه برنامه اضافه نمی‌شود.'}</p>
         <label className="px-3 py-2 rounded-lg text-xs font-bold cursor-pointer" style={{ background: '#0d7c4a', color: 'white' }}>
           انتخاب فایل ویدیو
@@ -9553,13 +9585,14 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.7)' }}>روی فریم‌ها بزن تا زمان نزدیک به آن انتخاب شود؛ محدوده سبز بخش انتخاب‌شده است. برای تنظیم دقیق‌تر، زمان شروع و پایان را وارد کن.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs" style={{ color: end > start && end - start <= 30 ? '#6ee7b7' : '#fca5a5' }}>مدت خروجی: {formatTime(end - start)} / ۰۰:۳۰</span>
-            <button type="button" onClick={exportClip} disabled={busy || duration <= 0 || end <= start || end - start > 30} className="px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50" style={{ background: '#059669', color: 'white' }}>
-              {busy ? 'در حال پردازش ویدیو…' : 'پردازش و پیش‌نمایش'}
+            <span className="text-xs" style={{ color: end > start && end - start <= 60 ? '#6ee7b7' : '#fca5a5' }}>مدت خروجی: {formatTime(end - start)} / ۰۱:۰۰</span>
+            <button type="button" onClick={exportClip} disabled={busy || duration <= 0 || end <= start || end - start > 60} className="px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50" style={{ background: '#059669', color: 'white' }}>
+              {busy ? (progress < 100 ? 'در حال تبدیل ویدیو ' + progress + '٪…' : 'در حال بارگذاری و ذخیره…') : 'پردازش و پیش‌نمایش'}
             </button>
             <button type="button" onClick={resetEditor} disabled={busy} className="px-3 py-2 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>انصراف</button>
           </div>
-          <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.75)' }}>خروجی افقی MP4 با نسبت ۱۶:۹، کدک H.264 و صدای AAC ساخته می‌شود؛ تصویر تا پر شدن کامل قاب بزرگ و از لبه‌ها برش می‌خورد، بنابراین فضای خالی یا حاشیهٔ مشکی اضافه نمی‌شود. در ویدئوی عمودی ممکن است بخشی از بالا و پایین تصویر خارج از قاب بماند. فایل اصلی تغییر نمی‌کند. حجم ورودی حداکثر ۲۰۰ مگابایت و خروجی حداکثر ۸ مگابایت است.</p>
+          {busy && <div className="space-y-1" role="status" aria-live="polite"><div className="flex justify-between text-[11px]" style={{ color: '#d1fae5' }}><span>{progressStage}</span><span>{progress}٪</span></div><div className="h-2 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,.12)' }}><div className="h-full rounded-full" style={{ width: progress + '%', background: '#34d399', transition: 'width .2s ease' }} /></div></div>}
+          <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.75)' }}>خروجی افقی MP4 با نسبت ۱۶:۹، کدک H.264 و صدای AAC ساخته می‌شود؛ تصویر تا پر شدن کامل قاب بزرگ و از لبه‌ها برش می‌خورد، بنابراین فضای خالی یا حاشیهٔ مشکی اضافه نمی‌شود. در ویدئوی عمودی ممکن است بخشی از بالا و پایین تصویر خارج از قاب بماند. فایل اصلی تغییر نمی‌کند. حجم ورودی حداکثر ۲۰۰ مگابایت و خروجی حداکثر ۱۶ مگابایت است.</p>
         </div>
       )}
       {exportedUrl && (
