@@ -29,7 +29,7 @@ contains(media, 'مسیر بارگذاری مستقیم B2 برای تصویر �
 // Gallery file import and external URL import both pass through the same
 // optimizer; URL preparation is transient and never stored as an original.
 contains(api, 'const storedFile = await api.prepareCentralMediaFile(file)', 'uploaded gallery images must use the shared optimizer');
-contains(api, 'api.importCentralImageFromUrl', 'external image import must have a dedicated optimization-aware path');
+contains(api, 'async importCentralImageFromUrl(', 'external image import must have a dedicated optimization-aware path');
 contains(api, 'body: JSON.stringify({ url, prepareOnly: true })', 'external source bytes must be fetched transiently before browser optimization');
 contains(imageImport, 'if (prepareOnly)', 'image import route must have a transient prepare-only mode');
 contains(imageImport, "optimizationEnabled && mime !== 'image/webp'", 'only optimized WebP may enter permanent gallery storage when enabled');
