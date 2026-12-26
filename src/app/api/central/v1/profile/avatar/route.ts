@@ -13,7 +13,7 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_AVATAR_BYTES = 1_200_000;
+const MAX_AVATAR_BYTES = 15 * 1024 * 1024;
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
   const mime = String(file.type || '').split(';')[0].trim().toLowerCase();
   const extension = EXTENSIONS[mime];
   if (!extension || !Number.isSafeInteger(file.size) || file.size > MAX_AVATAR_BYTES) {
-    return fail('تصویر باید JPG، PNG یا WebP و حداکثر ۱٫۲ مگابایت باشد', 413);
+    return fail('تصویر باید JPG، PNG یا WebP و حداکثر ۱۵ مگابایت باشد', 413);
   }
   const optimizationRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
   let optimizationEnabled = false;
