@@ -15,12 +15,12 @@ const page = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'ut
 assert.ok(client.includes('if (!enabled) return file'), 'disabled optimization must preserve the exact existing upload file');
 assert.ok(client.includes('function inferImageMime(file: File)') && client.includes("return byExtension[extension] || ''"), 'mobile image uploads with an empty MIME must be recognized by extension');
 assert.ok(client.includes('async function optimizeImage(file: File): Promise<File>'), 'image optimizer must be present');
-assert.ok(client.includes("inferImageMime(file) !== 'image/png'"), 'only PNG files use the lossless browser optimizer; other formats retain their source bytes');
+assert.ok(client.includes("if (mime !== 'image/png'"), 'only PNG files use the lossless browser optimizer; other formats retain their source bytes');
 assert.ok(client.includes("new CompressionStream('deflate')") && client.includes("new DecompressionStream('deflate')"), 'PNG compression must only recompress the lossless DEFLATE stream');
 assert.ok(client.includes("makePngChunk('IDAT', recompressed)"), 'PNG IDAT chunk CRC must be rebuilt around the losslessly recompressed stream');
-assert.ok(client.includes('verification.byteLength !== decoded.byteLength') && client.includes('verification[i] !== decoded[i]'), 'recompressed PNG scanline bytes must be verified byte-for-byte');
+assert.ok(client.includes('verification.byteLength !== decoded.byteLength') && client.includes('decoded[i] !== verification[i]'), 'recompressed PNG scanline bytes must be verified byte-for-byte');
 assert.ok(client.includes('outputWidth !== width || outputHeight !== height'), 'PNG pixel dimensions must be checked and preserved exactly');
-assert.ok(client.includes('if (totalLength >= source.byteLength) return file'), 'if lossless compression does not reduce bytes, the original file must be returned');
+assert.ok(client.includes('if (totalLength >= source.byteLength) return original'), 'if lossless compression does not reduce bytes, the original file must be returned');
 assert.ok(client.includes('Optimization is optional.'), 'decoder, memory or browser API failures must never block original image upload');
 assert.ok(!client.includes('canvas.toBlob') && !client.includes('metrics.psnr'), 'image optimization must not use lossy canvas/WebP encoding or PSNR approximation');
 assert.ok(client.includes("'-crf', '19'"), 'video compression must use quality-based H.264 encoding');
