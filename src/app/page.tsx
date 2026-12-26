@@ -6369,7 +6369,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextReviewCandidates(reviewCandidates);
       setDecorTextSearchProgramme(suggestions.length ? title : '');
       const providerLabel = decorTextProvider.toUpperCase();
-      setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
+      const providerErrors = Array.isArray(diagnostics.errors) ? diagnostics.errors.map((value: any) => String(value)).filter(Boolean).join('، ') : '';
+      const rawCount = Number(diagnostics.rawCandidates || diagnostics.searchResults || 0);
+      setDecorTextStatus(providerLabel + ': ' + rawCount + ' نتیجه خام، ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی.' +
+        (providerErrors ? ' خطاها: ' + providerErrors : '') +
+        (diagnostics.translationWarnings?.length ? ' برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
       if (!suggestions.length) showToast('منبع متنِ قابل‌تطبیق پیدا نشد؛ نامزدهای نیازمند بررسی در پایین نمایش داده می‌شوند.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'جست‌وجوی متن دکور ناموفق بود.';
@@ -8264,10 +8268,10 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       const info = payload.info || {};
       const candidates = Array.isArray(info.decorImages) ? info.decorImages : [];
       const valid = candidates
-        .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        .filter((item: any) => typeof item?.url === 'string' && /^https?:\/\//i.test(item.url))
         .map((item: any) => ({
-          url: item.url,
-          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+          url: String(item.url).replace(/^http:/i, 'https:'),
+          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl.replace(/^http:/i, 'https:') : '',
           sourceDescription: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
           description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
           licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
@@ -8280,7 +8284,14 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
           label: 'نیازمند بررسی',
         }));
       if (!valid.length) {
-        showToast('برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
+        const diagnostics = info.decorSearchDiagnostics || {};
+        const providerError = String(diagnostics.error || '').trim();
+        const webCount = Number(diagnostics.webCandidates || 0);
+        showToast(providerError
+          ? 'جست‌وجوی تصویر نتیجه نداد؛ خطای ارائه‌دهنده: ' + providerError
+          : webCount
+            ? 'منابع وب ' + webCount + ' نامزد خام برگرداندند، اما نتیجهٔ قابل نمایش باقی نماند.'
+            : 'در جست‌وجوی وب و ارائه‌دهندهٔ تصویر نامزد قابل نمایش پیدا نشد؛ نام و عبارت جست‌وجو را بازبینی کنید.');
         return;
       }
       setPendingCandidates((previous) => {
