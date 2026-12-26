@@ -4,7 +4,7 @@ import type { FFmpeg } from '@ffmpeg/ffmpeg';
 
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
-const MAX_CLIP_SECONDS = 60;
+const MAX_CLIP_SECONDS = 30;
 const CORE_BASES = [
   '/api/ffmpeg',
   'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd',
@@ -59,6 +59,31 @@ async function loadOrganizationLogo(): Promise<HTMLImageElement> {
     image.onload = () => image.naturalWidth > 0 ? resolve(image) : reject(new Error('لوگوی سازمان معتبر نیست'));
     image.onerror = () => reject(new Error('لوگوی رسمی سازمان برای ساخت ویدئو پیدا نشد'));
     image.src = '/client-logo-white.png';
+  });
+}
+
+async function readEncodedVideoDuration(file: File): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    const timeout = window.setTimeout(() => finish(new Error('بررسی مدت ویدئوی خروجی بیش از حد طول کشید')), 10_000);
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+    };
+    const finish = (error?: Error) => {
+      const duration = video.duration;
+      cleanup();
+      if (error) reject(error);
+      else if (!Number.isFinite(duration) || duration <= 0) reject(new Error('مدت واقعی فایل خروجی قابل تأیید نیست'));
+      else resolve(duration);
+    };
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => finish();
+    video.onerror = () => finish(new Error('خواندن مدت واقعی فایل MP4 خروجی ناموفق بود'));
+    video.src = url;
   });
 }
 
@@ -136,7 +161,7 @@ export async function transcodeAndBrandSocialVideo(
   }
   const duration = end - start;
   if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration <= 0 || duration > MAX_CLIP_SECONDS) {
-    throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد');
+    throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۳۰ ثانیه باشد');
   }
 
   const ffmpeg = await loadFFmpeg();
@@ -188,11 +213,16 @@ export async function transcodeAndBrandSocialVideo(
     if (new TextDecoder().decode(data.subarray(4, 8)) !== 'ftyp') throw new Error('ساختار MP4 خروجی معتبر نیست');
     if (data.byteLength > MAX_OUTPUT_BYTES) throw new Error('حجم ویدئوی خروجی بیش از ۱۶ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید');
     const bytes = new Uint8Array(data);
-    onProgress?.(100);
-    return new File([bytes.buffer as ArrayBuffer], 'bankresaneh-social.mp4', {
+    const outputFile = new File([bytes.buffer as ArrayBuffer], 'bankresaneh-social.mp4', {
       type: 'video/mp4',
       lastModified: Date.now(),
     });
+    const actualDuration = await readEncodedVideoDuration(outputFile);
+    if (Math.abs(actualDuration - duration) > 0.35 || actualDuration > MAX_CLIP_SECONDS + 0.35) {
+      throw new Error(`مدت واقعی خروجی (${actualDuration.toFixed(1)} ثانیه) با بازهٔ انتخاب‌شده (${duration.toFixed(1)} ثانیه) برابر نیست؛ فایل ذخیره نشد.`);
+    }
+    onProgress?.(100);
+    return outputFile;
   } finally {
     ffmpeg.off('progress', progressHandler);
     await Promise.all([inputName, logoName, outputName].map(name => ffmpeg.deleteFile(name).catch(() => {})));
