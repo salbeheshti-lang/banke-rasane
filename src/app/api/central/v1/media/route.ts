@@ -71,16 +71,14 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
     try {
       optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true;
     } catch { optimizationEnabled = false; }
-    if (optimizationEnabled) {
-      const expectedMime = category === 'images' ? 'image/webp' : 'video/mp4';
-      if (mime !== expectedMime) {
-        return fail('قالب فایل با سیاست بهینه‌سازی فعال سازگار نیست؛ نسخه فشرده‌شده را دوباره بارگذاری کنید. فایل اصلی ذخیره نشد.', 415);
-      }
+    const expectedMime = category === 'images' ? 'image/webp' : ['videos', 'social-videos'].includes(category) ? 'video/mp4' : null;
+    if (optimizationEnabled && expectedMime && mime !== expectedMime) {
+      return fail('قالب فایل با سیاست بهینه‌سازی فعال سازگار نیست؛ نسخه فشرده‌شده را دوباره بارگذاری کنید. فایل اصلی ذخیره نشد.', 415);
     }
 
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.byteLength !== file.size || bytes.byteLength < 1) return fail('خواندن فایل رسانه ناموفق بود', 400);
-    if (optimizationEnabled && !hasOptimizedSignature(bytes, mime)) return fail('ساختار واقعی فایل با نسخهٔ بهینه‌شدهٔ مورد انتظار مطابقت ندارد؛ فایل اصلی ذخیره نشد.', 415);
+    if (optimizationEnabled && expectedMime && !hasOptimizedSignature(bytes, mime)) return fail('ساختار واقعی فایل با نسخهٔ بهینه‌شدهٔ مورد انتظار مطابقت ندارد؛ فایل اصلی ذخیره نشد.', 415);
     if (optimizationEnabled && category === 'social-videos' && !containsByteSequence(bytes, new TextEncoder().encode('bankresaneh-social-v1'))) return fail('کلیپ اجتماعی باید خروجی برندشدهٔ مسیر رسمی تبدیل بانک رسانه باشد؛ فایل اصلی ذخیره نشد.', 415);
     const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
       .map(value => value.toString(16).padStart(2, '0')).join('');
