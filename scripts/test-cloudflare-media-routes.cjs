@@ -165,8 +165,6 @@ async function main() {
   const manager = tokens.manager;
   const admin = tokens.admin;
   const viewer = tokens.viewer;
-  let optimizationEnabled = false;
-
   // The actual Worker route and local D1 session authentication are exercised.
   let response = await api('/api/central/v1/settings/media-optimization');
   assertStatus(response, 401, 'anonymous settings read is rejected');
@@ -188,7 +186,6 @@ async function main() {
     create: { width: 48, height: 32, channels: 4, background: { r: 22, g: 120, b: 80, alpha: 1 } },
   }).webp({ quality: 92 }).toBuffer();
   const png = await sharp(webp).png().toBuffer();
-  const pngSha = crypto.createHash('sha256').update(png).digest('hex');
 
   response = await api('/api/central/v1/media', { method: 'POST', token: manager, body: {
     action: 'create-upload', category: 'images', mimeType: 'image/webp', size: webp.length, sha256: crypto.createHash('sha256').update(webp).digest('hex'),
@@ -220,10 +217,10 @@ async function main() {
   const mainVideo = await uploadForm('/api/central/v1/media', manager, video, 'video/mp4', 'optimized.mp4', { category: 'videos' });
   await verifyStoredMedia(manager, mainVideo.id, video, 'video/mp4');
 
-  const gallery = await uploadForm('/api/central/v1/media/import-image', manager, webp, 'image/webp', 'gallery.webp');
+  await uploadForm('/api/central/v1/media/import-image', manager, webp, 'image/webp', 'gallery.webp');
   await verifyStoredMedia(manager, gallery.id, webp, 'image/webp');
 
-  const avatar = await uploadForm('/api/central/v1/profile/avatar', admin, webp, 'image/webp', 'avatar.webp');
+  await uploadForm('/api/central/v1/profile/avatar', admin, webp, 'image/webp', 'avatar.webp');
   await verifyStoredMedia(manager, avatar.id, webp, 'image/webp');
 
   const logo = await uploadForm('/api/central/v1/settings/logo', manager, webp, 'image/webp', 'report-logo.webp');
