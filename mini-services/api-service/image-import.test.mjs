@@ -14,11 +14,24 @@ function imageResponse() {
   });
 }
 
-test('optimizes an uploaded SVG logo into WebP without browser decoding', async () => {
+test('preserves uploaded SVG bytes and original format without rasterizing or resizing', async () => {
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#167a50"/></svg>');
   const output = await optimizeImageBuffer(svg);
-  assert.equal(output.subarray(0, 4).toString('ascii'), 'RIFF');
-  assert.equal(output.subarray(8, 12).toString('ascii'), 'WEBP');
+  assert.equal(output.mime, 'image/svg+xml');
+  assert.deepEqual(output.bytes, svg);
+});
+
+test('lossless PNG optimization never changes pixel dimensions or decoded pixels', async () => {
+  const output = await optimizeImageBuffer(png);
+  assert.equal(output.mime, 'image/png');
+  const sourceMeta = await sharp(png).metadata();
+  const outputMeta = await sharp(output.bytes).metadata();
+  assert.equal(outputMeta.width, sourceMeta.width);
+  assert.equal(outputMeta.height, sourceMeta.height);
+  const sourceRaw = await sharp(png).raw().toBuffer();
+  const outputRaw = await sharp(output.bytes).raw().toBuffer();
+  assert.deepEqual(outputRaw, sourceRaw);
+  assert.ok(output.bytes.length <= png.length, 'optimizer must use original when lossless output is not smaller');
 });
 
 test('rejects unsupported uploaded file bytes', async () => {
