@@ -8630,9 +8630,10 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       }
       await classifyDecorImage(imageReference, candidate.url, candidate.discovered ? { sourceUrl: candidate.sourceUrl, description: candidate.sourceDescription } : undefined);
     } catch (error) {
+      const reason = error instanceof Error ? error.message : 'دریافت یا بررسی تصویر ناموفق بود';
       setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
-        ? { ...item, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item));
-      showToast('تصویر در وضعیت نیازمند تأیید باقی ماند؛ به گالری دکور اضافه نشد.');
+        ? { ...item, status: 'needs_review', label: 'نیازمند تأیید', details: reason } : item));
+      showToast('تصویر در وضعیت نیازمند تأیید باقی ماند؛ ' + reason.slice(0, 120));
     } finally {
       setCheckingCandidate('');
     }
