@@ -89,6 +89,9 @@ jobs:
       - name: Test manager-controlled optimized-only media settings
         run: bun run test:media-optimization-settings
 
+      - name: Test optimized-only browser media pipeline
+        run: bun run test:media-optimization-client
+
       - name: Test guarded Main login load-test runner
         run: bun run test:load-test-main:login
 
