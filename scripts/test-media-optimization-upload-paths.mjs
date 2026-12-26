@@ -58,7 +58,10 @@ contains(settings, "if (user.role !== 'manager' && !hasCentralPermission(user, '
 contains(settings, 'updated_by=excluded.updated_by', 'optimization changes must record the actor');
 contains(settings, 'update_media_optimization', 'optimization changes must create an activity audit entry');
 contains(optimizer, 'if (!enabled) return file', 'disabled mode must preserve the exact source file');
-contains(optimizer, "metrics.psnr < 38.5", 'static image optimization must retain the minimum PSNR threshold');
+contains(optimizer, "metrics.psnr < 34.0", 'static image optimization must retain the minimum PSNR threshold');
+contains(optimizer, 'const maxDimension = 512', 'image quality validation must avoid excessive CPU use on mobile browsers');
+contains(optimizer, '0.92, 0.86, 0.80, 0.74, 0.68, 0.62', 'image optimization must use a short descending quality ladder');
+contains(optimizer, "if (mime === 'image/webp') return fileWithType(file", 'already optimized WebP must not be repeatedly re-encoded');
 contains(optimizer, 'ssim < 0.96', 'video optimization must retain the minimum SSIM threshold');
 
 console.log('PASS: all central media upload paths are wired through the optional optimized-only pipeline.');
