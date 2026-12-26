@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
-const [page, api, optimizer, media, imageImport, avatar, logo, settings] = await Promise.all([
+const [page, api, optimizer, media, imageImport, avatar, logo, settings, edgeImageFetch] = await Promise.all([
   read('src/app/page.tsx'),
   read('src/lib/api.ts'),
   read('src/lib/media-optimization-client.ts'),
@@ -11,6 +11,7 @@ const [page, api, optimizer, media, imageImport, avatar, logo, settings] = await
   read('src/app/api/central/v1/profile/avatar/route.ts'),
   read('src/app/api/central/v1/settings/logo/route.ts'),
   read('src/app/api/central/v1/settings/media-optimization/route.ts'),
+  read('src/lib/edge-image-fetch.ts'),
 ]);
 
 function contains(source, fragment, message) {
@@ -33,6 +34,8 @@ contains(api, 'async importCentralImageFromUrl(', 'external image import must ha
 contains(api, 'async function normalizeImageFileForOptimization(file: File)', 'external image imports must normalize CDN MIME aliases and inspect image signatures before optimization');
 contains(api, "file.type === 'application/octet-stream'", 'generic CDN content types must be sniffed instead of being rejected before image optimization');
 contains(api, 'header[0] === 0xff && header[1] === 0xd8', 'JPEG files served as image/jpg or octet-stream must be recognized from their binary signature');
+contains(edgeImageFetch, "mime === 'application/octet-stream'", 'generic CDN MIME must trigger binary image-signature validation at the edge');
+contains(edgeImageFetch, 'looksLikeImage(bytes)', 'edge image fetch must reject generic binary responses that are not real image files');
 contains(api, "blob.type !== 'application/octet-stream'", 'prepare-only image responses with generic MIME may proceed to binary signature validation');
 contains(api, 'body: JSON.stringify({ url, prepareOnly: true })', 'external source bytes must be fetched transiently before browser optimization');
 contains(imageImport, 'if (prepareOnly)', 'image import route must have a transient prepare-only mode');
