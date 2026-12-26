@@ -8586,7 +8586,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     let lastFailure = '';
     for (const sourceUrl of sourceCandidates) {
       const attribution = candidate.discovered ? {
-        sourceUrl: candidate.sourceUrl || sourceUrl,
+        sourceUrl: String(candidate.sourceUrl || sourceUrl).replace(/^http:/i, 'https:').replace(/^\/\//, 'https://'),
         license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
         licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
         creator: candidate.creator,
@@ -9235,7 +9235,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
 }
 
 // ============================================
-// LOCAL VIDEO CLIP EDITOR — authenticated FFmpeg MP4 trim/transcode, max 60 seconds
+// LOCAL VIDEO CLIP EDITOR — authenticated FFmpeg MP4 trim/transcode, max 30 seconds
 function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
