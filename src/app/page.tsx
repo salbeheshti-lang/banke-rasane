@@ -2924,8 +2924,9 @@ function UserProfileModal({ user, onClose, showToast }: {
       let avatarToSave = avatar;
       if (avatarFile) {
         if (usesCentralApi()) {
+          const optimizedAvatar = await api.prepareCentralMediaFile(avatarFile);
           const formData = new FormData();
-          formData.append('file', avatarFile);
+          formData.append('file', optimizedAvatar, optimizedAvatar.name);
           const uploadResponse = await fetchWithSessionRecovery(getCentralApiUrl('profile/avatar'), {
             method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
           });
@@ -13213,7 +13214,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
     try {
       let avatarToSave = avatar;
       if (avatarFile) {
-        const preparedFile = avatarFile;
+        const preparedFile = usesCentralApi() ? await api.prepareCentralMediaFile(avatarFile) : avatarFile;
         if (usesCentralApi()) {
           const formData = new FormData();
           formData.append('file', preparedFile);

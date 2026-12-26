@@ -525,6 +525,42 @@ export const api = {
       method: 'POST', body: JSON.stringify({ enabled }),
     });
   },
+  async prepareCentralMediaFile(file: File) {
+    const optimization = await api.getMediaOptimizationSettingsCentral();
+    return optimizeCentralMediaFile(file, optimization?.enabled === true);
+  },
+  async importCentralImageFile(file: File, attribution?: Record<string, unknown>) {
+    const storedFile = await api.prepareCentralMediaFile(file);
+    const form = new FormData();
+    form.set('file', storedFile, storedFile.name);
+    if (attribution) form.set('attribution', JSON.stringify(attribution));
+    return centralRequest<any>('/media/import-image', { method: 'POST', body: form });
+  },
+  async importCentralImageFromUrl(url: string, attribution?: Record<string, unknown>) {
+    const settings = await api.getMediaOptimizationSettingsCentral();
+    if (settings?.enabled !== true) {
+      return centralRequest<any>('/media/import-image', { method: 'POST', body: JSON.stringify({ url, attribution }) });
+    }
+    const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
+      method: 'POST', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ url, prepareOnly: true }),
+    });
+    if (await confirmSessionExpiry(response)) throw new Error('نشست شما منقضی شده است');
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}));
+      throw new Error(failure.error || 'دریافت تصویر برای فشرده‌سازی ناموفق بود');
+    }
+    const blob = await response.blob();
+    if (!blob.type.startsWith('image/') || blob.size < 1) throw new Error('پاسخ تصویر منبع معتبر نیست');
+    const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/gif' ? 'gif' : blob.type === 'image/avif' ? 'avif' : 'jpg';
+    const sourceFile = new File([blob], 'imported-source.' + ext, { type: blob.type });
+    const storedFile = await api.prepareCentralMediaFile(sourceFile);
+    const form = new FormData();
+    form.set('file', storedFile, storedFile.name);
+    if (attribution) form.set('attribution', JSON.stringify(attribution));
+    return centralRequest<any>('/media/import-image', { method: 'POST', body: form });
+  },
   async getReportSettingsCentral() {
     return centralRequest<any>('/settings/report');
   },
@@ -844,8 +880,7 @@ export const api = {
   async uploadCentralMedia(file: File, category: 'social-videos' | 'videos' | 'images' = 'social-videos') {
     if (!usesCentralApi()) throw new Error('بارگذاری مرکزی رسانه در این سرور فعال نیست');
     // D1 is authoritative. When enabled, only a successfully optimized output is uploaded.
-    const optimization = await api.getMediaOptimizationSettingsCentral();
-    const storedFile = await optimizeCentralMediaFile(file, optimization?.enabled === true);
+    const storedFile = await api.prepareCentralMediaFile(file);
     // Keep the browser on the same origin. Uploading directly to the
     // presigned B2 URL depends on bucket CORS and was surfacing as "Failed to fetch".
     const form = new FormData();

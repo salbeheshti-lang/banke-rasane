@@ -173,6 +173,10 @@ export async function POST(request: Request) {
         size > CENTRAL_MEDIA_MAX_BYTES[category] || !validSha(checksum)) {
       return fail('نوع، حجم یا checksum فایل معتبر نیست', 400);
     }
+    const createOptimization = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
+    let createOptimizationEnabled = false;
+    try { createOptimizationEnabled = JSON.parse(createOptimization?.setting_json || '{}')?.enabled === true; } catch { createOptimizationEnabled = false; }
+    if (createOptimizationEnabled && mime !== (category === 'images' ? 'image/webp' : 'video/mp4')) return fail('قالب فایل با سیاست بهینه‌سازی فعال سازگار نیست؛ فایل اصلی ذخیره نشد.', 415);
 
     try {
       const now = Math.floor(Date.now() / 1000);
@@ -209,6 +213,10 @@ export async function POST(request: Request) {
         size > CENTRAL_MEDIA_MAX_BYTES[category] || !validSha(checksum)) {
       return fail('مشخصات فایل معتبر نیست', 400);
     }
+    const completeOptimization = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
+    let completeOptimizationEnabled = false;
+    try { completeOptimizationEnabled = JSON.parse(completeOptimization?.setting_json || '{}')?.enabled === true; } catch { completeOptimizationEnabled = false; }
+    if (completeOptimizationEnabled && mime !== (category === 'images' ? 'image/webp' : 'video/mp4')) return fail('قالب فایل با سیاست بهینه‌سازی فعال سازگار نیست؛ فایل اصلی ذخیره نشد.', 415);
     const extension = CENTRAL_MEDIA_MIME_EXTENSIONS[mime];
     const key = 'media/' + category + '/' + id + '.' + extension;
     try {
