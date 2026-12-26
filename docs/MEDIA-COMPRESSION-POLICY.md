@@ -41,13 +41,11 @@ When enabled, direct presigned B2 upload reservations for the covered media cate
 
 ## Quality constraints
 
-- Images: static JPG, PNG and WebP are converted to WebP with unchanged pixel dimensions, preserved alpha, and sampled PSNR of at least 40 dB.
-- Animated GIF, APNG and animated WebP, plus AVIF, are preserved byte-for-byte as explicit compatibility exceptions. They are signature-checked at the server and are not flattened or re-encoded. This avoids breaking animation or browser-specific AVIF decoding; these exception formats are not claimed as compressed.
-- Other unsupported image formats fail with a clear validation message before any permanent upload.
+- Images: static JPG, PNG and WebP are accepted. Output is WebP with unchanged pixel dimensions, preserved alpha, and sampled PSNR of at least 40 dB. Animated GIF/APNG/WebP and unsupported formats are rejected rather than silently flattened.
 - Video: inputs above 200 MB are rejected by the browser processor. Output is H.264 MP4; source/output video and audio streams are decoded for validation. Frame count and audio presence must match, average frame-rate drift must remain within 0.5%, dimensions/orientation and duration must be preserved, and aligned SSIM must be at least 0.96.
 - Audio fidelity itself is not scored; the pipeline verifies audio presence and successful decoding.
 - Lossy compression cannot guarantee bit-identical quality. Never promise lossless output from a lossy codec.
 
 ## Current implementation boundary
 
-The manager-controlled switch, browser processors, central upload gates and contract tests are implemented on the feature branch. Animated GIF/APNG/WebP and AVIF compatibility exceptions preserve original bytes; static supported images and eligible videos are optimized. The switch remains off by default. This is not permission to deploy or enable the feature: final CI, live browser acceptance and a real isolated-B2 upload/read/checksum test must pass first.
+The manager-controlled switch, browser processors, central upload gates and contract tests are implemented on the feature branch. The switch remains off by default. This is not permission to deploy or enable the feature: final CI, live browser acceptance and a real isolated-B2 upload/read/checksum test must pass first.
