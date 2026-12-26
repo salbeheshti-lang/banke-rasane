@@ -6168,9 +6168,36 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       let optimizedImage: string | undefined;
       for (const importedImage of importedImageCandidates) {
         if (!/^https?:\/\//i.test(importedImage)) {
-          optimizedImage = importedImage;
-          imageFailure = '';
-          break;
+          if (/^data:image\//i.test(importedImage)) {
+            try {
+              const sourceBlob = await (await fetch(importedImage)).blob();
+              if (!sourceBlob.type.startsWith('image/') || sourceBlob.size < 1) throw new Error('تصویر داخلی معتبر نیست');
+              const extension = sourceBlob.type === 'image/png' ? 'png' : sourceBlob.type === 'image/webp' ? 'webp' : sourceBlob.type === 'image/avif' ? 'avif' : 'jpg';
+              const sourceFile = new File([sourceBlob], 'imported-cover.' + extension, { type: sourceBlob.type });
+              const formData = new FormData();
+              formData.set('file', sourceFile, sourceFile.name);
+              const uploadResponse = await requestImportedImage('/api/import-image', { method: 'POST', headers: authHeaders(), body: formData });
+              if (await confirmSessionExpiry(uploadResponse)) return;
+              const uploadResult = await uploadResponse.json().catch(() => ({}));
+              if (!uploadResponse.ok) throw new Error(uploadResult.error || 'ذخیرهٔ تصویر کاور ناموفق بود');
+              const savedReference = typeof uploadResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(uploadResult.mediaUrl)
+                ? uploadResult.mediaUrl : typeof uploadResult.dataUrl === 'string' ? uploadResult.dataUrl : '';
+              if (!savedReference) throw new Error('سرویس ذخیره‌سازی تصویر، نشانی معتبر برنگرداند');
+              optimizedImage = savedReference;
+              imageFailure = '';
+              break;
+            } catch (error) {
+              imageFailure = error instanceof Error ? error.message : 'ذخیرهٔ تصویر کاور ناموفق بود';
+              continue;
+            }
+          }
+          // Already-stored central media references do not need another import.
+          if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(importedImage)) {
+            optimizedImage = importedImage;
+            imageFailure = '';
+            break;
+          }
+          continue;
         }
         const imageStartedAt = Date.now();
         try {
@@ -9403,10 +9430,10 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     if (handle === 'start') {
       const next = Math.min(targetTime, Math.max(0, end - 0.1));
       setStart(next);
-      if (end - next > 60) setEnd(Math.min(duration, next + 60));
+      if (end - next > 30) setEnd(Math.min(duration, next + 30));
       if (videoRef.current) videoRef.current.currentTime = next;
     } else {
-      const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 60), targetTime));
+      const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 30), targetTime));
       setEnd(next);
       if (videoRef.current) videoRef.current.currentTime = next;
     }
@@ -9415,8 +9442,8 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const exportClip = async () => {
     if (!file || !previewUrl || busy) return;
     const clipLength = end - start;
-    if (!Number.isFinite(duration) || duration <= 0 || !(clipLength > 0) || clipLength > 60) {
-      setError('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد.');
+    if (!Number.isFinite(duration) || duration <= 0 || !(clipLength > 0) || clipLength > 30) {
+      setError('مدت کلیپ باید بیشتر از صفر و حداکثر ۳۰ ثانیه باشد.');
       return;
     }
 
@@ -9469,7 +9496,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   return (
     <div className="p-3 rounded-xl mb-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۶۰ ثانیه)</strong>
+        <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۳۰ ثانیه)</strong>
         <p className="w-full text-[11px]" style={{ color: 'rgba(209,250,229,.78)' }}>برای پیش‌نمایش، ورودی باید MP4 با H.264/AAC یا WebM با VP8/VP9 باشد؛ خروجی نهایی همیشه MP4 با H.264/AAC، برش مرکزی ۱۶:۹ و صدای حفظ‌شده است. {usesCentralApi() && 'در اولین استفاده، موتور تبدیل فقط هنگام نیاز از CDN دریافت می‌شود و به حجم پایه برنامه اضافه نمی‌شود.'}</p>
         <label className="px-3 py-2 rounded-lg text-xs font-bold cursor-pointer" style={{ background: '#0d7c4a', color: 'white' }}>
           انتخاب فایل ویدیو
@@ -9482,7 +9509,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             const d = Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0;
             setDuration(d);
             setStart(0);
-            setEnd(Math.min(60, d));
+            setEnd(Math.min(30, d));
             if (!d || !e.currentTarget.videoWidth || !e.currentTarget.videoHeight) {
               setError('اطلاعات ویدیویی این فایل قابل خواندن نیست. ممکن است فایل خراب باشد یا کدک آن پشتیبانی نشود؛ MP4 با H.264/AAC یا WebM با VP8/VP9 انتخاب کنید.');
             } else if (previewUrl) {
@@ -9547,10 +9574,10 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
                   if (handle === 'start') {
                     const next = Math.min(targetTime, Math.max(0, end - 0.1));
                     setStart(next);
-                    if (end - next > 60) setEnd(Math.min(duration, next + 60));
+                    if (end - next > 30) setEnd(Math.min(duration, next + 30));
                     if (videoRef.current) videoRef.current.currentTime = next;
                   } else {
-                    const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 60), targetTime));
+                    const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 30), targetTime));
                     setEnd(next);
                     if (videoRef.current) videoRef.current.currentTime = next;
                   }
@@ -9569,7 +9596,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
                 <input type="number" aria-label="زمان شروع بر حسب ثانیه" min={0} max={Math.max(0, duration)} step={0.1} value={start.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
                   const raw = Number(e.target.value); if (!Number.isFinite(raw)) return;
                   const next = Math.max(0, Math.min(Math.min(duration, end - 0.1), raw));
-                  setStart(next); if (end - next > 60) setEnd(Math.min(duration, next + 60));
+                  setStart(next); if (end - next > 30) setEnd(Math.min(duration, next + 30));
                   if (videoRef.current) videoRef.current.currentTime = next;
                 }} className="w-full rounded-lg px-2 py-2 text-center font-mono" style={{ color: '#ecfdf5', background: 'rgba(1,20,16,.7)', border: '1px solid rgba(110,231,183,.3)' }} />
               </label>
@@ -9585,8 +9612,8 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.7)' }}>روی فریم‌ها بزن تا زمان نزدیک به آن انتخاب شود؛ محدوده سبز بخش انتخاب‌شده است. برای تنظیم دقیق‌تر، زمان شروع و پایان را وارد کن.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs" style={{ color: end > start && end - start <= 60 ? '#6ee7b7' : '#fca5a5' }}>مدت خروجی: {formatTime(end - start)} / ۰۱:۰۰</span>
-            <button type="button" onClick={exportClip} disabled={busy || duration <= 0 || end <= start || end - start > 60} className="px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50" style={{ background: '#059669', color: 'white' }}>
+            <span className="text-xs" style={{ color: end > start && end - start <= 30 ? '#6ee7b7' : '#fca5a5' }}>مدت خروجی: {formatTime(end - start)} / ۰۰:۳۰</span>
+            <button type="button" onClick={exportClip} disabled={busy || duration <= 0 || end <= start || end - start > 30} className="px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50" style={{ background: '#059669', color: 'white' }}>
               {busy ? (usesCentralApi() ? (progress < 100 ? 'در حال تبدیل ویدیو ' + progress + '٪…' : 'در حال بارگذاری و ذخیره…') : 'در حال پردازش و ذخیره روی سرور…') : 'پردازش و پیش‌نمایش'}
             </button>
             <button type="button" onClick={resetEditor} disabled={busy} className="px-3 py-2 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>انصراف</button>
