@@ -217,10 +217,10 @@ async function main() {
   const mainVideo = await uploadForm('/api/central/v1/media', manager, video, 'video/mp4', 'optimized.mp4', { category: 'videos' });
   await verifyStoredMedia(manager, mainVideo.id, video, 'video/mp4');
 
-  await uploadForm('/api/central/v1/media/import-image', manager, webp, 'image/webp', 'gallery.webp');
+  const gallery = await uploadForm('/api/central/v1/media/import-image', manager, webp, 'image/webp', 'gallery.webp');
   await verifyStoredMedia(manager, gallery.id, webp, 'image/webp');
 
-  await uploadForm('/api/central/v1/profile/avatar', admin, webp, 'image/webp', 'avatar.webp');
+  const avatar = await uploadForm('/api/central/v1/profile/avatar', admin, webp, 'image/webp', 'avatar.webp');
   await verifyStoredMedia(manager, avatar.id, webp, 'image/webp');
 
   const logo = await uploadForm('/api/central/v1/settings/logo', manager, webp, 'image/webp', 'report-logo.webp');
