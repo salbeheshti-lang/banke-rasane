@@ -6093,12 +6093,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       const splitCredits = (value: unknown): string[] => Array.isArray(value)
         ? value.map((item) => String(item || '').trim()).filter(Boolean)
-        : typeof value === 'string' ? value.split(/\\s*,\\s*|\\s*;\\s*|\\s*\\|\\s*/).map((item) => item.trim()).filter(Boolean) : [];
+        : typeof value === 'string' ? value.split(/\s*,\s*|\s*;\s*|\s*\|\s*/).map((item) => item.trim()).filter(Boolean) : [];
       const currentCredits = updated.keyCredits || { cast: [], directors: [], hosts: [] };
       const programmeIdentity = String(info.format || researchFacts.tvmazeType || researchFacts.tvmazeGenres || info.imdbGenres || info.genres || '');
       const presenterLedFormat = /talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(programmeIdentity);
       const incomingCast = presenterLedFormat ? [] : splitCredits(info.actors || info.cast);
-      const incomingHosts = splitCredits(info.host || info.hosts || info.presenter || info.presenters || researchFacts.tvmazeHosts);
+      const incomingHosts = splitCredits(info.host || info.hosts || info.presenter || info.presenters || info.keyCredits?.hosts || researchFacts.tvmazeHosts || researchFacts.wikidataHosts);
       updated.keyCredits = {
         cast: currentCredits.cast?.length ? currentCredits.cast : incomingCast,
         directors: currentCredits.directors || [],
@@ -6158,88 +6158,75 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const pageImageFallback = !info.titleMismatch && /^https?:\/\//i.test(String(sourceUrl || '').trim())
         ? String(sourceUrl).trim()
         : undefined;
-      const importedImage = info.programImage || info.image || (!hasDecorGalleryCandidates ? info.decorImage : undefined) || pageImageFallback;
-      if (typeof importedImage === 'string' && importedImage) {
-        let optimizedImage: string | undefined;
-        if (/^https?:\/\//i.test(importedImage)) {
-          const imageStartedAt = Date.now();
-          try {
-            const imageResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...authHeaders() },
-              body: JSON.stringify({ url: importedImage }),
-            });
-            const imageDurationMs = Date.now() - imageStartedAt;
-            const imageResult = await imageResponse.json().catch(() => ({}));
-            const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
-            const mediaUrl = typeof imageResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(imageResult.mediaUrl)
-              ? imageResult.mediaUrl : '';
-            const imageReference = mediaUrl || dataUrl;
-            const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
-            const imageBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
-            console.info('[show-import] image request completed ' + JSON.stringify({
-              status: imageResponse.status,
-              ok: imageResponse.ok,
-              durationMs: imageDurationMs,
-              outputBytes: imageBytes,
-              sourceHost: (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })(),
-              contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
-            }));
-            if (await confirmSessionExpiry(imageResponse)) return;
-            if (!imageResponse.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
-              // Metadata resolvers regularly hand out artwork URLs that were
-              // later deleted from the CDN (an OMDb poster URL 404s on
-              // m.media-amazon.com while IMDb's suggestion feed still serves
-              // the artwork). Retry once with the ORIGINAL page link so the
-              // server-side candidate chain can pick artwork that exists.
-              if (pageImageFallback && pageImageFallback !== importedImage) {
-                try {
-                  const retryResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', ...authHeaders() },
-                    body: JSON.stringify({ url: pageImageFallback }),
-                  });
-                  if (await confirmSessionExpiry(retryResponse)) return;
-                  const retryResult = await retryResponse.json().catch(() => ({}));
-                  const retryDataUrl = typeof retryResult?.dataUrl === 'string' ? retryResult.dataUrl : '';
-                  const retryMediaUrl = typeof retryResult?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(retryResult.mediaUrl)
-                    ? retryResult.mediaUrl : '';
-                  if (retryResponse.ok && (retryDataUrl.startsWith('data:image/') || retryMediaUrl)) {
-                    optimizedImage = retryMediaUrl || retryDataUrl;
-                  }
-                } catch {
-                  // Fall through to the failure message below.
-                }
-              }
-              if (!optimizedImage) {
-                imageFailure = imageResponse.status === 401
-                  ? 'نشست برنامه معتبر است، اما سرویس دریافت تصویر این درخواست را نپذیرفت؛ فرم و تصاویر قبلی حفظ شدند.'
-                  : (imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.');
-              }
-            } else {
-              optimizedImage = imageReference;
-            }
-          } catch (error) {
-            console.error('[show-import] image request failed', {
-              durationMs: Date.now() - imageStartedAt,
-              errorName: error instanceof Error ? error.name : 'UnknownError',
-            });
-            imageFailure = 'دریافت تصویر ناموفق بود؛ اطلاعات قبلی ویرایش حفظ شدند.';
-          }
-        } else if (/^data:image\//i.test(importedImage) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(importedImage)) {
+      const importedImageCandidates = [...new Set([
+        info.programImage,
+        info.image,
+        !hasDecorGalleryCandidates ? info.decorImage : '',
+        pageImageFallback,
+      ].map(value => typeof value === 'string' ? value.trim() : '').filter(value =>
+        /^https?:\/\//i.test(value) || /^data:image\//i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value)
+      ))];
+      let optimizedImage: string | undefined;
+      for (const importedImage of importedImageCandidates) {
+        if (!/^https?:\/\//i.test(importedImage)) {
           optimizedImage = importedImage;
+          imageFailure = '';
+          break;
         }
-
-        if (optimizedImage) {
-          const targetKey = isDecorArtwork ? 'images' : 'programImages';
-          const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
-          if (existingImages.includes(optimizedImage)) {
-            showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
-          } else if (existingImages.length >= 8) {
-            imageFailure = 'حداکثر ۸ تصویر در این بخش قابل ثبت است؛ اطلاعات قبلی حفظ شدند.';
-          } else {
-            setForm({ ...updated, [targetKey]: [...existingImages, optimizedImage] });
+        const imageStartedAt = Date.now();
+        try {
+          const imageResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ url: importedImage }),
+          });
+          const imageDurationMs = Date.now() - imageStartedAt;
+          const imageResult = await imageResponse.json().catch(() => ({}));
+          const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
+          const mediaUrl = typeof imageResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(imageResult.mediaUrl)
+            ? imageResult.mediaUrl : '';
+          const imageReference = mediaUrl || dataUrl;
+          const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
+          const imageBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
+          const sourceHost = (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })();
+          console.info('[show-import] image candidate completed ' + JSON.stringify({
+            status: imageResponse.status, ok: imageResponse.ok, durationMs: imageDurationMs,
+            outputBytes: imageBytes, sourceHost,
+            contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
+            code: imageResult.code || null, stage: imageResult.stage || null,
+          }));
+          if (await confirmSessionExpiry(imageResponse)) return;
+          if (imageResponse.ok && (dataUrl.startsWith('data:image/') || mediaUrl)) {
+            optimizedImage = imageReference;
+            imageFailure = '';
+            break;
           }
+          const detail = [imageResult.error, imageResult.code, imageResult.stage ? 'مرحله ' + imageResult.stage : '']
+            .filter(Boolean).join(' — ');
+          imageFailure = imageResponse.status === 401
+            ? 'نشست برنامه معتبر است، اما سرویس دریافت تصویر این درخواست را نپذیرفت؛ فرم و تصاویر قبلی حفظ شدند.'
+            : (detail || 'تصویر از این منبع دریافت نشد؛ منبع تصویری بعدی بررسی می‌شود.');
+          console.warn('[show-import] cover candidate rejected ' + JSON.stringify({
+            status: imageResponse.status, sourceHost, code: imageResult.code || null, stage: imageResult.stage || null,
+          }));
+        } catch (error) {
+          console.error('[show-import] image candidate request failed', {
+            durationMs: Date.now() - imageStartedAt,
+            errorName: error instanceof Error ? error.name : 'UnknownError',
+          });
+          imageFailure = 'دریافت تصویر از این منبع ناموفق بود؛ منبع تصویری بعدی بررسی می‌شود.';
+        }
+      }
+
+      if (optimizedImage) {
+        const targetKey = isDecorArtwork ? 'images' : 'programImages';
+        const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
+        if (existingImages.includes(optimizedImage)) {
+          showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
+        } else if (existingImages.length >= 8) {
+          imageFailure = 'حداکثر ۸ تصویر در این بخش قابل ثبت است؛ اطلاعات قبلی حفظ شدند.';
+        } else {
+          setForm({ ...updated, [targetKey]: [...existingImages, optimizedImage] });
         }
       }
 
@@ -9200,7 +9187,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
 }
 
 // ============================================
-// LOCAL VIDEO CLIP EDITOR — authenticated FFmpeg MP4 trim/transcode, max 30 seconds
+// LOCAL VIDEO CLIP EDITOR — authenticated FFmpeg MP4 trim/transcode, max 60 seconds
 function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -9393,10 +9380,10 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     if (handle === 'start') {
       const next = Math.min(targetTime, Math.max(0, end - 0.1));
       setStart(next);
-      if (end - next > 30) setEnd(Math.min(duration, next + 30));
+      if (end - next > 60) setEnd(Math.min(duration, next + 60));
       if (videoRef.current) videoRef.current.currentTime = next;
     } else {
-      const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 30), targetTime));
+      const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 60), targetTime));
       setEnd(next);
       if (videoRef.current) videoRef.current.currentTime = next;
     }
@@ -9405,8 +9392,8 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const exportClip = async () => {
     if (!file || !previewUrl || busy) return;
     const clipLength = end - start;
-    if (!Number.isFinite(duration) || duration <= 0 || !(clipLength > 0) || clipLength > 30) {
-      setError('مدت کلیپ باید بیشتر از صفر و حداکثر ۳۰ ثانیه باشد.');
+    if (!Number.isFinite(duration) || duration <= 0 || !(clipLength > 0) || clipLength > 60) {
+      setError('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد.');
       return;
     }
 
@@ -9463,7 +9450,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             const d = Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0;
             setDuration(d);
             setStart(0);
-            setEnd(Math.min(30, d));
+            setEnd(Math.min(60, d));
             if (!d || !e.currentTarget.videoWidth || !e.currentTarget.videoHeight) {
               setError('اطلاعات ویدیویی این فایل قابل خواندن نیست. ممکن است فایل خراب باشد یا کدک آن پشتیبانی نشود؛ MP4 با H.264/AAC یا WebM با VP8/VP9 انتخاب کنید.');
             } else if (previewUrl) {
@@ -9528,10 +9515,10 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
                   if (handle === 'start') {
                     const next = Math.min(targetTime, Math.max(0, end - 0.1));
                     setStart(next);
-                    if (end - next > 30) setEnd(Math.min(duration, next + 30));
+                    if (end - next > 60) setEnd(Math.min(duration, next + 60));
                     if (videoRef.current) videoRef.current.currentTime = next;
                   } else {
-                    const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 30), targetTime));
+                    const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 60), targetTime));
                     setEnd(next);
                     if (videoRef.current) videoRef.current.currentTime = next;
                   }
@@ -9550,7 +9537,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
                 <input type="number" aria-label="زمان شروع بر حسب ثانیه" min={0} max={Math.max(0, duration)} step={0.1} value={start.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
                   const raw = Number(e.target.value); if (!Number.isFinite(raw)) return;
                   const next = Math.max(0, Math.min(Math.min(duration, end - 0.1), raw));
-                  setStart(next); if (end - next > 30) setEnd(Math.min(duration, next + 30));
+                  setStart(next); if (end - next > 60) setEnd(Math.min(duration, next + 60));
                   if (videoRef.current) videoRef.current.currentTime = next;
                 }} className="w-full rounded-lg px-2 py-2 text-center font-mono" style={{ color: '#ecfdf5', background: 'rgba(1,20,16,.7)', border: '1px solid rgba(110,231,183,.3)' }} />
               </label>

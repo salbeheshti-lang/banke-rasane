@@ -3,7 +3,8 @@
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
 
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
-const MAX_OUTPUT_BYTES = 12 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+const MAX_CLIP_SECONDS = 60;
 const CORE_BASES = [
   '/api/ffmpeg',
   'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd',
@@ -134,8 +135,8 @@ export async function transcodeAndBrandSocialVideo(
     throw new Error('حجم ویدئوی ورودی باید کمتر از ۲۰۰ مگابایت باشد');
   }
   const duration = end - start;
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration <= 0 || duration > 30) {
-    throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۳۰ ثانیه باشد');
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration <= 0 || duration > MAX_CLIP_SECONDS) {
+    throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد');
   }
 
   const ffmpeg = await loadFFmpeg();
@@ -170,7 +171,7 @@ export async function transcodeAndBrandSocialVideo(
     const data = await ffmpeg.readFile(outputName);
     if (!(data instanceof Uint8Array) || data.byteLength < 12) throw new Error('فایل MP4 خروجی معتبر نیست');
     if (new TextDecoder().decode(data.subarray(4, 8)) !== 'ftyp') throw new Error('ساختار MP4 خروجی معتبر نیست');
-    if (data.byteLength > MAX_OUTPUT_BYTES) throw new Error('حجم ویدئوی خروجی بیش از ۱۲ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید');
+    if (data.byteLength > MAX_OUTPUT_BYTES) throw new Error('حجم ویدئوی خروجی بیش از ۱۶ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید');
     const bytes = new Uint8Array(data);
     return new File([bytes.buffer as ArrayBuffer], 'bankresaneh-social.mp4', {
       type: 'video/mp4',

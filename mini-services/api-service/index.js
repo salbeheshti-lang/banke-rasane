@@ -2572,7 +2572,7 @@ const server = Bun.serve({
       if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) ||
           startSeconds < 0 || endSeconds <= startSeconds ||
           endSeconds - startSeconds > VIDEO_TRANSCODE_LIMITS.maxClipSeconds) {
-        return json({ error: 'بازه برش باید معتبر و حداکثر ۳۰ ثانیه باشد' }, 400, req);
+        return json({ error: 'بازه برش باید معتبر و حداکثر ۶۰ ثانیه باشد' }, 400, req);
       }
       try {
         const output = await transcodeVideoToMp4(file, startSeconds, endSeconds);
@@ -2595,7 +2595,7 @@ const server = Bun.serve({
         }, 200, req);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Video conversion failed';
-        if (message.includes('larger than 8 MiB')) return json({ error: 'حجم خروجی MP4 بیشتر از ۸ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید' }, 413, req);
+        if (message.includes('larger than 16 MiB')) return json({ error: 'حجم خروجی MP4 بیشتر از ۱۶ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید' }, 413, req);
         if (message.includes('180-second')) return json({ error: 'پردازش ویدیو بیش از سه دقیقه طول کشید؛ فایل سبک‌تر یا بازه کوتاه‌تری انتخاب کنید' }, 504, req);
         console.error('[video-transcode] conversion failed:', message.slice(0, 1400));
         return json({ error: 'تبدیل ویدیو به MP4 ناموفق بود؛ سلامت فایل و پشتیبانی کدک ورودی را بررسی کنید' }, 422, req);

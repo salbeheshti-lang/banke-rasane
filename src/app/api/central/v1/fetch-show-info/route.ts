@@ -1601,9 +1601,11 @@ function applyStructuredResearchMetadata(info: Record<string, any>): void {
   if (!info.broadcastStatus && facts.tvmazeStatus) info.broadcastStatus = String(facts.tvmazeStatus);
   if (!info.runtime && facts.tvmazeRuntime) info.runtime = String(facts.tvmazeRuntime);
   const credits = info.keyCredits && typeof info.keyCredits === 'object' ? info.keyCredits : { cast: [], hosts: [] };
-  if ((!Array.isArray(credits.hosts) || credits.hosts.length === 0) && facts.tvmazeHosts) {
-    credits.hosts = splitImportedMetadataList(String(facts.tvmazeHosts));
+  if (!Array.isArray(credits.hosts) || credits.hosts.length === 0) {
+    const hostEvidence = facts.tvmazeHosts || facts.wikidataHosts;
+    if (hostEvidence) credits.hosts = splitImportedMetadataList(String(hostEvidence));
   }
+  info.hosts = Array.isArray(credits.hosts) ? credits.hosts : [];
   const programmeIdentity = String(info.format || facts.tvmazeType || facts.tvmazeGenres || info.imdbGenres || info.genres || '');
   const presenterLedFormat = /talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(programmeIdentity);
   if (!presenterLedFormat && (!Array.isArray(credits.cast) || credits.cast.length === 0) && facts.tvmazeCast) {
@@ -1935,10 +1937,11 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     try {
       const imdbId = String(expectedImdbId).trim();
       const sparql = [
-        'PREFIX schema: <http://schema.org/> SELECT ?item ?itemLabel ?itemDescription ?countryLabel ?networkLabel ?genreLabel ?enArticleTitle ?faArticleTitle WHERE {',
+        'PREFIX schema: <http://schema.org/> SELECT ?item ?itemLabel ?itemDescription ?countryLabel ?network ?networkLabel ?presenter ?presenterLabel ?genreLabel ?enArticleTitle ?faArticleTitle WHERE {',
         '?item wdt:P345 "' + imdbId + '".',
         'OPTIONAL { ?item wdt:P17 ?country. }',
         'OPTIONAL { ?item wdt:P449 ?network. }',
+        'OPTIONAL { ?item wdt:P371 ?presenter. }',
         'OPTIONAL { ?item wdt:P136 ?genre. }',
         'OPTIONAL { ?enArticle schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?enArticleTitle. }',
         'OPTIONAL { ?faArticle schema:about ?item; schema:isPartOf <https://fa.wikipedia.org/>; schema:name ?faArticleTitle. }',
@@ -1960,19 +1963,42 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         const title = value('itemLabel');
         const description = value('itemDescription');
         const countries = uniqueValues('countryLabel');
-        const networks = uniqueValues('networkLabel');
+        const qidsFrom = (values: string[]) => [...new Set(values.map(value => value.match(/(?:^|\/)(Q\d+)$/i)?.[1]).filter(Boolean) as string[])];
+        const resolveEntityLabels = async (values: string[]) => {
+          const ids = qidsFrom(values);
+          if (!ids.length) return [] as string[];
+          try {
+            const labelsResponse = await fetchRetry(
+              'https://www.wikidata.org/w/api.php?action=wbgetentities&ids=' + encodeURIComponent(ids.join('|')) + '&props=labels&languages=en|fa&format=json',
+              { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(6000) }, 0,
+            );
+            if (!labelsResponse?.ok) return [] as string[];
+            const entities = (await labelsResponse.json())?.entities || {};
+            return ids.map(id => String(entities?.[id]?.labels?.en?.value || entities?.[id]?.labels?.fa?.value || '').trim()).filter(Boolean);
+          } catch { return [] as string[]; }
+        };
+        const rawNetworks = uniqueValues('networkLabel');
+        const rawPresenters = uniqueValues('presenterLabel');
+        const [resolvedNetworks, resolvedPresenters] = await Promise.all([
+          resolveEntityLabels([...rawNetworks, ...uniqueValues('network')]),
+          resolveEntityLabels([...rawPresenters, ...uniqueValues('presenter')]),
+        ]);
+        const networks = [...new Set([...rawNetworks.filter(value => !/^Q\d+$/i.test(value)), ...resolvedNetworks])];
+        const presenters = [...new Set([...rawPresenters.filter(value => !/^Q\d+$/i.test(value)), ...resolvedPresenters])];
         const genres = uniqueValues('genreLabel');
         wikidataWikipediaTitleEn = value('enArticleTitle');
         wikidataWikipediaTitleFa = value('faArticleTitle');
         if (itemUri && title) {
           const countryText = countries.length ? 'Country of origin: ' + countries.join(', ') : '';
           const networkText = networks.length ? 'Network/platform: ' + networks.join(', ') : '';
+          const presenterText = presenters.length ? 'Presenter/host: ' + presenters.join(', ') : '';
           const genreText = genres.length ? 'Genres: ' + genres.join(', ') : '';
           const sourceText = [
             'Title: ' + title,
             description ? 'Description: ' + description : '',
             countryText,
             networkText,
+            presenterText,
             genreText,
             'IMDb ID: ' + imdbId,
           ].filter(Boolean).join('\n');
@@ -1993,6 +2019,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           if (description) facts.wikidataDescription = description;
           if (countries.length) facts.wikidataCountry = countries.join(', ');
           if (networks.length) facts.wikidataNetwork = networks.join(', ');
+          if (presenters.length) facts.wikidataHosts = presenters.join(', ');
           if (genres.length) facts.wikidataGenres = genres.join(', ');
           if (wikidataWikipediaTitleEn) facts.wikidataWikipediaTitleEn = wikidataWikipediaTitleEn;
           if (wikidataWikipediaTitleFa) facts.wikidataWikipediaTitleFa = wikidataWikipediaTitleFa;
@@ -2575,11 +2602,16 @@ if (mode === 'decorTextOnly') {
       }));
       const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
         .map((value: unknown) => String(value || '').trim()).filter(Boolean);
-      const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource({
+      const isCookieConsentInterstitial = (entry: any) =>
+        /privacy settings|privacy choices|cookie settings|cookie policy|your privacy|dina integritetsinställningar|integritetsinställningar|consent preferences/i.test(String(entry.pageTitle || '')) ||
+        (/cookie policy|accept all cookies|reject all cookies|manage cookies/i.test(String(entry.pageText || '').slice(0, 1800)) &&
+          !/(production design|set design|set decoration|scenography|طراحی صحنه|دکور)/i.test(String(entry.pageText || '').slice(0, 4500)));
+      const cookieInterstitials = inspected.filter(isCookieConsentInterstitial);
+      const relevantInspected = inspected.filter(entry => !isCookieConsentInterstitial(entry) && entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource({
         title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
         pageTitle: entry.pageTitle, pageText: entry.pageText,
       }, programmeNames));
-      const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry));
+      const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry) && !cookieInterstitials.includes(entry));
       const translationFields: Record<string, string> = {};
       const translationRestorers: Record<string, (value: string) => string> = {};
       relevantInspected.forEach((entry, index) => {
@@ -2661,6 +2693,7 @@ if (mode === 'decorTextOnly') {
           inspectedCandidates: inspected.filter(entry => entry.status !== 'not_inspected').length,
           notInspectedCandidates: inspected.filter(entry => entry.status === 'not_inspected').length + Math.max(0, rawCandidates.length - inspected.length),
           rejectedIrrelevantCandidates: rejectedInspected.length,
+          filteredCookieInterstitials: cookieInterstitials.length,
           fullTextPages: relevantInspected.filter(item => item.status === 'full_text').length,
           needsReview: reviewCandidates.length,
           configured: providerSearch?.configuredProviders || [],

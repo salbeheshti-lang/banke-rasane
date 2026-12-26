@@ -40,6 +40,8 @@ const smartAssistantRoute = read('src/app/api/smart-assistant/route.ts');
 const centralShowImage = read('src/app/api/central/v1/shows/[num]/image/route.ts');
 const centralMediaAudit = read('src/app/api/central/v1/media/audit/route.ts');
 const videoClient = read('src/lib/video-transcode-client.ts');
+const serverVideoTranscode = read('mini-services/api-service/video-transcode.mjs');
+const serverApiService = read('mini-services/api-service/index.js');
 const centralB2 = read('src/lib/central-b2.ts');
 const media = centralMediaImport;
 const packageJson = read('package.json');
@@ -362,3 +364,12 @@ assert.ok(centralReportSettings.includes('report_settings') && centralReportSett
 assert.ok(decorTextOptimizer.includes('همه عددها و نام‌های خاص موجود در existingText') && decorTextOptimizer.includes('rawDescription, rawSummary') && decorTextOptimizer.includes('AI_FACT_PRESERVATION_FAILED'), 'décor text optimization preserves existing facts and allows existing numeric facts without weakening the unsupported-fact guard');
 
 assert.ok(centralSocialPublish.includes('brand_asset_timeout:') && centralSocialPublish.includes('AbortSignal.timeout(8000)') && centralSocialPublish.includes('create-official-cover:') && centralSocialPublish.includes('resolve-artwork-start') && centralSocialPublish.includes('render-cover-complete'), 'Bale publishing bounds cover asset fetches and records exact cover-rendering substages for diagnosis');
+
+
+assert.ok(videoClient.includes('MAX_CLIP_SECONDS = 60') && videoClient.includes('MAX_OUTPUT_BYTES = 16 * 1024 * 1024') && videoClient.includes('duration > MAX_CLIP_SECONDS'), 'Central social video export allows 60 seconds with a 16 MiB output ceiling while retaining its H.264/AAC bitrate settings');
+assert.ok(page.includes('clipLength > 60') && page.includes('setEnd(Math.min(60, d))') && page.includes('start + 60'), 'The browser clip editor exposes and validates a full 60-second selection');
+assert.ok(serverVideoTranscode.includes('MAX_CLIP_SECONDS = 60') && serverVideoTranscode.includes('MAX_OUTPUT_BYTES = 16 * 1024 * 1024') && serverApiService.includes('حداکثر ۶۰ ثانیه') && serverApiService.includes('larger than 16 MiB'), 'The optional local API video transcoder uses the same 60-second and 16 MiB limits');
+assert.ok(page.includes('info.keyCredits?.hosts') && page.includes('researchFacts.wikidataHosts') && page.includes('value.split(/'), 'Automatic metadata import maps structured and Wikidata presenters into the hosts field and splits names correctly');
+assert.ok(centralMetadata.includes('wdt:P371') && centralMetadata.includes('facts.wikidataHosts') && centralMetadata.includes('resolveEntityLabels'), 'Wikidata presenter evidence is imported and raw network/person QIDs are resolved to readable labels');
+assert.ok(page.includes('importedImageCandidates') && page.includes('for (const importedImage of importedImageCandidates)') && page.includes('imageResult.stage'), 'Automatic cover import retries alternate valid image and source-page candidates and records safe failure diagnostics');
+assert.ok(centralMetadata.includes('isCookieConsentInterstitial') && centralMetadata.includes('filteredCookieInterstitials'), 'Privacy and cookie interstitial pages are excluded from décor evidence and review queues');
