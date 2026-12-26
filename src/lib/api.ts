@@ -1,4 +1,5 @@
 // API client for BankResaneh API
+import { optimizeCentralMediaFile } from '@/lib/media-optimization-client';
 import { centralChangePassword, centralLogin, deriveCentralPasswordCredential } from '@/lib/central-auth-client';
 import { getCentralApiUrl, getDesktopCentralWorkerOrigin, isDesktopCentralWorkerEnabled } from '@/lib/central-api-url';
 
@@ -516,6 +517,14 @@ export const api = {
   async publishSocialCentral(input: { platform: 'telegram' | 'bale'; destination: 'official' | 'personal'; showNums: number[] }) {
     return centralRequest<any>('/social-bot/publish', { method: 'POST', body: JSON.stringify(input) });
   },
+  async getMediaOptimizationSettingsCentral() {
+    return centralRequest<any>('/settings/media-optimization');
+  },
+  async updateMediaOptimizationSettingsCentral(enabled: boolean) {
+    return centralRequest<any>('/settings/media-optimization', {
+      method: 'POST', body: JSON.stringify({ enabled }),
+    });
+  },
   async getReportSettingsCentral() {
     return centralRequest<any>('/settings/report');
   },
@@ -834,10 +843,13 @@ export const api = {
   },
   async uploadCentralMedia(file: File, category: 'social-videos' | 'videos' | 'images' = 'social-videos') {
     if (!usesCentralApi()) throw new Error('بارگذاری مرکزی رسانه در این سرور فعال نیست');
+    // D1 is authoritative. When enabled, only a successfully optimized output is uploaded.
+    const optimization = await api.getMediaOptimizationSettingsCentral();
+    const storedFile = await optimizeCentralMediaFile(file, optimization?.enabled === true);
     // Keep the browser on the same origin. Uploading directly to the
     // presigned B2 URL depends on bucket CORS and was surfacing as "Failed to fetch".
     const form = new FormData();
-    form.set('file', file, file.name);
+    form.set('file', storedFile, storedFile.name);
     form.set('category', category);
     return centralRequest<{ success: boolean; id: string; mediaUrl: string; mimeType: string; size: number; sha256: string }>('/media', {
       method: 'POST',

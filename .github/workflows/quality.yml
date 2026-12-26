@@ -160,6 +160,12 @@ jobs:
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit
 
+      - name: Test manager-controlled optimized-only media settings
+        run: bun run test:media-optimization-settings
+
+      - name: Test optimized-only browser media pipeline
+        run: bun run test:media-optimization-client
+
       - name: Lint
         run: bun run lint
 

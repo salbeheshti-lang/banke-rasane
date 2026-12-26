@@ -1,0 +1,37 @@
+# BankResaneh media compression policy
+
+## Non-negotiable storage rule
+
+The permanent B2 object is the optimized output only. The original upload may exist transiently in the browser or request memory while conversion and validation run, but it must never be written to B2, D1 BLOB storage, a local archive, or a permanent fallback location. Temporary processing buffers are discarded after the optimized object is verified and registered.
+
+Existing B2 objects are not rewritten by this feature. The switch applies to new uploads only.
+
+## Reversion switch
+
+D1 key: `media_optimization`
+
+- `enabled=false` is the safe initial default and preserves today's upload path until all compression routes and acceptance tests are complete.
+- `enabled=true` opts new uploads into the optimized-only pipeline.
+- Only the manager or an admin with `manage_settings` may read or change the switch.
+- Every change is recorded in `activity_log`.
+- Disabling the switch returns subsequent uploads to the current unoptimized path; it does not restore originals for already optimized objects.
+
+## Required pipeline before enabling
+
+1. Cover every production D1/B2 media ingress: multipart media, direct image import, profile avatar, report logo, and any video upload path.
+2. Convert in a supported processing environment before the B2 PUT.
+3. Validate output signature, decodability, dimensions, duration, frame rate, audio presence, and checksum.
+4. Reject conversion output that fails validation; never silently upload the original while optimization is enabled.
+5. Upload only the optimized bytes to B2, verify those exact bytes, and register only their MIME, size and SHA-256 in D1.
+6. Delete transient input buffers and temporary FFmpeg files on both success and failure.
+7. Test iOS Safari, desktop Chromium, PWA and Electron clients. Do not deploy or enable the switch until those tests pass.
+
+## Quality constraints
+
+- Images: preserve pixel dimensions and alpha; use a high-quality WebP encode. Animated GIF handling must preserve animation or be rejected while optimization is enabled; never flatten it silently.
+- Video: do not use the existing 30-second social-clip profile for archive media. Preserve source dimensions, frame rate, rotation/orientation, and audio; use quality-based encoding and verify the resulting media. H.264 is the compatibility baseline unless HEVC is independently proven across supported clients.
+- Lossy compression cannot guarantee bit-identical quality. Define and test measurable quality floors before enabling; never promise lossless output from a lossy codec.
+
+## Current implementation boundary
+
+The manager-controlled D1 switch API is introduced separately from the compression processors. The switch defaults off and must not be enabled until all ingress routes have been migrated. This prevents a partial rollout from creating a mix of compressed and original uploads under an apparently enabled setting.
