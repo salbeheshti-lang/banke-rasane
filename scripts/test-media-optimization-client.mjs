@@ -33,7 +33,7 @@ assert.ok(mediaRoute.includes("['videos', 'social-videos'].includes(category) ? 
 assert.ok(client.includes("if (file.type.startsWith('image/'))") && client.includes("if (file.type.startsWith('video/'))"), 'non-media files must bypass browser compression');
 assert.ok(mediaRoute.includes('مسیر بارگذاری مستقیم B2 برای تصویر و ویدئو غیرفعال است'), 'direct B2 upload must be disabled when optimization is enabled');
 assert.ok(mediaRoute.indexOf('if (!reservation ||') < mediaRoute.indexOf('deleteB2Object(reservation.object_key)'), 'rejected direct uploads may be deleted only after reservation ownership is verified');
-assert.ok(importRoute.includes('prepareOnly') && importRoute.includes('prepareOnly')) , 'external image imports must support transient browser optimization');
+assert.ok(importRoute.includes('prepareOnly') && importRoute.includes('X-Content-Type-Options'), 'external image imports must support transient browser optimization');
 assert.ok(avatarRoute.includes("mime !== 'image/webp'"), 'avatar uploads must reject unoptimized originals when enabled');
 assert.ok(logoRoute.includes('validWebp') && logoRoute.includes("mime !== 'image/webp'"), 'report logo uploads must reject unoptimized originals when enabled');
 assert.ok(page.includes('SettingsMediaOptimizationTab') && page.includes('requestImportedImage'), 'manager switch and external image-import optimizer must be connected in the UI');
