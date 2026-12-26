@@ -108,8 +108,23 @@ function compareImageQuality(source: { source: CanvasImageSource; width: number;
   };
 }
 
+function inferImageMime(file: File): string {
+  const declared = file.type.split(';')[0].trim().toLowerCase();
+  if (declared.startsWith('image/')) return declared;
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  const byExtension: Record<string, string> = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg',
+    png: 'image/png', apng: 'image/png', webp: 'image/webp', gif: 'image/gif',
+    avif: 'image/avif', heic: 'image/heic', heif: 'image/heif',
+    tif: 'image/tiff', tiff: 'image/tiff', bmp: 'image/bmp',
+    svg: 'image/svg+xml', ico: 'image/x-icon', jp2: 'image/jp2',
+    j2k: 'image/jp2', jpx: 'image/jpx', jxl: 'image/jxl',
+  };
+  return byExtension[extension] || '';
+}
+
 async function optimizeImage(file: File): Promise<File> {
-  const mime = file.type.split(';')[0].trim().toLowerCase();
+  const mime = inferImageMime(file);
   if (!mime.startsWith('image/')) {
     throw new Error('قالب فایل تصویری معتبر نیست؛ فایل باید از نوع تصویر باشد.');
   }
