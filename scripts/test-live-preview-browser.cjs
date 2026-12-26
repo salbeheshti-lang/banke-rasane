@@ -275,7 +275,7 @@ let browser;
       diagnostics.authenticatedArchive = { result: 'PASS', totalShows, totalPages, uniqueProgramNumbers: loadedNumbers.size, uiPageResponses: uiResponses.map(response => response.status()) };
 
       // Real authenticated translation request through the deployed Next route.
-      const translationResponse = await fetch(baseURL + '/api/translate', {
+      const translationResponse = await fetch(baseURL + '/api/central/v1/translate', {
         method: 'POST',
         headers: { ...archiveHeaders, 'content-type': 'application/json' },
         body: JSON.stringify({ fields: { summary: 'A new way of living with creativity and culture' } }),
