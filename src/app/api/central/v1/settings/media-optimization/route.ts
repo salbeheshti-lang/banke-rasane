@@ -40,9 +40,8 @@ export async function GET(request: Request) {
   if (!db) return fail('پایگاه مرکزی در دسترس نیست', 503);
   const user = await authenticateCentralRequest(request);
   if (!user) return fail('احراز هویت لازم است', 401);
-  if (user.role !== 'manager' && !hasCentralPermission(user, 'manage_settings')) {
-    return fail('دسترسی به تنظیمات بهینه‌سازی رسانه مجاز نیست', 403);
-  }
+  // Upload clients of every role need to read the non-sensitive processing flag.
+  // Only managers / settings-authorized admins may change it (POST below).
   return NextResponse.json(await readSettings(db), { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
