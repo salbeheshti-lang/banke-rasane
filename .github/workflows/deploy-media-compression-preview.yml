@@ -65,6 +65,9 @@ jobs:
       - name: Apply migrations to the new preview D1 only
         run: bunx wrangler d1 migrations apply "$D1_NAME" --env media-preview --remote --config wrangler.jsonc
 
+      - name: Bootstrap the isolated Worker so Wrangler can attach secrets
+        run: bunx wrangler deploy --env media-preview --config wrangler.jsonc
+
       - name: Configure preview-only authentication and B2 secrets
         shell: bash
         run: |
@@ -85,7 +88,7 @@ jobs:
           node scripts/seed-media-preview-manager.mjs
           bunx wrangler d1 execute "$D1_NAME" --env media-preview --remote --file /tmp/bankresaneh-media-preview-manager.sql --config wrangler.jsonc
 
-      - name: Deploy isolated preview Worker only
+      - name: Deploy final isolated preview Worker with its dedicated secrets
         run: bunx wrangler deploy --env media-preview --config wrangler.jsonc
 
       - name: Verify live preview Worker, D1 and manager login challenge
