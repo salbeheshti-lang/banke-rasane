@@ -30,6 +30,6 @@ assert.ok(providers.includes('selectedProvider') && providers.includes('searchDe
 assert.ok(providers.includes('decor-free-public-search-v4-text-social-excluded::'), 'Free web text search cache is versioned to exclude Instagram/Facebook.');
 assert.ok(providers.includes("'instagram.com', 'facebook.com'") && providers.includes('-site:instagram.com -site:facebook.com'), 'Text providers must exclude Instagram/Facebook.');
 assert.ok(research.includes('isLowTrustDecorSourceHost'), 'The web-text source validator must reject Instagram/Facebook.');
-assert.ok(centralMetadata.includes('isCookieConsentInterstitial') && centralMetadata.includes('filteredCookieInterstitials'), 'Cookie-consent interstitial pages must not appear as décor research sources or review candidates.');
+assert.ok(research.includes('isCookieConsentInterstitial') && research.includes('filteredCookieInterstitials'), 'Cookie-consent interstitial pages must not appear as décor research sources or review candidates.');
 
 console.log('Décor text research and optimizer contracts passed.');
