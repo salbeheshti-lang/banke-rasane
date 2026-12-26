@@ -237,9 +237,22 @@ async function main() {
 
   // Return the disposable test DB to the default-off state and delete every B2 test object.
   response = await api('/api/central/v1/settings/media-optimization', { method: 'POST', token: manager, body: { enabled: true } });
-  assertStatus(response, 200, 'manager can re-enable optimization before test teardown');
+  assertStatus(response, 200, 'manager can re-enable optimization before testing excluded file categories');
+
+  // PDFs, office documents, and backups are deliberately outside the
+  // compression policy and must retain the existing byte-for-byte path.
+  const pdf = Buffer.from('%PDF-1.4\\n1 0 obj<</Type/Catalog>>endobj\\n%%EOF\\n');
+  const document = Buffer.from('PK\\x03\\x04BankResaneh DOCX fixture');
+  const backup = Buffer.from('PK\\x03\\x04BankResaneh ZIP backup fixture');
+  const savedPdf = await uploadForm('/api/central/v1/media', manager, pdf, 'application/pdf', 'report.pdf', { category: 'pdf' });
+  await verifyStoredMedia(manager, savedPdf.id, pdf, 'application/pdf');
+  const savedDocument = await uploadForm('/api/central/v1/media', manager, document, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'document.docx', { category: 'documents' });
+  await verifyStoredMedia(manager, savedDocument.id, document, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  const savedBackup = await uploadForm('/api/central/v1/media', manager, backup, 'application/zip', 'backup.zip', { category: 'backups' });
+  await verifyStoredMedia(manager, savedBackup.id, backup, 'application/zip');
+
   await cleanup(manager);
-  console.log('PASS: authenticated Cloudflare Worker + isolated D1 + isolated B2 integration (settings, roles, image/video, gallery, avatar, report logo, read-back, SHA-256, direct-upload block, optimized-only rejection, and disabled-mode compatibility).');
+  console.log('PASS: authenticated Cloudflare Worker + isolated D1 + isolated B2 integration (settings, roles, image/video, gallery, avatar, report logo, read-back, SHA-256, direct-upload block, optimized-only rejection, disabled-mode compatibility, and byte-preserving PDF/document/backup uploads).');
 }
 
 main().catch(error => {
