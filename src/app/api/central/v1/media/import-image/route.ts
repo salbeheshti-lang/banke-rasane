@@ -6,7 +6,7 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+const MAX_IMPORT_BYTES = 20 * 1024 * 1024;\nconst MAX_PREPARE_BYTES = 50 * 1024 * 1024;
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -107,10 +107,10 @@ export async function POST(request: Request) {
     } catch (error: any) {
       return fail(error?.message || 'دریافت تصویر از منبع ناموفق بود', Number(error?.statusCode) || 502);
     }
-    if (bytes.byteLength > MAX_IMPORT_BYTES) return fail('حجم تصویر بیش از ۲۰ مگابایت است', 413);
+    if (bytes.byteLength > (prepareOnly ? MAX_PREPARE_BYTES : MAX_IMPORT_BYTES)) return fail(prepareOnly ? 'حجم تصویر اولیه بیش از ۵۰ مگابایت است' : 'حجم تصویر بیش از ۲۰ مگابایت است', 413);
   }
 
-  if (!bytes.length || bytes.byteLength > MAX_IMPORT_BYTES) return fail('حجم تصویر معتبر نیست', 413);
+  if (!bytes.length || bytes.byteLength > (prepareOnly ? MAX_PREPARE_BYTES : MAX_IMPORT_BYTES)) return fail(prepareOnly ? 'حجم تصویر اولیه معتبر نیست یا بیش از ۵۰ مگابایت است' : 'حجم تصویر معتبر نیست یا بیش از ۲۰ مگابایت است', 413);
   const mime = detectMime(bytes, declaredMime);
   const extension = EXTENSIONS[mime];
   if (!extension) return fail('فقط تصویر معتبر JPEG، PNG، WebP، GIF یا AVIF پذیرفته می‌شود', 415);
