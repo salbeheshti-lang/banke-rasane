@@ -1,5 +1,10 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import sharp from 'sharp';
+import ffmpegPath from 'ffmpeg-static';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 const endpoint = new URL('https://s3.us-east-005.backblazeb2.com');
 const region = 'us-east-005';
@@ -105,7 +110,14 @@ async function verifyRoundTrip(key, bytes, mime) {
 
 const prefix = 'compression-acceptance/' + randomUUID();
 const objects = [];
+const tempDir = mkdtempSync(join(tmpdir(), 'bankresaneh-b2-compression-'));
+const runFfmpeg = args => {
+  const result = spawnSync(ffmpegPath, args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error('Synthetic video fixture failed: ' + (result.stderr || result.stdout || 'unknown FFmpeg error'));
+};
 try {
+  if (!ffmpegPath) throw new Error('ffmpeg-static binary is unavailable; video B2 acceptance test cannot run.');
   const svg = Buffer.from('<svg width="640" height="640" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop stop-color="#073F3B"/><stop offset="1" stop-color="#38A9B1"/></linearGradient><pattern id="p" width="31" height="31" patternUnits="userSpaceOnUse"><circle cx="9" cy="12" r="7" fill="#D38EAF" opacity=".8"/><path d="M0 30L30 0" stroke="#fff" opacity=".35"/></pattern></defs><rect width="640" height="640" fill="url(#g)"/><rect width="640" height="640" fill="url(#p)"/><text x="30" y="340" font-size="54" fill="white">BankResaneh B2 test</text></svg>');
   const originalPng = await sharp(svg).png({ compressionLevel: 0 }).toBuffer();
   const optimizedWebp = await sharp(originalPng).webp({ quality: 90, effort: 5 }).toBuffer();
@@ -122,6 +134,38 @@ try {
     throw new Error('Original PNG unexpectedly exists in the isolated bucket.');
   }
 
+  const sourceVideo = join(tempDir, 'source.mkv');
+  const optimizedVideo = join(tempDir, 'optimized.mp4');
+  runFfmpeg([
+    '-hide_banner', '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=24:duration=2',
+    '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000:duration=2',
+    '-map', '0:v:0', '-map', '1:a:0',
+    '-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'yuv420p',
+    '-c:a', 'pcm_s16le', sourceVideo,
+  ]);
+  runFfmpeg([
+    '-hide_banner', '-loglevel', 'error', '-y', '-i', sourceVideo,
+    '-map', '0:v:0', '-map', '0:a?',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
+    '-fps_mode', 'passthrough', '-c:a', 'aac', '-b:a', '160k',
+    '-movflags', '+faststart', optimizedVideo,
+  ]);
+  const sourceVideoBytes = statSync(sourceVideo).size;
+  const optimizedMp4 = readFileSync(optimizedVideo);
+  if (optimizedMp4.length >= sourceVideoBytes || optimizedMp4.subarray(4, 8).toString() !== 'ftyp') {
+    throw new Error('Synthetic optimized MP4 did not reduce size or has an invalid MP4 signature.');
+  }
+  const videoKey = prefix + '/optimized.mp4';
+  objects.push(videoKey);
+  const videoResult = await verifyRoundTrip(videoKey, optimizedMp4, 'video/mp4');
+  const originalVideoKey = prefix + '/source.mkv';
+  const originalVideoProbe = await fetch(presignedUrl('GET', originalVideoKey));
+  if (originalVideoProbe.status !== 404) {
+    await originalVideoProbe.body?.cancel().catch(() => {});
+    throw new Error('Original MKV unexpectedly exists in the isolated bucket.');
+  }
+
   console.log(JSON.stringify({
     status: 'passed',
     bucket,
@@ -133,16 +177,28 @@ try {
       sha256Verified: true,
       originalAbsent: true,
     },
+    video: {
+      sourceBytes: sourceVideoBytes,
+      optimizedBytes: optimizedMp4.length,
+      reductionPercent: Number((100 * (1 - optimizedMp4.length / sourceVideoBytes)).toFixed(2)),
+      b2ReadBackBytes: videoResult.size,
+      sha256Verified: true,
+      originalAbsent: true,
+    },
     cleanup: 'pending',
   }));
 } finally {
-  for (const key of objects.reverse()) {
-    await deleteObject(key);
-    const probe = await fetch(presignedUrl('GET', key));
-    if (probe.status !== 404) {
-      await probe.body?.cancel().catch(() => {});
-      throw new Error('Isolated B2 test object remained after cleanup.');
+  try {
+    for (const key of objects.reverse()) {
+      await deleteObject(key);
+      const probe = await fetch(presignedUrl('GET', key));
+      if (probe.status !== 404) {
+        await probe.body?.cancel().catch(() => {});
+        throw new Error('Isolated B2 test object remained after cleanup.');
+      }
     }
+    console.log('Isolated B2 acceptance objects were deleted and verified absent.');
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
   }
-  console.log('Isolated B2 acceptance objects were deleted and verified absent.');
 }
