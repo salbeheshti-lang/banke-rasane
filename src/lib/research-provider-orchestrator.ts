@@ -408,14 +408,12 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
   if (!response.ok) throw new Error('TAVILY_IMAGE_HTTP_' + response.status);
   const payload = await response.json() as any;
   return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
-    const url = String(item?.url || '').trim();
-    if (!url.toLowerCase().startsWith('https://')) return [];
+    const url = upgradePublicHttpUrl(String(item?.url || ''));
+    if (!url) return [];
     const rawSourceUrl = String(item?.source_url || item?.source || '').trim();
     let sourceUrl = '';
-    try {
-      const publisherUrl = new URL(rawSourceUrl);
-      if (publisherUrl.protocol === 'https:' && publisherUrl.href !== url && !/\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(publisherUrl.pathname)) sourceUrl = publisherUrl.href;
-    } catch { /* missing/invalid publisher URL: retain image metadata only */ }
+    const publisherUrl = upgradePublicHttpUrl(rawSourceUrl);
+    if (publisherUrl && publisherUrl !== url && !/\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(new URL(publisherUrl).pathname)) sourceUrl = publisherUrl;
     return [{ url, sourceUrl, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'tavily-images' }];
   });
 }
