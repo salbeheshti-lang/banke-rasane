@@ -1958,7 +1958,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         const bindings = Array.isArray(payload?.results?.bindings) ? payload.results.bindings : [];
         const first = bindings[0];
         const value = (key: string) => String(first?.[key]?.value || '').trim();
-        const uniqueValues = (key: string) => [...new Set(bindings.map((item: any) => String(item?.[key]?.value || '').trim()).filter(Boolean))];
+        const uniqueValues = (key: string): string[] => [...new Set<string>(bindings.map((item: any) => String(item?.[key]?.value || '').trim()).filter((value: string) => Boolean(value)))];
         const itemUri = value('item');
         const title = value('itemLabel');
         const description = value('itemDescription');
