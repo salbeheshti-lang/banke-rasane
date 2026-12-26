@@ -92,6 +92,9 @@ jobs:
       - name: Test optimized-only browser media pipeline
         run: bun run test:media-optimization-client
 
+      - name: Test measurable video quality and stream preservation
+        run: bun run test:media-optimization-quality
+
       - name: Test guarded Main login load-test runner
         run: bun run test:load-test-main:login
 
