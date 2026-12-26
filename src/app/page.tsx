@@ -29,6 +29,27 @@ import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
 
+// Central image imports pass through the browser optimizer when the manager switch is on.
+async function requestImportedImage(url: string, init: RequestInit): Promise<Response> {
+  if (!usesCentralApi()) return fetchWithSessionRecovery(url, init);
+  try {
+    let result: any;
+    if (init.body instanceof FormData) {
+      const file = init.body.get('file');
+      if (!(file instanceof File)) throw new Error('فایل تصویر ارسال نشده است');
+      const rawAttribution = init.body.get('attribution');
+      const attribution = typeof rawAttribution === 'string' ? JSON.parse(rawAttribution) : undefined;
+      result = await api.importCentralImageFile(file, attribution);
+    } else {
+      const body = JSON.parse(String(init.body || '{}')) as { url?: string; attribution?: Record<string, unknown> };
+      result = await api.importCentralImageFromUrl(String(body.url || ''), body.attribution);
+    }
+    return new Response(JSON.stringify(result), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    return new Response(JSON.stringify({ error: error instanceof Error ? error.message : 'واردکردن تصویر ناموفق بود' }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
+}
+
 // Lazy client-side PDF generator hook (registered from app start so the
 // live acceptance tests and power users can always produce the exact report
 // the export modal produces — the heavy pdfmake bundle loads on first call).
@@ -6143,7 +6164,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (/^https?:\/\//i.test(importedImage)) {
           const imageStartedAt = Date.now();
           try {
-            const imageResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+            const imageResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ url: importedImage }),
@@ -6173,7 +6194,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               // server-side candidate chain can pick artwork that exists.
               if (pageImageFallback && pageImageFallback !== importedImage) {
                 try {
-                  const retryResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+                  const retryResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', ...authHeaders() },
                     body: JSON.stringify({ url: pageImageFallback }),
@@ -8357,7 +8378,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         }
       }
       const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
-        const attemptResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+        const attemptResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: candidateUrl }),
@@ -8496,7 +8517,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     }
     setCheckingCandidate(candidate.url);
     try {
-      const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
+      const response = await requestImportedImage(getCentralApiUrl('media/import-image'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
@@ -8543,7 +8564,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
+        const response = await requestImportedImage(getCentralApiUrl('media/import-image'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
@@ -8633,7 +8654,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
+        const response = await requestImportedImage(getCentralApiUrl('media/import-image'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
@@ -8690,7 +8711,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+        const response = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
