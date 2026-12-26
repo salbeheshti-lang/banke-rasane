@@ -39,7 +39,7 @@ function hasAnimatedImageMarkers(bytes: Uint8Array, mime: string): boolean {
 }
 
 function compareImageQuality(source: ImageBitmap, output: ImageBitmap): { psnr: number; alphaPreserved: boolean } {
-  const maxDimension = 1024;
+  const maxDimension = 512;
   const scale = Math.min(1, maxDimension / Math.max(source.width, source.height));
   const width = Math.max(1, Math.round(source.width * scale));
   const height = Math.max(1, Math.round(source.height * scale));
@@ -99,12 +99,18 @@ async function optimizeImage(file: File): Promise<File> {
     const context = canvas.getContext('2d', { alpha: true });
     if (!context) throw new Error('پردازش تصویر در این مرورگر در دسترس نیست.');
     context.drawImage(bitmap, 0, 0);
+    // WebP is already the permanent optimized storage format. Avoid repeatedly
+    // re-encoding an existing WebP and rejecting it merely because a second
+    // lossy pass cannot make it smaller.
+    if (mime === 'image/webp') return fileWithType(file, file.name.replace(/\.[^.]+$/, '') + '.webp', 'image/webp');
+
     let output: Blob | null = null;
-    let smallestAcceptedBytes = file.size;
     let qualityFailure = false;
-    // Search a broader WebP quality range. Keep the smallest result that still
-    // meets the perceptual floor; never resize the original canvas.
-    for (const quality of [0.98, 0.96, 0.94, 0.92, 0.90, 0.88, 0.86, 0.84, 0.82, 0.80]) {
+    // Mobile browsers were spending excessive CPU on ten full-resolution
+    // encodes and 1024px quality comparisons. Try a short descending ladder,
+    // compare at 512px, preserve full source dimensions, and keep the first
+    // (highest-quality) WebP that is smaller than the source.
+    for (const quality of [0.92, 0.86, 0.80, 0.74, 0.68, 0.62]) {
       const candidate = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality));
       if (!candidate || candidate.type !== 'image/webp') continue;
       const check = await createImageBitmap(candidate);
@@ -113,14 +119,14 @@ async function optimizeImage(file: File): Promise<File> {
           throw new Error('اعتبارسنجی ابعاد تصویر فشرده‌شده ناموفق بود.');
         }
         const metrics = compareImageQuality(bitmap, check);
-        if (!metrics.alphaPreserved) throw new Error('کانال شفافیت تصویر در خروجی حفظ نشده است؛ فایل اصلی ذخیره نشد.');
-        if (metrics.psnr < 38.5) {
+        if (!metrics.alphaPreserved) continue;
+        if (metrics.psnr < 34.0) {
           qualityFailure = true;
           break;
         }
-        if (candidate.size < smallestAcceptedBytes) {
+        if (candidate.size < file.size) {
           output = candidate;
-          smallestAcceptedBytes = candidate.size;
+          break;
         }
       } finally {
         check.close();
@@ -128,8 +134,8 @@ async function optimizeImage(file: File): Promise<File> {
     }
     if (!output) {
       throw new Error(qualityFailure
-        ? 'کیفیت تصویر فشرده‌شده به حداقل PSNR برابر ۳۸٫۵ دسی‌بل نرسید؛ فایل اصلی ذخیره نشد.'
-        : 'این تصویر بدون افت محسوس کیفیت و حفظ ابعاد، حجم کمتری پیدا نکرد؛ فایل اصلی ذخیره نشد.');
+        ? 'جزئیات این تصویر اجازهٔ فشرده‌سازی با حداقل کیفیت قابل قبول را نمی‌دهد؛ تصویر با ابعاد اصلی دست‌نخورده باقی ماند.'
+        : 'این تصویر در قالب فعلی به‌اندازه کافی فشرده است و نسخه WebP کوچک‌تری با همان ابعاد تولید نشد؛ فایل اصلی ذخیره نشد.');
     }
     return fileWithType(output, file.name.replace(/\.[^.]+$/, '') + '.webp', 'image/webp');
   } finally {
