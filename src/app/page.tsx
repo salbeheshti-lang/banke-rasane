@@ -9587,11 +9587,11 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs" style={{ color: end > start && end - start <= 60 ? '#6ee7b7' : '#fca5a5' }}>مدت خروجی: {formatTime(end - start)} / ۰۱:۰۰</span>
             <button type="button" onClick={exportClip} disabled={busy || duration <= 0 || end <= start || end - start > 60} className="px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50" style={{ background: '#059669', color: 'white' }}>
-              {busy ? (progress < 100 ? 'در حال تبدیل ویدیو ' + progress + '٪…' : 'در حال بارگذاری و ذخیره…') : 'پردازش و پیش‌نمایش'}
+              {busy ? (usesCentralApi() ? (progress < 100 ? 'در حال تبدیل ویدیو ' + progress + '٪…' : 'در حال بارگذاری و ذخیره…') : 'در حال پردازش و ذخیره روی سرور…') : 'پردازش و پیش‌نمایش'}
             </button>
             <button type="button" onClick={resetEditor} disabled={busy} className="px-3 py-2 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>انصراف</button>
           </div>
-          {busy && <div className="space-y-1" role="status" aria-live="polite"><div className="flex justify-between text-[11px]" style={{ color: '#d1fae5' }}><span>{progressStage}</span><span>{progress}٪</span></div><div className="h-2 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,.12)' }}><div className="h-full rounded-full" style={{ width: progress + '%', background: '#34d399', transition: 'width .2s ease' }} /></div></div>}
+          {busy && usesCentralApi() && <div className="space-y-1" role="status" aria-live="polite"><div className="flex justify-between text-[11px]" style={{ color: '#d1fae5' }}><span>{progressStage}</span><span>{progress}٪</span></div><div className="h-2 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,.12)' }}><div className="h-full rounded-full" style={{ width: progress + '%', background: '#34d399', transition: 'width .2s ease' }} /></div></div>}
           <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.75)' }}>خروجی افقی MP4 با نسبت ۱۶:۹، کدک H.264 و صدای AAC ساخته می‌شود؛ تصویر تا پر شدن کامل قاب بزرگ و از لبه‌ها برش می‌خورد، بنابراین فضای خالی یا حاشیهٔ مشکی اضافه نمی‌شود. در ویدئوی عمودی ممکن است بخشی از بالا و پایین تصویر خارج از قاب بماند. فایل اصلی تغییر نمی‌کند. حجم ورودی حداکثر ۲۰۰ مگابایت و خروجی حداکثر ۱۶ مگابایت است.</p>
         </div>
       )}
