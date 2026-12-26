@@ -18,6 +18,9 @@ function validPng(bytes: Uint8Array) {
 function validJpeg(bytes: Uint8Array) {
   return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
+function validWebp(bytes: Uint8Array) {
+  return bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === 'RIFF' && new TextDecoder().decode(bytes.subarray(8, 12)) === 'WEBP';
+}
 
 export async function GET(request: Request) {
   const db = await getCentralDatabase();
@@ -69,9 +72,14 @@ export async function POST(request: Request) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const png = validPng(bytes);
   const jpeg = validJpeg(bytes);
-  if (!png && !jpeg) return fail('فقط تصویر PNG یا JPEG معتبر پذیرفته می‌شود', 415);
-  const mime = png ? 'image/png' : 'image/jpeg';
-  const extension = png ? 'png' : 'jpg';
+  const webp = validWebp(bytes);
+  if (!png && !jpeg && !webp) return fail('فقط تصویر PNG، JPEG یا WebP معتبر پذیرفته می‌شود', 415);
+  const mime = png ? 'image/png' : jpeg ? 'image/jpeg' : 'image/webp';
+  const extension = png ? 'png' : jpeg ? 'jpg' : 'webp';
+  const optimizationRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
+  let optimizationEnabled = false;
+  try { optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true; } catch { optimizationEnabled = false; }
+  if (optimizationEnabled && mime !== 'image/webp') return fail('در حالت بهینه‌سازی فعال، فقط لوگوی WebP بهینه‌شده پذیرفته می‌شود؛ فایل اصلی ذخیره نشد.', 415);
   const checksum = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer)));
   const id = crypto.randomUUID();
   const objectKey = 'media/images/' + id + '.' + extension;
