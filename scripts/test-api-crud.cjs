@@ -110,7 +110,7 @@ async function main() {
       body: imageForm,
     });
     const importedImage = await importedImageResponse.json().catch(() => ({}));
-    assert(importedImageResponse.status === 200 && /^data:image\/webp;base64,/.test(importedImage.dataUrl || '')
+    assert(importedImageResponse.status === 200 && /^data:image\/png;base64,/.test(importedImage.dataUrl || '')
       && importedImage.mediaUrl === null,
       'image import retains its compatibility data URL without writing to a local media directory');
 
