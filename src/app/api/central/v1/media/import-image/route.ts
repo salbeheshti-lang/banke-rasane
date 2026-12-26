@@ -27,6 +27,29 @@ function detectMime(bytes: Uint8Array, declared: string): string {
   if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(4,12)).startsWith('ftypavif')) return 'image/avif';
   return EXTENSIONS[mime] ? mime : '';
 }
+function isPreservedImageFormat(bytes: Uint8Array, mime: string): boolean {
+  const text = (start: number, end: number) => new TextDecoder().decode(bytes.subarray(start, end));
+  if (mime === 'image/gif') return bytes.length >= 6 && (text(0, 6) === 'GIF87a' || text(0, 6) === 'GIF89a');
+  if (mime === 'image/avif') return bytes.length >= 12 && text(4, 8) === 'ftyp' && text(8, 12).includes('avif');
+  if (mime === 'image/png' && bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((v, i) => bytes[i] === v)) {
+    for (let i = 8; i + 12 <= bytes.length;) {
+      const length = new DataView(bytes.buffer, bytes.byteOffset + i, 4).getUint32(0);
+      if (text(i + 4, i + 8) === 'acTL') return true;
+      if (length > bytes.length || i + 12 + length > bytes.length) return false;
+      i += 12 + length;
+    }
+  }
+  if (mime === 'image/webp' && bytes.length >= 12 && text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP') {
+    for (let i = 12; i + 8 <= bytes.length;) {
+      const chunk = text(i, i + 4);
+      const length = new DataView(bytes.buffer, bytes.byteOffset + i + 4, 4).getUint32(0, true);
+      if (chunk === 'ANIM' || chunk === 'ANMF') return true;
+      if (length > bytes.length || i + 8 + length > bytes.length) return false;
+      i += 8 + length + (length % 2);
+    }
+  }
+  return false;
+}
 
 const INTERNAL_ONLY_LICENSE = 'UNKNOWN — internal archive only; not licensed for redistribution';
 type ImageAttribution = { sourceUrl: string; licenseName: string; licenseUrl: string; creator: string; sourceDate: string };
@@ -121,7 +144,7 @@ export async function POST(request: Request) {
     if (!optimizationEnabled) return fail('مسیر آماده‌سازی فقط هنگام فعال بودن بهینه‌سازی در دسترس است', 409);
     return new Response(bytes.buffer as ArrayBuffer, { headers: { 'Content-Type': mime, 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff' } });
   }
-  if (optimizationEnabled && mime !== 'image/webp') return fail('در حالت بهینه‌سازی فعال، فقط فایل WebP بهینه‌شده پذیرفته می‌شود؛ فایل اصلی ذخیره نشد.', 415);
+  if (optimizationEnabled && mime !== 'image/webp' && !isPreservedImageFormat(bytes, mime)) return fail('در حالت بهینه‌سازی فعال، فقط WebP بهینه‌شده یا قالب متحرک/AVIF معتبرِ حفظ‌شده پذیرفته می‌شود؛ فایل اصلی ذخیره نشد.', 415);
   const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
     .map(value => value.toString(16).padStart(2, '0')).join('');
 
