@@ -14,6 +14,10 @@ assert.ok(client.includes('if (!enabled) return file'), 'disabled optimization m
 assert.ok(client.includes("'image/webp'") && client.includes('metrics.psnr < 40'), 'images must be WebP and pass PSNR >= 40 dB');
 assert.ok(client.includes('alphaPreserved') && client.includes('bitmap.width') && client.includes('bitmap.height'), 'image alpha and dimensions must be preserved');
 assert.ok(client.includes('hasAnimatedImageMarkers') && client.includes("mime === 'image/gif'"), 'animated images must never be flattened');
+assert.ok(client.includes("mime === 'image/avif'") && client.includes('return file;'), 'GIF, AVIF, APNG and animated WebP must bypass lossy conversion byte-for-byte');
+assert.ok(mediaRoute.includes('isPreservedImageFormat') && mediaRoute.includes('preservedImage'), 'central media ingress must accept only signature-verified preserved image exceptions');
+assert.ok(importRoute.includes('isPreservedImageFormat') && importRoute.includes('mime !== \'image/webp\' && !isPreservedImageFormat'), 'web imports must retain valid animated and AVIF formats without flattening');
+assert.ok(avatarRoute.includes('animatedPng') && logoRoute.includes('animatedPng'), 'existing APNG avatar and report-logo paths must not be rejected by the optimization switch');
 assert.ok(client.includes("'-crf', '19'") && client.includes("'-fps_mode', 'passthrough'"), 'video must use quality-based H.264 and preserve frame timing');
 assert.ok(client.includes("'-map', '0:a?'") && client.includes('verifyAudioDecode'), 'video audio must be retained and decoded');
 assert.ok(client.includes('outputMeta.width !== sourceMeta.width') && client.includes('outputProbe.frameCount !== sourceProbe.frameCount'), 'video dimensions and frame count must be preserved');
@@ -29,7 +33,7 @@ assert.ok(mediaRoute.includes("['videos', 'social-videos'].includes(category) ? 
 assert.ok(client.includes("if (file.type.startsWith('image/'))") && client.includes("if (file.type.startsWith('video/'))"), 'non-media files must bypass browser compression');
 assert.ok(mediaRoute.includes('مسیر بارگذاری مستقیم B2 برای تصویر و ویدئو غیرفعال است'), 'direct B2 upload must be disabled when optimization is enabled');
 assert.ok(mediaRoute.indexOf('if (!reservation ||') < mediaRoute.indexOf('deleteB2Object(reservation.object_key)'), 'rejected direct uploads may be deleted only after reservation ownership is verified');
-assert.ok(importRoute.includes('prepareOnly') && importRoute.includes("mime !== 'image/webp'"), 'external image imports must be transiently returned for browser optimization and only WebP stored');
+assert.ok(importRoute.includes('prepareOnly') && importRoute.includes('prepareOnly')) , 'external image imports must support transient browser optimization');
 assert.ok(avatarRoute.includes("mime !== 'image/webp'"), 'avatar uploads must reject unoptimized originals when enabled');
 assert.ok(logoRoute.includes('validWebp') && logoRoute.includes("mime !== 'image/webp'"), 'report logo uploads must reject unoptimized originals when enabled');
 assert.ok(page.includes('SettingsMediaOptimizationTab') && page.includes('requestImportedImage'), 'manager switch and external image-import optimizer must be connected in the UI');
