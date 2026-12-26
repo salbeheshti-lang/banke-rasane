@@ -60,6 +60,35 @@
         "B2_BUCKET": "bankresaneh-media-test",
         "B2_REGION": "us-east-005"
       }
+    },
+    "media-preview": {
+      "name": "bankresaneh-media-compression-preview",
+      "d1_databases": [
+        {
+          "binding": "BANKRESANEH_DB",
+          "database_name": "bankresaneh-media-preview-20261226",
+          "database_id": "8dc95fd4-c0aa-4954-96a3-c51ca698e75f",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "ai": {
+        "binding": "AI"
+      },
+      "assets": {
+        "directory": ".open-next/assets",
+        "binding": "ASSETS"
+      },
+      "workers_dev": true,
+      "preview_urls": true,
+      "observability": {
+        "enabled": true
+      },
+      "vars": {
+        "BANKRESANEH_DB_NAME": "bankresaneh-media-preview-20261226",
+        "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
+        "B2_BUCKET": "bankresaneh-media-compression-preview",
+        "B2_REGION": "us-east-005"
+      }
     }
   },
   "observability": {
