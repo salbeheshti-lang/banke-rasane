@@ -261,7 +261,7 @@ let browser;
         page.waitForResponse(response => {
           const url = new URL(response.url());
           return url.pathname === '/api/central/v1/shows' && url.searchParams.get('page') === String(index + 1)
-            && url.searchParams.get('limit') === '500';
+            && url.searchParams.get('limit') === '400';
         }, { timeout: 45_000 })
       );
       await page.reload({ waitUntil: 'domcontentloaded' });
