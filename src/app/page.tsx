@@ -8542,26 +8542,16 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     }
     setCheckingCandidate(candidate.url);
     try {
-      const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          url: candidate.url,
-          attribution: {
-            sourceUrl,
-            license: 'UNKNOWN — internal archive only; not licensed for redistribution',
-            licenseUrl: candidate.licenseUrl || '',
-            creator: candidate.creator || '',
-            date: candidate.date || '',
-          },
-        }),
-        cache: 'no-store',
+      const payload = await api.importCentralImageFromUrl(candidate.url, {
+        sourceUrl,
+        license: 'UNKNOWN — internal archive only; not licensed for redistribution',
+        licenseUrl: candidate.licenseUrl || '',
+        creator: candidate.creator || '',
+        date: candidate.date || '',
       });
-      if (await confirmSessionExpiry(response)) return;
-      const payload = await response.json().catch(() => ({}));
       const mediaReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
         ? payload.mediaUrl : '';
-      if (!response.ok || !mediaReference) throw new Error(payload.error || 'ثبت داخلی تصویر در فضای مرکزی ناموفق بود');
+      if (!mediaReference) throw new Error(payload.error || 'ثبت داخلی تصویر در فضای مرکزی ناموفق بود');
       const current = imagesRef.current;
       if (!current.includes(mediaReference)) {
         const nextImages = [...current, mediaReference];
