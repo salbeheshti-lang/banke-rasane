@@ -350,7 +350,7 @@ async function optimizeVideo(file: File): Promise<File> {
 }
 export async function optimizeCentralMediaFile(file: File, enabled: boolean): Promise<File> {
   if (!enabled) return file;
-  if (file.type.startsWith('image/')) return optimizeImage(file);
+  if (file.type.startsWith('image/') || /\\.(?:jpe?g|jpe|png|apng|webp|gif|avif|heic|heif|tiff?|bmp|svg|ico|jp2|j2k|jpx|jxl)$/i.test(file.name)) return optimizeImage(file);
   if (file.type.startsWith('video/')) return optimizeVideo(file);
   return file;
 }
