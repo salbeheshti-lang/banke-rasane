@@ -30,6 +30,10 @@ contains(media, 'مسیر بارگذاری مستقیم B2 برای تصویر �
 // optimizer; URL preparation is transient and never stored as an original.
 contains(api, 'const storedFile = await api.prepareCentralMediaFile(file)', 'uploaded gallery images must use the shared optimizer');
 contains(api, 'async importCentralImageFromUrl(', 'external image import must have a dedicated optimization-aware path');
+contains(api, 'async function normalizeImageFileForOptimization(file: File)', 'external image imports must normalize CDN MIME aliases and inspect image signatures before optimization');
+contains(api, "file.type === 'application/octet-stream'", 'generic CDN content types must be sniffed instead of being rejected before image optimization');
+contains(api, 'header[0] === 0xff && header[1] === 0xd8', 'JPEG files served as image/jpg or octet-stream must be recognized from their binary signature');
+contains(api, "blob.type !== 'application/octet-stream'", 'prepare-only image responses with generic MIME may proceed to binary signature validation');
 contains(api, 'body: JSON.stringify({ url, prepareOnly: true })', 'external source bytes must be fetched transiently before browser optimization');
 contains(imageImport, 'if (prepareOnly)', 'image import route must have a transient prepare-only mode');
 contains(imageImport, "optimizationEnabled && mime !== 'image/webp'", 'only optimized WebP may enter permanent gallery storage when enabled');
@@ -37,6 +41,7 @@ contains(imageImport, "optimizationEnabled && mime !== 'image/webp'", 'only opti
 // Avatar and report-logo flows must use the same setting-controlled client
 // preparation, while their server endpoints reject raw originals.
 contains(page, 'api.prepareCentralMediaFile(avatarFile)', 'profile avatar must use the shared optimizer');
+contains(page, 'api.importCentralImageFile(sourceFile)', 'Data URL programme covers in Cloudflare preview must be stored through central D1/B2 rather than the legacy local image route');
 contains(page, 'api.prepareCentralMediaFile(file)', 'report logo must use the shared optimizer');
 contains(page, "getCentralApiUrl('profile/avatar')", 'profile avatar must upload through the central endpoint');
 contains(page, "getCentralApiUrl('settings/logo')", 'report logo must upload through the central endpoint');
