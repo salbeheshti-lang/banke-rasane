@@ -1,0 +1,129 @@
+name: Deploy isolated media-compression preview
+
+on:
+  push:
+    branches:
+      - feat/media-compression-qa-preview-2026-12-26
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bankresaneh-media-compression-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy-media-preview:
+    if: github.ref == 'refs/heads/feat/media-compression-qa-preview-2026-12-26' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-media-preview]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    environment: media-compression-preview
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      B2_KEY_ID: ${{ secrets.B2_PREVIEW_KEY_ID }}
+      B2_APPLICATION_KEY: ${{ secrets.B2_PREVIEW_APPLICATION_KEY }}
+      BANKRESANEH_AUTH_PEPPER: ${{ secrets.BANKRESANEH_PREVIEW_AUTH_PEPPER }}
+      PREVIEW_MANAGER_PASSWORD: ${{ secrets.PREVIEW_MANAGER_PASSWORD }}
+      WORKER_NAME: bankresaneh-media-compression-preview
+      WORKER_URL: https://bankresaneh-media-compression-preview.ginx11x5frrby9mvb.workers.dev
+      D1_NAME: bankresaneh-media-preview-20261226
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify isolated preview target and required secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/feat/media-compression-qa-preview-2026-12-26"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$B2_KEY_ID"
+          test -n "$B2_APPLICATION_KEY"
+          test -n "$BANKRESANEH_AUTH_PEPPER"
+          test -n "$PREVIEW_MANAGER_PASSWORD"
+          node -e "const c=JSON.parse(require('fs').readFileSync('wrangler.jsonc','utf8'));const p=c.env?.['media-preview'];if(p?.name!==process.env.WORKER_NAME||p?.d1_databases?.[0]?.database_name!==process.env.D1_NAME||p?.d1_databases?.[0]?.database_id!=='8dc95fd4-c0aa-4954-96a3-c51ca698e75f'||p?.vars?.B2_BUCKET!=='bankresaneh-media-compression-preview'||p?.vars?.B2_REGION!=='us-east-005')throw Error('Refusing deployment: isolated preview Worker/D1/B2 configuration mismatch');console.log('Verified dedicated media-preview Worker, EU D1 and dedicated B2 bucket name.');"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --no-save
+
+      - name: Run media optimization contracts and type checks
+        run: |
+          bun run test:media-optimization-settings
+          bun run test:media-optimization-client
+          bun run test:media-optimization-quality
+          bun run typecheck
+
+      - name: Build Cloudflare Worker
+        run: bun run cloudflare:build
+        env:
+          DATABASE_URL: file:./db/custom.db
+
+      - name: Apply migrations to the new preview D1 only
+        run: bunx wrangler d1 migrations apply "$D1_NAME" --env media-preview --remote --config wrangler.jsonc
+
+      - name: Bootstrap the isolated Worker so Wrangler can attach secrets
+        run: bunx wrangler deploy --env media-preview --config wrangler.jsonc
+
+      - name: Configure preview-only authentication and B2 secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$BANKRESANEH_AUTH_PEPPER" | bunx wrangler secret put BANKRESANEH_AUTH_PEPPER --env media-preview --config wrangler.jsonc
+          printf '%s' "$B2_KEY_ID" | bunx wrangler secret put B2_KEY_ID --env media-preview --config wrangler.jsonc
+          printf '%s' "$B2_APPLICATION_KEY" | bunx wrangler secret put B2_APPLICATION_KEY --env media-preview --config wrangler.jsonc
+          existing="$(bunx wrangler secret list --env media-preview --config wrangler.jsonc)"
+          if ! printf '%s' "$existing" | grep -q 'BANKRESANEH_SOCIAL_ENCRYPTION_KEY'; then
+            openssl rand -hex 32 | bunx wrangler secret put BANKRESANEH_SOCIAL_ENCRYPTION_KEY --env media-preview --config wrangler.jsonc
+          fi
+          if ! printf '%s' "$existing" | grep -q 'BANKRESANEH_AI_ENCRYPTION_KEY'; then
+            openssl rand -hex 32 | bunx wrangler secret put BANKRESANEH_AI_ENCRYPTION_KEY --env media-preview --config wrangler.jsonc
+          fi
+
+      - name: Seed a dedicated preview manager account
+        run: |
+          node scripts/seed-media-preview-manager.mjs
+          bunx wrangler d1 execute "$D1_NAME" --env media-preview --remote --file /tmp/bankresaneh-media-preview-manager.sql --config wrangler.jsonc
+
+      - name: Deploy final isolated preview Worker with its dedicated secrets
+        run: bunx wrangler deploy --env media-preview --config wrangler.jsonc
+
+      - name: Verify live preview Worker, D1 and manager login challenge
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 5 --retry-all-errors "$WORKER_URL/" -o /tmp/media-preview.html
+          test -s /tmp/media-preview.html
+          curl --fail --silent --show-error --retry 5 --retry-all-errors "$WORKER_URL/api/central/v1/health" -o /tmp/media-preview-health.json
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/media-preview-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1'||h.schemaVersion<30)throw Error('Isolated preview D1 health check failed: '+JSON.stringify(h));console.log('Preview D1 healthy; schema '+h.schemaVersion+'; '+h.applicationTables+' tables.');"
+          status="$(curl --silent --show-error -o /tmp/media-preview-unauthorized.json -w '%{http_code}' "$WORKER_URL/api/central/v1/shows")"
+          test "$status" = "401"
+          node <<'NODE'
+          (async () => {
+            const response = await fetch(process.env.WORKER_URL + '/api/central/v1/auth/challenge', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: 'preview-manager' }),
+            });
+            const data = await response.json();
+            if (!response.ok || !data.challengeId || data.scheme !== 'scrypt') throw new Error('Preview manager login challenge failed: ' + JSON.stringify(data));
+            console.log('Dedicated preview manager login challenge is ready.');
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
+
+      - name: Record isolated preview summary
+        if: always()
+        run: |
+          {
+            echo "## BankResaneh media-compression preview"
+            echo "- Worker: $WORKER_NAME"
+            echo "- URL: $WORKER_URL"
+            echo "- D1: $D1_NAME (dedicated EU database)"
+            echo "- B2: bankresaneh-media-compression-preview (dedicated bucket)"
+            echo "- Login: preview-manager (password is the PREVIEW_MANAGER_PASSWORD Actions secret)"
+            echo "- Existing QA and Main Workers, D1 databases and B2 objects were not targeted."
+          } >> "$GITHUB_STEP_SUMMARY"

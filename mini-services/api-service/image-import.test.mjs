@@ -14,24 +14,37 @@ function imageResponse() {
   });
 }
 
-test('optimizes an uploaded SVG logo into WebP without browser decoding', async () => {
+test('preserves uploaded SVG bytes and original format without rasterizing or resizing', async () => {
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#167a50"/></svg>');
   const output = await optimizeImageBuffer(svg);
-  assert.equal(output.subarray(0, 4).toString('ascii'), 'RIFF');
-  assert.equal(output.subarray(8, 12).toString('ascii'), 'WEBP');
+  assert.equal(output.mime, 'image/svg+xml');
+  assert.deepEqual(output.bytes, svg);
+});
+
+test('lossless PNG optimization never changes pixel dimensions or decoded pixels', async () => {
+  const output = await optimizeImageBuffer(png);
+  assert.equal(output.mime, 'image/png');
+  const sourceMeta = await sharp(png).metadata();
+  const outputMeta = await sharp(output.bytes).metadata();
+  assert.equal(outputMeta.width, sourceMeta.width);
+  assert.equal(outputMeta.height, sourceMeta.height);
+  const sourceRaw = await sharp(png).raw().toBuffer();
+  const outputRaw = await sharp(output.bytes).raw().toBuffer();
+  assert.deepEqual(outputRaw, sourceRaw);
+  assert.ok(output.bytes.length <= png.length, 'optimizer must use original when lossless output is not smaller');
 });
 
 test('rejects unsupported uploaded file bytes', async () => {
   await assert.rejects(() => optimizeImageBuffer(Buffer.from('not an image')));
 });
 
-test('imports a direct Wikimedia image and optimizes it to WebP', async () => {
+test('imports a direct Wikimedia PNG without changing its dimensions or format', async () => {
   const result = await importImageFromUrl(
     'https://upload.wikimedia.org/wikipedia/commons/test-image.png',
     async () => imageResponse(),
   );
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
   assert.ok(result.body.size > 0 && result.body.size <= 4 * 1024 * 1024);
 });
 
@@ -59,7 +72,7 @@ test('resolves a Wikipedia article through its fixed summary API', async () => {
   assert.ok(calls[0].includes('en.wikipedia.org/api/rest_v1/'));
 });
 
-test('still imports the Wikipedia summary image when the pageimages fallback returns garbage', async () => {
+test('still imports the Wikipedia summary PNG when the pageimages fallback returns garbage', async () => {
   // A 200 with a non-JSON body (proxy error page, HTML challenge) from the
   // pageimages API must not abort the import when the REST summary already
   // produced a valid candidate.
@@ -75,7 +88,7 @@ test('still imports the Wikipedia summary image when the pageimages fallback ret
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('resolves an IMDb title page through the OMDb API poster', async () => {
@@ -101,7 +114,7 @@ test('resolves an IMDb title page through the OMDb API poster', async () => {
   assert.equal(result.status, 200);
   // Three calls: OMDb → suggestion fallback → the poster image.
   assert.equal(calls.length, 3);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('resolves a blocked IMDb title page through its Open Graph poster', async () => {
@@ -119,7 +132,7 @@ test('resolves a blocked IMDb title page through its Open Graph poster', async (
   // Four calls: OMDb (non-JSON) → suggestion (non-JSON) → page scrape → image.
   assert.equal(calls.length, 4);
   assert.ok(calls.some(c => c.includes('omdbapi.com')));
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('falls back from a blocked IMDb page to the exact P3383/P18 Wikidata artwork', async () => {
@@ -140,7 +153,7 @@ test('falls back from a blocked IMDb page to the exact P3383/P18 Wikidata artwor
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
   // Five calls: OMDb → suggestion → blocked page scrape → Wikidata → image.
   assert.equal(calls.length, 5);
 });
@@ -204,7 +217,7 @@ test('resolves a generic public page through its Open Graph image', async () => 
   });
   assert.equal(result.status, 200);
   assert.equal(calls.length, 2);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('resolves a Wikimedia Commons file page through the Commons imageinfo API', async () => {
@@ -221,7 +234,7 @@ test('resolves a Wikimedia Commons file page through the Commons imageinfo API',
   assert.equal(result.status, 200);
   assert.equal(calls.length, 2);
   assert.ok(calls[0].includes('commons.wikimedia.org/w/api.php'));
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('sniffs valid image bytes when the source server sends application/octet-stream', async () => {
@@ -230,7 +243,7 @@ test('sniffs valid image bytes when the source server sends application/octet-st
     async () => new Response(png, { status: 200, headers: { 'content-type': 'application/octet-stream' } }),
   );
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
 
 test('tries the next candidate when a resolved poster URL was deleted from the CDN', async () => {
@@ -254,5 +267,5 @@ test('tries the next candidate when a resolved poster URL was deleted from the C
     return imageResponse();
   });
   assert.equal(result.status, 200);
-  assert.match(result.body.dataUrl, /^data:image\/webp;base64,/);
+  assert.match(result.body.dataUrl, /^data:image\/png;base64,/);
 });
