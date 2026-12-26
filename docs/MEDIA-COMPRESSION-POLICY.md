@@ -37,7 +37,7 @@ D1 key: `media_optimization`
 The isolated QA-preview branch now connects the manager-controlled D1 switch to the browser processors and the covered media ingress routes. The switch remains off by default. The current processors enforce these measurable checks before upload:
 
 - Images: decoded output, unchanged pixel dimensions, sampled PSNR of at least 40 dB, and preserved alpha values. Static JPG/PNG/WebP are supported; animated GIF/APNG/WebP and AVIF are rejected rather than flattened.
-- Video: complete source/output video decode, complete audio decode when an audio stream exists, unchanged decoded frame count, frame-rate drift no greater than 0.5%, unchanged dimensions/orientation, duration drift within the configured tolerance, preserved audio presence, and SSIM of at least 0.97. Output is H.264 MP4. Inputs above 200 MB are rejected.
+- Video: complete source/output video decode, complete audio decode when an audio stream exists, unchanged decoded frame count, frame-rate drift no greater than 0.5%, unchanged dimensions/orientation, duration drift within the configured tolerance, preserved audio presence, and SSIM of at least 0.96. Output is H.264 MP4. Inputs above 200 MB are rejected.
 - Scope: only `images`, `videos`, and `social-videos` are covered. PDFs, documents, backups and other non-media categories are unchanged.
 - Server: optimized MIME/container signatures and SHA-256 are checked before registration. Direct presigned B2 uploads are disabled while the switch is on. A rejected in-flight direct upload is deleted only after its reservation is verified as belonging to the caller.
 

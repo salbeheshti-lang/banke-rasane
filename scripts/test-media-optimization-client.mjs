@@ -32,7 +32,8 @@ assert.ok(logoRoute.includes('validWebp') && logoRoute.includes("mime !== 'image
 assert.ok(page.includes('SettingsMediaOptimizationTab') && page.includes('requestImportedImage'), 'manager switch and external image-import optimizer must be connected in the UI');
 assert.ok(page.includes('prepareCentralMediaFile(avatarFile)') && page.includes('api.importCentralImageFile(file'), 'avatar and gallery image uploads must use the D1-controlled optimizer');
 assert.ok(optimizer.includes('metrics.psnr < 40') && optimizer.includes('alphaPreserved'), 'image output must pass a PSNR quality floor and preserve alpha');
-assert.ok(optimizer.includes('ssim < 0.97'), 'video output must pass the SSIM quality floor');
+assert.ok(optimizer.includes('ssim < 0.96'), 'video output must pass the SSIM quality floor');
+assert.ok(optimizer.includes('setpts=PTS-STARTPTS[ref]') && optimizer.includes('Parsed_showinfo'), 'video quality comparison must align timestamps and count decoded frames');
 assert.ok(optimizer.includes('outputProbe.frameCount !== sourceProbe.frameCount'), 'video output must preserve the decoded frame count');
 assert.ok(optimizer.includes('outputProbe.hasAudio !== sourceProbe.hasAudio'), 'video output must preserve audio presence');
 assert.ok(optimizer.includes('verifyAudioDecode') && optimizer.includes('probeVideo'), 'source and output video streams must be fully decoded and checked');

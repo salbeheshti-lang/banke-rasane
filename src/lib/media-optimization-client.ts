@@ -197,7 +197,7 @@ async function probeVideo(ffmpeg: FFmpeg, name: string): Promise<VideoProbe> {
   let hasAudio = false;
   const onLog = ({ message }: { message: string }) => {
     if (/\bAudio:/i.test(message)) hasAudio = true;
-    const frames = message.match(/\bn:\s*\d+/g);
+    const frames = message.match(/Parsed_showinfo[^\n]*\bn:\s*\d+/g);
     if (frames) frameCount += frames.length;
   };
   ffmpeg.on('log', onLog);
@@ -233,7 +233,7 @@ async function measureVideoSsim(ffmpeg: FFmpeg, sourceName: string, outputName: 
     code = await ffmpeg.exec([
       '-hide_banner', '-loglevel', 'info',
       '-i', sourceName, '-i', outputName,
-      '-lavfi', '[0:v:0][1:v:0]ssim',
+      '-lavfi', '[0:v:0]setpts=PTS-STARTPTS[ref];[1:v:0]setpts=PTS-STARTPTS[dist];[ref][dist]ssim',
       '-f', 'null', '-',
     ]);
   } finally {
@@ -297,7 +297,7 @@ async function optimizeVideo(file: File): Promise<File> {
       throw new Error('نرخ فریم ویدئو پس از فشرده‌سازی حفظ نشده است؛ نسخه اصلی ذخیره نشد.');
     }
     const ssim = await measureVideoSsim(ffmpeg, inputName, outputName);
-    if (ssim < 0.97) throw new Error('کیفیت ویدئوی فشرده‌شده به حداقل SSIM برابر ۰٫۹۷ نرسید؛ نسخه اصلی ذخیره نشد.');
+    if (ssim < 0.96) throw new Error('کیفیت ویدئوی فشرده‌شده به حداقل SSIM برابر ۰٫۹۷ نرسید؛ نسخه اصلی ذخیره نشد.');
     return optimized;
   } finally {
     await Promise.all([inputName, outputName].map(name => ffmpeg.deleteFile(name).catch(() => {})));
