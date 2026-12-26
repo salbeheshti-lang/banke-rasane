@@ -7,6 +7,29 @@ const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
 const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source';
 
+const CANONICAL_IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif',
+};
+
+async function normalizeImageFileForOptimization(file: File): Promise<File> {
+  const declared = String(file.type || '').split(';')[0].trim().toLowerCase();
+  const header = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+  let detected = declared === 'image/jpg' || declared === 'image/pjpeg' ? 'image/jpeg'
+    : declared === 'image/x-png' ? 'image/png' : declared;
+  if (header[0] === 0xff && header[1] === 0xd8) detected = 'image/jpeg';
+  else if (header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47) detected = 'image/png';
+  else if (header[0] === 0x52 && header[1] === 0x49 && header[2] === 0x46 && header[8] === 0x57 &&
+      String.fromCharCode(...header.slice(8, 12)) === 'WEBP') detected = 'image/webp';
+  else if (header[0] === 0x66 && header[1] === 0x74 && header[2] === 0x79 && header[3] === 0x70 &&
+      /^(?:avif|avis)$/.test(String.fromCharCode(...header.slice(8, 12)).toLowerCase())) detected = 'image/avif';
+  const extension = CANONICAL_IMAGE_EXTENSIONS[detected];
+  if (!extension) return file;
+  const nextName = file.name.replace(/\.[^.]+$/, '') + '.' + extension;
+  if (detected === declared && nextName === file.name) return file;
+  return new File([file], nextName, { type: detected, lastModified: file.lastModified });
+}
+
+
 export function usesCentralApi(): boolean { return (isHostedPreview() && !getStoredApiBase()) || isDesktopCentralWorkerEnabled(); }
 export function getApiFeatureUrl(legacyPath: string, centralPath: string): string {
   return getApiUrl(usesCentralApi() ? centralPath : legacyPath);
@@ -519,7 +542,11 @@ export const api = {
   },
   async prepareCentralMediaFile(file: File) {
     const optimization = await api.getMediaOptimizationSettingsCentral();
-    return optimizeCentralMediaFile(file, optimization?.enabled === true);
+    const enabled = optimization?.enabled === true;
+    const sourceFile = enabled && file.type.startsWith('image/')
+      ? await normalizeImageFileForOptimization(file)
+      : file;
+    return optimizeCentralMediaFile(sourceFile, enabled);
   },
   async importCentralImageFile(file: File, attribution?: Record<string, unknown>) {
     const storedFile = await api.prepareCentralMediaFile(file);
