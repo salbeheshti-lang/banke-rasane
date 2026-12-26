@@ -119,7 +119,8 @@ export async function POST(request: Request) {
   try { optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true; } catch { optimizationEnabled = false; }
   if (prepareOnly) {
     if (!optimizationEnabled) return fail('مسیر آماده‌سازی فقط هنگام فعال بودن بهینه‌سازی در دسترس است', 409);
-    return new Response(bytes, { headers: { 'Content-Type': mime, 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff' } });
+    const responseBytes = Uint8Array.from(bytes);
+    return new Response(responseBytes.buffer as ArrayBuffer, { headers: { 'Content-Type': mime, 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff' } });
   }
   if (optimizationEnabled && mime !== 'image/webp') return fail('در حالت بهینه‌سازی فعال، فقط فایل WebP بهینه‌شده پذیرفته می‌شود؛ فایل اصلی ذخیره نشد.', 415);
   const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
