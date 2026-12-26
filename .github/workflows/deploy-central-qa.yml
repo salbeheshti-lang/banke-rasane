@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - fix/qa-reports-users-activity-2026-12-09
-      - feat/media-compression-toggle-2026-12-25
   workflow_dispatch:
 
 permissions:
@@ -16,7 +15,7 @@ concurrency:
 
 jobs:
   deploy-qa:
-    if: contains(fromJSON('["refs/heads/fix/qa-reports-users-activity-2026-12-09","refs/heads/feat/media-compression-toggle-2026-12-25"]'), github.ref)
+    if: github.ref == 'refs/heads/fix/qa-reports-users-activity-2026-12-09'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
@@ -31,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          case "$GITHUB_REF" in refs/heads/fix/qa-reports-users-activity-2026-12-09|refs/heads/feat/media-compression-toggle-2026-12-25) ;; *) echo 'Refusing deployment from an unapproved branch'; exit 1 ;; esac
+          test "$GITHUB_REF" = "refs/heads/fix/qa-reports-users-activity-2026-12-09"
           test -n "$CLOUDFLARE_API_TOKEN"
           node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));const q=c.env?.qa;if(c.name!=='bankresaneh-visual-preview'||q?.name!=='bankresaneh-visual-preview-qa'||q?.d1_databases?.[0]?.database_name!=='bankresaneh-central-qa'||q?.d1_databases?.[0]?.database_id!=='aba67e74-fc32-4d6c-b24e-d63df652d733'||q?.vars?.B2_BUCKET!=='bankresaneh-media-test')throw Error('Refusing deployment: Wrangler env.qa is not the approved isolated QA Worker/D1/B2 target');console.log('Verified QA Worker, QA D1 and test B2 target.');"
 
