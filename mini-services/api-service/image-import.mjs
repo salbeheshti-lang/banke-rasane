@@ -14,7 +14,6 @@ import { Buffer } from 'node:buffer';
 
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024; // 50 MiB
 const MAX_SOURCE_PIXELS = 60_000_000;
-const MAX_OUTPUT_BYTES = 4 * 1024 * 1024; // 4 MiB — raised from 2 so large posters survive
 
 const SUPPORTED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg', 'image/jpg', 'image/png', 'image/x-png', 'image/webp', 'image/gif', 'image/avif',
@@ -338,7 +337,7 @@ export async function optimizeImageBuffer(source) {
   const mimeByFormat = {
     jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
     avif: 'image/avif', tiff: 'image/tiff', bmp: 'image/bmp', svg: 'image/svg+xml',
-    heif: 'image/heif', jp2: 'image/jp2', jxl: 'image/jxl', magick: 'application/octet-stream',
+    heif: 'image/heif', jp2: 'image/jp2', jxl: 'image/jxl',
   };
   const mime = mimeByFormat[metadata.format];
   if (!mime) throw new Error('Unsupported image format.');
