@@ -94,18 +94,23 @@ async function verifyStoredMedia(token, id, expectedBytes, expectedMime) {
   assert.equal(crypto.createHash('sha256').update(downloaded).digest('hex'), metadata.sha256);
 }
 async function cleanup(token) {
+  const failures = [];
   for (const id of createdMediaIds) {
     try {
       const response = await api('/api/central/v1/media?id=' + encodeURIComponent(id), { method: 'DELETE', token });
       if (![200, 404].includes(response.status)) {
         const body = await parseJson(response);
-        console.error('Media cleanup failed for test object:', response.status, body.code || body.error || 'unknown');
+        failures.push(id + ': delete returned ' + response.status + ' (' + (body.code || body.error || 'unknown') + ')');
+        continue;
       }
+      const probe = await api('/api/central/v1/media?id=' + encodeURIComponent(id), { token });
+      if (probe.status !== 404) failures.push(id + ': media record remains visible after cleanup (HTTP ' + probe.status + ')');
     } catch (error) {
-      console.error('Media cleanup request failed:', error instanceof Error ? error.message : 'unknown');
+      failures.push(id + ': ' + (error instanceof Error ? error.message : 'unknown cleanup error'));
     }
   }
   createdMediaIds.clear();
+  if (failures.length) throw new Error('Isolated B2 cleanup was incomplete: ' + failures.join('; '));
 }
 
 async function main() {
@@ -196,6 +201,12 @@ async function main() {
   response = await api('/api/central/v1/media', { method: 'POST', token: manager, form: rawPngForm });
   assertStatus(response, 415, 'original PNG is rejected while optimization is enabled');
   assert.equal((await parseJson(response)).error?.includes('فایل اصلی ذخیره نشد'), true);
+
+  const viewerUploadForm = new FormData();
+  viewerUploadForm.set('file', new Blob([webp], { type: 'image/webp' }), 'viewer.webp');
+  viewerUploadForm.set('category', 'images');
+  response = await api('/api/central/v1/media', { method: 'POST', token: viewer, form: viewerUploadForm });
+  assertStatus(response, 403, 'viewer cannot upload programme media');
 
   const mainImage = await uploadForm('/api/central/v1/media', manager, webp, 'image/webp', 'optimized.webp', { category: 'images' });
   await verifyStoredMedia(manager, mainImage.id, webp, 'image/webp');
