@@ -18,11 +18,12 @@ jobs:
     if: github.ref == 'refs/heads/feat/media-compression-qa-preview-2026-12-26' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-media-preview]'))
     runs-on: ubuntu-latest
     timeout-minutes: 55
+    environment: media-compression-preview
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
-      B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
-      BANKRESANEH_AUTH_PEPPER: ${{ secrets.BANKRESANEH_AUTH_PEPPER }}
+      B2_KEY_ID: ${{ secrets.B2_PREVIEW_KEY_ID }}
+      B2_APPLICATION_KEY: ${{ secrets.B2_PREVIEW_APPLICATION_KEY }}
+      BANKRESANEH_AUTH_PEPPER: ${{ secrets.BANKRESANEH_PREVIEW_AUTH_PEPPER }}
       PREVIEW_MANAGER_PASSWORD: ${{ secrets.PREVIEW_MANAGER_PASSWORD }}
       WORKER_NAME: bankresaneh-media-compression-preview
       WORKER_URL: https://bankresaneh-media-compression-preview.ginx11x5frrby9mvb.workers.dev
