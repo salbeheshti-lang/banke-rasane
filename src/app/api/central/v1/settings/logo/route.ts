@@ -79,7 +79,6 @@ export async function POST(request: Request) {
   const optimizationRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
   let optimizationEnabled = false;
   try { optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true; } catch { optimizationEnabled = false; }
-  if (optimizationEnabled && mime !== 'image/webp') return fail('در حالت بهینه‌سازی فعال، فقط لوگوی WebP بهینه‌شده پذیرفته می‌شود؛ فایل اصلی ذخیره نشد.', 415);
   const checksum = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer)));
   const id = crypto.randomUUID();
   const objectKey = 'media/images/' + id + '.' + extension;
