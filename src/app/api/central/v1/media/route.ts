@@ -47,6 +47,23 @@ async function uploadMultipartMedia(request: Request, db: CentralDb, user: Centr
       return fail('نوع یا حجم فایل برای این دسته‌بندی مجاز نیست', 413);
     }
 
+    // Fail closed when optimization is enabled: only the expected optimized
+    // formats may reach permanent B2 storage. The browser pipeline must never
+    // fall back to the original source bytes.
+    const optimizationRow = await db.prepare(
+      "SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1",
+    ).first<{ setting_json: string }>();
+    let optimizationEnabled = false;
+    try {
+      optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true;
+    } catch { optimizationEnabled = false; }
+    if (optimizationEnabled) {
+      const expectedMime = category === 'images' ? 'image/webp' : 'video/mp4';
+      if (mime !== expectedMime) {
+        return fail('قالب فایل با سیاست بهینه‌سازی فعال سازگار نیست؛ نسخه فشرده‌شده را دوباره بارگذاری کنید. فایل اصلی ذخیره نشد.', 415);
+      }
+    }
+
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.byteLength !== file.size || bytes.byteLength < 1) return fail('خواندن فایل رسانه ناموفق بود', 400);
     const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
