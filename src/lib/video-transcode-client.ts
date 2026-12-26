@@ -183,7 +183,7 @@ export async function transcodeAndBrandSocialVideo(
     let timeoutId: number | undefined;
     const encodePromise = ffmpeg.exec([
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-ss', start.toFixed(3), '-noautorotate', '-i', inputName,
+      '-ss', start.toFixed(3), '-t', duration.toFixed(3), '-noautorotate', '-i', inputName,
       '-loop', '1', '-framerate', '30', '-i', logoName,
       '-t', duration.toFixed(3),
       '-filter_complex', filter,
