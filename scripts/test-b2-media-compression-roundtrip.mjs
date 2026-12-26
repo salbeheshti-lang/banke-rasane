@@ -18,7 +18,7 @@ const canonicalQuery = entries => entries
   .map(([key, value]) => [awsEncode(key), awsEncode(value)])
   .sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)
   .map(([key, value]) => key + '=' + value).join('&');
-const amzDate = date => date.toISOString().replace(/[:-]|\\.\\d{3}/g, '');
+const amzDate = date => date.toISOString().replace(/[:-]|\.\d{3}/g, '');
 
 function signingKey(dateStamp) {
   const dateKey = hmac(Buffer.from('AWS4' + applicationKey), dateStamp);
@@ -41,15 +41,15 @@ function presignedUrl(method, key, mime = '', checksum = '', expires = 300) {
     ['X-Amz-Expires', String(expires)],
     ['X-Amz-SignedHeaders', signedHeaders],
   ];
-  let headers = 'host:' + endpoint.host + '\\n';
+  let headers = 'host:' + endpoint.host + '\n';
   if (method === 'PUT') {
-    headers = 'content-type:' + mime + '\\n' +
-      'host:' + endpoint.host + '\\n' +
-      'x-amz-meta-sha256:' + checksum + '\\n';
+    headers = 'content-type:' + mime + '\n' +
+      'host:' + endpoint.host + '\n' +
+      'x-amz-meta-sha256:' + checksum + '\n';
   }
   const query = canonicalQuery(entries);
-  const canonicalRequest = [method, uri, query, headers, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\\n');
-  const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, sha256(canonicalRequest)].join('\\n');
+  const canonicalRequest = [method, uri, query, headers, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\n');
+  const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, sha256(canonicalRequest)].join('\n');
   const signature = hmac(signingKey(dateStamp), stringToSign, 'hex');
   return endpoint.origin + uri + '?' + query + '&X-Amz-Signature=' + signature;
 }
@@ -61,12 +61,12 @@ async function deleteObject(key) {
   const timestamp = amzDate(now);
   const payloadHash = sha256('');
   const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
-  const headers = 'host:' + endpoint.host + '\\n' +
-    'x-amz-content-sha256:' + payloadHash + '\\n' +
-    'x-amz-date:' + timestamp + '\\n';
-  const canonicalRequest = ['DELETE', uri, '', headers, signedHeaders, payloadHash].join('\\n');
+  const headers = 'host:' + endpoint.host + '\n' +
+    'x-amz-content-sha256:' + payloadHash + '\n' +
+    'x-amz-date:' + timestamp + '\n';
+  const canonicalRequest = ['DELETE', uri, '', headers, signedHeaders, payloadHash].join('\n');
   const scope = dateStamp + '/' + region + '/s3/aws4_request';
-  const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, sha256(canonicalRequest)].join('\\n');
+  const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, sha256(canonicalRequest)].join('\n');
   const signature = hmac(signingKey(dateStamp), stringToSign, 'hex');
   const authorization = 'AWS4-HMAC-SHA256 Credential=' + keyId + '/' + scope +
     ', SignedHeaders=' + signedHeaders + ', Signature=' + signature;
@@ -106,7 +106,7 @@ async function verifyRoundTrip(key, bytes, mime) {
 const prefix = 'compression-acceptance/' + randomUUID();
 const objects = [];
 try {
-  const svg = Buffer.from(`<svg width="640" height="640" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop stop-color="#073F3B"/><stop offset="1" stop-color="#38A9B1"/></linearGradient><pattern id="p" width="31" height="31" patternUnits="userSpaceOnUse"><circle cx="9" cy="12" r="7" fill="#D38EAF" opacity=".8"/><path d="M0 30L30 0" stroke="#fff" opacity=".35"/></pattern></defs><rect width="640" height="640" fill="url(#g)"/><rect width="640" height="640" fill="url(#p)"/><text x="30" y="340" font-size="54" fill="white">BankResaneh B2 test</text></svg>`);
+  const svg = Buffer.from('<svg width="640" height="640" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop stop-color="#073F3B"/><stop offset="1" stop-color="#38A9B1"/></linearGradient><pattern id="p" width="31" height="31" patternUnits="userSpaceOnUse"><circle cx="9" cy="12" r="7" fill="#D38EAF" opacity=".8"/><path d="M0 30L30 0" stroke="#fff" opacity=".35"/></pattern></defs><rect width="640" height="640" fill="url(#g)"/><rect width="640" height="640" fill="url(#p)"/><text x="30" y="340" font-size="54" fill="white">BankResaneh B2 test</text></svg>');
   const originalPng = await sharp(svg).png({ compressionLevel: 0 }).toBuffer();
   const optimizedWebp = await sharp(originalPng).webp({ quality: 90, effort: 5 }).toBuffer();
   if (optimizedWebp.length >= originalPng.length) {
