@@ -12617,7 +12617,7 @@ function SettingsModal({
   const tabs = [
     { key: 'profile' as const,  label: t('settings.profile.edit'), icon: '👤' },
     { key: 'users' as const,    label: currentUser.role === 'manager' ? 'کاربران و دسترسی‌ها' : t('settings.users.title'),  icon: '👥' },
-    ...(currentUser.role === 'manager' || currentUser.permissions?.includes('manage_settings') ? [{ key: 'media' as const, label: 'فشرده‌سازی رسانه', icon: '🗜' }] : []),
+    ...(usesCentralApi() && (currentUser.role === 'manager' || currentUser.permissions?.includes('manage_settings')) ? [{ key: 'media' as const, label: 'فشرده‌سازی رسانه', icon: '🗜' }] : []),
     ...(currentUser.role === 'manager' || currentUser.role === 'admin' ? [{ key: 'quota' as const, label: 'سهمیه هوش مصنوعی', icon: '📊' }] : []),
     ...(currentUser.role === 'manager' || currentUser.permissions?.includes('manage_ai_models') ? [{ key: 'ai' as const, label: 'تنظیم مدل هوش مصنوعی', icon: '🧠' }] : []),
     { key: 'report' as const,   label: t('view.reports'),           icon: '📄' },
