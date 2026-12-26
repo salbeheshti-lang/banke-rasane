@@ -218,7 +218,7 @@ export async function transcodeAndBrandSocialVideo(
       lastModified: Date.now(),
     });
     const actualDuration = await readEncodedVideoDuration(outputFile);
-    if (Math.abs(actualDuration - duration) > 0.35 || actualDuration > MAX_CLIP_SECONDS + 0.35) {
+    if (Math.abs(actualDuration - duration) > 0.15 || actualDuration > MAX_CLIP_SECONDS + 0.15) {
       throw new Error(`مدت واقعی خروجی (${actualDuration.toFixed(1)} ثانیه) با بازهٔ انتخاب‌شده (${duration.toFixed(1)} ثانیه) برابر نیست؛ فایل ذخیره نشد.`);
     }
     onProgress?.(100);
