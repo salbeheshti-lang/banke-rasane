@@ -38,7 +38,7 @@ test('rejects unsupported uploaded file bytes', async () => {
   await assert.rejects(() => optimizeImageBuffer(Buffer.from('not an image')));
 });
 
-test('imports a direct Wikimedia image and optimizes it to WebP', async () => {
+test('imports a direct Wikimedia PNG without changing its dimensions or format', async () => {
   const result = await importImageFromUrl(
     'https://upload.wikimedia.org/wikipedia/commons/test-image.png',
     async () => imageResponse(),
@@ -72,7 +72,7 @@ test('resolves a Wikipedia article through its fixed summary API', async () => {
   assert.ok(calls[0].includes('en.wikipedia.org/api/rest_v1/'));
 });
 
-test('still imports the Wikipedia summary image when the pageimages fallback returns garbage', async () => {
+test('still imports the Wikipedia summary PNG when the pageimages fallback returns garbage', async () => {
   // A 200 with a non-JSON body (proxy error page, HTML challenge) from the
   // pageimages API must not abort the import when the REST summary already
   // produced a valid candidate.
