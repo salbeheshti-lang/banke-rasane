@@ -9437,10 +9437,10 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     if (handle === 'start') {
       const next = Math.min(targetTime, Math.max(0, end - 0.1));
       setStart(next);
-      if (end - next > 30) setEnd(Math.min(duration, next + 30));
+      if (end - next > 60) setEnd(Math.min(duration, next + 60));
       if (videoRef.current) videoRef.current.currentTime = next;
     } else {
-      const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 30), targetTime));
+      const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 60), targetTime));
       setEnd(next);
       if (videoRef.current) videoRef.current.currentTime = next;
     }
@@ -9449,8 +9449,8 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const exportClip = async () => {
     if (!file || !previewUrl || busy) return;
     const clipLength = end - start;
-    if (!Number.isFinite(duration) || duration <= 0 || !(clipLength > 0) || clipLength > 30) {
-      setError('مدت کلیپ باید بیشتر از صفر و حداکثر ۳۰ ثانیه باشد.');
+    if (!Number.isFinite(duration) || duration <= 0 || !(clipLength > 0) || clipLength > 60) {
+      setError('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد.');
       return;
     }
 
@@ -9503,7 +9503,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   return (
     <div className="p-3 rounded-xl mb-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۳۰ ثانیه)</strong>
+        <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۶۰ ثانیه)</strong>
         <p className="w-full text-[11px]" style={{ color: 'rgba(209,250,229,.78)' }}>برای پیش‌نمایش، ورودی باید MP4 با H.264/AAC یا WebM با VP8/VP9 باشد؛ خروجی نهایی همیشه MP4 با H.264/AAC، برش مرکزی ۱۶:۹ و صدای حفظ‌شده است. {usesCentralApi() && 'در اولین استفاده، موتور تبدیل فقط هنگام نیاز از CDN دریافت می‌شود و به حجم پایه برنامه اضافه نمی‌شود.'}</p>
         <label className="px-3 py-2 rounded-lg text-xs font-bold cursor-pointer" style={{ background: '#0d7c4a', color: 'white' }}>
           انتخاب فایل ویدیو
@@ -9516,7 +9516,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             const d = Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0;
             setDuration(d);
             setStart(0);
-            setEnd(Math.min(30, d));
+            setEnd(Math.min(60, d));
             if (!d || !e.currentTarget.videoWidth || !e.currentTarget.videoHeight) {
               setError('اطلاعات ویدیویی این فایل قابل خواندن نیست. ممکن است فایل خراب باشد یا کدک آن پشتیبانی نشود؛ MP4 با H.264/AAC یا WebM با VP8/VP9 انتخاب کنید.');
             } else if (previewUrl) {
@@ -9581,10 +9581,10 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
                   if (handle === 'start') {
                     const next = Math.min(targetTime, Math.max(0, end - 0.1));
                     setStart(next);
-                    if (end - next > 30) setEnd(Math.min(duration, next + 30));
+                    if (end - next > 60) setEnd(Math.min(duration, next + 60));
                     if (videoRef.current) videoRef.current.currentTime = next;
                   } else {
-                    const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 30), targetTime));
+                    const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 60), targetTime));
                     setEnd(next);
                     if (videoRef.current) videoRef.current.currentTime = next;
                   }
@@ -9603,15 +9603,15 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
                 <input type="number" aria-label="زمان شروع بر حسب ثانیه" min={0} max={Math.max(0, duration)} step={0.1} value={start.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
                   const raw = Number(e.target.value); if (!Number.isFinite(raw)) return;
                   const next = Math.max(0, Math.min(Math.min(duration, end - 0.1), raw));
-                  setStart(next); if (end - next > 30) setEnd(Math.min(duration, next + 30));
+                  setStart(next); if (end - next > 60) setEnd(Math.min(duration, next + 60));
                   if (videoRef.current) videoRef.current.currentTime = next;
                 }} className="w-full rounded-lg px-2 py-2 text-center font-mono" style={{ color: '#ecfdf5', background: 'rgba(1,20,16,.7)', border: '1px solid rgba(110,231,183,.3)' }} />
               </label>
               <label className="block min-w-0 text-xs" style={{ color: '#d1fae5' }}>
                 <span className="mb-1 flex items-center justify-between"><b>پایان دقیق</b><span className="font-mono">{formatTime(end)}</span></span>
-                <input type="number" aria-label="زمان پایان بر حسب ثانیه" min={Math.min(duration, start + 0.1)} max={Math.min(duration, start + 30)} step={0.1} value={end.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
+                <input type="number" aria-label="زمان پایان بر حسب ثانیه" min={Math.min(duration, start + 0.1)} max={Math.min(duration, start + 60)} step={0.1} value={end.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
                   const raw = Number(e.target.value); if (!Number.isFinite(raw)) return;
-                  const next = Math.max(Math.min(duration, start + 0.1), Math.min(Math.min(duration, start + 30), raw));
+                  const next = Math.max(Math.min(duration, start + 0.1), Math.min(Math.min(duration, start + 60), raw));
                   setEnd(next); if (videoRef.current) videoRef.current.currentTime = next;
                 }} className="w-full rounded-lg px-2 py-2 text-center font-mono" style={{ color: '#ecfdf5', background: 'rgba(1,20,16,.7)', border: '1px solid rgba(110,231,183,.3)' }} />
               </label>
