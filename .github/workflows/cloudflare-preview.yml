@@ -266,7 +266,7 @@ jobs:
           [[ "${#QA_ADMIN_PASSWORD}" -ge 20 ]] || { echo "::error::The configured QA manager credential must be at least 20 characters for the protected QA recovery route."; exit 1; }
           reset_token="$(openssl rand -hex 32)"
           cleanup() {
-            bunx wrangler secret delete BANKRESANEH_QA_RESET_TOKEN --env qa --config wrangler.jsonc --yes >/dev/null 2>&1 || true
+            curl --fail --silent --show-error -X DELETE "https://api.cloudflare.com/client/v4/accounts/128caa74c4d03e4cf84cd0d2b3f07bbf/workers/scripts/bankresaneh-visual-preview-qa/secrets/BANKRESANEH_QA_RESET_TOKEN?url_encoded=true" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" >/dev/null 2>&1 || echo "::warning::QA recovery token cleanup needs manual verification."
           }
           trap cleanup EXIT
           printf '%s' "$reset_token" | bunx wrangler secret put BANKRESANEH_QA_RESET_TOKEN --env qa --config wrangler.jsonc
