@@ -8535,7 +8535,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       showToast('گالری دکور پر است؛ ابتدا یک تصویر را حذف کنید.');
       return;
     }
-    const sourceUrl = candidate.sourceUrl || candidate.url;
+    const sourceUrl = String(candidate.sourceUrl || candidate.url).replace(/^http:/i, 'https:').replace(/^\/\//, 'https://');
     if (!/^https:\/\//i.test(sourceUrl)) {
       showToast('صفحهٔ منبع معتبر برای ثبت داخلی این تصویر موجود نیست.');
       return;
