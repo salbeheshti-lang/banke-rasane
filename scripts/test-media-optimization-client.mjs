@@ -11,8 +11,9 @@ const logoRoute = await read('src/app/api/central/v1/settings/logo/route.ts');
 const page = await read('src/app/page.tsx');
 
 assert.ok(client.includes('if (!enabled) return file'), 'disabled optimization must preserve the exact existing upload file');
-assert.ok(client.includes("'image/webp'") && client.includes('metrics.psnr < 38.5') && client.includes('0.98, 0.96, 0.94, 0.92, 0.90, 0.88, 0.86, 0.84, 0.82, 0.80'), 'images must be WebP and use an adaptive quality/size search with PSNR >= 38.5 dB');
+assert.ok(client.includes("'image/webp'") && client.includes('metrics.psnr < 34.0') && client.includes('0.92, 0.86, 0.80, 0.74, 0.68, 0.62'), 'images must be WebP and use an adaptive quality/size search with PSNR >= 34.0 dB');
 assert.ok(client.includes('alphaPreserved') && client.includes('bitmap.width') && client.includes('bitmap.height'), 'image alpha and dimensions must be preserved');
+assert.ok(client.includes('const maxDimension = 512') && client.includes("if (mime === 'image/webp') return fileWithType(file"), 'image quality checks must be lighter on mobile and already-WebP files must not be re-encoded needlessly');
 assert.ok(client.includes('hasAnimatedImageMarkers') && client.includes("mime === 'image/gif'"), 'animated images must never be flattened');
 assert.ok(client.includes("!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(mime)") && client.includes('فایل متحرک را در حالت بهینه‌سازی بارگذاری نکنید؛ تصاویر ثابت AVIF در صورت پشتیبانی مرورگر تبدیل می‌شوند'), 'animated formats must fail closed while optimization is enabled and static AVIF is browser-decoded when supported');
 assert.ok(client.includes('if (!enabled) return file'), 'the same unsupported formats must retain the existing upload path while optimization is disabled');
