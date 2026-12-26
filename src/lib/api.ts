@@ -543,7 +543,7 @@ export const api = {
   async prepareCentralMediaFile(file: File) {
     const optimization = await api.getMediaOptimizationSettingsCentral();
     const enabled = optimization?.enabled === true;
-    const sourceFile = enabled && file.type.startsWith('image/')
+    const sourceFile = enabled && (file.type.startsWith('image/') || file.type === 'application/octet-stream')
       ? await normalizeImageFileForOptimization(file)
       : file;
     return optimizeCentralMediaFile(sourceFile, enabled);
@@ -571,9 +571,11 @@ export const api = {
       throw new Error(failure.error || 'دریافت تصویر برای فشرده‌سازی ناموفق بود');
     }
     const blob = await response.blob();
-    if (!blob.type.startsWith('image/') || blob.size < 1) throw new Error('پاسخ تصویر منبع معتبر نیست');
+    if ((!blob.type.startsWith('image/') && blob.type !== 'application/octet-stream') || blob.size < 1) throw new Error('پاسخ تصویر منبع معتبر نیست');
     const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/gif' ? 'gif' : blob.type === 'image/avif' ? 'avif' : 'jpg';
-    const sourceFile = new File([blob], 'imported-source.' + ext, { type: blob.type });
+    const rawSourceFile = new File([blob], 'imported-source.' + ext, { type: blob.type });
+    const sourceFile = settings?.enabled === true ? await normalizeImageFileForOptimization(rawSourceFile) : rawSourceFile;
+    if (!sourceFile.type.startsWith('image/')) throw new Error('دادهٔ دریافتی تصویر واقعی نیست یا نوع فایل قابل تشخیص نیست');
     const storedFile = await api.prepareCentralMediaFile(sourceFile);
     const form = new FormData();
     form.set('file', storedFile, storedFile.name);
