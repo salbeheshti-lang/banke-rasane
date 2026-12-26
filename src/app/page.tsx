@@ -12714,7 +12714,7 @@ function SettingsModal({
 }
 
 
-// --- Tab: Manager-controlled optimized-only media storage ---
+// --- Tab: Manager-controlled lossless image optimization ---
 function SettingsMediaOptimizationTab({ showToast }: { showToast: (msg: string) => void }) {
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
