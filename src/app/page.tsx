@@ -12745,8 +12745,8 @@ function SettingsMediaOptimizationTab({ showToast }: { showToast: (msg: string) 
       <div className="rounded-2xl p-4" style={{ background: 'rgba(0,0,0,.18)', border: '1px solid rgba(110,231,183,.22)' }}>
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h3 className="font-bold" style={{ color: '#f0fdf4' }}>ذخیره فقط نسخهٔ بهینه‌شده</h3>
-            <p className="mt-1 text-xs leading-6" style={{ color: 'rgba(240,253,244,.72)' }}>در حالت روشن، فایل اصلی فقط موقتاً برای پردازش استفاده می‌شود و نسخهٔ بهینه‌شده در B2 ذخیره خواهد شد.</p>
+            <h3 className="font-bold" style={{ color: '#f0fdf4' }}>کاهش حجم بدون افت کیفیت و تغییر ابعاد</h3>
+            <p className="mt-1 text-xs leading-6" style={{ color: 'rgba(240,253,244,.72)' }}>در حالت روشن، فقط PNG ثابت با فشرده‌سازی بدون افت کیفیت و در صورت کاهش واقعی حجم بازفشرده می‌شود؛ سایر تصاویر یا فایل‌هایی که کوچک‌تر نمی‌شوند، بدون تغییر ذخیره می‌شوند.</p>
           </div>
           <label className="flex items-center gap-2 shrink-0 text-sm" style={{ color: '#d1fae5' }}>
             <input type="checkbox" checked={enabled} disabled={loading || saving} onChange={event => void save(event.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
@@ -12756,7 +12756,7 @@ function SettingsMediaOptimizationTab({ showToast }: { showToast: (msg: string) 
         <p className="mt-3 text-xs leading-6" style={{ color: '#fcdba5' }}>این گزینه فقط بر بارگذاری‌های بعدی اثر دارد؛ فایل‌های فعلی تغییر نمی‌کنند و خاموش‌کردن آن نسخهٔ اصلی فایل‌های قبلاً فشرده‌شده را بازنمی‌گرداند.</p>
       </div>
       <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(0,0,0,.12)', color: 'rgba(240,253,244,.75)' }}>
-        تصاویر ثابت JPG، PNG و WebP و ویدئوهای قابل‌خواندن مرورگر تا ۲۰۰ مگابایت پشتیبانی می‌شوند. تصاویر متحرک و قالب‌های پشتیبانی‌نشده رد می‌شوند. کیفیت تصویر با PSNR حداقل ۴۰ دسی‌بل و حفظ شفافیت، ویدئوی عادی با SSIM حداقل ۰٫۹۶، تعداد فریم، نرخ فریم، وجود صدا و رمزگشایی کامل بررسی می‌شود. ابعاد و مدت نیز باید حفظ شوند. کلیپ‌های اجتماعی از خروجی H.264 ازپیش‌فشرده و برندشده استفاده می‌کنند و دوباره فشرده نمی‌شوند. فایل‌های PDF، اسناد و پشتیبان‌گیری تحت این گزینه تغییر نمی‌کنند.
+        برای تصویر، فقط بازفشرده‌سازی PNG ثابت با DEFLATE و بدون تغییر حتی یک بایت دادهٔ پیکسل انجام می‌شود؛ عرض و ارتفاع و سایر اطلاعات PNG حفظ می‌شوند. JPEG، WebP، تصاویر متحرک و قالب‌های دیگر فعلاً با بایت‌های اصلی ذخیره می‌شوند. اگر فشرده‌سازی PNG حجم را کمتر نکند یا امکان اعتبارسنجی نباشد، فایل اصلی آپلود می‌شود و آپلود متوقف نخواهد شد. در ویدئو، کنترل‌های فعلی حفظ ابعاد، تعداد و نرخ فریم، صدا، مدت و SSIM حداقل ۰٫۹۶ برقرار است. کلیپ‌های اجتماعی از خروجی H.264 ازپیش‌فشرده و برندشده استفاده می‌کنند و دوباره فشرده نمی‌شوند. فایل‌های PDF، اسناد و پشتیبان‌گیری تحت این گزینه تغییر نمی‌کنند.
       </div>
       {loading && <p className="text-xs" style={{ color: '#a7f3d0' }}>در حال دریافت وضعیت…</p>}
       {!!error && <p role="alert" className="text-xs" style={{ color: '#fecaca' }}>{error}</p>}
