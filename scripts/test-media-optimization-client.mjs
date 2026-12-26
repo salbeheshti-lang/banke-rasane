@@ -21,4 +21,12 @@ assert.ok(client.includes('data.byteLength >= file.size'), 'larger output must b
 assert.ok(api.includes('optimizeCentralMediaFile(file, optimization?.enabled === true)'), 'central media uploads must consult the D1 setting and process before upload');
 assert.ok(mediaRoute.includes("const expectedMime = category === 'images' ? 'image/webp' : 'video/mp4'"), 'B2 ingress must reject original formats when optimization is enabled');
 assert.ok(mediaRoute.includes('فایل اصلی ذخیره نشد'), 'failed optimized uploads must fail closed instead of falling back to the original');
+assert.ok(mediaRoute.includes('hasOptimizedSignature'), 'multipart uploads must validate WebP/MP4 signatures');
+assert.ok(mediaRoute.includes('مسیر بارگذاری مستقیم B2 غیرفعال است'), 'direct B2 upload must be disabled when optimization is enabled');
+assert.ok(mediaRoute.indexOf('if (!reservation ||') < mediaRoute.indexOf('deleteB2Object(reservation.object_key)'), 'rejected direct uploads may be deleted only after reservation ownership is verified');
+assert.ok(importRoute.includes('prepareOnly') && importRoute.includes("mime !== 'image/webp'"), 'external image imports must be transiently returned for browser optimization and only WebP may be stored');
+assert.ok(avatarRoute.includes("mime !== 'image/webp'"), 'avatar uploads must reject unoptimized source formats when enabled');
+assert.ok(logoRoute.includes('validWebp') && logoRoute.includes("mime !== 'image/webp'"), 'report logo uploads must accept WebP and reject originals when enabled');
+assert.ok(page.includes('SettingsMediaOptimizationTab') && page.includes('requestImportedImage'), 'manager switch and external image-import optimizer must be connected in the UI');
+assert.ok(page.includes('prepareCentralMediaFile(avatarFile)') && page.includes('api.importCentralImageFile(file'), 'avatar and gallery image uploads must use the D1-controlled optimizer');
 process.stdout.write('PASS: optimized-only browser media pipeline contract.\\n');
