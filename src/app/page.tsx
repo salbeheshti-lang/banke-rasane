@@ -2896,26 +2896,18 @@ function FeaturedCarousel({ talkShows, onShowClick, isAdmin }: {
 }
 // Compress profile photos before the authenticated B2 upload. D1 stores only the verified media URL.
 async function prepareProfileAvatar(file: File): Promise<File> {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('لطفاً عکس را با فرمت JPG، PNG یا WebP انتخاب کنید.');
-  if (file.size > 15 * 1024 * 1024) throw new Error('حجم عکس اولیه نباید بیشتر از ۱۵ مگابایت باشد.');
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext('2d');
-  if (!context) { bitmap.close(); throw new Error('پردازش تصویر در این مرورگر امکان‌پذیر نیست.'); }
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  let blob: Blob | null = null;
-  for (const quality of [0.86, 0.78, 0.7, 0.62]) {
-    blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
-    if (blob && blob.size <= 600_000) break;
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  const mime = file.type || ({
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+  } as Record<string, string>)[extension] || '';
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+    throw new Error('لطفاً عکس را با فرمت JPG، PNG یا WebP انتخاب کنید.');
   }
-  if (!blob || blob.size > 600_000) throw new Error('حجم عکس پس از فشرده‌سازی هنوز زیاد است؛ عکس دیگری انتخاب کنید.');
-  return new File([blob], 'profile-avatar.jpg', { type: 'image/jpeg', lastModified: Date.now() });
+  if (file.size > 15 * 1024 * 1024) throw new Error('حجم عکس اولیه نباید بیشتر از ۱۵ مگابایت باشد.');
+  // Never resize or re-encode profile photos here. The shared upload pipeline
+  // may perform verified lossless PNG recompression; otherwise it uploads
+  // these exact source bytes and dimensions.
+  return file.type === mime ? file : new File([file], file.name, { type: mime, lastModified: file.lastModified });
 }
 
 // USER PROFILE MODAL — iPhone Contacts style (for all users)
