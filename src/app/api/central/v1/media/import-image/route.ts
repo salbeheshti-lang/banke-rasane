@@ -6,7 +6,8 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_IMPORT_BYTES = 20 * 1024 * 1024;\nconst MAX_PREPARE_BYTES = 50 * 1024 * 1024;
+const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+const MAX_PREPARE_BYTES = 50 * 1024 * 1024;
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
