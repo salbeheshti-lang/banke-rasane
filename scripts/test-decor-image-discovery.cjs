@@ -49,6 +49,8 @@ assert.match(decorTextSourceGuard, /isSocialNetwork/);
 assert.match(decorTextSourceGuard, /!isSocialNetwork/, 'social sources must be excluded from text research');
 assert.ok(researchProviders.includes('decor-free-public-search-v4-text-social-excluded::'), 'old social-inclusive text-search cache entries must not be reused');
 assert.doesNotMatch(decorImageProvider, /isAllowedDecorTextSource/, 'the separate image-search path must remain able to discover public Instagram/Facebook images');
+assert.ok(researchProviders.includes('function upgradePublicHttpUrl(raw: string)') && researchProviders.includes("upgradePublicHttpUrl(String(item?.url || ''))"), 'Tavily image results with public HTTP URLs must be upgraded to HTTPS instead of being discarded');
+assert.ok(discovery.includes("if (imageUrl.protocol === 'http:') imageUrl.protocol = 'https:'") && discovery.includes("if (sourceUrl.protocol === 'http:') sourceUrl.protocol = 'https:'"), 'Bing and Openverse HTTP image/source URLs must be upgraded before SSRF-safe HTTPS validation');
 const lowTrustGuardStart = route.indexOf('function isLowTrustDecorSourceHost(');
 const lowTrustGuardEnd = route.indexOf('/**', lowTrustGuardStart);
 const lowTrustGuard = route.slice(lowTrustGuardStart, lowTrustGuardEnd);
@@ -80,8 +82,10 @@ assert.ok(route.includes('function cleanDecorTextQuery') && route.includes("repl
 assert.ok(decorProviderStart >= 0, 'independent Serper/Tavily décor text provider flow must remain testable');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
 assert.ok(discovery.indexOf('const rawManualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the manager query must be normalized and title-scoped before broad Commons discovery');
-assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl'>('tavily')") && !page.includes("['web', 'وب آزاد · Bing و منابع عمومی']"), 'the image search UI must remove the unreliable free web/Bing engine and default to Tavily Images');
-assert.ok(route.includes(": 'tavily';") && route.includes("if (mode === 'decorOnly') {") && !route.includes("requestedImageProvider !== 'web'"), 'the central image-search API must default to a supported image provider and never route decorOnly requests to the free web engine');
+assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl'>('tavily')") && !page.includes("['web', 'وب آزاد · Bing و منابع عمومی']"), 'the image search UI keeps keyed providers selectable and does not expose a broken free-web selector');
+assert.ok(route.includes('searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider)') && route.includes('fetchDecorImage(decorTitle, imdbId, {') && route.includes('...providerImages.items') && route.includes('...webCandidates'), 'manual decor search must combine the selected keyed image provider with independent Bing, DuckDuckGo, specialist and Openverse discovery');
+assert.ok(page.includes("/^https?:\\/\\//i.test(item.url)") && page.includes("String(item.url).replace(/^http:/i, 'https:')"), 'HTTP image candidates are upgraded to HTTPS instead of being silently discarded by the review UI');
+assert.ok(route.includes(": 'tavily';") && route.includes("if (mode === 'decorOnly') {") && route.includes('fetchDecorImage(decorTitle, imdbId'), 'the central image-search API defaults to a keyed provider while also running the independent web-discovery lane');
 assert.ok(discovery.includes('Math.ceil(aliasTokens.length * 0.6)') && discovery.includes('aliasTokens.length <= 3'), 'programme matching must require all short title aliases or a strong majority of longer titles');
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
 assert.ok(discovery.includes('api.openverse.org/v1/images/'), 'Openverse provides a supplementary openly licensed image index');
@@ -320,7 +324,11 @@ assert.match(mediaImportRoute, /normalizeImageAttribution/, 'the media API indep
 assert.match(mediaImportRoute, /INSERT INTO media_attributions/, 'source and license metadata are persisted with the imported media object');
 assert.match(mediaImportRoute, /ON CONFLICT\(media_id, source_url\)/, 're-importing the same image source updates its attribution without duplicating rows');
 assert.match(mediaImportRoute, /(?:NC|ND)/, 'non-commercial and no-derivatives licenses are not automatically accepted');
-assert.match(page, /attribution: candidate\.discovered && candidate\.licenseStatus === 'reusable'/, 'the browser submits the full source attribution only for explicitly reusable discovered images');
+assert.match(page, /const importDecorCandidateImage = async/, 'discovered decor image imports use a shared retryable import path');
+assert.match(page, /const attribution = candidate\.discovered \?/, 'discovered image imports retain attribution metadata');
+assert.match(page, /sourceUrl: String\(candidate\.sourceUrl \|\| sourceUrl\)\.replace/, 'source-page retries preserve normalized HTTPS source attribution');
+assert.match(page, /candidate\.licenseStatus === 'reusable' \? candidate\.license : 'UNKNOWN — internal archive only; not licensed for redistribution'/, 'the browser retains the exact reuse license or marks unknown rights as internal-only');
+assert.match(page, /for \(const sourceUrl of sourceCandidates\)/, 'a failed direct image URL is retried through its originating source page');
 assert.match(attributionMigration, /CREATE TABLE IF NOT EXISTS media_attributions/, 'D1 has a durable attribution table for imported decor images');
 assert.match(attributionMigration, /UNIQUE\(media_id, source_url\)/, 'each image can retain multiple distinct source attributions without duplicate records');
 

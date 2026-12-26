@@ -29,6 +29,27 @@ import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
 
+// Route central image imports through the same optimized-only browser pipeline.
+async function requestImportedImage(url: string, init: RequestInit): Promise<Response> {
+  if (!usesCentralApi()) return fetchWithSessionRecovery(url, init);
+  try {
+    let result: any;
+    if (init.body instanceof FormData) {
+      const file = init.body.get('file');
+      if (!(file instanceof File)) throw new Error('فایل تصویر ارسال نشده است');
+      const rawAttribution = init.body.get('attribution');
+      const attribution = typeof rawAttribution === 'string' ? JSON.parse(rawAttribution) : undefined;
+      result = await api.importCentralImageFile(file, attribution);
+    } else {
+      const body = JSON.parse(String(init.body || '{}')) as { url?: string; attribution?: Record<string, unknown> };
+      result = await api.importCentralImageFromUrl(String(body.url || ''), body.attribution);
+    }
+    return new Response(JSON.stringify(result), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    return new Response(JSON.stringify({ error: error instanceof Error ? error.message : 'واردکردن تصویر ناموفق بود' }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
+}
+
 // Lazy client-side PDF generator hook (registered from app start so the
 // live acceptance tests and power users can always produce the exact report
 // the export modal produces — the heavy pdfmake bundle loads on first call).
@@ -2925,7 +2946,8 @@ function UserProfileModal({ user, onClose, showToast }: {
       if (avatarFile) {
         if (usesCentralApi()) {
           const formData = new FormData();
-          formData.append('file', avatarFile);
+          const preparedAvatar = usesCentralApi() ? await api.prepareCentralMediaFile(avatarFile) : avatarFile;
+          formData.append('file', preparedAvatar, preparedAvatar.name);
           const uploadResponse = await fetchWithSessionRecovery(getCentralApiUrl('profile/avatar'), {
             method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
           });
@@ -6060,7 +6082,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const inferredCategory = inferArchiveCategory(categoryTopics, categoryEvidence, genres || []);
         if (inferredCategory) updated.category = inferredCategory;
       }
-      if (!updated.source && researchFacts.tvmazeNetwork) updated.source = normalizePersianDisplay(String(researchFacts.tvmazeNetwork));
+      const importedNetworkName = [info.source, researchFacts.wikidataNetwork, researchFacts.tvmazeNetwork]
+        .map(value => String(value || '').trim()).find(value => value && !/^Q\d+$/i.test(value));
+      if (!updated.source && importedNetworkName) updated.source = normalizePersianDisplay(importedNetworkName);
       if (!updated.country && (researchFacts.tvmazeCountry || researchFacts.wikidataCountry)) updated.country = normalizePersianDisplay(String(researchFacts.tvmazeCountry || researchFacts.wikidataCountry));
       if (!updated.summary && (researchFacts.wikipediaExtract || researchFacts.wikidataDescription)) updated.summary = normalizePersianDisplay(String(researchFacts.wikipediaExtract || researchFacts.wikidataDescription));
       if (!updated.runtime && researchFacts.tvmazeRuntime) updated.runtime = String(researchFacts.tvmazeRuntime).trim();
@@ -6071,20 +6095,17 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       const splitCredits = (value: unknown): string[] => Array.isArray(value)
         ? value.map((item) => String(item || '').trim()).filter(Boolean)
-        : typeof value === 'string' ? value.split(/\\s*,\\s*|\\s*;\\s*|\\s*\\|\\s*/).map((item) => item.trim()).filter(Boolean) : [];
+        : typeof value === 'string' ? value.split(/\s*,\s*|\s*;\s*|\s*\|\s*/).map((item) => item.trim()).filter(Boolean) : [];
       const currentCredits = updated.keyCredits || { cast: [], directors: [], hosts: [] };
       const programmeIdentity = String(info.format || researchFacts.tvmazeType || researchFacts.tvmazeGenres || info.imdbGenres || info.genres || '');
       const presenterLedFormat = /talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(programmeIdentity);
       const incomingCast = presenterLedFormat ? [] : splitCredits(info.actors || info.cast);
-      const incomingHosts = splitCredits(info.host || info.hosts || info.presenter || info.presenters || researchFacts.tvmazeHosts);
+      const incomingHosts = splitCredits(info.host || info.hosts || info.presenter || info.presenters || info.keyCredits?.hosts || researchFacts.tvmazeHosts || researchFacts.wikidataHosts);
       updated.keyCredits = {
         cast: currentCredits.cast?.length ? currentCredits.cast : incomingCast,
         directors: currentCredits.directors || [],
         hosts: currentCredits.hosts?.length ? currentCredits.hosts : incomingHosts,
       };
-      if (!String(updated.source || '').trim() && String(info.source || researchFacts.tvmazeNetwork || '').trim()) {
-        updated.source = String(info.source || researchFacts.tvmazeNetwork).trim();
-      }
       if (info.format && !updated.isFilm && !updated.format) updated.isFilm = Boolean(info.isFilm);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && sourceUrl && updated.imdb === sourceUrl) updated.imdb = '';
@@ -6136,88 +6157,111 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const pageImageFallback = !info.titleMismatch && /^https?:\/\//i.test(String(sourceUrl || '').trim())
         ? String(sourceUrl).trim()
         : undefined;
-      const importedImage = info.programImage || info.image || (!hasDecorGalleryCandidates ? info.decorImage : undefined) || pageImageFallback;
-      if (typeof importedImage === 'string' && importedImage) {
-        let optimizedImage: string | undefined;
-        if (/^https?:\/\//i.test(importedImage)) {
-          const imageStartedAt = Date.now();
-          try {
-            const imageResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+      const importedImageCandidates = [...new Set([
+        info.programImage,
+        info.image,
+        !hasDecorGalleryCandidates ? info.decorImage : '',
+        pageImageFallback,
+      ].map(value => typeof value === 'string' ? value.trim() : '').filter(value =>
+        /^https?:\/\//i.test(value) || /^data:image\//i.test(value) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(value)
+      ))];
+      let optimizedImage: string | undefined;
+      for (const importedImage of importedImageCandidates) {
+        if (!/^https?:\/\//i.test(importedImage)) {
+          if (/^data:image\//i.test(importedImage)) {
+            try {
+              const sourceBlob = await (await fetch(importedImage)).blob();
+              if (!sourceBlob.type.startsWith('image/') || sourceBlob.size < 1) throw new Error('تصویر داخلی معتبر نیست');
+              const extension = sourceBlob.type === 'image/png' ? 'png' : sourceBlob.type === 'image/webp' ? 'webp' : sourceBlob.type === 'image/avif' ? 'avif' : 'jpg';
+              const sourceFile = new File([sourceBlob], 'imported-cover.' + extension, { type: sourceBlob.type });
+              const formData = new FormData();
+              formData.set('file', sourceFile, sourceFile.name);
+              let uploadResult: any;
+              if (usesCentralApi()) {
+                uploadResult = await api.importCentralImageFile(sourceFile);
+              } else {
+                const uploadResponse = await requestImportedImage('/api/import-image', { method: 'POST', headers: authHeaders(), body: formData });
+                if (await confirmSessionExpiry(uploadResponse)) return;
+                uploadResult = await uploadResponse.json().catch(() => ({}));
+                if (!uploadResponse.ok) throw new Error(uploadResult.error || 'ذخیرهٔ تصویر کاور ناموفق بود');
+              }
+              const savedReference = typeof uploadResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(uploadResult.mediaUrl)
+                ? uploadResult.mediaUrl : typeof uploadResult.dataUrl === 'string' ? uploadResult.dataUrl : '';
+              if (!savedReference) throw new Error('سرویس ذخیره‌سازی تصویر، نشانی معتبر برنگرداند');
+              optimizedImage = savedReference;
+              imageFailure = '';
+              break;
+            } catch (error) {
+              imageFailure = error instanceof Error ? error.message : 'ذخیرهٔ تصویر کاور ناموفق بود';
+              continue;
+            }
+          }
+          // Already-stored central media references do not need another import.
+          if (/^\/api\/media\/[0-9a-f-]{36}$/i.test(importedImage)) {
+            optimizedImage = importedImage;
+            imageFailure = '';
+            break;
+          }
+          continue;
+        }
+        const imageStartedAt = Date.now();
+        try {
+          let imageResponse: Response | null = null;
+          let imageResult: any;
+          if (usesCentralApi()) {
+            imageResult = await api.importCentralImageFromUrl(importedImage);
+          } else {
+            imageResponse = await requestImportedImage('/api/import-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ url: importedImage }),
             });
-            const imageDurationMs = Date.now() - imageStartedAt;
-            const imageResult = await imageResponse.json().catch(() => ({}));
-            const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
-            const mediaUrl = typeof imageResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(imageResult.mediaUrl)
-              ? imageResult.mediaUrl : '';
-            const imageReference = mediaUrl || dataUrl;
-            const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
-            const imageBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
-            console.info('[show-import] image request completed ' + JSON.stringify({
-              status: imageResponse.status,
-              ok: imageResponse.ok,
-              durationMs: imageDurationMs,
-              outputBytes: imageBytes,
-              sourceHost: (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })(),
-              contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
-            }));
             if (await confirmSessionExpiry(imageResponse)) return;
-            if (!imageResponse.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
-              // Metadata resolvers regularly hand out artwork URLs that were
-              // later deleted from the CDN (an OMDb poster URL 404s on
-              // m.media-amazon.com while IMDb's suggestion feed still serves
-              // the artwork). Retry once with the ORIGINAL page link so the
-              // server-side candidate chain can pick artwork that exists.
-              if (pageImageFallback && pageImageFallback !== importedImage) {
-                try {
-                  const retryResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', ...authHeaders() },
-                    body: JSON.stringify({ url: pageImageFallback }),
-                  });
-                  if (await confirmSessionExpiry(retryResponse)) return;
-                  const retryResult = await retryResponse.json().catch(() => ({}));
-                  const retryDataUrl = typeof retryResult?.dataUrl === 'string' ? retryResult.dataUrl : '';
-                  const retryMediaUrl = typeof retryResult?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(retryResult.mediaUrl)
-                    ? retryResult.mediaUrl : '';
-                  if (retryResponse.ok && (retryDataUrl.startsWith('data:image/') || retryMediaUrl)) {
-                    optimizedImage = retryMediaUrl || retryDataUrl;
-                  }
-                } catch {
-                  // Fall through to the failure message below.
-                }
-              }
-              if (!optimizedImage) {
-                imageFailure = imageResponse.status === 401
-                  ? 'نشست برنامه معتبر است، اما سرویس دریافت تصویر این درخواست را نپذیرفت؛ فرم و تصاویر قبلی حفظ شدند.'
-                  : (imageResult.error || 'تصویر دریافت نشد؛ اطلاعات قبلی ویرایش حفظ شدند.');
-              }
-            } else {
-              optimizedImage = imageReference;
-            }
-          } catch (error) {
-            console.error('[show-import] image request failed', {
-              durationMs: Date.now() - imageStartedAt,
-              errorName: error instanceof Error ? error.name : 'UnknownError',
-            });
-            imageFailure = 'دریافت تصویر ناموفق بود؛ اطلاعات قبلی ویرایش حفظ شدند.';
+            imageResult = await imageResponse.json().catch(() => ({}));
           }
-        } else if (/^data:image\//i.test(importedImage) || /^\/api\/media\/[0-9a-f-]{36}$/i.test(importedImage)) {
-          optimizedImage = importedImage;
+          const imageDurationMs = Date.now() - imageStartedAt;
+          const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
+          const mediaUrl = typeof imageResult.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(imageResult.mediaUrl)
+            ? imageResult.mediaUrl : '';
+          const imageReference = mediaUrl || dataUrl;
+          const base64 = dataUrl.includes(',') ? dataUrl.slice(dataUrl.indexOf(',') + 1) : '';
+          const imageBytes = base64 ? Math.floor(base64.length * 3 / 4) : 0;
+          const sourceHost = (() => { try { return new URL(importedImage).hostname; } catch { return 'invalid-url'; } })();
+          console.info('[show-import] image candidate completed ' + JSON.stringify({
+            status: imageResponse?.status ?? 200, ok: imageResponse?.ok ?? true, durationMs: imageDurationMs,
+            outputBytes: imageBytes, sourceHost,
+            contentType: dataUrl.match(/^data:([^;,]+)/i)?.[1] || null,
+            code: imageResult.code || null, stage: imageResult.stage || null,
+          }));
+          if ((imageResponse?.ok ?? true) && (dataUrl.startsWith('data:image/') || mediaUrl)) {
+            optimizedImage = imageReference;
+            imageFailure = '';
+            break;
+          }
+          const detail = [imageResult.error, imageResult.code, imageResult.stage ? 'مرحله ' + imageResult.stage : '']
+            .filter(Boolean).join(' — ');
+          imageFailure = (detail || 'تصویر از این منبع دریافت نشد؛ منبع تصویری بعدی بررسی می‌شود.');
+          console.warn('[show-import] cover candidate rejected ' + JSON.stringify({
+            status: imageResponse?.status ?? 200, sourceHost, code: imageResult.code || null, stage: imageResult.stage || null,
+          }));
+        } catch (error) {
+          console.error('[show-import] image candidate request failed', {
+            durationMs: Date.now() - imageStartedAt,
+            errorName: error instanceof Error ? error.name : 'UnknownError',
+          });
+          imageFailure = error instanceof Error ? error.message : 'دریافت تصویر از این منبع ناموفق بود؛ منبع تصویری بعدی بررسی می‌شود.';
         }
+      }
 
-        if (optimizedImage) {
-          const targetKey = isDecorArtwork ? 'images' : 'programImages';
-          const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
-          if (existingImages.includes(optimizedImage)) {
-            showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
-          } else if (existingImages.length >= 8) {
-            imageFailure = 'حداکثر ۸ تصویر در این بخش قابل ثبت است؛ اطلاعات قبلی حفظ شدند.';
-          } else {
-            setForm({ ...updated, [targetKey]: [...existingImages, optimizedImage] });
-          }
+      if (optimizedImage) {
+        const targetKey = isDecorArtwork ? 'images' : 'programImages';
+        const existingImages = Array.isArray(updated[targetKey]) ? updated[targetKey] as string[] : [];
+        if (existingImages.includes(optimizedImage)) {
+          showToast('این تصویر قبلاً در همین بخش ثبت شده است.');
+        } else if (existingImages.length >= 8) {
+          imageFailure = 'حداکثر ۸ تصویر در این بخش قابل ثبت است؛ اطلاعات قبلی حفظ شدند.';
+        } else {
+          setForm({ ...updated, [targetKey]: [...existingImages, optimizedImage] });
         }
       }
 
@@ -6228,10 +6272,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ? info.decorImages
         : (info.decorImage ? [{ url: info.decorImage }] : []);
       const validDecorCandidates = decorCandidates
-        .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        .filter((item: any) => typeof item?.url === 'string' && /^https?:\/\//i.test(item.url))
         .map((item: any) => ({
-          url: item.url,
-          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+          url: String(item.url).replace(/^http:/i, 'https:'),
+          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl.replace(/^http:/i, 'https:') : '',
           description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
           licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
           license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
@@ -6330,7 +6374,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextReviewCandidates(reviewCandidates);
       setDecorTextSearchProgramme(suggestions.length ? title : '');
       const providerLabel = decorTextProvider.toUpperCase();
-      setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
+      const providerErrors = Array.isArray(diagnostics.errors) ? diagnostics.errors.map((value: any) => String(value)).filter(Boolean).join('، ') : '';
+      const rawCount = Number(diagnostics.rawCandidates || diagnostics.searchResults || 0);
+      setDecorTextStatus(providerLabel + ': ' + rawCount + ' نتیجه خام، ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی.' +
+        (providerErrors ? ' خطاها: ' + providerErrors : '') +
+        (diagnostics.translationWarnings?.length ? ' برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
       if (!suggestions.length) showToast('منبع متنِ قابل‌تطبیق پیدا نشد؛ نامزدهای نیازمند بررسی در پایین نمایش داده می‌شوند.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'جست‌وجوی متن دکور ناموفق بود.';
@@ -8225,10 +8273,10 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       const info = payload.info || {};
       const candidates = Array.isArray(info.decorImages) ? info.decorImages : [];
       const valid = candidates
-        .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        .filter((item: any) => typeof item?.url === 'string' && /^https?:\/\//i.test(item.url))
         .map((item: any) => ({
-          url: item.url,
-          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+          url: String(item.url).replace(/^http:/i, 'https:'),
+          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl.replace(/^http:/i, 'https:') : '',
           sourceDescription: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
           description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
           licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
@@ -8241,7 +8289,14 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
           label: 'نیازمند بررسی',
         }));
       if (!valid.length) {
-        showToast('برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
+        const diagnostics = info.decorSearchDiagnostics || {};
+        const providerError = String(diagnostics.error || '').trim();
+        const webCount = Number(diagnostics.webCandidates || 0);
+        showToast(providerError
+          ? 'جست‌وجوی تصویر نتیجه نداد؛ خطای ارائه‌دهنده: ' + providerError
+          : webCount
+            ? 'منابع وب ' + webCount + ' نامزد خام برگرداندند، اما نتیجهٔ قابل نمایش باقی نماند.'
+            : 'در جست‌وجوی وب و ارائه‌دهندهٔ تصویر نامزد قابل نمایش پیدا نشد؛ نام و عبارت جست‌وجو را بازبینی کنید.');
         return;
       }
       setPendingCandidates((previous) => {
@@ -8308,10 +8363,10 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
             onMetadata?.(info as Record<string, string>);
             if (imageKind === 'decor' && Array.isArray(info.decorImages)) {
               gallerySourceMetadata = info.decorImages
-                .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+                .filter((item: any) => typeof item?.url === 'string' && /^https?:\/\//i.test(item.url))
                 .map((item: any) => ({
-                  url: item.url,
-                  sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+                  url: String(item.url).replace(/^http:/i, 'https:'),
+                  sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl.replace(/^http:/i, 'https:') : '',
                   description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
                   licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
                   license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
@@ -8356,20 +8411,28 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         }
       }
       const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
-        const attemptResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ url: candidateUrl }),
-        });
-        if (await confirmSessionExpiry(attemptResponse)) return { stopped: true };
-        const attemptPayload = await attemptResponse.json().catch(() => ({}));
-        const dataUrl = typeof attemptPayload?.dataUrl === 'string' ? attemptPayload.dataUrl : '';
-        const mediaUrl = typeof attemptPayload?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(attemptPayload.mediaUrl)
-          ? attemptPayload.mediaUrl : '';
-        if (!attemptResponse.ok || (!dataUrl.startsWith('data:image/') && !mediaUrl)) {
-          return { error: typeof attemptPayload?.error === 'string' ? attemptPayload.error : 'دریافت تصویر از لینک ناموفق بود' };
+        try {
+          let attemptPayload: any;
+          if (usesCentralApi()) {
+            attemptPayload = await api.importCentralImageFromUrl(candidateUrl);
+          } else {
+            const attemptResponse = await requestImportedImage('/api/import-image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...authHeaders() },
+              body: JSON.stringify({ url: candidateUrl }),
+            });
+            if (await confirmSessionExpiry(attemptResponse)) return { stopped: true };
+            attemptPayload = await attemptResponse.json().catch(() => ({}));
+            if (!attemptResponse.ok) throw new Error(attemptPayload?.error || 'دریافت تصویر از لینک ناموفق بود');
+          }
+          const dataUrl = typeof attemptPayload?.dataUrl === 'string' ? attemptPayload.dataUrl : '';
+          const mediaUrl = typeof attemptPayload?.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(attemptPayload.mediaUrl)
+            ? attemptPayload.mediaUrl : '';
+          if (!dataUrl.startsWith('data:image/') && !mediaUrl) throw new Error(attemptPayload?.error || 'سرویس تصویر خروجی قابل ثبت برنگرداند');
+          return { imageReference: mediaUrl || dataUrl };
+        } catch (error) {
+          return { error: error instanceof Error ? error.message : 'دریافت و بهینه‌سازی تصویر ناموفق بود' };
         }
-        return { imageReference: mediaUrl || dataUrl };
       };
       if (gallerySourceUrls.length) {
         // Search results are only candidates. Never persist them in the decor
@@ -8488,33 +8551,23 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       showToast('گالری دکور پر است؛ ابتدا یک تصویر را حذف کنید.');
       return;
     }
-    const sourceUrl = candidate.sourceUrl || candidate.url;
+    const sourceUrl = String(candidate.sourceUrl || candidate.url).replace(/^http:/i, 'https:').replace(/^\/\//, 'https://');
     if (!/^https:\/\//i.test(sourceUrl)) {
       showToast('صفحهٔ منبع معتبر برای ثبت داخلی این تصویر موجود نیست.');
       return;
     }
     setCheckingCandidate(candidate.url);
     try {
-      const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          url: candidate.url,
-          attribution: {
-            sourceUrl,
-            license: 'UNKNOWN — internal archive only; not licensed for redistribution',
-            licenseUrl: candidate.licenseUrl || '',
-            creator: candidate.creator || '',
-            date: candidate.date || '',
-          },
-        }),
-        cache: 'no-store',
+      const payload = await api.importCentralImageFromUrl(candidate.url, {
+        sourceUrl,
+        license: 'UNKNOWN — internal archive only; not licensed for redistribution',
+        licenseUrl: candidate.licenseUrl || '',
+        creator: candidate.creator || '',
+        date: candidate.date || '',
       });
-      if (await confirmSessionExpiry(response)) return;
-      const payload = await response.json().catch(() => ({}));
       const mediaReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
         ? payload.mediaUrl : '';
-      if (!response.ok || !mediaReference) throw new Error(payload.error || 'ثبت داخلی تصویر در فضای مرکزی ناموفق بود');
+      if (!mediaReference) throw new Error(payload.error || 'ثبت داخلی تصویر در فضای مرکزی ناموفق بود');
       const current = imagesRef.current;
       if (!current.includes(mediaReference)) {
         const nextImages = [...current, mediaReference];
@@ -8532,6 +8585,52 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     }
   };
 
+  const importDecorCandidateImage = async (candidate: PendingDecorCandidate): Promise<string | null> => {
+    const sourceCandidates = [...new Set([candidate.url, candidate.sourceUrl]
+      .map(value => String(value || '').trim())
+      .filter(value => /^(?:https?:)?\/\//i.test(value)))];
+    let lastFailure = '';
+    for (const sourceUrl of sourceCandidates) {
+      const attribution = candidate.discovered ? {
+        sourceUrl: String(candidate.sourceUrl || sourceUrl).replace(/^http:/i, 'https:').replace(/^\/\//, 'https://'),
+        license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
+        licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
+        creator: candidate.creator,
+        date: candidate.date,
+      } : undefined;
+      try {
+        const payload = usesCentralApi()
+          ? await api.importCentralImageFromUrl(sourceUrl, attribution)
+          : await (async () => {
+              const response = await fetchWithSessionRecovery('/api/import-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                body: JSON.stringify({ url: sourceUrl, attribution }),
+                cache: 'no-store',
+              });
+              if (await confirmSessionExpiry(response)) return {};
+              const result = await response.json().catch(() => ({}));
+              if (!response.ok) throw new Error([result.error, result.code, result.stage].filter(Boolean).join(' — ') || 'دریافت تصویر از این نشانی ناموفق بود');
+              return result;
+            })();
+        const mediaUrl = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
+          ? payload.mediaUrl : '';
+        const dataUrl = typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/')
+          ? payload.dataUrl : '';
+        if (mediaUrl || dataUrl) return mediaUrl || dataUrl;
+        lastFailure = 'سرویس تصویر خروجی قابل ثبت برنگرداند';
+      } catch (error) {
+        lastFailure = error instanceof Error ? error.message : 'دریافت و بهینه‌سازی تصویر ناموفق بود';
+      }
+      let sourceHost = 'invalid-url';
+      try { sourceHost = new URL(sourceUrl).hostname; } catch {}
+      console.warn('[decor-gallery] candidate import failed', {
+        sourceHost, failure: lastFailure.slice(0, 180),
+      });
+    }
+    throw new Error(lastFailure || 'هیچ منبع تصویری قابل دریافت نبود');
+  };
+
   const reviewPendingCandidate = async (candidate: PendingDecorCandidate) => {
     if (checkingCandidate) return;
     if (candidate.discovered && candidate.licenseStatus !== 'reusable') {
@@ -8542,32 +8641,15 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            url: candidate.url,
-            attribution: candidate.discovered && candidate.licenseStatus === 'reusable' ? {
-              sourceUrl: candidate.sourceUrl,
-              license: candidate.license,
-              licenseUrl: candidate.licenseUrl,
-              creator: candidate.creator,
-              date: candidate.date,
-            } : undefined,
-          }),
-          cache: 'no-store',
-        });
-        if (await confirmSessionExpiry(response)) return;
-        const payload = await response.json().catch(() => ({}));
-        imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
-          ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
-        if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
+        imageReference = await importDecorCandidateImage(candidate) || '';
+        if (!imageReference) return;
       }
       await classifyDecorImage(imageReference, candidate.url, candidate.discovered ? { sourceUrl: candidate.sourceUrl, description: candidate.sourceDescription } : undefined);
     } catch (error) {
+      const reason = error instanceof Error ? error.message : 'دریافت یا بررسی تصویر ناموفق بود';
       setPendingCandidates((previous) => previous.map((item) => item.url === candidate.url
-        ? { ...item, status: 'needs_review', label: 'نیازمند تأیید', details: error instanceof Error ? error.message : '' } : item));
-      showToast('تصویر در وضعیت نیازمند تأیید باقی ماند؛ به گالری دکور اضافه نشد.');
+        ? { ...item, status: 'needs_review', label: 'نیازمند تأیید', details: reason } : item));
+      showToast('تصویر در وضعیت نیازمند تأیید باقی ماند؛ ' + reason.slice(0, 120));
     } finally {
       setCheckingCandidate('');
     }
@@ -8632,26 +8714,8 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            url: candidate.url,
-            attribution: {
-              sourceUrl: candidate.sourceUrl,
-              license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
-              licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
-              creator: candidate.creator,
-              date: candidate.date,
-            },
-          }),
-          cache: 'no-store',
-        });
-        if (await confirmSessionExpiry(response)) return;
-        const payload = await response.json().catch(() => ({}));
-        imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
-          ? payload.mediaUrl : typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:image/') ? payload.dataUrl : '';
-        if (!response.ok || !imageReference) throw new Error(payload.error || 'دریافت تصویر ناموفق بود');
+        imageReference = await importDecorCandidateImage(candidate) || '';
+        if (!imageReference) return;
       }
       const current = imagesRef.current;
       if (!current.includes(imageReference)) {
@@ -8689,7 +8753,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+        const response = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
@@ -9178,7 +9242,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
 }
 
 // ============================================
-// LOCAL VIDEO CLIP EDITOR — authenticated FFmpeg MP4 trim/transcode, max 30 seconds
+// LOCAL VIDEO CLIP EDITOR — authenticated FFmpeg MP4 trim/transcode, max 60 seconds
 function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -9186,6 +9250,8 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const [start, setStart] = useState(0);
   const [end, setEnd] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [progressStage, setProgressStage] = useState('');
   const [error, setError] = useState('');
   const [exportedUrl, setExportedUrl] = useState('');
   const [exportedReference, setExportedReference] = useState('');
@@ -9371,10 +9437,10 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     if (handle === 'start') {
       const next = Math.min(targetTime, Math.max(0, end - 0.1));
       setStart(next);
-      if (end - next > 30) setEnd(Math.min(duration, next + 30));
+      if (end - next > 60) setEnd(Math.min(duration, next + 60));
       if (videoRef.current) videoRef.current.currentTime = next;
     } else {
-      const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 30), targetTime));
+      const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 60), targetTime));
       setEnd(next);
       if (videoRef.current) videoRef.current.currentTime = next;
     }
@@ -9383,18 +9449,25 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const exportClip = async () => {
     if (!file || !previewUrl || busy) return;
     const clipLength = end - start;
-    if (!Number.isFinite(duration) || duration <= 0 || !(clipLength > 0) || clipLength > 30) {
-      setError('مدت کلیپ باید بیشتر از صفر و حداکثر ۳۰ ثانیه باشد.');
+    if (!Number.isFinite(duration) || duration <= 0 || !(clipLength > 0) || clipLength > 60) {
+      setError('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد.');
       return;
     }
 
     setBusy(true);
+    setProgress(0);
+    setProgressStage('آماده‌سازی موتور تبدیل');
     setError('');
     try {
       let reference: string;
       if (usesCentralApi()) {
         const { transcodeAndBrandSocialVideo } = await import('@/lib/video-transcode-client');
-        const brandedFile = await transcodeAndBrandSocialVideo(file, start, end);
+        const brandedFile = await transcodeAndBrandSocialVideo(file, start, end, value => {
+          setProgress(value);
+          setProgressStage('تبدیل و برندینگ ویدیو');
+        });
+        setProgress(100);
+        setProgressStage('بارگذاری نسخه نهایی در فضای رسانه');
         const uploaded = await api.uploadCentralMedia(brandedFile, 'social-videos');
         reference = uploaded.mediaUrl;
       } else {
@@ -9416,6 +9489,8 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
           throw new Error(result.error || 'تبدیل ویدیو به MP4 ناموفق بود.');
         }
       }
+      setProgress(100);
+      setProgressStage('آماده شد');
       setExportedReference(reference);
       setExportedUrl(reference.startsWith('/api/media/') ? getApiUrl(reference.slice(1)) : reference);
     } catch (error) {
@@ -9428,7 +9503,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   return (
     <div className="p-3 rounded-xl mb-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۳۰ ثانیه)</strong>
+        <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۶۰ ثانیه)</strong>
         <p className="w-full text-[11px]" style={{ color: 'rgba(209,250,229,.78)' }}>برای پیش‌نمایش، ورودی باید MP4 با H.264/AAC یا WebM با VP8/VP9 باشد؛ خروجی نهایی همیشه MP4 با H.264/AAC، برش مرکزی ۱۶:۹ و صدای حفظ‌شده است. {usesCentralApi() && 'در اولین استفاده، موتور تبدیل فقط هنگام نیاز از CDN دریافت می‌شود و به حجم پایه برنامه اضافه نمی‌شود.'}</p>
         <label className="px-3 py-2 rounded-lg text-xs font-bold cursor-pointer" style={{ background: '#0d7c4a', color: 'white' }}>
           انتخاب فایل ویدیو
@@ -9441,7 +9516,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             const d = Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0;
             setDuration(d);
             setStart(0);
-            setEnd(Math.min(30, d));
+            setEnd(Math.min(60, d));
             if (!d || !e.currentTarget.videoWidth || !e.currentTarget.videoHeight) {
               setError('اطلاعات ویدیویی این فایل قابل خواندن نیست. ممکن است فایل خراب باشد یا کدک آن پشتیبانی نشود؛ MP4 با H.264/AAC یا WebM با VP8/VP9 انتخاب کنید.');
             } else if (previewUrl) {
@@ -9506,10 +9581,10 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
                   if (handle === 'start') {
                     const next = Math.min(targetTime, Math.max(0, end - 0.1));
                     setStart(next);
-                    if (end - next > 30) setEnd(Math.min(duration, next + 30));
+                    if (end - next > 60) setEnd(Math.min(duration, next + 60));
                     if (videoRef.current) videoRef.current.currentTime = next;
                   } else {
-                    const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 30), targetTime));
+                    const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 60), targetTime));
                     setEnd(next);
                     if (videoRef.current) videoRef.current.currentTime = next;
                   }
@@ -9528,15 +9603,15 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
                 <input type="number" aria-label="زمان شروع بر حسب ثانیه" min={0} max={Math.max(0, duration)} step={0.1} value={start.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
                   const raw = Number(e.target.value); if (!Number.isFinite(raw)) return;
                   const next = Math.max(0, Math.min(Math.min(duration, end - 0.1), raw));
-                  setStart(next); if (end - next > 30) setEnd(Math.min(duration, next + 30));
+                  setStart(next); if (end - next > 60) setEnd(Math.min(duration, next + 60));
                   if (videoRef.current) videoRef.current.currentTime = next;
                 }} className="w-full rounded-lg px-2 py-2 text-center font-mono" style={{ color: '#ecfdf5', background: 'rgba(1,20,16,.7)', border: '1px solid rgba(110,231,183,.3)' }} />
               </label>
               <label className="block min-w-0 text-xs" style={{ color: '#d1fae5' }}>
                 <span className="mb-1 flex items-center justify-between"><b>پایان دقیق</b><span className="font-mono">{formatTime(end)}</span></span>
-                <input type="number" aria-label="زمان پایان بر حسب ثانیه" min={Math.min(duration, start + 0.1)} max={Math.min(duration, start + 30)} step={0.1} value={end.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
+                <input type="number" aria-label="زمان پایان بر حسب ثانیه" min={Math.min(duration, start + 0.1)} max={Math.min(duration, start + 60)} step={0.1} value={end.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
                   const raw = Number(e.target.value); if (!Number.isFinite(raw)) return;
-                  const next = Math.max(Math.min(duration, start + 0.1), Math.min(Math.min(duration, start + 30), raw));
+                  const next = Math.max(Math.min(duration, start + 0.1), Math.min(Math.min(duration, start + 60), raw));
                   setEnd(next); if (videoRef.current) videoRef.current.currentTime = next;
                 }} className="w-full rounded-lg px-2 py-2 text-center font-mono" style={{ color: '#ecfdf5', background: 'rgba(1,20,16,.7)', border: '1px solid rgba(110,231,183,.3)' }} />
               </label>
@@ -9546,11 +9621,12 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs" style={{ color: end > start && end - start <= 30 ? '#6ee7b7' : '#fca5a5' }}>مدت خروجی: {formatTime(end - start)} / ۰۰:۳۰</span>
             <button type="button" onClick={exportClip} disabled={busy || duration <= 0 || end <= start || end - start > 30} className="px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50" style={{ background: '#059669', color: 'white' }}>
-              {busy ? 'در حال پردازش ویدیو…' : 'پردازش و پیش‌نمایش'}
+              {busy ? (usesCentralApi() ? (progress < 100 ? 'در حال تبدیل ویدیو ' + progress + '٪…' : 'در حال بارگذاری و ذخیره…') : 'در حال پردازش و ذخیره روی سرور…') : 'پردازش و پیش‌نمایش'}
             </button>
             <button type="button" onClick={resetEditor} disabled={busy} className="px-3 py-2 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>انصراف</button>
           </div>
-          <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.75)' }}>خروجی افقی MP4 با نسبت ۱۶:۹، کدک H.264 و صدای AAC ساخته می‌شود؛ تصویر تا پر شدن کامل قاب بزرگ و از لبه‌ها برش می‌خورد، بنابراین فضای خالی یا حاشیهٔ مشکی اضافه نمی‌شود. در ویدئوی عمودی ممکن است بخشی از بالا و پایین تصویر خارج از قاب بماند. فایل اصلی تغییر نمی‌کند. حجم ورودی حداکثر ۲۰۰ مگابایت و خروجی حداکثر ۸ مگابایت است.</p>
+          {busy && usesCentralApi() && <div className="space-y-1" role="status" aria-live="polite"><div className="flex justify-between text-[11px]" style={{ color: '#d1fae5' }}><span>{progressStage}</span><span>{progress}٪</span></div><div className="h-2 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,.12)' }}><div className="h-full rounded-full" style={{ width: progress + '%', background: '#34d399', transition: 'width .2s ease' }} /></div></div>}
+          <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.75)' }}>خروجی افقی MP4 با نسبت ۱۶:۹، کدک H.264 و صدای AAC ساخته می‌شود؛ تصویر تا پر شدن کامل قاب بزرگ و از لبه‌ها برش می‌خورد، بنابراین فضای خالی یا حاشیهٔ مشکی اضافه نمی‌شود. در ویدئوی عمودی ممکن است بخشی از بالا و پایین تصویر خارج از قاب بماند. فایل اصلی تغییر نمی‌کند. حجم ورودی حداکثر ۲۰۰ مگابایت و خروجی حداکثر ۱۶ مگابایت است.</p>
         </div>
       )}
       {exportedUrl && (
@@ -12308,8 +12384,9 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
   const handleUploadLogo = async (file: File) => {
     setUploadingLogo(true);
     try {
+      const preparedLogo = usesCentralApi() ? await api.prepareCentralMediaFile(file) : file;
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', preparedLogo, preparedLogo.name);
       // NOTE: no Content-Type here — the browser must set the multipart
       // boundary; we only attach the Bearer token.
       const res = await fetch(usesCentralApi() ? getCentralApiUrl('settings/logo') : '/api/settings/logo', { method: 'POST', headers: { ...authHeaders() }, body: fd });
@@ -12589,11 +12666,12 @@ function SettingsModal({
   onPasswordChanged?: (user: User) => void;
 }) {
   const { t } = useLang();
-  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai' | 'quota'>('profile');
+  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai' | 'quota' | 'media'>('profile');
 
   const tabs = [
     { key: 'profile' as const,  label: t('settings.profile.edit'), icon: '👤' },
     { key: 'users' as const,    label: currentUser.role === 'manager' ? 'کاربران و دسترسی‌ها' : t('settings.users.title'),  icon: '👥' },
+    ...(usesCentralApi() && (currentUser.role === 'manager' || currentUser.permissions?.includes('manage_settings')) ? [{ key: 'media' as const, label: 'فشرده‌سازی رسانه', icon: '🗜' }] : []),
     ...(currentUser.role === 'manager' || currentUser.role === 'admin' ? [{ key: 'quota' as const, label: 'سهمیه هوش مصنوعی', icon: '📊' }] : []),
     ...(currentUser.role === 'manager' || currentUser.permissions?.includes('manage_ai_models') ? [{ key: 'ai' as const, label: 'تنظیم مدل هوش مصنوعی', icon: '🧠' }] : []),
     { key: 'report' as const,   label: t('view.reports'),           icon: '📄' },
@@ -12686,6 +12764,7 @@ function SettingsModal({
           {tab === 'users' && <SettingsUsersTab currentUser={currentUser} showToast={showToast} />}
           {tab === 'server' && <SettingsServerTab showToast={showToast} />}
           {tab === 'report' && <SettingsReportTab showToast={showToast} />}
+          {tab === 'media' && <SettingsMediaOptimizationTab showToast={showToast} />}
           {tab === 'quota' && <SettingsAiQuotaTab showToast={showToast} />}
           {tab === 'ai' && <SettingsAiTab showToast={showToast} />}
           {tab === 'activity' && <SettingsActivityTab showToast={showToast} />}
@@ -12696,6 +12775,56 @@ function SettingsModal({
   );
 }
 
+
+// --- Tab: Manager-controlled optimized-only media storage ---
+function SettingsMediaOptimizationTab({ showToast }: { showToast: (msg: string) => void }) {
+  const [enabled, setEnabled] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    api.getMediaOptimizationSettingsCentral().then((settings: any) => {
+      if (active) setEnabled(settings?.enabled === true);
+    }).catch((cause: any) => {
+      if (active) setError(cause?.message || 'دریافت وضعیت فشرده‌سازی ناموفق بود');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+  const save = async (next: boolean) => {
+    setSaving(true); setError('');
+    try {
+      const result = await api.updateMediaOptimizationSettingsCentral(next);
+      setEnabled(result?.settings?.enabled === true);
+      showToast(next ? 'فشرده‌سازی برای بارگذاری‌های جدید فعال شد.' : 'فشرده‌سازی برای بارگذاری‌های جدید غیرفعال شد.');
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'ذخیره تنظیمات فشرده‌سازی ناموفق بود';
+      setError(message); showToast(message);
+    } finally { setSaving(false); }
+  };
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl p-4" style={{ background: 'rgba(0,0,0,.18)', border: '1px solid rgba(110,231,183,.22)' }}>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className="font-bold" style={{ color: '#f0fdf4' }}>ذخیره فقط نسخهٔ بهینه‌شده</h3>
+            <p className="mt-1 text-xs leading-6" style={{ color: 'rgba(240,253,244,.72)' }}>در حالت روشن، فایل اصلی فقط موقتاً برای پردازش استفاده می‌شود و نسخهٔ بهینه‌شده در B2 ذخیره خواهد شد.</p>
+          </div>
+          <label className="flex items-center gap-2 shrink-0 text-sm" style={{ color: '#d1fae5' }}>
+            <input type="checkbox" checked={enabled} disabled={loading || saving} onChange={event => void save(event.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
+            {enabled ? 'روشن' : 'خاموش'}
+          </label>
+        </div>
+        <p className="mt-3 text-xs leading-6" style={{ color: '#fcdba5' }}>این گزینه فقط بر بارگذاری‌های بعدی اثر دارد؛ فایل‌های فعلی تغییر نمی‌کنند و خاموش‌کردن آن نسخهٔ اصلی فایل‌های قبلاً فشرده‌شده را بازنمی‌گرداند.</p>
+      </div>
+      <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(0,0,0,.12)', color: 'rgba(240,253,244,.75)' }}>
+        تصاویر ثابت JPG، PNG و WebP و ویدئوهای قابل‌خواندن مرورگر تا ۲۰۰ مگابایت پشتیبانی می‌شوند. تصاویر متحرک و قالب‌های پشتیبانی‌نشده رد می‌شوند. فایل‌های PDF، اسناد و پشتیبان‌گیری تحت این گزینه تغییر نمی‌کنند.
+      </div>
+      {loading && <p className="text-xs" style={{ color: '#a7f3d0' }}>در حال دریافت وضعیت…</p>}
+      {!!error && <p role="alert" className="text-xs" style={{ color: '#fecaca' }}>{error}</p>}
+    </div>
+  );
+}
 
 // --- Tab: Shared daily Workers AI quota (manager + admin) ---
 function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void }) {
@@ -13213,10 +13342,10 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
     try {
       let avatarToSave = avatar;
       if (avatarFile) {
-        const preparedFile = avatarFile;
+        const preparedFile = usesCentralApi() ? await api.prepareCentralMediaFile(avatarFile) : avatarFile;
         if (usesCentralApi()) {
           const formData = new FormData();
-          formData.append('file', preparedFile);
+          formData.append('file', preparedFile, preparedFile.name);
           const uploadResponse = await fetchWithSessionRecovery(getCentralApiUrl('profile/avatar'), {
             method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
           });

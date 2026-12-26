@@ -16,6 +16,16 @@ export type ResearchSearchResult = {
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
+
+function upgradePublicHttpUrl(raw: string): string {
+  try {
+    const parsed = new URL(String(raw || '').trim());
+    if (parsed.protocol === 'http:') parsed.protocol = 'https:';
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || (parsed.port && parsed.port !== '443')) return '';
+    return parsed.href;
+  } catch { return ''; }
+}
+
 const PROVIDER_LIMITS: Record<string, number> = { tavily: 30, tavily_decor: 40, tavily_decor_images: 30, firecrawl_decor: 30, firecrawl_decor_images: 30 };
 
 function getResearchEnv(): Record<string, unknown> {
@@ -132,10 +142,10 @@ async function callSerperImages(apiKey: string, query: string, page = 1): Promis
   const payload = await response.json() as any;
   if (payload?.error) throw new Error('SERPER_IMAGE_RESPONSE_ERROR');
   return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
-    const url = String(item?.imageUrl || '').trim();
-    if (!url.toLowerCase().startsWith('https://')) return [];
-    const sourceUrl = String(item?.link || '').trim();
-    return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
+    const url = upgradePublicHttpUrl(String(item?.imageUrl || ''));
+    if (!url) return [];
+    const sourceUrl = upgradePublicHttpUrl(String(item?.link || ''));
+    return [{ url, sourceUrl: sourceUrl && sourceUrl !== url ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
   });
 }
 
@@ -197,12 +207,12 @@ async function callFirecrawlDecorImages(query: string, apiKey = ''): Promise<Dec
   const rows = Array.isArray(data?.images) ? data.images
     : Array.isArray(payload?.images) ? payload.images : [];
   return rows.flatMap((item: any) => {
-    const url = String(item?.imageUrl || item?.url || '').trim();
-    if (!url.startsWith('https://')) return [];
-    const sourceUrl = String(item?.url || item?.sourceUrl || item?.source_url || '').trim();
+    const url = upgradePublicHttpUrl(String(item?.imageUrl || item?.url || ''));
+    if (!url) return [];
+    const sourceUrl = upgradePublicHttpUrl(String(item?.url || item?.sourceUrl || item?.source_url || ''));
     return [{
       url,
-      sourceUrl: sourceUrl.startsWith('https://') && sourceUrl !== url ? sourceUrl : '',
+      sourceUrl: sourceUrl && sourceUrl !== url ? sourceUrl : '',
       description: String(item?.title || item?.description || '').slice(0, 1200),
       provider: 'firecrawl-images',
     }];
@@ -398,14 +408,12 @@ async function callTavilyDecorImages(apiKey: string, query: string): Promise<Dec
   if (!response.ok) throw new Error('TAVILY_IMAGE_HTTP_' + response.status);
   const payload = await response.json() as any;
   return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
-    const url = String(item?.url || '').trim();
-    if (!url.toLowerCase().startsWith('https://')) return [];
+    const url = upgradePublicHttpUrl(String(item?.url || ''));
+    if (!url) return [];
     const rawSourceUrl = String(item?.source_url || item?.source || '').trim();
     let sourceUrl = '';
-    try {
-      const publisherUrl = new URL(rawSourceUrl);
-      if (publisherUrl.protocol === 'https:' && publisherUrl.href !== url && !/\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(publisherUrl.pathname)) sourceUrl = publisherUrl.href;
-    } catch { /* missing/invalid publisher URL: retain image metadata only */ }
+    const publisherUrl = upgradePublicHttpUrl(rawSourceUrl);
+    if (publisherUrl && publisherUrl !== url && !/\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(new URL(publisherUrl).pathname)) sourceUrl = publisherUrl;
     return [{ url, sourceUrl, description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'tavily-images' }];
   });
 }
@@ -428,7 +436,7 @@ export async function searchDecorImagesWithTavily(
     ? readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])
     : isFirecrawl ? readKey(env, ['FIRECRAWL_API_KEY']) : readKey(env, ['SERPER_API_KEY']);
   const usageKey = isTavily ? 'tavily_decor_images' : isFirecrawl ? 'firecrawl_decor_images' : 'serper_images';
-  const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v3::' + clean);
+  const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v4::' + clean);
   const cached = db
     ? await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null
     : null;
@@ -479,7 +487,7 @@ export async function searchDecorImagesWithTavily(
       pagesFetched,
       resultWindow: 20,
     };
-    if (db) {
+    if (db && items.length) {
       await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
         .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
     }
@@ -719,7 +727,7 @@ export async function searchDecorResearchSources(
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const env = getResearchEnv();
-  const cacheVersion = selectedProvider === 'firecrawl' ? 'v10' : 'v9';
+  const cacheVersion = selectedProvider === 'firecrawl' ? 'v11' : 'v10';
   const cacheKey = await hashQuery('decor-text-exact-two-pages-' + cacheVersion + '-' + selectedProvider + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
@@ -769,7 +777,7 @@ export async function searchDecorResearchSources(
       quotaBlocked, configuredProviders: apiKey ? ['firecrawl-api-key'] : [],
       providerErrors, pagesRequested: allowedQueries.length, pagesFetched, resultWindow: 24,
     };
-    if (db) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+    if (db && result.items.length) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
       .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
     return result;
   }
@@ -843,7 +851,7 @@ export async function searchDecorResearchSources(
     pagesFetched,
     resultWindow: 20,
   };
-  await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+  if (result.items.length) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
     .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
   return result;
 }

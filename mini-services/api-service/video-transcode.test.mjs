@@ -22,7 +22,7 @@ test('server transcoder crops portrait source video to fill a landscape 16:9 H.2
     assert.equal(generated.status, 0, generated.stderr || 'Could not generate WebM fixture');
     const output = await transcodeVideoToMp4(readFileSync(input), 0.25, 1.75);
     assert.equal(output.subarray(4, 8).toString('ascii'), 'ftyp', 'output must be an MP4 container, not a renamed WebM file');
-    assert.ok(output.length > 1000 && output.length <= 8 * 1024 * 1024);
+    assert.ok(output.length > 1000 && output.length <= 16 * 1024 * 1024);
     const outputPath = join(dir, 'edited.mp4');
     writeFileSync(outputPath, output);
     const frame = spawnSync(ffmpegPath, [
@@ -85,7 +85,7 @@ test('landscape 16:9 source stays landscape when stale 90-degree rotation metada
 
 test('server transcoder rejects invalid trim ranges before starting FFmpeg', async () => {
   await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), -1, 1), /Clip range/);
-  await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), 0, 31), /Clip range/);
+  await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), 0, 61), /Clip range/);
 });
 
 test('social branding crops portrait footage full-bleed instead of centering a small portrait over blur', async () => {

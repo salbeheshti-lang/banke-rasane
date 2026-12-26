@@ -1,10 +1,34 @@
 // API client for BankResaneh API
+import { optimizeCentralMediaFile } from '@/lib/media-optimization-client';
 import { centralChangePassword, centralLogin, deriveCentralPasswordCredential } from '@/lib/central-auth-client';
 import { getCentralApiUrl, getDesktopCentralWorkerOrigin, isDesktopCentralWorkerEnabled } from '@/lib/central-api-url';
 
 const TOKEN_KEY = 'bankresaneh_token';
 const USER_CACHE_KEY = 'bankresaneh_user';
 const SERVER_URL_SOURCE_KEY = 'bankresaneh_server_url_source';
+
+const CANONICAL_IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif',
+};
+
+async function normalizeImageFileForOptimization(file: File): Promise<File> {
+  const declared = String(file.type || '').split(';')[0].trim().toLowerCase();
+  const header = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+  let detected = declared === 'image/jpg' || declared === 'image/pjpeg' ? 'image/jpeg'
+    : declared === 'image/x-png' ? 'image/png' : declared;
+  if (header[0] === 0xff && header[1] === 0xd8) detected = 'image/jpeg';
+  else if (header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47) detected = 'image/png';
+  else if (header[0] === 0x52 && header[1] === 0x49 && header[2] === 0x46 && header[8] === 0x57 &&
+      String.fromCharCode(...header.slice(8, 12)) === 'WEBP') detected = 'image/webp';
+  else if (header[0] === 0x66 && header[1] === 0x74 && header[2] === 0x79 && header[3] === 0x70 &&
+      /^(?:avif|avis)$/.test(String.fromCharCode(...header.slice(8, 12)).toLowerCase())) detected = 'image/avif';
+  const extension = CANONICAL_IMAGE_EXTENSIONS[detected];
+  if (!extension) return file;
+  const nextName = file.name.replace(/\.[^.]+$/, '') + '.' + extension;
+  if (detected === declared && nextName === file.name) return file;
+  return new File([file], nextName, { type: detected, lastModified: file.lastModified });
+}
+
 
 export function usesCentralApi(): boolean { return (isHostedPreview() && !getStoredApiBase()) || isDesktopCentralWorkerEnabled(); }
 export function getApiFeatureUrl(legacyPath: string, centralPath: string): string {
@@ -516,8 +540,58 @@ export const api = {
   async publishSocialCentral(input: { platform: 'telegram' | 'bale'; destination: 'official' | 'personal'; showNums: number[] }) {
     return centralRequest<any>('/social-bot/publish', { method: 'POST', body: JSON.stringify(input) });
   },
+  async prepareCentralMediaFile(file: File) {
+    const optimization = await api.getMediaOptimizationSettingsCentral();
+    const enabled = optimization?.enabled === true;
+    const sourceFile = enabled && (file.type.startsWith('image/') || file.type === 'application/octet-stream')
+      ? await normalizeImageFileForOptimization(file)
+      : file;
+    return optimizeCentralMediaFile(sourceFile, enabled);
+  },
+  async importCentralImageFile(file: File, attribution?: Record<string, unknown>) {
+    const storedFile = await api.prepareCentralMediaFile(file);
+    const form = new FormData();
+    form.set('file', storedFile, storedFile.name);
+    if (attribution) form.set('attribution', JSON.stringify(attribution));
+    return centralRequest<any>('/media/import-image', { method: 'POST', body: form });
+  },
+  async importCentralImageFromUrl(url: string, attribution?: Record<string, unknown>) {
+    const settings = await api.getMediaOptimizationSettingsCentral();
+    if (settings?.enabled !== true) {
+      return centralRequest<any>('/media/import-image', { method: 'POST', body: JSON.stringify({ url, attribution }) });
+    }
+    const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
+      method: 'POST', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ url, prepareOnly: true }),
+    });
+    if (await confirmSessionExpiry(response)) throw new Error('نشست شما منقضی شده است');
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}));
+      throw new Error(failure.error || 'دریافت تصویر برای فشرده‌سازی ناموفق بود');
+    }
+    const blob = await response.blob();
+    if ((!blob.type.startsWith('image/') && blob.type !== 'application/octet-stream') || blob.size < 1) throw new Error('پاسخ تصویر منبع معتبر نیست');
+    const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/gif' ? 'gif' : blob.type === 'image/avif' ? 'avif' : 'jpg';
+    const rawSourceFile = new File([blob], 'imported-source.' + ext, { type: blob.type });
+    const sourceFile = settings?.enabled === true ? await normalizeImageFileForOptimization(rawSourceFile) : rawSourceFile;
+    if (!sourceFile.type.startsWith('image/')) throw new Error('دادهٔ دریافتی تصویر واقعی نیست یا نوع فایل قابل تشخیص نیست');
+    const storedFile = await api.prepareCentralMediaFile(sourceFile);
+    const form = new FormData();
+    form.set('file', storedFile, storedFile.name);
+    if (attribution) form.set('attribution', JSON.stringify(attribution));
+    return centralRequest<any>('/media/import-image', { method: 'POST', body: form });
+  },
   async getReportSettingsCentral() {
     return centralRequest<any>('/settings/report');
+  },
+  async getMediaOptimizationSettingsCentral() {
+    return centralRequest<any>('/settings/media-optimization');
+  },
+  async updateMediaOptimizationSettingsCentral(enabled: boolean) {
+    return centralRequest<any>('/settings/media-optimization', {
+      method: 'POST', body: JSON.stringify({ enabled }),
+    });
   },
   async updateReportSettingsCentral(data: { title?: string; subtitle?: string; organization?: string; reportText?: string }) {
     return centralRequest<any>('/settings/report', { method: 'POST', body: JSON.stringify(data) });
@@ -836,8 +910,12 @@ export const api = {
     if (!usesCentralApi()) throw new Error('بارگذاری مرکزی رسانه در این سرور فعال نیست');
     // Keep the browser on the same origin. Uploading directly to the
     // presigned B2 URL depends on bucket CORS and was surfacing as "Failed to fetch".
+    if (category === 'social-videos' && (file.type !== 'video/mp4' || file.name !== 'bankresaneh-social.mp4')) {
+      throw new Error('کلیپ اجتماعی باید خروجی نهایی مسیر تبدیل و برندینگ بانک رسانه باشد.');
+    }
+    const storedFile = category === 'social-videos' ? file : await api.prepareCentralMediaFile(file);
     const form = new FormData();
-    form.set('file', file, file.name);
+    form.set('file', storedFile, storedFile.name);
     form.set('category', category);
     return centralRequest<{ success: boolean; id: string; mediaUrl: string; mimeType: string; size: number; sha256: string }>('/media', {
       method: 'POST',

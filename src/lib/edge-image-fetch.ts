@@ -545,7 +545,7 @@ async function downloadImageBytes(initial: URL): Promise<EdgeImageResult> {
     if (bytes.byteLength > MAX_SOURCE_BYTES) {
       throw Object.assign(new Error('حجم تصویر بیشتر از ۵۰ مگابایت است'), { statusCode: 413 });
     }
-    if (!SUPPORTED_IMAGE_MIME_TYPES.has(mime) && !looksLikeImage(bytes)) {
+    if ((!mime || mime === 'application/octet-stream' || mime === 'binary/octet-stream' || !SUPPORTED_IMAGE_MIME_TYPES.has(mime)) && !looksLikeImage(bytes)) {
       throw Object.assign(new Error('لینک به فایل تصویر پشتیبانی‌شده اشاره نمی‌کند'), { statusCode: 415 });
     }
     return { buffer: bytes.buffer, mime: mime || 'image/jpeg', sourceHost: current.hostname };
@@ -574,7 +574,7 @@ async function downloadImageBytes(initial: URL): Promise<EdgeImageResult> {
   }
   // Validate by magic bytes when the server didn't send a known image MIME
   // (many CDNs serve images as application/octet-stream).
-  if (!SUPPORTED_IMAGE_MIME_TYPES.has(mime) && !looksLikeImage(merged)) {
+  if ((!mime || mime === 'application/octet-stream' || mime === 'binary/octet-stream' || !SUPPORTED_IMAGE_MIME_TYPES.has(mime)) && !looksLikeImage(merged)) {
     throw Object.assign(new Error('لینک به فایل تصویر پشتیبانی‌شده اشاره نمی‌کند'), { statusCode: 415 });
   }
   return { buffer: merged.buffer, mime: mime || 'image/jpeg', sourceHost: current.hostname };

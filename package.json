@@ -67,7 +67,11 @@
     "test:load-test-runner": "node --test scripts/load-test-main.test.mjs",
     "test:b2-read-budget": "bun scripts/test-b2-read-budget.mjs",
     "load:test:main:login": "node scripts/load-test-main-login.mjs",
-    "test:load-test-main:login": "node --test scripts/load-test-main-login.test.mjs"
+    "test:load-test-main:login": "node --test scripts/load-test-main-login.test.mjs",
+    "test:media-optimization-settings": "node scripts/test-media-optimization-settings.mjs",
+    "test:media-optimization-client": "node scripts/test-media-optimization-client.mjs",
+    "test:media-optimization-upload-paths": "node scripts/test-media-optimization-upload-paths.mjs",
+    "test:media-optimization-quality": "node scripts/test-media-optimization-quality.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

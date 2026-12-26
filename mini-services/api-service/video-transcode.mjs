@@ -7,9 +7,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
-const MAX_CLIP_SECONDS = 30;
+const MAX_CLIP_SECONDS = 60;
 const TRANSCODE_TIMEOUT_MS = 180_000;
 
 export async function transcodeVideoToMp4(input, startSeconds, endSeconds) {
@@ -18,7 +18,7 @@ export async function transcodeVideoToMp4(input, startSeconds, endSeconds) {
   if (!Number.isFinite(inputSize) || inputSize < 1 || inputSize > MAX_INPUT_BYTES) throw new Error('Input video must be between 1 byte and 200 MiB.');
   if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) ||
       startSeconds < 0 || endSeconds <= startSeconds || endSeconds - startSeconds > MAX_CLIP_SECONDS) {
-    throw new Error('Clip range must be positive and no longer than 30 seconds.');
+    throw new Error('Clip range must be positive and no longer than 60 seconds.');
   }
 
   const workDir = await mkdtemp(join(tmpdir(), 'bankresaneh-video-'));
@@ -91,7 +91,7 @@ export async function transcodeVideoToMp4(input, startSeconds, endSeconds) {
       throw new Error('FFmpeg output is not a valid MP4 file.');
     }
     if (output.length > MAX_OUTPUT_BYTES) {
-      throw new Error('The MP4 output is larger than 8 MiB. Choose a shorter clip or a smaller source video.');
+      throw new Error('The MP4 output is larger than 16 MiB. Choose a shorter clip or a smaller source video.');
     }
     return output;
   } finally {

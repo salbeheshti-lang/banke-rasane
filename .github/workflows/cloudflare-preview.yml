@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - 'fix/integration-to-main-hardening-*'
+      - 'feat/media-compression-toggle-2026-12-25'
   pull_request:
     branches:
       - main
@@ -22,6 +23,11 @@ on:
         default: false
       confirm_main_media_copy:
         description: 'Confirm existing Main media has been copied to production B2 and verified by size and SHA-256.'
+        required: true
+        type: boolean
+        default: false
+      deploy_qa:
+        description: 'Deploy this exact feature branch to the existing isolated QA Worker, apply QA D1 migrations, and run live checks. Never deploy Main.'
         required: true
         type: boolean
         default: false
@@ -64,6 +70,24 @@ jobs:
 
       - name: Install dependencies
         run: bun install --no-save
+
+      - name: Verify isolated QA deployment target and credentials
+        if: (github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true) || (github.event_name == 'push' && github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25')
+        id: qa-storage
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/feat/media-compression-toggle-2026-12-25" ]] || { echo "::error::QA deployment is restricted to the approved media-compression branch."; exit 1; }
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || { echo "::error::Missing Cloudflare deployment credential."; exit 1; }
+          node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));const q=c.env?.qa;const d=q?.d1_databases?.find(x=>x.binding==='BANKRESANEH_DB');const v=q?.vars||{};if(q?.name!=='bankresaneh-visual-preview-qa'||d?.database_name!=='bankresaneh-central-qa'||v.B2_BUCKET!=='bankresaneh-media-test'||v.B2_ENDPOINT!=='https://s3.us-east-005.backblazeb2.com')throw Error('QA Worker, D1 or B2 target is not the approved isolated resource.');console.log('Verified existing QA Worker, QA D1 and QA B2 bucket.');"
+          secrets="$(bunx wrangler secret list --env qa --config wrangler.jsonc)"
+          for name in B2_KEY_ID B2_APPLICATION_KEY BANKRESANEH_AUTH_PEPPER BANKRESANEH_SOCIAL_ENCRYPTION_KEY BANKRESANEH_AI_ENCRYPTION_KEY; do
+            grep -Fq "$name" <<< "$secrets" || { echo "::error::Missing required QA Worker secret: $name"; exit 1; }
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "QA deployment target and required existing Worker secrets verified. Production resources are not selected." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify Main D1, B2, secrets and migration approvals before production deployment
         if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true
@@ -134,30 +158,54 @@ jobs:
           BANKRESANEH_API_BASE: http://127.0.0.1:3002
           BANKRESANEH_ALLOWED_API_ORIGINS: http://127.0.0.1:3002
 
+      - name: Test authenticated media routes with isolated D1 and B2
+        if: github.event_name == 'pull_request'
+        run: node scripts/test-cloudflare-media-routes.cjs
+        env:
+          B2_PREVIEW_KEY_ID: ${{ secrets.B2_PREVIEW_KEY_ID }}
+          B2_PREVIEW_APPLICATION_KEY: ${{ secrets.B2_PREVIEW_APPLICATION_KEY }}
+
       - name: Verify real browser PDF output and cross-feature contracts
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
 
       - name: Apply D1 migrations to the selected environment
-        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true'
+        if: (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true') || (github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true)) && steps.qa-storage.outputs.ready == 'true')
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bunx wrangler d1 migrations apply bankresaneh-central --remote --config wrangler.jsonc
           else
-            bunx wrangler d1 migrations apply bankresaneh-central-qa --env qa --remote
+            bunx wrangler d1 migrations apply bankresaneh-central-qa --env qa --remote --config wrangler.jsonc
           fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Deploy the selected Cloudflare Worker
-        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true'
+        if: (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true') || (github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true)) && steps.qa-storage.outputs.ready == 'true')
         run: |
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bunx wrangler deploy --config wrangler.jsonc
           else
-            bunx wrangler deploy --env qa
+            bunx wrangler deploy --env qa --config wrangler.jsonc
           fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Verify existing QA Worker and isolated D1 after deployment
+        if: github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_qa == true)) && steps.qa-storage.outputs.ready == 'true'
+        shell: bash
+        env:
+          WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
+          EXPECTED_D1_NAME: bankresaneh-central-qa
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/" -o /tmp/bankresaneh-qa-root.html
+          curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/api/health" -o /tmp/bankresaneh-qa-health.json
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-qa-health.json','utf8'));if(h.status!=='ok'||h.service!=='bankresaneh')throw Error('QA Worker API health failed: '+JSON.stringify(h));"
+          curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/api/central/health" -o /tmp/bankresaneh-qa-central-health.json
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-qa-central-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1'||h.database!==process.env.EXPECTED_D1_NAME||h.applicationTables<15)throw Error('QA D1 binding health failed: '+JSON.stringify(h));console.log('QA Worker and isolated QA D1 are healthy.');"
+          echo "## Existing QA Worker deployed and verified" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Only the existing QA Worker, QA D1 and QA B2 bucket were selected." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Main Worker and production D1/B2 were not selected." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify live Cloudflare Worker, D1 health and static asset transfer
         if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true'
@@ -206,6 +254,27 @@ jobs:
             echo "- Worker API identity: $(node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-api-health.json','utf8'));process.stdout.write(String(h.service))")."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Align isolated QA admin credential for live browser verification
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          QA_ADMIN_PASSWORD: ${{ secrets.PREVIEW_MANAGER_PASSWORD }}
+          WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
+        run: |
+          set -euo pipefail
+          [[ "${#QA_ADMIN_PASSWORD}" -ge 20 ]] || { echo "::error::The configured QA manager credential must be at least 20 characters for the protected QA recovery route."; exit 1; }
+          reset_token="$(openssl rand -hex 32)"
+          cleanup() {
+            curl --fail --silent --show-error -X DELETE "https://api.cloudflare.com/client/v4/accounts/128caa74c4d03e4cf84cd0d2b3f07bbf/workers/scripts/bankresaneh-visual-preview-qa/secrets/BANKRESANEH_QA_RESET_TOKEN?url_encoded=true" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" >/dev/null 2>&1 || echo "::warning::QA recovery token cleanup needs manual verification."
+          }
+          trap cleanup EXIT
+          printf '%s' "$reset_token" | bunx wrangler secret put BANKRESANEH_QA_RESET_TOKEN --env qa --config wrangler.jsonc
+          payload="$(node -e 'process.stdout.write(JSON.stringify({password: process.env.QA_ADMIN_PASSWORD}))')"
+          response="$(curl --fail --silent --show-error --retry 3 --retry-all-errors -X POST "$WORKER_URL/api/central/v1/auth/qa-reset" -H "content-type: application/json" -H "x-qa-reset-token: $reset_token" --data "$payload")"
+          node -e 'const r=JSON.parse(process.argv[1]);if(r.success!==true||r.account!=="admin"||r.passwordUpdated!==true)throw Error("QA admin recovery was not confirmed");console.log("Isolated QA admin credential aligned; previous QA sessions revoked.")' "$response"
+          echo "QA-only recovery token is removed automatically when this step exits." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Install Chromium for live preview browser verification
         if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
         run: bunx playwright install --with-deps chromium
@@ -217,7 +286,7 @@ jobs:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
           # The isolated API bootstrap always creates this exact account.
           PREVIEW_ADMIN_USERNAME: admin
-          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_MANAGER_PASSWORD || secrets.PREVIEW_ADMIN_PASSWORD }}
 
       - name: Upload live browser diagnostics and screenshots
         if: always()

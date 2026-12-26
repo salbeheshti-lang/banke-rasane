@@ -86,6 +86,25 @@ jobs:
       - name: Test B2 upload read budget and safe media caching
         run: bun run test:b2-read-budget
 
+      - name: Test manager-controlled optimized-only media settings
+        run: bun run test:media-optimization-settings
+
+      - name: Test optimized-only browser media pipeline
+        run: bun run test:media-optimization-client
+
+      - name: Test all optimized-only media upload entry points
+        run: bun run test:media-optimization-upload-paths
+
+      - name: Test measurable video quality and stream preservation
+        run: bun run test:media-optimization-quality
+
+      - name: Verify optimized media round-trip in the isolated B2 bucket
+        if: github.ref == 'refs/heads/feat/media-compression-toggle-2026-12-25' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/media-compression-toggle-2026-12-25')
+        run: node scripts/test-b2-media-compression-roundtrip.mjs
+        env:
+          B2_PREVIEW_KEY_ID: ${{ secrets.B2_PREVIEW_KEY_ID }}
+          B2_PREVIEW_APPLICATION_KEY: ${{ secrets.B2_PREVIEW_APPLICATION_KEY }}
+
       - name: Test guarded Main login load-test runner
         run: bun run test:load-test-main:login
 

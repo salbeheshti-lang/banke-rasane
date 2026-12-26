@@ -6,13 +6,18 @@ import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
+const MAX_PREPARE_BYTES = 50 * 1024 * 1024;
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
   'image/gif': 'gif',
   'image/avif': 'avif',
+  'image/svg+xml': 'svg', 'image/bmp': 'bmp', 'image/x-ms-bmp': 'bmp',
+  'image/tiff': 'tif', 'image/x-tiff': 'tif', 'image/heic': 'heic', 'image/heif': 'heif',
+  'image/jp2': 'jp2', 'image/jpx': 'jpx', 'image/jpf': 'jpf', 'image/jxl': 'jxl',
+  'image/x-icon': 'ico', 'image/vnd.microsoft.icon': 'ico',
 };
 
 function fail(error: string, status: number) {
@@ -67,6 +72,7 @@ export async function POST(request: Request) {
   let bytes: Uint8Array;
   let declaredMime = '';
   let attribution: ImageAttribution | null = null;
+  let prepareOnly = false;
   const contentType = (request.headers.get('content-type') || '').toLowerCase();
   if (contentType.includes('multipart/form-data')) {
     let form: FormData;
@@ -74,8 +80,15 @@ export async function POST(request: Request) {
     const file = form.get('file');
     if (!(file instanceof File) || file.size <= 0) return fail('فایل تصویر ارسال نشده است', 400);
     if (file.size > MAX_IMPORT_BYTES) return fail('حجم تصویر بیش از ۲۰ مگابایت است', 413);
-    declaredMime = file.type || '';
+    const extensionMime: Record<string, string> = { heic: 'image/heic', heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff', bmp: 'image/bmp', svg: 'image/svg+xml', jxl: 'image/jxl', jp2: 'image/jp2', jpx: 'image/jpx', ico: 'image/x-icon' };
+    declaredMime = file.type || extensionMime[file.name.split('.').pop()?.toLowerCase() || ''] || '';
     bytes = new Uint8Array(await file.arrayBuffer());
+    const rawAttribution = form.get('attribution');
+    if (typeof rawAttribution === 'string' && rawAttribution.trim()) {
+      try { attribution = normalizeImageAttribution(JSON.parse(rawAttribution)); } catch { return fail('اطلاعات منبع یا مجوز تصویر معتبر نیست', 400); }
+      if (!attribution) return fail('اطلاعات منبع یا مجوز تصویر معتبر نیست', 400);
+      if (attribution.licenseName === INTERNAL_ONLY_LICENSE && user.role !== 'manager') return fail('ثبت تصویر با مجوز نامشخص برای آرشیو داخلی فقط با تأیید مدیر مجاز است', 403);
+    }
   } else {
     let body: Record<string, unknown>;
     try {
@@ -84,6 +97,7 @@ export async function POST(request: Request) {
       body = parsed as Record<string, unknown>;
     } catch { return fail('درخواست تصویر نامعتبر است', 400); }
     const url = typeof body.url === 'string' ? body.url.trim() : '';
+    prepareOnly = body.prepareOnly === true;
     if (!url) return fail('لینک تصویر الزامی است', 400);
     if (body.attribution !== undefined && body.attribution !== null) {
       attribution = normalizeImageAttribution(body.attribution);
@@ -99,13 +113,21 @@ export async function POST(request: Request) {
     } catch (error: any) {
       return fail(error?.message || 'دریافت تصویر از منبع ناموفق بود', Number(error?.statusCode) || 502);
     }
-    if (bytes.byteLength > MAX_IMPORT_BYTES) return fail('حجم تصویر بیش از ۲۰ مگابایت است', 413);
+    if (bytes.byteLength > (prepareOnly ? MAX_PREPARE_BYTES : MAX_IMPORT_BYTES)) return fail(prepareOnly ? 'حجم تصویر اولیه بیش از ۵۰ مگابایت است' : 'حجم تصویر بیش از ۲۰ مگابایت است', 413);
   }
 
-  if (!bytes.length || bytes.byteLength > MAX_IMPORT_BYTES) return fail('حجم تصویر معتبر نیست', 413);
+  if (!bytes.length || bytes.byteLength > (prepareOnly ? MAX_PREPARE_BYTES : MAX_IMPORT_BYTES)) return fail(prepareOnly ? 'حجم تصویر اولیه معتبر نیست یا بیش از ۵۰ مگابایت است' : 'حجم تصویر معتبر نیست یا بیش از ۲۰ مگابایت است', 413);
   const mime = detectMime(bytes, declaredMime);
   const extension = EXTENSIONS[mime];
   if (!extension) return fail('فقط تصویر معتبر JPEG، PNG، WebP، GIF یا AVIF پذیرفته می‌شود', 415);
+  const optimizationRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
+  let optimizationEnabled = false;
+  try { optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true; } catch { optimizationEnabled = false; }
+  if (prepareOnly) {
+    if (!optimizationEnabled) return fail('مسیر آماده‌سازی فقط هنگام فعال بودن بهینه‌سازی در دسترس است', 409);
+    return new Response(bytes.buffer as ArrayBuffer, { headers: { 'Content-Type': mime, 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff' } });
+  }
+  if (optimizationEnabled && mime !== 'image/webp') return fail('در حالت بهینه‌سازی فعال، فقط فایل WebP بهینه‌شده پذیرفته می‌شود؛ فایل اصلی ذخیره نشد.', 415);
   const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
     .map(value => value.toString(16).padStart(2, '0')).join('');
 

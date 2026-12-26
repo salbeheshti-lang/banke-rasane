@@ -3,7 +3,8 @@
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
 
 const MAX_INPUT_BYTES = 200 * 1024 * 1024;
-const MAX_OUTPUT_BYTES = 12 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+const MAX_CLIP_SECONDS = 60;
 const CORE_BASES = [
   '/api/ffmpeg',
   'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd',
@@ -13,7 +14,7 @@ const CORE_BASES = [
 let ffmpegPromise: Promise<FFmpeg> | null = null;
 
 async function toBlobURL(url: string, type: string): Promise<string> {
-  const response = await fetch(url, { mode: 'cors', cache: 'force-cache' });
+  const response = await fetch(url, { mode: 'cors', cache: 'force-cache', signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error('دریافت موتور تبدیل ویدئو ناموفق بود');
   return URL.createObjectURL(new Blob([await response.arrayBuffer()], { type }));
 }
@@ -58,6 +59,31 @@ async function loadOrganizationLogo(): Promise<HTMLImageElement> {
     image.onload = () => image.naturalWidth > 0 ? resolve(image) : reject(new Error('لوگوی سازمان معتبر نیست'));
     image.onerror = () => reject(new Error('لوگوی رسمی سازمان برای ساخت ویدئو پیدا نشد'));
     image.src = '/client-logo-white.png';
+  });
+}
+
+async function readEncodedVideoDuration(file: File): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    const timeout = window.setTimeout(() => finish(new Error('بررسی مدت ویدئوی خروجی بیش از حد طول کشید')), 10_000);
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+    };
+    const finish = (error?: Error) => {
+      const duration = video.duration;
+      cleanup();
+      if (error) reject(error);
+      else if (!Number.isFinite(duration) || duration <= 0) reject(new Error('مدت واقعی فایل خروجی قابل تأیید نیست'));
+      else resolve(duration);
+    };
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => finish();
+    video.onerror = () => finish(new Error('خواندن مدت واقعی فایل MP4 خروجی ناموفق بود'));
+    video.src = url;
   });
 }
 
@@ -134,8 +160,8 @@ export async function transcodeAndBrandSocialVideo(
     throw new Error('حجم ویدئوی ورودی باید کمتر از ۲۰۰ مگابایت باشد');
   }
   const duration = end - start;
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration <= 0 || duration > 30) {
-    throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۳۰ ثانیه باشد');
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration <= 0 || duration > MAX_CLIP_SECONDS) {
+    throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد');
   }
 
   const ffmpeg = await loadFFmpeg();
@@ -143,39 +169,60 @@ export async function transcodeAndBrandSocialVideo(
   const inputName = 'source.' + extension;
   const logoName = 'official-logo-strip.png';
   const outputName = 'bankresaneh-social.mp4';
-  const progressHandler = ({ progress }: { progress: number }) => onProgress?.(Math.max(0, Math.min(100, Math.round(progress * 100))));
+  onProgress?.(1);
+  const progressHandler = ({ progress }: { progress: number }) => onProgress?.(Math.max(1, Math.min(96, 4 + Math.round(progress * 92))));
   ffmpeg.on('progress', progressHandler);
 
   try {
     const logoStrip = await createLogoStrip();
+    onProgress?.(3);
     await ffmpeg.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
     await ffmpeg.writeFile(logoName, new Uint8Array(await logoStrip.arrayBuffer()));
+    onProgress?.(4);
     const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=iw*0.0073:y=ih*0.013:w=iw*0.9854:h=ih*0.974:color=0xD6AE52@1:t=4[base];[base][1:v]overlay=x=0:y=0:shortest=1:format=auto[v]';
-    const exitCode = await ffmpeg.exec([
+    let timeoutId: number | undefined;
+    const encodePromise = ffmpeg.exec([
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-ss', start.toFixed(3), '-noautorotate', '-i', inputName,
+      '-ss', start.toFixed(3), '-t', duration.toFixed(3), '-noautorotate', '-i', inputName,
       '-loop', '1', '-framerate', '30', '-i', logoName,
       '-t', duration.toFixed(3),
       '-filter_complex', filter,
       '-map', '[v]', '-map', '0:a?',
       '-map_metadata', '-1',
-      '-c:v', 'libx264', '-preset', 'veryfast',
-      '-b:v', '1400k', '-maxrate', '1600k', '-bufsize', '2800k',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '1',
+      '-b:v', '1500k', '-maxrate', '1700k', '-bufsize', '3000k',
       '-s:v', '1280x720', '-aspect:v', '16:9', '-r:v', '30',
       '-metadata:s:v:0', 'rotate=0', '-metadata', 'comment=bankresaneh-social-v1', '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-level:v', '3.1',
       '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
       '-movflags', '+faststart', '-shortest', '-f', 'mp4', outputName,
     ]);
+    const timeoutPromise = new Promise<number>((_, reject) => {
+      timeoutId = window.setTimeout(() => {
+        ffmpeg.terminate();
+        ffmpegPromise = null;
+        reject(new Error('پردازش ویدئو بیش از ۴ دقیقه طول کشید و برای جلوگیری از انتظار بی‌پایان متوقف شد؛ لطفاً کلیپ کوتاه‌تر یا فایل سبک‌تری انتخاب کنید.'));
+      }, 240_000);
+    });
+    let exitCode: number;
+    try { exitCode = await Promise.race([encodePromise, timeoutPromise]); }
+    finally { if (timeoutId !== undefined) window.clearTimeout(timeoutId); }
     if (exitCode !== 0) throw new Error('تبدیل ویدئو به MP4 برندشده ناموفق بود');
+    onProgress?.(97);
     const data = await ffmpeg.readFile(outputName);
     if (!(data instanceof Uint8Array) || data.byteLength < 12) throw new Error('فایل MP4 خروجی معتبر نیست');
     if (new TextDecoder().decode(data.subarray(4, 8)) !== 'ftyp') throw new Error('ساختار MP4 خروجی معتبر نیست');
-    if (data.byteLength > MAX_OUTPUT_BYTES) throw new Error('حجم ویدئوی خروجی بیش از ۱۲ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید');
+    if (data.byteLength > MAX_OUTPUT_BYTES) throw new Error('حجم ویدئوی خروجی بیش از ۱۶ مگابایت است؛ بازه کوتاه‌تری انتخاب کنید');
     const bytes = new Uint8Array(data);
-    return new File([bytes.buffer as ArrayBuffer], 'bankresaneh-social.mp4', {
+    const outputFile = new File([bytes.buffer as ArrayBuffer], 'bankresaneh-social.mp4', {
       type: 'video/mp4',
       lastModified: Date.now(),
     });
+    const actualDuration = await readEncodedVideoDuration(outputFile);
+    if (Math.abs(actualDuration - duration) > 0.15 || actualDuration > MAX_CLIP_SECONDS + 0.15) {
+      throw new Error(`مدت واقعی خروجی (${actualDuration.toFixed(1)} ثانیه) با بازهٔ انتخاب‌شده (${duration.toFixed(1)} ثانیه) برابر نیست؛ فایل ذخیره نشد.`);
+    }
+    onProgress?.(100);
+    return outputFile;
   } finally {
     ffmpeg.off('progress', progressHandler);
     await Promise.all([inputName, logoName, outputName].map(name => ffmpeg.deleteFile(name).catch(() => {})));

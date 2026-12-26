@@ -46,6 +46,11 @@ export async function POST(request: Request) {
     return fail('تصویر باید JPG، PNG یا WebP و حداکثر ۱٫۲ مگابایت باشد', 413);
   }
 
+  const optimizationRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
+  let optimizationEnabled = false;
+  try { optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true; } catch { optimizationEnabled = false; }
+  if (optimizationEnabled && mime !== 'image/webp') return fail('در حالت بهینه‌سازی فعال، فقط تصویر WebP بهینه‌شده پذیرفته می‌شود؛ فایل اصلی ذخیره نشد.', 415);
+
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.byteLength !== file.size || !validImageSignature(bytes, mime)) {
     return fail('محتوای فایل با فرمت اعلام‌شدهٔ تصویر مطابقت ندارد', 415);
