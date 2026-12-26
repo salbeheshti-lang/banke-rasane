@@ -83,8 +83,8 @@ function compareImageQuality(source: ImageBitmap, output: ImageBitmap): { psnr: 
 
 async function optimizeImage(file: File): Promise<File> {
   const mime = file.type.split(';')[0].trim().toLowerCase();
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
-    throw new Error('برای فشرده‌سازی امن، فعلاً فقط JPG، PNG و WebP ثابت پشتیبانی می‌شوند. فایل متحرک یا AVIF را پس از تکمیل مسیر سازگار بارگذاری کنید.');
+  if (!mime.startsWith('image/')) {
+    throw new Error('قالب فایل تصویری معتبر نیست؛ فایل باید از نوع تصویر باشد.');
   }
   const source = new Uint8Array(await file.arrayBuffer());
   if (hasAnimatedImageMarkers(source, mime)) {
@@ -101,7 +101,7 @@ async function optimizeImage(file: File): Promise<File> {
     context.drawImage(bitmap, 0, 0);
     let output: Blob | null = null;
     let qualityFailure = false;
-    for (const quality of [0.98, 0.96, 0.94, 0.92]) {
+    for (const quality of [1, 0.995, 0.99, 0.985, 0.98, 0.96]) {
       const candidate = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality));
       if (!candidate || candidate.type !== 'image/webp' || candidate.size >= file.size) continue;
       const check = await createImageBitmap(candidate);
@@ -123,7 +123,7 @@ async function optimizeImage(file: File): Promise<File> {
     }
     if (!output) {
       throw new Error(qualityFailure
-        ? 'کیفیت تصویر فشرده‌شده به حداقل PSNR برابر ۴۰ دسی‌بل نرسید؛ فایل اصلی ذخیره نشد.'
+        ? 'کیفیت تصویر پس از تبدیل در حد قابل‌قبول تأیید نشد؛ فایل اصلی ذخیره نشد.'
         : 'کاهش حجم تصویر با حفظ ابعاد و کیفیت قابل قبول ممکن نشد؛ فایل اصلی ذخیره نشد.');
     }
     return fileWithType(output, file.name.replace(/\.[^.]+$/, '') + '.webp', 'image/webp');
