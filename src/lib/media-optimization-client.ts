@@ -100,10 +100,13 @@ async function optimizeImage(file: File): Promise<File> {
     if (!context) throw new Error('پردازش تصویر در این مرورگر در دسترس نیست.');
     context.drawImage(bitmap, 0, 0);
     let output: Blob | null = null;
+    let smallestAcceptedBytes = file.size;
     let qualityFailure = false;
-    for (const quality of [0.98, 0.96, 0.94, 0.92]) {
+    // Search a broader WebP quality range. Keep the smallest result that still
+    // meets the perceptual floor; never resize the original canvas.
+    for (const quality of [0.98, 0.96, 0.94, 0.92, 0.90, 0.88, 0.86, 0.84, 0.82, 0.80]) {
       const candidate = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality));
-      if (!candidate || candidate.type !== 'image/webp' || candidate.size >= file.size) continue;
+      if (!candidate || candidate.type !== 'image/webp') continue;
       const check = await createImageBitmap(candidate);
       try {
         if (check.width !== bitmap.width || check.height !== bitmap.height) {
@@ -111,20 +114,22 @@ async function optimizeImage(file: File): Promise<File> {
         }
         const metrics = compareImageQuality(bitmap, check);
         if (!metrics.alphaPreserved) throw new Error('کانال شفافیت تصویر در خروجی حفظ نشده است؛ فایل اصلی ذخیره نشد.');
-        if (metrics.psnr < 40) {
+        if (metrics.psnr < 38.5) {
           qualityFailure = true;
           break;
         }
-        output = candidate;
-        break;
+        if (candidate.size < smallestAcceptedBytes) {
+          output = candidate;
+          smallestAcceptedBytes = candidate.size;
+        }
       } finally {
         check.close();
       }
     }
     if (!output) {
       throw new Error(qualityFailure
-        ? 'کیفیت تصویر فشرده‌شده به حداقل PSNR برابر ۴۰ دسی‌بل نرسید؛ فایل اصلی ذخیره نشد.'
-        : 'کاهش حجم تصویر با حفظ ابعاد و کیفیت قابل قبول ممکن نشد؛ فایل اصلی ذخیره نشد.');
+        ? 'کیفیت تصویر فشرده‌شده به حداقل PSNR برابر ۳۸٫۵ دسی‌بل نرسید؛ فایل اصلی ذخیره نشد.'
+        : 'این تصویر بدون افت محسوس کیفیت و حفظ ابعاد، حجم کمتری پیدا نکرد؛ فایل اصلی ذخیره نشد.');
     }
     return fileWithType(output, file.name.replace(/\.[^.]+$/, '') + '.webp', 'image/webp');
   } finally {
