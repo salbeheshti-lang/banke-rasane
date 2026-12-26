@@ -4,7 +4,6 @@
 // This is a bulk downloader — processes all shows without images.
 
 import { Database } from 'bun:sqlite';
-import sharp from 'sharp';
 import { resolve } from 'node:path';
 
 const DB_PATH = resolve(import.meta.dir, 'bankresaneh.sqlite');
@@ -129,13 +128,14 @@ async function downloadImage(imageUrl) {
   const buf = await res.arrayBuffer();
   const rawBytes = new Uint8Array(buf);
   if (rawBytes.length < 200) return null;
-  try {
-    const processed = await sharp(Buffer.from(rawBytes)).resize(400, 600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85, mozjpeg: true }).toBuffer();
-    return { bytes: new Uint8Array(processed), mime: 'image/jpeg' };
-  } catch (e) {
-    const mime = res.headers.get('content-type') || 'image/jpeg';
-    return { bytes: rawBytes, mime: mime.split(';')[0] };
-  }
+  let mime = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (rawBytes.length >= 8 && rawBytes[0] === 137 && rawBytes[1] === 80 && rawBytes[2] === 78 && rawBytes[3] === 71) mime = 'image/png';
+  else if (rawBytes.length >= 3 && rawBytes[0] === 0xff && rawBytes[1] === 0xd8 && rawBytes[2] === 0xff) mime = 'image/jpeg';
+  else if (rawBytes.length >= 12 && Buffer.from(rawBytes.subarray(0, 4)).toString('ascii') === 'RIFF' && Buffer.from(rawBytes.subarray(8, 12)).toString('ascii') === 'WEBP') mime = 'image/webp';
+  else if (rawBytes.length >= 6 && Buffer.from(rawBytes.subarray(0, 6)).toString('ascii').startsWith('GIF8')) mime = 'image/gif';
+  if (!mime.startsWith('image/')) return null;
+  // No resizing or re-encoding: preserve original bytes, dimensions and quality.
+  return { bytes: rawBytes, mime };
 }
 
 async function processShow(show) {
