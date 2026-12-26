@@ -328,23 +328,48 @@ export async function optimizeImageBuffer(source) {
   const bytes = Buffer.isBuffer(source) ? source : Buffer.from(source);
   if (!bytes.length || bytes.length > MAX_SOURCE_BYTES) throw new Error('Image source exceeds the 50 MiB limit.');
   const metadata = await sharp(bytes, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' }).metadata();
+  if (!metadata.format) throw new Error('Unsupported image format.');
   if (metadata.format === 'svg') {
     const svg = bytes.toString('utf8');
     if (/<script\b|<foreignObject\b|<!DOCTYPE|<!ENTITY|(?:href|xlink:href)\s*=\s*["'](?:https?:|file:|\/\/)|url\(\s*["']?(?:https?:|file:|\/\/)/i.test(svg)) {
       throw new Error('SVG contains external or executable content.');
     }
   }
-  const supportedFormats = new Set(['jpeg', 'png', 'webp', 'gif', 'avif', 'tiff', 'bmp', 'svg', 'heif', 'jp2', 'jxl', 'magick']);
-  if (!metadata.format || !supportedFormats.has(metadata.format)) throw new Error('Unsupported image format.');
-  const output = await sharp(bytes, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' })
-    .rotate()
-    .resize(1600, 2400, { fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 86 })
-    .toBuffer();
-  if (output.length > MAX_OUTPUT_BYTES) throw new Error('Optimized image exceeds the 4 MiB output limit.');
-  return output;
-}
+  const mimeByFormat = {
+    jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+    avif: 'image/avif', tiff: 'image/tiff', bmp: 'image/bmp', svg: 'image/svg+xml',
+    heif: 'image/heif', jp2: 'image/jp2', jxl: 'image/jxl', magick: 'application/octet-stream',
+  };
+  const mime = mimeByFormat[metadata.format];
+  if (!mime) throw new Error('Unsupported image format.');
 
+  // Re-encode PNG only, with no resize, rotate, crop, palette conversion or
+  // lossy codec. Accept the candidate only when dimensions and decoded pixel
+  // bytes match exactly and the resulting file is smaller.
+  if (metadata.format !== 'png' || (metadata.pages || 1) > 1) return { bytes, mime };
+  try {
+    const sourceRaw = await sharp(bytes, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' })
+      .raw().toBuffer({ resolveWithObject: true });
+    const candidate = await sharp(bytes, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' })
+      .png({ compressionLevel: 9, adaptiveFiltering: true, palette: false })
+      .withMetadata()
+      .toBuffer();
+    if (candidate.length >= bytes.length) return { bytes, mime };
+    const candidateMeta = await sharp(candidate, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' }).metadata();
+    if (candidateMeta.width !== metadata.width || candidateMeta.height !== metadata.height) return { bytes, mime };
+    const candidateRaw = await sharp(candidate, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' })
+      .raw().toBuffer({ resolveWithObject: true });
+    if (candidateRaw.info.width !== sourceRaw.info.width ||
+        candidateRaw.info.height !== sourceRaw.info.height ||
+        candidateRaw.info.channels !== sourceRaw.info.channels ||
+        !candidateRaw.data.equals(sourceRaw.data)) return { bytes, mime };
+    return { bytes: candidate, mime: 'image/png' };
+  } catch {
+    // Optimization is optional. Any decoder/encoder/verification issue keeps
+    // the original bytes and must never block a valid image upload.
+    return { bytes, mime };
+  }
+}
 async function readLimitedBody(response, maxBytes) {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -534,8 +559,9 @@ async function importFromCandidate(target, fetchImpl) {
     return {
       status: 200,
       body: {
-        dataUrl: 'data:image/webp;base64,' + output.toString('base64'),
-        size: output.length,
+        dataUrl: 'data:' + output.mime + ';base64,' + output.bytes.toString('base64'),
+        mimeType: output.mime,
+        size: output.bytes.length,
         source: target.hostname,
       },
     };
