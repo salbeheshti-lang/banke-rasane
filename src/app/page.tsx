@@ -8592,7 +8592,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       let sourceHost = 'invalid-url';
       try { sourceHost = new URL(sourceUrl).hostname; } catch {}
       console.warn('[decor-gallery] candidate import failed', {
-        status: response.status, sourceHost, code: payload.code || null, stage: payload.stage || null,
+        sourceHost, failure: lastFailure.slice(0, 180),
       });
     }
     throw new Error(lastFailure || 'هیچ منبع تصویری قابل دریافت نبود');
