@@ -6267,10 +6267,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ? info.decorImages
         : (info.decorImage ? [{ url: info.decorImage }] : []);
       const validDecorCandidates = decorCandidates
-        .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+        .filter((item: any) => typeof item?.url === 'string' && /^https?:\/\//i.test(item.url))
         .map((item: any) => ({
-          url: item.url,
-          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+          url: String(item.url).replace(/^http:/i, 'https:'),
+          sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl.replace(/^http:/i, 'https:') : '',
           description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
           licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
           license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
@@ -8347,10 +8347,10 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
             onMetadata?.(info as Record<string, string>);
             if (imageKind === 'decor' && Array.isArray(info.decorImages)) {
               gallerySourceMetadata = info.decorImages
-                .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+                .filter((item: any) => typeof item?.url === 'string' && /^https?:\/\//i.test(item.url))
                 .map((item: any) => ({
-                  url: item.url,
-                  sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl : '',
+                  url: String(item.url).replace(/^http:/i, 'https:'),
+                  sourceUrl: typeof item.sourceUrl === 'string' ? item.sourceUrl.replace(/^http:/i, 'https:') : '',
                   description: typeof item.description === 'string' ? item.description.slice(0, 1200) : '',
                   licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
                   license: typeof item.license === 'string' ? item.license.slice(0, 160) : '',
