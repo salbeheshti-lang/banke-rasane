@@ -320,7 +320,11 @@ assert.match(mediaImportRoute, /normalizeImageAttribution/, 'the media API indep
 assert.match(mediaImportRoute, /INSERT INTO media_attributions/, 'source and license metadata are persisted with the imported media object');
 assert.match(mediaImportRoute, /ON CONFLICT\(media_id, source_url\)/, 're-importing the same image source updates its attribution without duplicating rows');
 assert.match(mediaImportRoute, /(?:NC|ND)/, 'non-commercial and no-derivatives licenses are not automatically accepted');
-assert.match(page, /attribution: candidate\.discovered && candidate\.licenseStatus === 'reusable'/, 'the browser submits the full source attribution only for explicitly reusable discovered images');
+assert.match(page, /const importDecorCandidateImage = async/, 'discovered decor image imports use a shared retryable import path');
+assert.match(page, /const attribution = candidate\.discovered \?/, 'discovered image imports retain attribution metadata');
+assert.match(page, /sourceUrl: candidate\.sourceUrl \|\| sourceUrl/, 'source-page retries preserve the original source attribution');
+assert.match(page, /candidate\.licenseStatus === 'reusable' \? candidate\.license : 'UNKNOWN — internal archive only; not licensed for redistribution'/, 'the browser retains the exact reuse license or marks unknown rights as internal-only');
+assert.match(page, /for \(const sourceUrl of sourceCandidates\)/, 'a failed direct image URL is retried through its originating source page');
 assert.match(attributionMigration, /CREATE TABLE IF NOT EXISTS media_attributions/, 'D1 has a durable attribution table for imported decor images');
 assert.match(attributionMigration, /UNIQUE\(media_id, source_url\)/, 'each image can retain multiple distinct source attributions without duplicate records');
 
