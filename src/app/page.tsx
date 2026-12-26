@@ -6082,7 +6082,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const inferredCategory = inferArchiveCategory(categoryTopics, categoryEvidence, genres || []);
         if (inferredCategory) updated.category = inferredCategory;
       }
-      if (!updated.source && researchFacts.tvmazeNetwork) updated.source = normalizePersianDisplay(String(researchFacts.tvmazeNetwork));
+      const importedNetworkName = [info.source, researchFacts.wikidataNetwork, researchFacts.tvmazeNetwork]
+        .map(value => String(value || '').trim()).find(value => value && !/^Q\\d+$/i.test(value));
+      if (!updated.source && importedNetworkName) updated.source = normalizePersianDisplay(importedNetworkName);
       if (!updated.country && (researchFacts.tvmazeCountry || researchFacts.wikidataCountry)) updated.country = normalizePersianDisplay(String(researchFacts.tvmazeCountry || researchFacts.wikidataCountry));
       if (!updated.summary && (researchFacts.wikipediaExtract || researchFacts.wikidataDescription)) updated.summary = normalizePersianDisplay(String(researchFacts.wikipediaExtract || researchFacts.wikidataDescription));
       if (!updated.runtime && researchFacts.tvmazeRuntime) updated.runtime = String(researchFacts.tvmazeRuntime).trim();
@@ -6104,9 +6106,6 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         directors: currentCredits.directors || [],
         hosts: currentCredits.hosts?.length ? currentCredits.hosts : incomingHosts,
       };
-      if (!String(updated.source || '').trim() && String(info.source || researchFacts.tvmazeNetwork || '').trim()) {
-        updated.source = String(info.source || researchFacts.tvmazeNetwork).trim();
-      }
       if (info.format && !updated.isFilm && !updated.format) updated.isFilm = Boolean(info.isFilm);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
       if (info.titleMismatch && updated.imdb && sourceUrl && updated.imdb === sourceUrl) updated.imdb = '';
