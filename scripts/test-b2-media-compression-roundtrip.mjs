@@ -133,6 +133,7 @@ try {
     await originalImageProbe.body?.cancel().catch(() => {});
     throw new Error('Original PNG unexpectedly exists in the isolated bucket.');
   }
+  await originalImageProbe.body?.cancel().catch(() => {});
 
   const sourceVideo = join(tempDir, 'source.mkv');
   const optimizedVideo = join(tempDir, 'optimized.mp4');
@@ -165,6 +166,7 @@ try {
     await originalVideoProbe.body?.cancel().catch(() => {});
     throw new Error('Original MKV unexpectedly exists in the isolated bucket.');
   }
+  await originalVideoProbe.body?.cancel().catch(() => {});
 
   console.log(JSON.stringify({
     status: 'passed',
