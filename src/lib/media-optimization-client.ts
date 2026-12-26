@@ -84,7 +84,7 @@ function compareImageQuality(source: ImageBitmap, output: ImageBitmap): { psnr: 
 async function optimizeImage(file: File): Promise<File> {
   const mime = file.type.split(';')[0].trim().toLowerCase();
   if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(mime)) {
-    throw new Error('برای فشرده‌سازی امن، فعلاً فقط JPG، PNG و WebP ثابت پشتیبانی می‌شوند. فایل متحرک را در حالت بهینه‌سازی بارگذاری نکنید؛ تصاویر ثابت AVIF در صورت پشتیبانی مرورگر تبدیل می‌شوند.');
+    throw new Error('برای فشرده‌سازی امن، JPG، PNG، WebP و AVIF ثابت پشتیبانی می‌شوند. فایل متحرک را در حالت بهینه‌سازی بارگذاری نکنید؛ تصاویر ثابت AVIF در صورت پشتیبانی مرورگر تبدیل می‌شوند.');
   }
   const source = new Uint8Array(await file.arrayBuffer());
   if (hasAnimatedImageMarkers(source, mime)) {
