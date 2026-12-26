@@ -236,7 +236,11 @@ export async function POST(request: Request) {
       }
       if (completeOptimizationEnabled) {
         // Only delete after proving this reservation belongs to the authenticated uploader.
-        await deleteB2Object(reservation.object_key).catch(() => {});
+        try {
+          await deleteB2Object(reservation.object_key);
+        } catch {
+          return fail('پاکسازی فایل موقت در B2 ناموفق بود؛ رزرو برای تلاش مجدد نگه داشته شد.', 503);
+        }
         await db.prepare('DELETE FROM media_upload_reservations WHERE id = ? AND created_by = ?').bind(id, user.id).run().catch(() => {});
         return fail('در حالت بهینه‌سازی، بارگذاری مستقیم B2 مجاز نیست؛ فایل موقت پاک شد و باید از مسیر امن بارگذاری مرکزی استفاده کنید.', 409);
       }
