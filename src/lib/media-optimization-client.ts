@@ -17,7 +17,33 @@ function fileWithType(blob: Blob, name: string, type: string): File {
 
 function hasAnimatedImageMarkers(bytes: Uint8Array, mime: string): boolean {
   const ascii = (start: number, end: number) => new TextDecoder().decode(bytes.subarray(start, end));
-  if (mime === 'image/gif') return true;
+  if (mime === 'image/gif') {
+    if (bytes.length < 13) return false;
+    let offset = 13;
+    const packed = bytes[10];
+    if (packed & 0x80) offset += 3 * (1 << ((packed & 0x07) + 1));
+    let frames = 0;
+    while (offset < bytes.length) {
+      const marker = bytes[offset++];
+      if (marker === 0x3b) break;
+      if (marker === 0x2c) {
+        frames++;
+        if (frames > 1) return true;
+        if (offset + 9 > bytes.length) break;
+        const imagePacked = bytes[offset + 8];
+        offset += 9;
+        if (imagePacked & 0x80) offset += 3 * (1 << ((imagePacked & 0x07) + 1));
+        offset++;
+      } else if (marker === 0x21) offset++;
+      else break;
+      while (offset < bytes.length) {
+        const blockSize = bytes[offset++];
+        if (blockSize === 0) break;
+        offset += blockSize;
+      }
+    }
+    return false;
+  }
   if (mime === 'image/png') {
     for (let i = 8; i + 4 <= bytes.length;) {
       const length = new DataView(bytes.buffer, bytes.byteOffset + i, 4).getUint32(0);
@@ -38,18 +64,18 @@ function hasAnimatedImageMarkers(bytes: Uint8Array, mime: string): boolean {
   return false;
 }
 
-function compareImageQuality(source: ImageBitmap, output: ImageBitmap): { psnr: number; alphaPreserved: boolean } {
+function compareImageQuality(source: { source: CanvasImageSource; width: number; height: number }, output: { source: CanvasImageSource; width: number; height: number }): { psnr: number; alphaPreserved: boolean } {
   const maxDimension = 512;
   const scale = Math.min(1, maxDimension / Math.max(source.width, source.height));
   const width = Math.max(1, Math.round(source.width * scale));
   const height = Math.max(1, Math.round(source.height * scale));
-  const pixels = (bitmap: ImageBitmap) => {
+  const pixels = (bitmap: { source: CanvasImageSource }) => {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d', { alpha: true, willReadFrequently: true });
     if (!context) throw new Error('اندازه‌گیری کیفیت تصویر در این مرورگر در دسترس نیست.');
-    context.drawImage(bitmap, 0, 0, width, height);
+    context.drawImage(bitmap.source, 0, 0, width, height);
     return context.getImageData(0, 0, width, height).data;
   };
   const original = pixels(source);
@@ -81,66 +107,74 @@ function compareImageQuality(source: ImageBitmap, output: ImageBitmap): { psnr: 
   };
 }
 
+function inferImageMime(file: File): string {
+  const declared = file.type.split(';')[0].trim().toLowerCase();
+  if (declared.startsWith('image/')) return declared;
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  const byExtension: Record<string, string> = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg',
+    png: 'image/png', apng: 'image/png', webp: 'image/webp', gif: 'image/gif',
+    avif: 'image/avif', heic: 'image/heic', heif: 'image/heif',
+    tif: 'image/tiff', tiff: 'image/tiff', bmp: 'image/bmp',
+    svg: 'image/svg+xml', ico: 'image/x-icon', jp2: 'image/jp2',
+    j2k: 'image/jp2', jpx: 'image/jpx', jxl: 'image/jxl',
+  };
+  return byExtension[extension] || '';
+}
+
 async function optimizeImage(file: File): Promise<File> {
-  const mime = file.type.split(';')[0].trim().toLowerCase();
-  if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(mime)) {
-    throw new Error('برای فشرده‌سازی امن، JPG، PNG، WebP و AVIF ثابت پشتیبانی می‌شوند. فایل متحرک را در حالت بهینه‌سازی بارگذاری نکنید؛ تصاویر ثابت AVIF در صورت پشتیبانی مرورگر تبدیل می‌شوند.');
-  }
+  const mime = inferImageMime(file);
+  if (!mime.startsWith('image/')) throw new Error('قالب فایل تصویری معتبر نیست؛ فایل باید از نوع تصویر باشد.');
   const source = new Uint8Array(await file.arrayBuffer());
   if (hasAnimatedImageMarkers(source, mime)) {
     throw new Error('تصویر متحرک شناسایی شد؛ برای جلوگیری از حذف فریم‌ها، این فایل در حالت بهینه‌سازی ذخیره نمی‌شود.');
   }
-  const bitmap = await createImageBitmap(file);
+  let decoded: { source: CanvasImageSource; width: number; height: number; close: () => void };
   try {
-    if (!bitmap.width || !bitmap.height) throw new Error('ابعاد تصویر معتبر نیست.');
+    const bitmap = await createImageBitmap(file);
+    decoded = { source: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() };
+  } catch {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.decoding = 'async';
+      image.src = objectUrl;
+      await image.decode();
+      decoded = { source: image, width: image.naturalWidth, height: image.naturalHeight, close: () => URL.revokeObjectURL(objectUrl) };
+    } catch {
+      URL.revokeObjectURL(objectUrl);
+      throw new Error('مرورگر قادر به رمزگشایی این قالب تصویر نیست؛ فایل اصلی دست‌نخورده باقی ماند.');
+    }
+  }
+  try {
+    if (!decoded.width || !decoded.height) throw new Error('ابعاد تصویر معتبر نیست.');
     const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
+    canvas.width = decoded.width;
+    canvas.height = decoded.height;
     const context = canvas.getContext('2d', { alpha: true });
     if (!context) throw new Error('پردازش تصویر در این مرورگر در دسترس نیست.');
-    context.drawImage(bitmap, 0, 0);
-    // WebP is already the permanent optimized storage format. Avoid repeatedly
-    // re-encoding an existing WebP and rejecting it merely because a second
-    // lossy pass cannot make it smaller.
-    if (mime === 'image/webp') return fileWithType(file, file.name.replace(/\.[^.]+$/, '') + '.webp', 'image/webp');
-
+    context.drawImage(decoded.source, 0, 0);
+    if (mime === 'image/webp') return fileWithType(file, file.name.replace(/\\.[^.]+$/, '') + '.webp', 'image/webp');
     let output: Blob | null = null;
     let qualityFailure = false;
-    // Mobile browsers were spending excessive CPU on ten full-resolution
-    // encodes and 1024px quality comparisons. Try a short descending ladder,
-    // compare at 512px, preserve full source dimensions, and keep the first
-    // (highest-quality) WebP that is smaller than the source.
-    for (const quality of [0.92, 0.86, 0.80, 0.74, 0.68, 0.62]) {
+    for (const quality of [1, 0.995, 0.99, 0.985, 0.98, 0.96]) {
       const candidate = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', quality));
-      if (!candidate || candidate.type !== 'image/webp') continue;
-      const check = await createImageBitmap(candidate);
+      if (!candidate || candidate.type !== 'image/webp' || candidate.size >= file.size) continue;
+      const checkBitmap = await createImageBitmap(candidate);
       try {
-        if (check.width !== bitmap.width || check.height !== bitmap.height) {
-          throw new Error('اعتبارسنجی ابعاد تصویر فشرده‌شده ناموفق بود.');
-        }
-        const metrics = compareImageQuality(bitmap, check);
-        if (!metrics.alphaPreserved) continue;
-        if (metrics.psnr < 34.0) {
-          qualityFailure = true;
-          break;
-        }
-        if (candidate.size < file.size) {
-          output = candidate;
-          break;
-        }
-      } finally {
-        check.close();
-      }
+        if (checkBitmap.width !== decoded.width || checkBitmap.height !== decoded.height) throw new Error('اعتبارسنجی ابعاد تصویر فشرده‌شده ناموفق بود.');
+        const metrics = compareImageQuality(decoded, { source: checkBitmap, width: checkBitmap.width, height: checkBitmap.height });
+        if (!metrics.alphaPreserved) throw new Error('کانال شفافیت تصویر در خروجی حفظ نشده است؛ فایل اصلی ذخیره نشد.');
+        if (metrics.psnr < 40) { qualityFailure = true; break; }
+        output = candidate;
+        break;
+      } finally { checkBitmap.close(); }
     }
-    if (!output) {
-      throw new Error(qualityFailure
-        ? 'جزئیات این تصویر اجازهٔ فشرده‌سازی با حداقل کیفیت قابل قبول را نمی‌دهد؛ تصویر با ابعاد اصلی دست‌نخورده باقی ماند.'
-        : 'این تصویر در قالب فعلی به‌اندازه کافی فشرده است و نسخه WebP کوچک‌تری با همان ابعاد تولید نشد؛ فایل اصلی ذخیره نشد.');
-    }
-    return fileWithType(output, file.name.replace(/\.[^.]+$/, '') + '.webp', 'image/webp');
-  } finally {
-    bitmap.close();
-  }
+    if (!output) throw new Error(qualityFailure
+      ? 'کیفیت تصویر پس از تبدیل در حد قابل‌قبول تأیید نشد؛ فایل اصلی ذخیره نشد.'
+      : 'با حفظ ابعاد و حد کیفیت، حجم این تصویر کمتر نشد؛ فایل اصلی ذخیره نشد.');
+    return fileWithType(output, file.name.replace(/\\.[^.]+$/, '') + '.webp', 'image/webp');
+  } finally { decoded.close(); }
 }
 async function toBlobURL(url: string, type: string): Promise<string> {
   const response = await fetch(url, { mode: 'cors', cache: 'force-cache' });
