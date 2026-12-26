@@ -265,7 +265,7 @@ jobs:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
           # The isolated API bootstrap always creates this exact account.
           PREVIEW_ADMIN_USERNAME: admin
-          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD || secrets.PREVIEW_MANAGER_PASSWORD }}
 
       - name: Upload live browser diagnostics and screenshots
         if: always()
