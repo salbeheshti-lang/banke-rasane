@@ -110,12 +110,36 @@ jobs:
           set -euo pipefail
           curl --fail --silent --show-error --retry 4 --retry-all-errors "$WORKER_URL/api/health" -o /tmp/main-health.json
           node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/main-health.json','utf8'));if(h.status!=='ok'||h.service!=='bankresaneh')throw Error('Main Worker health check failed: '+JSON.stringify(h));console.log('Main Worker health: OK');"
-          media_status="$(curl --silent --show-error --max-time 30 -o /tmp/main-media-probe.json -w '%{http_code}' "$WORKER_URL/api/media/$MEDIA_ID" || true)"
+          media_status="$(curl --silent --show-error --max-time 30 -o /tmp/main-media-probe.json -w '%{http_code}' "$WORKER_URL/api/media/$MEDIA_ID")"
           echo "media_probe_http=$media_status" >> "$GITHUB_OUTPUT"
+          if [[ "$media_status" != "200" && "$media_status" != "206" ]]; then
+            echo "::error::Main media probe failed with HTTP $media_status; refusing to report a healthy deployment."
+            exit 1
+          fi
           {
             echo "## Main Worker deployment"
             echo "- Deployed commit: ${{ github.event.workflow_run.head_sha }}"
             echo "- Main Worker health endpoint: passed."
-            echo "- Affected media endpoint HTTP status: $media_status (probe only; B2 access is diagnosed separately)."
+            echo "- Affected media endpoint: passed (HTTP $media_status)."
             echo "- No D1 migrations, data writes, media copies, or secret changes were performed."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Roll back Main Worker if live media verification fails
+        if: failure() && steps.media-probe.outcome == 'failure' && steps.gate.outputs.deploy == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WORKER_URL: https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev
+          MEDIA_ID: e529cb11-933e-4fed-8388-460d7ae324ea
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          bunx wrangler rollback --name bankresaneh-visual-preview --message "Automatic rollback: Main media read verification failed" --config wrangler.jsonc
+          curl --fail --silent --show-error --retry 4 --retry-all-errors "$WORKER_URL/api/health" -o /tmp/main-rollback-health.json
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/main-rollback-health.json','utf8'));if(h.status!=='ok'||h.service!=='bankresaneh')throw Error('Main Worker health failed after rollback');"
+          media_status="$(curl --silent --show-error --max-time 30 -o /tmp/main-rollback-media.json -w '%{http_code}' "$WORKER_URL/api/media/$MEDIA_ID")"
+          if [[ "$media_status" != "200" && "$media_status" != "206" ]]; then
+            echo "::error::Previous Main version also failed media verification (HTTP $media_status)."
+            exit 1
+          fi
+          echo "Rollback verified: Main health and media read both passed."
