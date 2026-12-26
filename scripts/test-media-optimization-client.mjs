@@ -12,6 +12,8 @@ const page = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'ut
 
 assert.ok(client.includes('if (!enabled) return file'), 'disabled optimization must preserve the exact existing upload file');
 assert.ok(client.includes("'image/webp'"), 'optimized still images must be encoded as WebP');
+assert.ok(client.includes("if (!mime.startsWith('image/'))"), 'all browser-decodable image MIME formats must reach the optimizer');
+assert.ok(client.includes('[1, 0.995, 0.99, 0.985, 0.98, 0.96]'), 'image optimization must try visually lossless quality before lower quality levels');
 assert.ok(client.includes('bitmap.width') && client.includes('bitmap.height'), 'image output must preserve original pixel dimensions');
 assert.ok(client.includes('hasAnimatedImageMarkers') && client.includes("mime === 'image/gif'"), 'animated GIF must never be flattened to a still frame');
 assert.ok(client.includes("'-crf', '19'"), 'video compression must use quality-based H.264 encoding');
@@ -29,6 +31,7 @@ assert.ok(mediaRoute.includes('expectedOptimizedMime') && mediaRoute.includes("[
 assert.ok(mediaRoute.includes('مسیر بارگذاری مستقیم B2 برای تصویر و ویدئو غیرفعال است'), 'direct B2 upload must be disabled when optimization is enabled');
 assert.ok(mediaRoute.indexOf('if (!reservation ||') < mediaRoute.indexOf('deleteB2Object(reservation.object_key)'), 'rejected direct uploads may be deleted only after reservation ownership is verified');
 assert.ok(importRoute.includes('prepareOnly') && importRoute.includes("mime !== 'image/webp'"), 'external image imports must be transiently returned for browser optimization and only WebP may be stored');
+assert.ok(importRoute.includes('50 * 1024 * 1024') && importRoute.includes("'image/heic'") && importRoute.includes("'image/tiff'") && importRoute.includes("'image/svg+xml'"), 'image imports must accept common source formats up to the existing 50 MiB media ceiling');
 assert.ok(avatarRoute.includes("mime !== 'image/webp'"), 'avatar uploads must reject unoptimized source formats when enabled');
 assert.ok(logoRoute.includes('validWebp') && logoRoute.includes("mime !== 'image/webp'"), 'report logo uploads must accept WebP and reject originals when enabled');
 assert.ok(page.includes('SettingsMediaOptimizationTab') && page.includes('requestImportedImage'), 'manager switch and external image-import optimizer must be connected in the UI');
