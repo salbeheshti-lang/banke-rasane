@@ -15,7 +15,7 @@ assert.deepEqual(providerDetails, {
   operation: 'VERIFY_GET',
   status: 403,
   code: 'AccessDenied',
-  message: 'Access denied for this object.',
+  providerMessage: 'Access denied for this object.',
   requestId: 'req-12345',
 }, 'provider diagnostics should extract only safe error identifiers');
 assert.match(await providerResponse.text(), /AccessDenied/, 'diagnostic parsing must preserve the original response body');
@@ -26,7 +26,7 @@ const unsafeProviderResponse = new Response(
 const unsafeDetails = await getB2ProviderErrorDetails(unsafeProviderResponse, 'READ_GET');
 assert.equal(unsafeDetails.code, 'AccessDenied', 'provider codes should be sanitized');
 assert.equal(unsafeDetails.requestId, 'requestid42', 'request IDs should be sanitized');
-assert.equal(unsafeDetails.message, 'NO_PROVIDER_MESSAGE', 'missing provider messages should use a safe placeholder');
+assert.equal(unsafeDetails.providerMessage, 'NO_PROVIDER_MESSAGE', 'missing provider messages should use a safe placeholder');
 
 const encoder = new TextEncoder();
 const config = {

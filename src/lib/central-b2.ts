@@ -218,7 +218,7 @@ export const CENTRAL_MEDIA_MAX_BYTES = MAX_BYTES;
 export const CENTRAL_MEDIA_MIME_EXTENSIONS = MIME_EXTENSIONS;
 
 
-export async function getB2ProviderErrorDetails(response: Response, operation: string): Promise<{ operation: string; status: number; code: string; message: string; requestId: string }> {
+export async function getB2ProviderErrorDetails(response: Response, operation: string): Promise<{ operation: string; status: number; code: string; providerMessage: string; requestId: string }> {
   // Read only a clone; never log response bodies, credentials, signatures, or object URLs.
   const body = await response.clone().text().catch(() => '');
   const code = body.match(/<Code>([^<]{1,100})<\/Code>/i)?.[1] ||
@@ -232,7 +232,7 @@ export async function getB2ProviderErrorDetails(response: Response, operation: s
     operation: safeIdentifier(operation) || 'UNKNOWN',
     status: response.status,
     code: safeIdentifier(code) || 'UNKNOWN',
-    message: safeText(message) || 'NO_PROVIDER_MESSAGE',
+    providerMessage: safeText(message) || 'NO_PROVIDER_MESSAGE',
     requestId: safeIdentifier(requestId),
   };
 }
