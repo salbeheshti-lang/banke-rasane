@@ -32,6 +32,7 @@ assert.ok(client.includes("if (file.type.startsWith('image/'))") && client.inclu
 assert.ok(mediaRoute.includes('مسیر بارگذاری مستقیم B2 برای تصویر و ویدئو غیرفعال است'), 'direct B2 upload must be disabled when optimization is enabled');
 assert.ok(mediaRoute.indexOf('if (!reservation ||') < mediaRoute.indexOf('deleteB2Object(reservation.object_key)'), 'rejected direct uploads may be deleted only after reservation ownership is verified');
 assert.ok(importRoute.includes('prepareOnly') && importRoute.includes("mime !== 'image/webp'"), 'external image imports must be transiently returned for browser optimization and only WebP stored');
+assert.ok(importRoute.includes('MAX_PREPARE_BYTES = 50 * 1024 * 1024') && importRoute.includes('prepareOnly ? MAX_PREPARE_BYTES : MAX_IMPORT_BYTES'), 'large source images may be fetched transiently for optimization while permanent imports retain the 20 MiB cap');
 assert.ok(avatarRoute.includes("mime !== 'image/webp'"), 'avatar uploads must reject unoptimized originals when enabled');
 assert.ok(logoRoute.includes('validWebp') && logoRoute.includes("mime !== 'image/webp'"), 'report logo uploads must reject unoptimized originals when enabled');
 assert.ok(page.includes('SettingsMediaOptimizationTab') && page.includes('requestImportedImage'), 'manager switch and external image-import optimizer must be connected in the UI');
