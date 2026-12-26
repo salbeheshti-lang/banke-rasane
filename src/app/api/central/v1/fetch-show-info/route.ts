@@ -1169,6 +1169,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
               const metadataText = String([metadata.t, metadata.desc, metadata.alt].filter(Boolean).join(' '));
               const imageUrl = new URL(String(metadata.murl || metadata.imgurl || metadata.mediaUrl || ''));
               const sourceUrl = new URL(String(metadata.purl || metadata.sourceUrl || metadata.pageUrl || ''));
+              if (imageUrl.protocol === 'http:') imageUrl.protocol = 'https:';
+              if (sourceUrl.protocol === 'http:') sourceUrl.protocol = 'https:';
               if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
                   isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
               let page: Awaited<ReturnType<typeof scrapeGenericPage>> = {};
@@ -1238,6 +1240,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
       if (page.blocked || !page.image || !matchesProgrammeTitle(evidence) ||
           !/\b(?:studio|stage|set|decor|interior|audience|filming|production design|lighting|location|castle|library|hall)\b|استودیو|دکور|صحنه|تماشاگر|لوکیشن|قلعه|کتابخانه|تالار/i.test(evidence)) return null;
       const imageUrl = new URL(page.image);
+      if (imageUrl.protocol === 'http:') imageUrl.protocol = 'https:';
       const imageEvidence = [page.imageAlt, page.title, page.description, decodeURIComponent(imageUrl.pathname)].filter(Boolean).join(' ');
       if (imageUrl.protocol !== 'https:' || isPrivateOrReservedHost(imageUrl.hostname) ||
           isLowTrustDecorSourceHost(imageUrl.hostname) ||
@@ -1289,6 +1292,8 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
           try {
             const imageUrl = new URL(String(result?.url || result?.thumbnail || ''));
             const sourceUrl = new URL(String(result?.foreign_landing_url || result?.detail_url || ''));
+            if (imageUrl.protocol === 'http:') imageUrl.protocol = 'https:';
+            if (sourceUrl.protocol === 'http:') sourceUrl.protocol = 'https:';
             if (imageUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:' ||
                 isPrivateOrReservedHost(imageUrl.hostname) || isPrivateOrReservedHost(sourceUrl.hostname)) continue;
             const tags = Array.isArray(result?.tags)
