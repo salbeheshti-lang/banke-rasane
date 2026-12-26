@@ -20,7 +20,7 @@ assert.ok(client.includes("'-map', '0:a?'"), 'video encoding must retain audio w
 assert.ok(client.includes('outputMeta.width !== sourceMeta.width') && client.includes('outputMeta.height !== sourceMeta.height'), 'video output dimensions must be checked before upload');
 assert.ok(client.includes('data.byteLength >= file.size'), 'larger output must be rejected rather than silently storing the original');
 assert.ok(api.includes('optimizeCentralMediaFile(file, optimization?.enabled === true)'), 'central media uploads must consult the D1 setting and process before upload');
-assert.ok(mediaRoute.includes("const expectedMime = category === 'images' ? 'image/webp' : 'video/mp4'"), 'B2 ingress must reject original formats when optimization is enabled');
+assert.ok(mediaRoute.includes('expectedOptimizedMime') && mediaRoute.includes("mime !== expectedOptimizedMime"), 'B2 ingress must require optimized MIME for image/video categories when enabled');
 assert.ok(mediaRoute.includes('فایل اصلی ذخیره نشد'), 'failed optimized uploads must fail closed instead of falling back to the original');
 assert.ok(mediaRoute.includes('hasOptimizedSignature'), 'multipart uploads must validate WebP/MP4 signatures');
 assert.ok(mediaRoute.includes('expectedOptimizedMime') && mediaRoute.includes("['images', 'videos', 'social-videos'].includes(category)"), 'optimization must not block PDFs, documents or backups');
