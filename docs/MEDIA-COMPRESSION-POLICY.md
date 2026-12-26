@@ -34,4 +34,10 @@ D1 key: `media_optimization`
 
 ## Current implementation boundary
 
-The manager-controlled D1 switch API is introduced separately from the compression processors. The switch defaults off and must not be enabled until all ingress routes have been migrated. This prevents a partial rollout from creating a mix of compressed and original uploads under an apparently enabled setting.
+The isolated QA-preview branch now connects the manager-controlled D1 switch to the browser processors and the covered media ingress routes. The switch remains off by default. The current processors enforce these measurable checks before upload:
+
+- Images: decoded output, unchanged pixel dimensions, sampled PSNR of at least 40 dB, and preserved alpha values. Static JPG/PNG/WebP are supported; animated GIF/APNG/WebP and AVIF are rejected rather than flattened.
+- Video: complete source/output video decode, complete audio decode when an audio stream exists, unchanged decoded frame count, frame-rate drift no greater than 0.5%, unchanged dimensions/orientation, duration drift within the configured tolerance, preserved audio presence, and SSIM of at least 0.97. Output is H.264 MP4. Inputs above 200 MB are rejected.
+- Server: optimized MIME/container signatures and SHA-256 are checked before registration. Direct presigned B2 uploads are disabled while the switch is on. A rejected in-flight direct upload is deleted only after its reservation is verified as belonging to the caller.
+
+These checks are quality gates, not a claim of lossless output. Audio fidelity itself is not scored. The browser/FFmpeg WASM path still requires live acceptance testing on iOS Safari, desktop Chromium, PWA and Electron before the switch is enabled in a real environment. The feature branch has not been merged or deployed to existing QA or Main.
