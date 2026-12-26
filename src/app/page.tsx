@@ -29,6 +29,27 @@ import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
 
+// Route central image imports through the same optimized-only browser pipeline.
+async function requestImportedImage(url: string, init: RequestInit): Promise<Response> {
+  if (!usesCentralApi()) return fetchWithSessionRecovery(url, init);
+  try {
+    let result: any;
+    if (init.body instanceof FormData) {
+      const file = init.body.get('file');
+      if (!(file instanceof File)) throw new Error('فایل تصویر ارسال نشده است');
+      const rawAttribution = init.body.get('attribution');
+      const attribution = typeof rawAttribution === 'string' ? JSON.parse(rawAttribution) : undefined;
+      result = await api.importCentralImageFile(file, attribution);
+    } else {
+      const body = JSON.parse(String(init.body || '{}')) as { url?: string; attribution?: Record<string, unknown> };
+      result = await api.importCentralImageFromUrl(String(body.url || ''), body.attribution);
+    }
+    return new Response(JSON.stringify(result), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    return new Response(JSON.stringify({ error: error instanceof Error ? error.message : 'واردکردن تصویر ناموفق بود' }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
+}
+
 // Lazy client-side PDF generator hook (registered from app start so the
 // live acceptance tests and power users can always produce the exact report
 // the export modal produces — the heavy pdfmake bundle loads on first call).
@@ -2925,7 +2946,8 @@ function UserProfileModal({ user, onClose, showToast }: {
       if (avatarFile) {
         if (usesCentralApi()) {
           const formData = new FormData();
-          formData.append('file', avatarFile);
+          const preparedAvatar = usesCentralApi() ? await api.prepareCentralMediaFile(avatarFile) : avatarFile;
+          formData.append('file', preparedAvatar, preparedAvatar.name);
           const uploadResponse = await fetchWithSessionRecovery(getCentralApiUrl('profile/avatar'), {
             method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
           });
@@ -6142,7 +6164,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (/^https?:\/\//i.test(importedImage)) {
           const imageStartedAt = Date.now();
           try {
-            const imageResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+            const imageResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders() },
               body: JSON.stringify({ url: importedImage }),
@@ -6172,7 +6194,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               // server-side candidate chain can pick artwork that exists.
               if (pageImageFallback && pageImageFallback !== importedImage) {
                 try {
-                  const retryResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+                  const retryResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', ...authHeaders() },
                     body: JSON.stringify({ url: pageImageFallback }),
@@ -8356,7 +8378,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         }
       }
       const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
-        const attemptResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+        const attemptResponse = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({ url: candidateUrl }),
@@ -8689,7 +8711,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
       try {
         const formData = new FormData();
         formData.set('file', file, file.name);
-        const response = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+        const response = await requestImportedImage(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
           method: 'POST',
           headers: authHeaders(),
           body: formData,
@@ -12308,8 +12330,9 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
   const handleUploadLogo = async (file: File) => {
     setUploadingLogo(true);
     try {
+      const preparedLogo = usesCentralApi() ? await api.prepareCentralMediaFile(file) : file;
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', preparedLogo, preparedLogo.name);
       // NOTE: no Content-Type here — the browser must set the multipart
       // boundary; we only attach the Bearer token.
       const res = await fetch(usesCentralApi() ? getCentralApiUrl('settings/logo') : '/api/settings/logo', { method: 'POST', headers: { ...authHeaders() }, body: fd });
@@ -12589,11 +12612,12 @@ function SettingsModal({
   onPasswordChanged?: (user: User) => void;
 }) {
   const { t } = useLang();
-  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai' | 'quota'>('profile');
+  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai' | 'quota' | 'media'>('profile');
 
   const tabs = [
     { key: 'profile' as const,  label: t('settings.profile.edit'), icon: '👤' },
     { key: 'users' as const,    label: currentUser.role === 'manager' ? 'کاربران و دسترسی‌ها' : t('settings.users.title'),  icon: '👥' },
+    ...(usesCentralApi() && (currentUser.role === 'manager' || currentUser.permissions?.includes('manage_settings')) ? [{ key: 'media' as const, label: 'فشرده‌سازی رسانه', icon: '🗜' }] : []),
     ...(currentUser.role === 'manager' || currentUser.role === 'admin' ? [{ key: 'quota' as const, label: 'سهمیه هوش مصنوعی', icon: '📊' }] : []),
     ...(currentUser.role === 'manager' || currentUser.permissions?.includes('manage_ai_models') ? [{ key: 'ai' as const, label: 'تنظیم مدل هوش مصنوعی', icon: '🧠' }] : []),
     { key: 'report' as const,   label: t('view.reports'),           icon: '📄' },
@@ -12686,6 +12710,7 @@ function SettingsModal({
           {tab === 'users' && <SettingsUsersTab currentUser={currentUser} showToast={showToast} />}
           {tab === 'server' && <SettingsServerTab showToast={showToast} />}
           {tab === 'report' && <SettingsReportTab showToast={showToast} />}
+          {tab === 'media' && <SettingsMediaOptimizationTab showToast={showToast} />}
           {tab === 'quota' && <SettingsAiQuotaTab showToast={showToast} />}
           {tab === 'ai' && <SettingsAiTab showToast={showToast} />}
           {tab === 'activity' && <SettingsActivityTab showToast={showToast} />}
@@ -12696,6 +12721,56 @@ function SettingsModal({
   );
 }
 
+
+// --- Tab: Manager-controlled optimized-only media storage ---
+function SettingsMediaOptimizationTab({ showToast }: { showToast: (msg: string) => void }) {
+  const [enabled, setEnabled] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    api.getMediaOptimizationSettingsCentral().then((settings: any) => {
+      if (active) setEnabled(settings?.enabled === true);
+    }).catch((cause: any) => {
+      if (active) setError(cause?.message || 'دریافت وضعیت فشرده‌سازی ناموفق بود');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+  const save = async (next: boolean) => {
+    setSaving(true); setError('');
+    try {
+      const result = await api.updateMediaOptimizationSettingsCentral(next);
+      setEnabled(result?.settings?.enabled === true);
+      showToast(next ? 'فشرده‌سازی برای بارگذاری‌های جدید فعال شد.' : 'فشرده‌سازی برای بارگذاری‌های جدید غیرفعال شد.');
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'ذخیره تنظیمات فشرده‌سازی ناموفق بود';
+      setError(message); showToast(message);
+    } finally { setSaving(false); }
+  };
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl p-4" style={{ background: 'rgba(0,0,0,.18)', border: '1px solid rgba(110,231,183,.22)' }}>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className="font-bold" style={{ color: '#f0fdf4' }}>ذخیره فقط نسخهٔ بهینه‌شده</h3>
+            <p className="mt-1 text-xs leading-6" style={{ color: 'rgba(240,253,244,.72)' }}>در حالت روشن، فایل اصلی فقط موقتاً برای پردازش استفاده می‌شود و نسخهٔ بهینه‌شده در B2 ذخیره خواهد شد.</p>
+          </div>
+          <label className="flex items-center gap-2 shrink-0 text-sm" style={{ color: '#d1fae5' }}>
+            <input type="checkbox" checked={enabled} disabled={loading || saving} onChange={event => void save(event.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
+            {enabled ? 'روشن' : 'خاموش'}
+          </label>
+        </div>
+        <p className="mt-3 text-xs leading-6" style={{ color: '#fcdba5' }}>این گزینه فقط بر بارگذاری‌های بعدی اثر دارد؛ فایل‌های فعلی تغییر نمی‌کنند و خاموش‌کردن آن نسخهٔ اصلی فایل‌های قبلاً فشرده‌شده را بازنمی‌گرداند.</p>
+      </div>
+      <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(0,0,0,.12)', color: 'rgba(240,253,244,.75)' }}>
+        تصاویر ثابت JPG، PNG و WebP و ویدئوهای قابل‌خواندن مرورگر تا ۲۰۰ مگابایت پشتیبانی می‌شوند. تصاویر متحرک و قالب‌های پشتیبانی‌نشده رد می‌شوند. فایل‌های PDF، اسناد و پشتیبان‌گیری تحت این گزینه تغییر نمی‌کنند.
+      </div>
+      {loading && <p className="text-xs" style={{ color: '#a7f3d0' }}>در حال دریافت وضعیت…</p>}
+      {!!error && <p role="alert" className="text-xs" style={{ color: '#fecaca' }}>{error}</p>}
+    </div>
+  );
+}
 
 // --- Tab: Shared daily Workers AI quota (manager + admin) ---
 function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void }) {
