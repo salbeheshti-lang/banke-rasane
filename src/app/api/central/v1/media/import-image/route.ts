@@ -9,6 +9,8 @@ export const dynamic = 'force-dynamic';
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/x-png': 'png',
   'image/png': 'png',
   'image/webp': 'webp',
   'image/gif': 'gif',
@@ -18,10 +20,12 @@ const EXTENSIONS: Record<string, string> = {
   'image/x-ms-bmp': 'bmp',
   'image/tiff': 'tif',
   'image/x-tiff': 'tif',
+  'image/x-bmp': 'bmp',
   'image/heic': 'heic',
   'image/heif': 'heif',
   'image/jp2': 'jp2',
   'image/jpx': 'jpx',
+  'image/jpf': 'jpf',
   'image/jxl': 'jxl',
   'image/x-icon': 'ico',
   'image/vnd.microsoft.icon': 'ico',
