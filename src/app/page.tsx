@@ -3003,7 +3003,6 @@ function UserProfileModal({ user, onClose, showToast }: {
       data-testid="user-profile-modal"
       style={{ zIndex: 10000, background: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(8px)' }}
       onClick={onClose}
-              aria-label="بستن پروفایل"
     >
       <div
         className="relative flex flex-col w-full"
@@ -3048,6 +3047,7 @@ function UserProfileModal({ user, onClose, showToast }: {
           <div className="flex items-center justify-between p-4" style={{ position: 'absolute', top: 0, left: 0, right: 0 }}>
             <button
               onClick={onClose}
+              aria-label="بستن پروفایل"
               className="p-2 rounded-full"
               style={{ background: 'rgba(0, 0, 0, 0.4)', backdropFilter: 'blur(8px)', color: '#fff' }}
             >
