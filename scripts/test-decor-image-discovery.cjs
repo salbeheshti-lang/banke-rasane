@@ -320,7 +320,10 @@ assert.match(mediaImportRoute, /normalizeImageAttribution/, 'the media API indep
 assert.match(mediaImportRoute, /INSERT INTO media_attributions/, 'source and license metadata are persisted with the imported media object');
 assert.match(mediaImportRoute, /ON CONFLICT\(media_id, source_url\)/, 're-importing the same image source updates its attribution without duplicating rows');
 assert.match(mediaImportRoute, /(?:NC|ND)/, 'non-commercial and no-derivatives licenses are not automatically accepted');
-assert.match(page, /attribution: candidate\.discovered && candidate\.licenseStatus === 'reusable'/, 'the browser submits the full source attribution only for explicitly reusable discovered images');
+assert.match(page, /async function requestImportedImage\(url: string, attribution\?: Record<string, unknown>\)/, 'the shared image-import helper accepts source attribution metadata');
+assert.match(page, /if \(attribution\) form\.set\('attribution', JSON\.stringify\(attribution\)\)/, 'the optimized multipart import forwards attribution metadata to the server');
+assert.match(page, /requestImportedImage\(candidate\.url, candidate\.discovered && candidate\.licenseStatus === 'reusable' \? \{\s*sourceUrl: candidate\.sourceUrl,\s*license: candidate\.license,\s*licenseUrl: candidate\.licenseUrl,\s*creator: candidate\.creator,\s*date: candidate\.date,\s*\} : undefined\)/, 'the automatic visual-review path submits full source attribution only for explicitly reusable discovered images');
+assert.match(page, /license: candidate\.licenseStatus === 'reusable' \? candidate\.license : 'UNKNOWN — internal archive only; not licensed for redistribution'/, 'manual approval preserves the distinction between reusable and internal-only source rights');
 assert.match(attributionMigration, /CREATE TABLE IF NOT EXISTS media_attributions/, 'D1 has a durable attribution table for imported decor images');
 assert.match(attributionMigration, /UNIQUE\(media_id, source_url\)/, 'each image can retain multiple distinct source attributions without duplicate records');
 

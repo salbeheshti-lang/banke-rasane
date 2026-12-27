@@ -29,6 +29,43 @@ import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
 
+// Prepare external images through the same-origin central endpoint so browser-side
+// lossless PNG optimization can run before the permanent B2 upload.
+async function requestImportedImage(url: string, attribution?: Record<string, unknown>): Promise<Response> {
+  const endpoint = usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image';
+  if (!usesCentralApi()) {
+    return fetchWithSessionRecovery(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ url, attribution }) });
+  }
+  let enabled = false;
+  try { enabled = (await api.getMediaOptimizationSettingsCentral())?.enabled === true; } catch { /* preserve the normal import path if the setting endpoint is unavailable */ }
+  if (!enabled) {
+    return fetchWithSessionRecovery(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ url, attribution }) });
+  }
+  const prepared = await fetchWithSessionRecovery(endpoint, {
+    method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({ url, prepareOnly: true }),
+  });
+  if (await confirmSessionExpiry(prepared) || !prepared.ok) return prepared;
+  const blob = await prepared.blob();
+  if (!blob.type.startsWith('image/') || blob.size < 1) throw new Error('تصویر منبع برای فشرده‌سازی معتبر نیست');
+  const ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : blob.type === 'image/gif' ? 'gif' : blob.type === 'image/avif' ? 'avif' : 'jpg';
+  const original = new File([blob], 'imported-source.' + ext, { type: blob.type });
+  const optimized = await api.prepareCentralMediaFile(original);
+  const form = new FormData();
+  form.set('file', optimized, optimized.name);
+  if (attribution) form.set('attribution', JSON.stringify(attribution));
+  return fetchWithSessionRecovery(endpoint, { method: 'POST', cache: 'no-store', headers: authHeaders(), body: form });
+}
+
+async function requestImportedImageFile(file: File): Promise<Response> {
+  const storedFile = usesCentralApi() ? await api.prepareCentralMediaFile(file) : file;
+  const form = new FormData();
+  form.set('file', storedFile, storedFile.name);
+  return fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
+    method: 'POST', headers: authHeaders(), body: form,
+  });
+}
+
 // Lazy client-side PDF generator hook (registered from app start so the
 // live acceptance tests and power users can always produce the exact report
 // the export modal produces — the heavy pdfmake bundle loads on first call).
@@ -2923,9 +2960,10 @@ function UserProfileModal({ user, onClose, showToast }: {
     try {
       let avatarToSave = avatar;
       if (avatarFile) {
+        const preparedFile = usesCentralApi() ? await api.prepareCentralMediaFile(avatarFile) : avatarFile;
         if (usesCentralApi()) {
           const formData = new FormData();
-          formData.append('file', avatarFile);
+          formData.append('file', preparedFile);
           const uploadResponse = await fetchWithSessionRecovery(getCentralApiUrl('profile/avatar'), {
             method: 'POST', cache: 'no-store', headers: authHeaders(), body: formData,
           });
@@ -2939,7 +2977,7 @@ function UserProfileModal({ user, onClose, showToast }: {
             const reader = new FileReader();
             reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('خواندن تصویر ناموفق بود'));
             reader.onerror = () => reject(new Error('خواندن تصویر ناموفق بود'));
-            reader.readAsDataURL(avatarFile);
+            reader.readAsDataURL(preparedFile);
           });
         }
       }
@@ -6142,11 +6180,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         if (/^https?:\/\//i.test(importedImage)) {
           const imageStartedAt = Date.now();
           try {
-            const imageResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...authHeaders() },
-              body: JSON.stringify({ url: importedImage }),
-            });
+            const imageResponse = await requestImportedImage(importedImage);
             const imageDurationMs = Date.now() - imageStartedAt;
             const imageResult = await imageResponse.json().catch(() => ({}));
             const dataUrl = typeof imageResult.dataUrl === 'string' ? imageResult.dataUrl : '';
@@ -6172,11 +6206,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               // server-side candidate chain can pick artwork that exists.
               if (pageImageFallback && pageImageFallback !== importedImage) {
                 try {
-                  const retryResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', ...authHeaders() },
-                    body: JSON.stringify({ url: pageImageFallback }),
-                  });
+                  const retryResponse = await requestImportedImage(pageImageFallback);
                   if (await confirmSessionExpiry(retryResponse)) return;
                   const retryResult = await retryResponse.json().catch(() => ({}));
                   const retryDataUrl = typeof retryResult?.dataUrl === 'string' ? retryResult.dataUrl : '';
@@ -8356,11 +8386,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         }
       }
       const importViaUrl = async (candidateUrl: string): Promise<{ stopped: true; imageReference?: undefined; error?: undefined } | { stopped?: false; imageReference?: string; error?: string }> => {
-        const attemptResponse = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({ url: candidateUrl }),
-        });
+        const attemptResponse = await requestImportedImage(candidateUrl);
         if (await confirmSessionExpiry(attemptResponse)) return { stopped: true };
         const attemptPayload = await attemptResponse.json().catch(() => ({}));
         const dataUrl = typeof attemptPayload?.dataUrl === 'string' ? attemptPayload.dataUrl : '';
@@ -8495,20 +8521,12 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     }
     setCheckingCandidate(candidate.url);
     try {
-      const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          url: candidate.url,
-          attribution: {
-            sourceUrl,
-            license: 'UNKNOWN — internal archive only; not licensed for redistribution',
-            licenseUrl: candidate.licenseUrl || '',
-            creator: candidate.creator || '',
-            date: candidate.date || '',
-          },
-        }),
-        cache: 'no-store',
+      const response = await requestImportedImage(candidate.url, {
+        sourceUrl,
+        license: 'UNKNOWN — internal archive only; not licensed for redistribution',
+        licenseUrl: candidate.licenseUrl || '',
+        creator: candidate.creator || '',
+        date: candidate.date || '',
       });
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
@@ -8542,21 +8560,13 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            url: candidate.url,
-            attribution: candidate.discovered && candidate.licenseStatus === 'reusable' ? {
-              sourceUrl: candidate.sourceUrl,
-              license: candidate.license,
-              licenseUrl: candidate.licenseUrl,
-              creator: candidate.creator,
-              date: candidate.date,
-            } : undefined,
-          }),
-          cache: 'no-store',
-        });
+        const response = await requestImportedImage(candidate.url, candidate.discovered && candidate.licenseStatus === 'reusable' ? {
+          sourceUrl: candidate.sourceUrl,
+          license: candidate.license,
+          licenseUrl: candidate.licenseUrl,
+          creator: candidate.creator,
+          date: candidate.date,
+        } : undefined);
         if (await confirmSessionExpiry(response)) return;
         const payload = await response.json().catch(() => ({}));
         imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
@@ -8632,20 +8642,12 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            url: candidate.url,
-            attribution: {
-              sourceUrl: candidate.sourceUrl,
-              license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
-              licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
-              creator: candidate.creator,
-              date: candidate.date,
-            },
-          }),
-          cache: 'no-store',
+        const response = await requestImportedImage(candidate.url, {
+          sourceUrl: candidate.sourceUrl,
+          license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
+          licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
+          creator: candidate.creator,
+          date: candidate.date,
         });
         if (await confirmSessionExpiry(response)) return;
         const payload = await response.json().catch(() => ({}));
@@ -8687,13 +8689,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     // Upload through the selected server; never send image bytes directly to B2 from the browser.
     for (const file of toAdd) {
       try {
-        const formData = new FormData();
-        formData.set('file', file, file.name);
-        const response = await fetchWithSessionRecovery(usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image', {
-          method: 'POST',
-          headers: authHeaders(),
-          body: formData,
-        });
+        const response = await requestImportedImageFile(file);
         if (await confirmSessionExpiry(response)) break;
         const result = await response.json().catch(() => ({}));
         const dataUrl = typeof result.dataUrl === 'string' ? result.dataUrl : '';
@@ -12309,7 +12305,8 @@ function ReportsView({ talkShows, uploadedShows, showToast, onExport, canManageS
     setUploadingLogo(true);
     try {
       const fd = new FormData();
-      fd.append('file', file);
+      const storedFile = usesCentralApi() ? await api.prepareCentralMediaFile(file) : file;
+      fd.append('file', storedFile, storedFile.name);
       // NOTE: no Content-Type here — the browser must set the multipart
       // boundary; we only attach the Bearer token.
       const res = await fetch(usesCentralApi() ? getCentralApiUrl('settings/logo') : '/api/settings/logo', { method: 'POST', headers: { ...authHeaders() }, body: fd });
@@ -12589,11 +12586,12 @@ function SettingsModal({
   onPasswordChanged?: (user: User) => void;
 }) {
   const { t } = useLang();
-  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai' | 'quota'>('profile');
+  const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai' | 'quota' | 'media'>('profile');
 
   const tabs = [
     { key: 'profile' as const,  label: t('settings.profile.edit'), icon: '👤' },
     { key: 'users' as const,    label: currentUser.role === 'manager' ? 'کاربران و دسترسی‌ها' : t('settings.users.title'),  icon: '👥' },
+    ...(usesCentralApi() && (currentUser.role === 'manager' || currentUser.permissions?.includes('manage_settings')) ? [{ key: 'media' as const, label: 'فشرده‌سازی رسانه', icon: '🗜' }] : []),
     ...(currentUser.role === 'manager' || currentUser.role === 'admin' ? [{ key: 'quota' as const, label: 'سهمیه هوش مصنوعی', icon: '📊' }] : []),
     ...(currentUser.role === 'manager' || currentUser.permissions?.includes('manage_ai_models') ? [{ key: 'ai' as const, label: 'تنظیم مدل هوش مصنوعی', icon: '🧠' }] : []),
     { key: 'report' as const,   label: t('view.reports'),           icon: '📄' },
@@ -12684,6 +12682,7 @@ function SettingsModal({
         >
           {tab === 'profile' && <ProfileTab currentUser={currentUser} showToast={showToast} />}
           {tab === 'users' && <SettingsUsersTab currentUser={currentUser} showToast={showToast} />}
+          {tab === 'media' && <SettingsMediaOptimizationTab showToast={showToast} />}
           {tab === 'server' && <SettingsServerTab showToast={showToast} />}
           {tab === 'report' && <SettingsReportTab showToast={showToast} />}
           {tab === 'quota' && <SettingsAiQuotaTab showToast={showToast} />}
@@ -12696,6 +12695,56 @@ function SettingsModal({
   );
 }
 
+
+// --- Tab: Manager-controlled lossless image optimization ---
+function SettingsMediaOptimizationTab({ showToast }: { showToast: (msg: string) => void }) {
+  const [enabled, setEnabled] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    api.getMediaOptimizationSettingsCentral().then((settings: any) => {
+      if (active) setEnabled(settings?.enabled === true);
+    }).catch((cause: any) => {
+      if (active) setError(cause?.message || 'دریافت وضعیت فشرده‌سازی ناموفق بود');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+  const save = async (next: boolean) => {
+    setSaving(true); setError('');
+    try {
+      const result = await api.updateMediaOptimizationSettingsCentral(next);
+      setEnabled(result?.settings?.enabled === true);
+      showToast(next ? 'فشرده‌سازی برای بارگذاری‌های جدید فعال شد.' : 'فشرده‌سازی برای بارگذاری‌های جدید غیرفعال شد.');
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'ذخیره تنظیمات فشرده‌سازی ناموفق بود';
+      setError(message); showToast(message);
+    } finally { setSaving(false); }
+  };
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl p-4" style={{ background: 'rgba(0,0,0,.18)', border: '1px solid rgba(110,231,183,.22)' }}>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className="font-bold" style={{ color: '#f0fdf4' }}>کاهش حجم بدون افت کیفیت و تغییر ابعاد</h3>
+            <p className="mt-1 text-xs leading-6" style={{ color: 'rgba(240,253,244,.72)' }}>در حالت روشن، فقط PNG ثابت با فشرده‌سازی بدون افت کیفیت و در صورت کاهش واقعی حجم بازفشرده می‌شود؛ سایر تصاویر یا فایل‌هایی که کوچک‌تر نمی‌شوند، بدون تغییر ذخیره می‌شوند.</p>
+          </div>
+          <label className="flex items-center gap-2 shrink-0 text-sm" style={{ color: '#d1fae5' }}>
+            <input type="checkbox" checked={enabled} disabled={loading || saving} onChange={event => void save(event.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
+            {enabled ? 'روشن' : 'خاموش'}
+          </label>
+        </div>
+        <p className="mt-3 text-xs leading-6" style={{ color: '#fcdba5' }}>این گزینه فقط بر بارگذاری‌های بعدی اثر دارد؛ فایل‌های فعلی تغییر نمی‌کنند و خاموش‌کردن آن نسخهٔ اصلی فایل‌های قبلاً فشرده‌شده را بازنمی‌گرداند.</p>
+      </div>
+      <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(0,0,0,.12)', color: 'rgba(240,253,244,.75)' }}>
+        در این نسخه فقط PNG ثابت با DEFLATE بدون افت کیفیت فشرده می‌شود؛ JPEG، WebP و تصاویر متحرک فعلاً بدون تغییر باقی می‌مانند. اگر PNG کوچک‌تر نشود یا اعتبارسنجی شکست بخورد، نسخه اصلی بارگذاری می‌شود. ویدئوها با H.264 و کنترل ابعاد، مدت، فریم‌ها، صدا و SSIM پردازش می‌شوند؛ سقف فعلی ورودی ویدئو ۲۰۰ مگابایت است. کلیپ اجتماعی برندشده دوباره فشرده نمی‌شود. این قابلیت فعلاً آزمایشی است و همه مسیرهای ورود رسانه را پوشش نمی‌دهد.
+      </div>
+      {loading && <p className="text-xs" style={{ color: '#a7f3d0' }}>در حال دریافت وضعیت…</p>}
+      {!!error && <p role="alert" className="text-xs" style={{ color: '#fecaca' }}>{error}</p>}
+    </div>
+  );
+}
 
 // --- Tab: Shared daily Workers AI quota (manager + admin) ---
 function SettingsAiQuotaTab({ showToast }: { showToast: (msg: string) => void }) {
@@ -13213,7 +13262,7 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
     try {
       let avatarToSave = avatar;
       if (avatarFile) {
-        const preparedFile = avatarFile;
+        const preparedFile = usesCentralApi() ? await api.prepareCentralMediaFile(avatarFile) : avatarFile;
         if (usesCentralApi()) {
           const formData = new FormData();
           formData.append('file', preparedFile);
