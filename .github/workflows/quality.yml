@@ -98,6 +98,12 @@ jobs:
       - name: Test browser FFmpeg branding filter
         run: bun run test:video-transcode-client
 
+      - name: Test media optimization settings and OFF-by-default behavior
+        run: bun run test:media-optimization-settings
+
+      - name: Test lossless image optimization client contract
+        run: bun run test:media-optimization-client
+
       - name: Verify permanent secrets stay server-side
         run: bun run test:client-secret-boundary
 
