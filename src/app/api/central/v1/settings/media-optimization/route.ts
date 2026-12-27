@@ -75,7 +75,7 @@ export async function POST(request: Request) {
       .bind(SETTING_KEY, JSON.stringify(settings), user.id, now).run();
     await db.prepare(
       "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'update_media_optimization', 'settings', ?, ?, ?)",
-    ).bind(user.id, user.username, SETTING_KEY, 'enabled=' + String(settings.enabled) + '; storage=optimized-only', now).run();
+    ).bind(user.id, user.username, SETTING_KEY, 'enabled=' + String(settings.enabled) + '; storage=best-effort', now).run();
     return NextResponse.json({ ok: true, settings }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     return fail('ذخیره تنظیمات بهینه‌سازی رسانه ناموفق بود', 503);
