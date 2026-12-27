@@ -160,6 +160,15 @@ jobs:
       - name: Verify backend translation rate-limit concurrency and persistence
         run: bun run test:rate-limit
 
+      - name: Test manager-controlled lossless image optimization and original fallback
+        run: bun run test:media-optimization-settings
+
+      - name: Test lossless browser image pipeline and video quality contracts
+        run: bun run test:media-optimization-client
+
+      - name: Test measurable image/video quality floors and stream preservation
+        run: bun run test:media-optimization-quality
+
       - name: Lint
         run: bun run lint
 
