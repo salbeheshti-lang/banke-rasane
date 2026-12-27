@@ -144,15 +144,24 @@ export async function transcodeAndBrandSocialVideo(
   const logoName = 'official-logo-strip.png';
   const outputName = 'bankresaneh-social.mp4';
   const progressHandler = ({ progress }: { progress: number }) => onProgress?.(Math.max(0, Math.min(100, Math.round(progress * 100))));
+  const ffmpegLogTail: string[] = [];
+  const logHandler = ({ message }: { type: string; message: string }) => {
+    const line = String(message || '').replace(/[\\r\\n\\t]+/g, ' ').trim().slice(0, 320);
+    if (line) {
+      ffmpegLogTail.push(line);
+      if (ffmpegLogTail.length > 8) ffmpegLogTail.shift();
+    }
+  };
   ffmpeg.on('progress', progressHandler);
+  ffmpeg.on('log', logHandler);
 
   try {
     const logoStrip = await createLogoStrip();
     await ffmpeg.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
     await ffmpeg.writeFile(logoName, new Uint8Array(await logoStrip.arrayBuffer()));
-    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=iw*0.0073:y=ih*0.013:w=iw*0.9854:h=ih*0.974:color=0xD6AE52@1:t=4[base];[base][1:v]overlay=x=0:y=0:shortest=1:format=auto[v]';
+    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=iw*0.0073:y=ih*0.013:w=iw*0.9854:h=ih*0.974:color=0xD6AE52@1:t=4[base];[base][1:v]overlay=x=0:y=0:format=auto[v]';
     const exitCode = await ffmpeg.exec([
-      '-hide_banner', '-loglevel', 'error', '-y',
+      '-hide_banner', '-loglevel', 'warning', '-y',
       '-ss', start.toFixed(3), '-noautorotate', '-i', inputName,
       '-loop', '1', '-framerate', '30', '-i', logoName,
       '-t', duration.toFixed(3),
@@ -164,9 +173,14 @@ export async function transcodeAndBrandSocialVideo(
       '-s:v', '1280x720', '-aspect:v', '16:9', '-r:v', '30',
       '-metadata:s:v:0', 'rotate=0', '-metadata', 'comment=bankresaneh-social-v1', '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-level:v', '3.1',
       '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
-      '-movflags', '+faststart', '-shortest', '-f', 'mp4', outputName,
+      '-movflags', '+faststart', '-f', 'mp4', outputName,
     ]);
-    if (exitCode !== 0) throw new Error('تبدیل ویدئو به MP4 برندشده ناموفق بود');
+    if (exitCode !== 0) {
+      const diagnostic = ffmpegLogTail.slice(-6).join(' | ').slice(0, 1200);
+      throw new Error(diagnostic
+        ? 'تبدیل ویدئو ناموفق بود؛ جزئیات FFmpeg: ' + diagnostic
+        : 'تبدیل ویدئو به MP4 برندشده ناموفق بود (کد خروجی ' + exitCode + ')');
+    }
     const data = await ffmpeg.readFile(outputName);
     if (!(data instanceof Uint8Array) || data.byteLength < 12) throw new Error('فایل MP4 خروجی معتبر نیست');
     if (new TextDecoder().decode(data.subarray(4, 8)) !== 'ftyp') throw new Error('ساختار MP4 خروجی معتبر نیست');
@@ -178,6 +192,7 @@ export async function transcodeAndBrandSocialVideo(
     });
   } finally {
     ffmpeg.off('progress', progressHandler);
+    ffmpeg.off('log', logHandler);
     await Promise.all([inputName, logoName, outputName].map(name => ffmpeg.deleteFile(name).catch(() => {})));
   }
 }
