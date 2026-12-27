@@ -43,3 +43,9 @@ Video processing is separate from the image rule. The current pipeline remains H
 - Main and existing QA resources are not targeted.
 
 Preview deployment trigger: the isolated media-compression preview is deployed only from the dedicated `media-preview` Wrangler environment after all CI checks pass. This does not deploy Main or the existing QA environment.
+
+
+## Browser video-transcode diagnostics
+
+- The browser FFmpeg pipeline retains a bounded tail of FFmpeg warning/error messages and surfaces it when encoding exits unsuccessfully.
+- The requested clip duration is controlled by the explicit output `-t` value; audio/overlay shortest-stream flags are not used to truncate the clip.
