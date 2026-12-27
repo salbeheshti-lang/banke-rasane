@@ -66,6 +66,7 @@ export async function POST(request: Request) {
 
   let bytes: Uint8Array;
   let declaredMime = '';
+  let prepareOnly = false;
   let attribution: ImageAttribution | null = null;
   const contentType = (request.headers.get('content-type') || '').toLowerCase();
   if (contentType.includes('multipart/form-data')) {
@@ -84,6 +85,7 @@ export async function POST(request: Request) {
       body = parsed as Record<string, unknown>;
     } catch { return fail('درخواست تصویر نامعتبر است', 400); }
     const url = typeof body.url === 'string' ? body.url.trim() : '';
+    prepareOnly = body.prepareOnly === true;
     if (!url) return fail('لینک تصویر الزامی است', 400);
     if (body.attribution !== undefined && body.attribution !== null) {
       attribution = normalizeImageAttribution(body.attribution);
@@ -106,6 +108,14 @@ export async function POST(request: Request) {
   const mime = detectMime(bytes, declaredMime);
   const extension = EXTENSIONS[mime];
   if (!extension) return fail('فقط تصویر معتبر JPEG، PNG، WebP، GIF یا AVIF پذیرفته می‌شود', 415);
+  if (prepareOnly) {
+    const optimizationRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
+    let optimizationEnabled = false;
+    try { optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true; } catch { optimizationEnabled = false; }
+    if (!optimizationEnabled) return fail('مسیر آماده‌سازی فقط هنگام فعال بودن فشرده‌سازی در دسترس است', 409);
+    const responseBytes = Uint8Array.from(bytes);
+    return new Response(responseBytes.buffer as ArrayBuffer, { headers: { 'Content-Type': mime, 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff' } });
+  }
   const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer))]
     .map(value => value.toString(16).padStart(2, '0')).join('');
 
