@@ -134,8 +134,8 @@ export async function transcodeAndBrandSocialVideo(
     throw new Error('حجم ویدئوی ورودی باید کمتر از ۲۰۰ مگابایت باشد');
   }
   const duration = end - start;
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration <= 0 || duration > 30) {
-    throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۳۰ ثانیه باشد');
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || duration <= 0 || duration > 60) {
+    throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد');
   }
 
   const ffmpeg = await loadFFmpeg();
@@ -150,7 +150,7 @@ export async function transcodeAndBrandSocialVideo(
     const logoStrip = await createLogoStrip();
     await ffmpeg.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
     await ffmpeg.writeFile(logoName, new Uint8Array(await logoStrip.arrayBuffer()));
-    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=iw*0.0073:y=ih*0.013:w=iw*0.9854:h=ih*0.974:color=0xD6AE52@1:t=4[base];[base][1:v]overlay=x=0:y=0:shortest=1:format=auto[v]';
+    const filter = '[0:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30,drawbox=x=iw*0.0073:y=ih*0.013:w=iw*0.9854:h=ih*0.974:color=0xD6AE52@1:t=4[base];[base][1:v]overlay=x=0:y=0:format=auto[v]';
     const exitCode = await ffmpeg.exec([
       '-hide_banner', '-loglevel', 'error', '-y',
       '-ss', start.toFixed(3), '-noautorotate', '-i', inputName,
@@ -164,7 +164,7 @@ export async function transcodeAndBrandSocialVideo(
       '-s:v', '1280x720', '-aspect:v', '16:9', '-r:v', '30',
       '-metadata:s:v:0', 'rotate=0', '-metadata', 'comment=bankresaneh-social-v1', '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-level:v', '3.1',
       '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
-      '-movflags', '+faststart', '-shortest', '-f', 'mp4', outputName,
+      '-movflags', '+faststart', '-f', 'mp4', outputName,
     ]);
     if (exitCode !== 0) throw new Error('تبدیل ویدئو به MP4 برندشده ناموفق بود');
     const data = await ffmpeg.readFile(outputName);
