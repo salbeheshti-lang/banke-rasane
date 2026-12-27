@@ -84,6 +84,23 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
   await profileDialog.getByRole('button', { name: 'بستن پروفایل' }).click();
   await expect(profileDialog).toHaveCount(0);
 
+  // Saving the profile must update the app shell in place, not navigate/reload it.
+  await page.getByTestId('top-hamburger').click();
+  await page.getByTestId('user-profile-open').click();
+  const editableProfile = page.getByTestId('user-profile-modal');
+  await editableProfile.getByRole('button', { name: 'ویرایش' }).click();
+  let mainFrameNavigations = 0;
+  const countMainFrameNavigation = (frame: any) => {
+    if (frame === page.mainFrame()) mainFrameNavigations += 1;
+  };
+  page.on('framenavigated', countMainFrameNavigation);
+  await editableProfile.getByRole('button', { name: /ذخیره پروفایل/ }).click();
+  await expect(editableProfile.getByRole('button', { name: 'ویرایش' })).toBeVisible({ timeout: 30_000 });
+  expect(mainFrameNavigations).toBe(0);
+  page.off('framenavigated', countMainFrameNavigation);
+  await editableProfile.getByRole('button', { name: 'بستن پروفایل' }).click();
+  await expect(editableProfile).toHaveCount(0);
+
   await expect(appFooter.getByRole('img', { name: 'مانیتورینگ مرکز طرح و برنامه سیما' })).toBeVisible();
   await expect(page.locator('header img[alt="مانیتورینگ مرکز طرح و برنامه سیما"]')).toBeVisible();
   await expect(page.locator('[data-testid="mobile-bottom-nav"]')).toHaveCount(0);
