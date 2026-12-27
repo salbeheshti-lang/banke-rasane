@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
+const pageSource = await readFile(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+assert.ok(pageSource.includes('const MAX_CLIP_SECONDS = 60;'), 'video editor UI must use a single 60-second limit');
+const videoEditor = pageSource.slice(pageSource.indexOf('// LOCAL VIDEO CLIP EDITOR'), pageSource.indexOf('\\n// ============================================', pageSource.indexOf('// LOCAL VIDEO CLIP EDITOR') + 100));
+assert.ok(!/start \\+ 30|clipLength > 30|end - start > 30|Math\\.min\\(30, d\\)/.test(videoEditor), 'video editor UI must not retain a hidden 30-second cap');
+assert.ok(videoEditor.includes('۰۱:۰۰'), 'video editor UI must display the 60-second maximum');
+assert.ok(pageSource.includes("Q67765302: 'Peacock'"), 'Peacock Wikidata ID must display as its human-readable network name');
+assert.ok(pageSource.includes('function normalizeBroadcastNetwork'), 'broadcast network identifiers must be normalized before display');
+
 const filter = source.match(/const filter = '([^']+)';/)?.[1] || '';
 assert.ok(filter, 'browser video filter must be present');
 assert.ok(filter.includes('scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'), 'video output must keep its own 16:9 frame');
