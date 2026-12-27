@@ -69,6 +69,16 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
   await page.locator('#login-password').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: /ورود/ }).click();
 
+
+  // The profile entry must open a visible, accessible modal for every signed-in role.
+  await page.getByTestId('top-hamburger').click();
+  await page.getByTestId('user-profile-open').click();
+  const profileDialog = page.getByTestId('user-profile-modal');
+  await expect(profileDialog).toBeVisible();
+  await expect(profileDialog.getByRole('button', { name: 'ویرایش' })).toBeVisible();
+  await profileDialog.getByRole('button', { name: 'بستن پروفایل' }).click();
+  await expect(profileDialog).toHaveCount(0);
+
   // Branding must be present in the authenticated shell, not only on login.
   const appFooter = page.locator('[data-testid="app-brand-footer"]');
   await expect(appFooter).toHaveCount(1);
