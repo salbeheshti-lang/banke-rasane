@@ -1,5 +1,5 @@
 // Validation shared by the local API and its Node/Bun tests.
-export const MAX_VIDEO_CLIP_BYTES = 8 * 1024 * 1024;
+export const MAX_VIDEO_CLIP_BYTES = 12 * 1024 * 1024;
 export const MAX_TOTAL_VIDEO_CLIP_BYTES = 40 * 1024 * 1024;
 export const MAX_LOCAL_VIDEO_CLIPS = 5;
 export const MAX_VIDEO_ENTRIES = 100;
