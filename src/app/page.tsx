@@ -187,6 +187,17 @@ const NO_DECOR_CATEGORIES: string[] = [
   'سفر جاده‌ای',          // legacy alias for travel/adventure
 ];
 
+const BROADCAST_NETWORK_QID_LABELS: Record<string, string> = {
+  Q67765302: 'Peacock',
+};
+
+/** Never expose a raw Wikidata entity ID in the broadcast-network field. */
+function normalizeBroadcastNetwork(value: unknown): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  if (/^Q\d+$/i.test(raw)) return BROADCAST_NETWORK_QID_LABELS[raw.toUpperCase()] || '';
+  return raw;
+}
 function normalizeComparableText(value: unknown): string {
   return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
@@ -1205,7 +1216,7 @@ function HomeInner() {
       }
 
       try {
-        const data = await api.getAllShows() as TalkShow[];
+        const data = (await api.getAllShows() as TalkShow[]).map(show => ({ ...show, source: normalizeBroadcastNetwork(show.source) }));
         if (cancelled) return;
         setBaseShows(data);
         setOverrides(remaining);
@@ -1274,7 +1285,8 @@ function HomeInner() {
   // All new and existing shows are saved to the shared database.
   const handleSaveShow = async (show: TalkShow, isEdit: boolean) => {
     try {
-      const saved = (isEdit ? await api.updateShow(show) : await api.saveShow(show)) as TalkShow;
+      const normalizedShow = { ...show, source: normalizeBroadcastNetwork(show.source) };
+      const saved = (isEdit ? await api.updateShow(normalizedShow) : await api.saveShow(normalizedShow)) as TalkShow;
       setBaseShows(prev => isEdit
         ? prev.map(item => item.num === saved.num ? saved : item)
         : [saved, ...prev.filter(item => item.num !== saved.num)]);
@@ -1401,7 +1413,7 @@ function HomeInner() {
       });
       const refreshedGenres = await api.getCustomGenres();
       setCustomGenres(hydrateCustomGenres(refreshedGenres.genres || [result.genre]));
-      const refreshedShows = await api.getAllShows();
+      const refreshedShows = (await api.getAllShows() as TalkShow[]).map(show => ({ ...show, source: normalizeBroadcastNetwork(show.source) }));
       setBaseShows(refreshedShows);
       setTalkShows(refreshedShows);
       showToast(`ژانر «${g.nameFa}» به‌روزرسانی شد — ${result.migratedCount || 0} برنامه همگام شد`);
@@ -1419,7 +1431,7 @@ function HomeInner() {
       const result = await api.deleteCustomGenre(id);
       const refreshedGenres = await api.getCustomGenres();
       setCustomGenres(hydrateCustomGenres(refreshedGenres.genres || []));
-      const refreshedShows = await api.getAllShows();
+      const refreshedShows = (await api.getAllShows() as TalkShow[]).map(show => ({ ...show, source: normalizeBroadcastNetwork(show.source) }));
       setBaseShows(refreshedShows);
       setTalkShows(refreshedShows);
       showToast(`ژانر «${target?.nameFa || id}» حذف شد — برنامه‌ها حفظ شدند؛ ${result.affectedShows || 0} برنامه به‌روزرسانی شد`);
@@ -2477,7 +2489,9 @@ function DrawerMenu({
 
           {/* Profile button — for ALL users */}
           <button
-            onClick={onOpenProfile}
+            onClick={(event) => { event.preventDefault(); event.stopPropagation(); onOpenProfile(); }}
+            data-testid="user-profile-open"
+            aria-label={t('profile.title')}
             className="flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all w-full mb-1"
             style={{ color: '#f0fdf4' }}
           >
@@ -2983,8 +2997,13 @@ function UserProfileModal({ user, onClose, showToast }: {
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center p-4"
-      style={{ background: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(8px)' }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="پروفایل کاربر"
+      data-testid="user-profile-modal"
+      style={{ zIndex: 10000, background: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(8px)' }}
       onClick={onClose}
+              aria-label="بستن پروفایل"
     >
       <div
         className="relative flex flex-col w-full"
@@ -5370,7 +5389,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const { t } = useLang();
   const [form, setForm] = useState<Partial<TalkShow>>(
     editingShow
-      ? { ...editingShow, decorIncluded: typeof editingShow.decorIncluded === 'boolean' ? editingShow.decorIncluded : hasDecor(editingShow) }
+      ? { ...editingShow, source: normalizeBroadcastNetwork(editingShow.source), decorIncluded: typeof editingShow.decorIncluded === 'boolean' ? editingShow.decorIncluded : hasDecor(editingShow) }
       : {
       num: Math.max(0, ...talkShows.map(s => s.num)) + 1,
       name: '',
@@ -6071,7 +6090,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const inferredCategory = inferArchiveCategory(categoryTopics, categoryEvidence, genres || []);
         if (inferredCategory) updated.category = inferredCategory;
       }
-      if (!updated.source && researchFacts.tvmazeNetwork) updated.source = normalizePersianDisplay(String(researchFacts.tvmazeNetwork));
+      if (!updated.source && researchFacts.tvmazeNetwork) updated.source = normalizeBroadcastNetwork(researchFacts.tvmazeNetwork);
       if (!updated.country && (researchFacts.tvmazeCountry || researchFacts.wikidataCountry)) updated.country = normalizePersianDisplay(String(researchFacts.tvmazeCountry || researchFacts.wikidataCountry));
       if (!updated.summary && (researchFacts.wikipediaExtract || researchFacts.wikidataDescription)) updated.summary = normalizePersianDisplay(String(researchFacts.wikipediaExtract || researchFacts.wikidataDescription));
       if (!updated.runtime && researchFacts.tvmazeRuntime) updated.runtime = String(researchFacts.tvmazeRuntime).trim();
@@ -9191,6 +9210,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
 // ============================================
 // LOCAL VIDEO CLIP EDITOR — authenticated FFmpeg MP4 trim/transcode, max 30 seconds
 function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
+  const MAX_CLIP_SECONDS = 60;
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [duration, setDuration] = useState(0);
@@ -9382,10 +9402,10 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     if (handle === 'start') {
       const next = Math.min(targetTime, Math.max(0, end - 0.1));
       setStart(next);
-      if (end - next > 30) setEnd(Math.min(duration, next + 30));
+      if (end - next > MAX_CLIP_SECONDS) setEnd(Math.min(duration, next + MAX_CLIP_SECONDS));
       if (videoRef.current) videoRef.current.currentTime = next;
     } else {
-      const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 30), targetTime));
+      const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + MAX_CLIP_SECONDS), targetTime));
       setEnd(next);
       if (videoRef.current) videoRef.current.currentTime = next;
     }
@@ -9394,8 +9414,8 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const exportClip = async () => {
     if (!file || !previewUrl || busy) return;
     const clipLength = end - start;
-    if (!Number.isFinite(duration) || duration <= 0 || !(clipLength > 0) || clipLength > 30) {
-      setError('مدت کلیپ باید بیشتر از صفر و حداکثر ۳۰ ثانیه باشد.');
+    if (!Number.isFinite(duration) || duration <= 0 || !(clipLength > 0) || clipLength > MAX_CLIP_SECONDS) {
+      setError('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد.');
       return;
     }
 
@@ -9439,7 +9459,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   return (
     <div className="p-3 rounded-xl mb-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۳۰ ثانیه)</strong>
+        <strong className="text-sm" style={{ color: '#d1fae5' }}>✂️ ویرایش ویدیو از سیستم (حداکثر ۶۰ ثانیه)</strong>
         <p className="w-full text-[11px]" style={{ color: 'rgba(209,250,229,.78)' }}>برای پیش‌نمایش، ورودی باید MP4 با H.264/AAC یا WebM با VP8/VP9 باشد؛ خروجی نهایی همیشه MP4 با H.264/AAC، برش مرکزی ۱۶:۹ و صدای حفظ‌شده است. {usesCentralApi() && 'در اولین استفاده، موتور تبدیل فقط هنگام نیاز از CDN دریافت می‌شود و به حجم پایه برنامه اضافه نمی‌شود.'}</p>
         <label className="px-3 py-2 rounded-lg text-xs font-bold cursor-pointer" style={{ background: '#0d7c4a', color: 'white' }}>
           انتخاب فایل ویدیو
@@ -9452,7 +9472,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             const d = Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0;
             setDuration(d);
             setStart(0);
-            setEnd(Math.min(30, d));
+            setEnd(Math.min(MAX_CLIP_SECONDS, d));
             if (!d || !e.currentTarget.videoWidth || !e.currentTarget.videoHeight) {
               setError('اطلاعات ویدیویی این فایل قابل خواندن نیست. ممکن است فایل خراب باشد یا کدک آن پشتیبانی نشود؛ MP4 با H.264/AAC یا WebM با VP8/VP9 انتخاب کنید.');
             } else if (previewUrl) {
@@ -9517,10 +9537,10 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
                   if (handle === 'start') {
                     const next = Math.min(targetTime, Math.max(0, end - 0.1));
                     setStart(next);
-                    if (end - next > 30) setEnd(Math.min(duration, next + 30));
+                    if (end - next > MAX_CLIP_SECONDS) setEnd(Math.min(duration, next + MAX_CLIP_SECONDS));
                     if (videoRef.current) videoRef.current.currentTime = next;
                   } else {
-                    const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + 30), targetTime));
+                    const next = Math.max(start + 0.1, Math.min(Math.min(duration, start + MAX_CLIP_SECONDS), targetTime));
                     setEnd(next);
                     if (videoRef.current) videoRef.current.currentTime = next;
                   }
@@ -9539,15 +9559,15 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
                 <input type="number" aria-label="زمان شروع بر حسب ثانیه" min={0} max={Math.max(0, duration)} step={0.1} value={start.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
                   const raw = Number(e.target.value); if (!Number.isFinite(raw)) return;
                   const next = Math.max(0, Math.min(Math.min(duration, end - 0.1), raw));
-                  setStart(next); if (end - next > 30) setEnd(Math.min(duration, next + 30));
+                  setStart(next); if (end - next > MAX_CLIP_SECONDS) setEnd(Math.min(duration, next + MAX_CLIP_SECONDS));
                   if (videoRef.current) videoRef.current.currentTime = next;
                 }} className="w-full rounded-lg px-2 py-2 text-center font-mono" style={{ color: '#ecfdf5', background: 'rgba(1,20,16,.7)', border: '1px solid rgba(110,231,183,.3)' }} />
               </label>
               <label className="block min-w-0 text-xs" style={{ color: '#d1fae5' }}>
                 <span className="mb-1 flex items-center justify-between"><b>پایان دقیق</b><span className="font-mono">{formatTime(end)}</span></span>
-                <input type="number" aria-label="زمان پایان بر حسب ثانیه" min={Math.min(duration, start + 0.1)} max={Math.min(duration, start + 30)} step={0.1} value={end.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
+                <input type="number" aria-label="زمان پایان بر حسب ثانیه" min={Math.min(duration, start + 0.1)} max={Math.min(duration, start + MAX_CLIP_SECONDS)} step={0.1} value={end.toFixed(1)} disabled={busy || duration <= 0} onChange={e => {
                   const raw = Number(e.target.value); if (!Number.isFinite(raw)) return;
-                  const next = Math.max(Math.min(duration, start + 0.1), Math.min(Math.min(duration, start + 30), raw));
+                  const next = Math.max(Math.min(duration, start + 0.1), Math.min(Math.min(duration, start + MAX_CLIP_SECONDS), raw));
                   setEnd(next); if (videoRef.current) videoRef.current.currentTime = next;
                 }} className="w-full rounded-lg px-2 py-2 text-center font-mono" style={{ color: '#ecfdf5', background: 'rgba(1,20,16,.7)', border: '1px solid rgba(110,231,183,.3)' }} />
               </label>
@@ -9555,8 +9575,8 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
             <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.7)' }}>روی فریم‌ها بزن تا زمان نزدیک به آن انتخاب شود؛ محدوده سبز بخش انتخاب‌شده است. برای تنظیم دقیق‌تر، زمان شروع و پایان را وارد کن.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs" style={{ color: end > start && end - start <= 30 ? '#6ee7b7' : '#fca5a5' }}>مدت خروجی: {formatTime(end - start)} / ۰۰:۳۰</span>
-            <button type="button" onClick={exportClip} disabled={busy || duration <= 0 || end <= start || end - start > 30} className="px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50" style={{ background: '#059669', color: 'white' }}>
+            <span className="text-xs" style={{ color: end > start && end - start <= MAX_CLIP_SECONDS ? '#6ee7b7' : '#fca5a5' }}>مدت خروجی: {formatTime(end - start)} / ۰۱:۰۰</span>
+            <button type="button" onClick={exportClip} disabled={busy || duration <= 0 || end <= start || end - start > MAX_CLIP_SECONDS} className="px-4 py-2 rounded-lg text-xs font-bold disabled:opacity-50" style={{ background: '#059669', color: 'white' }}>
               {busy ? 'در حال پردازش ویدیو…' : 'پردازش و پیش‌نمایش'}
             </button>
             <button type="button" onClick={resetEditor} disabled={busy} className="px-3 py-2 rounded-lg text-xs" style={{ background: 'rgba(255,255,255,.12)', color: '#d1fae5' }}>انصراف</button>
