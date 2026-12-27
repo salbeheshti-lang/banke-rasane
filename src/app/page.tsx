@@ -1019,15 +1019,27 @@ function saveOverrides(o: Overrides) {
 function applyOverrides(base: TalkShow[], o: Overrides): TalkShow[] {
   const deleted = new Set(o.deleted);
   const baseNums = new Set(base.map(show => show.num));
+  const normalize = (show: TalkShow): TalkShow => ({
+    ...show,
+    // Legacy local overrides can reintroduce a raw Wikidata network ID after
+    // the server records have already been normalized.
+    source: normalizeBroadcastNetwork(show.source),
+  });
   const out: TalkShow[] = [];
   for (const s of base) {
     if (deleted.has(s.num)) continue;
-    out.push(o.edited[s.num] || s);
+    out.push(normalize(o.edited[s.num] || s));
   }
   // A legacy edit whose original record is absent from the server must remain
   // visible in the local recovery view until an administrator resolves it.
-  const orphanedEdits = Object.values(o.edited).filter(show => !baseNums.has(show.num) && !deleted.has(show.num));
-  return [...o.added.filter(show => !deleted.has(show.num)), ...out, ...orphanedEdits];
+  const orphanedEdits = Object.values(o.edited)
+    .filter(show => !baseNums.has(show.num) && !deleted.has(show.num))
+    .map(normalize);
+  return [
+    ...o.added.filter(show => !deleted.has(show.num)).map(normalize),
+    ...out,
+    ...orphanedEdits,
+  ];
 }
 
 export default function Home() {
@@ -1286,7 +1298,8 @@ function HomeInner() {
   const handleSaveShow = async (show: TalkShow, isEdit: boolean) => {
     try {
       const normalizedShow = { ...show, source: normalizeBroadcastNetwork(show.source) };
-      const saved = (isEdit ? await api.updateShow(normalizedShow) : await api.saveShow(normalizedShow)) as TalkShow;
+      const savedResponse = (isEdit ? await api.updateShow(normalizedShow) : await api.saveShow(normalizedShow)) as TalkShow;
+      const saved = { ...savedResponse, source: normalizeBroadcastNetwork(savedResponse.source) };
       setBaseShows(prev => isEdit
         ? prev.map(item => item.num === saved.num ? saved : item)
         : [saved, ...prev.filter(item => item.num !== saved.num)]);
@@ -1640,6 +1653,7 @@ function HomeInner() {
         <UserProfileModal
           user={currentUser}
           onClose={() => setShowUserProfile(false)}
+          onUserUpdated={setCurrentUser}
           showToast={showToast}
         />
       )}
@@ -2923,9 +2937,10 @@ async function prepareProfileAvatar(file: File): Promise<File> {
 
 // USER PROFILE MODAL — iPhone Contacts style (for all users)
 // ============================================
-function UserProfileModal({ user, onClose, showToast }: {
+function UserProfileModal({ user, onClose, onUserUpdated, showToast }: {
   user: User;
   onClose: () => void;
+  onUserUpdated: (user: User) => void;
   showToast: (msg: string) => void;
 }) {
   const { t } = useLang();
@@ -2970,9 +2985,9 @@ function UserProfileModal({ user, onClose, showToast }: {
       }
       const savedProfile = await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
+      onUserUpdated(savedProfile);
       showToast(t('settings.profile.saved'));
       setEditing(false);
-      window.location.reload();
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('toast.networkError'));
     } finally {
