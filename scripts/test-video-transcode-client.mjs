@@ -7,6 +7,8 @@ assert.ok(filter, 'browser video filter must be present');
 assert.ok(filter.includes('scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'), 'video output must keep its own 16:9 frame');
 assert.ok(!/scale=w=main_w/.test(filter), 'main_w is not a valid scale-filter variable');
 assert.ok(filter.includes('overlay=x=0:y=0:shortest=1:format=auto[v]'), 'transparent full-frame logo canvas must be composited without shifting its bottom-centred marks');
+assert.ok(source.includes('duration > 60') && source.includes('حداکثر ۶۰ ثانیه'), 'branded clips must allow up to 60 seconds');
+assert.ok(!filter.includes('shortest=1') && !source.includes("'-shortest'"), 'output duration must be controlled by the explicit -t value, not truncated by overlay/audio shortest-stream flags');
 assert.ok(source.includes("'-map', '0:a?'"), 'source audio must be retained when present');
 assert.ok(source.includes("'-metadata', 'comment=bankresaneh-social-v1'"), 'branded MP4 marker must remain present');
 assert.ok(source.includes("'/api/ffmpeg'"), 'Cloudflare must load FFmpeg core from the same-origin proxy before public CDNs');
