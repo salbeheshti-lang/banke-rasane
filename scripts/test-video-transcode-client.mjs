@@ -8,6 +8,8 @@ assert.ok(!pageSource.includes('start + 30') && !pageSource.includes('clipLength
 assert.ok(pageSource.includes('۰۱:۰۰'), 'video editor UI must display the 60-second maximum');
 assert.ok(pageSource.includes("Q67765302: 'Peacock'"), 'Peacock Wikidata ID must display as its human-readable network name');
 assert.ok(pageSource.includes('function normalizeBroadcastNetwork'), 'broadcast network identifiers must be normalized before display');
+assert.ok(pageSource.includes('researchFacts.wikidataNetwork') && pageSource.includes('const importedNetwork = normalizeBroadcastNetwork(info.source || researchFacts.tvmazeNetwork || researchFacts.wikidataNetwork)'), 'broadcast network import must fall back to verified Wikidata labels when TVmaze has no network');
+assert.ok(pageSource.includes('updated.source = normalizeBroadcastNetwork(updated.source)'), 'legacy network IDs must be normalized before they are saved from the import form');
 
 const filter = source.match(/const filter = '([^']+)';/)?.[1] || '';
 assert.ok(filter, 'browser video filter must be present');
