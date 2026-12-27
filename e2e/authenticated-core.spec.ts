@@ -70,6 +70,11 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
   await page.getByRole('button', { name: /ورود/ }).click();
 
 
+
+  // Branding must be present in the authenticated shell, not only on login.
+  const appFooter = page.locator('[data-testid="app-brand-footer"]');
+  await expect(appFooter).toHaveCount(1);
+  await expect(appFooter).toBeVisible({ timeout: 30_000 });
   // The profile entry must open a visible, accessible modal for every signed-in role.
   await page.getByTestId('top-hamburger').click();
   await page.getByTestId('user-profile-open').click();
@@ -79,10 +84,6 @@ test('authenticated app shell, edit persistence, real PDF preview, and video tri
   await profileDialog.getByRole('button', { name: 'بستن پروفایل' }).click();
   await expect(profileDialog).toHaveCount(0);
 
-  // Branding must be present in the authenticated shell, not only on login.
-  const appFooter = page.locator('[data-testid="app-brand-footer"]');
-  await expect(appFooter).toHaveCount(1);
-  await expect(appFooter).toBeVisible({ timeout: 30_000 });
   await expect(appFooter.getByRole('img', { name: 'مانیتورینگ مرکز طرح و برنامه سیما' })).toBeVisible();
   await expect(page.locator('header img[alt="مانیتورینگ مرکز طرح و برنامه سیما"]')).toBeVisible();
   await expect(page.locator('[data-testid="mobile-bottom-nav"]')).toHaveCount(0);
