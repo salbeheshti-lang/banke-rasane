@@ -1645,6 +1645,7 @@ function HomeInner() {
           showToast={showToast}
           onLogout={handleLogout}
           onPasswordChanged={(updatedUser) => { setCurrentUser(updatedUser); setShowSettings(false); }}
+          onProfileUpdated={setCurrentUser}
         />
       )}
 
@@ -12628,12 +12629,14 @@ function SettingsModal({
   showToast,
   onLogout,
   onPasswordChanged,
+  onProfileUpdated,
 }: {
   currentUser: User;
   onClose: () => void;
   showToast: (msg: string) => void;
   onLogout: () => void;
   onPasswordChanged?: (user: User) => void;
+  onProfileUpdated?: (user: User) => void;
 }) {
   const { t } = useLang();
   const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai' | 'quota' | 'media'>('profile');
@@ -12730,7 +12733,7 @@ function SettingsModal({
             WebkitOverflowScrolling: 'touch',
           }}
         >
-          {tab === 'profile' && <ProfileTab currentUser={currentUser} showToast={showToast} />}
+          {tab === 'profile' && <ProfileTab currentUser={currentUser} onUserUpdated={onProfileUpdated} showToast={showToast} />}
           {tab === 'users' && <SettingsUsersTab currentUser={currentUser} showToast={showToast} />}
           {tab === 'server' && <SettingsServerTab showToast={showToast} />}
           {tab === 'report' && <SettingsReportTab showToast={showToast} />}
@@ -13290,7 +13293,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   );
 }
 // --- Tab: Profile (iPhone Contacts style) ---
-function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: (msg: string) => void }) {
+function ProfileTab({ currentUser, onUserUpdated, showToast }: { currentUser: User; onUserUpdated?: (user: User) => void; showToast: (msg: string) => void }) {
   const { t } = useLang();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(currentUser.name || '');
@@ -13332,9 +13335,9 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
       }
       const savedProfile = await api.updateProfile({ username: username.trim(), name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
+      onUserUpdated?.(savedProfile);
       showToast(t('settings.profile.saved'));
       setEditing(false);
-      window.location.reload();
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'ذخیره پروفایل ناموفق بود');
     } finally {
