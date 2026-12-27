@@ -19,14 +19,14 @@ test('accepts omitted or empty video lists and ordinary hosted links', () => {
   assert.equal(validateShowVideos(['https://example.com/clip.mp4']).valid, true);
 });
 
-test('accepts a valid local WebM clip within the 8 MiB limit', () => {
+test('accepts a valid local WebM clip within the 12 MiB limit', () => {
   const result = validateShowVideos([dataVideo(1024)]);
   assert.equal(result.valid, true);
   assert.equal(result.localClipCount, 1);
 });
 
 test('accepts a valid Base64 video data URL longer than the hosted-link limit', () => {
-  const clip = dataVideo(8 * 1024);
+  const clip = dataVideo(12 * 1024);
   assert.ok(clip.length > MAX_VIDEO_REFERENCE_LENGTH);
   assert.equal(validateShowVideos([clip]).valid, true);
 });
@@ -36,7 +36,7 @@ test('rejects malformed or non-base64 data video references', () => {
   assert.equal(validateShowVideos(['data:image/png;base64,AAAA']).valid, false);
 });
 
-test('rejects a local clip larger than 8 MiB', () => {
+test('rejects a local clip larger than 12 MiB', () => {
   assert.equal(validateShowVideos([dataVideo(MAX_VIDEO_CLIP_BYTES + 1)]).valid, false);
 });
 
