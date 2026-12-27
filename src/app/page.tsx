@@ -8521,20 +8521,12 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     }
     setCheckingCandidate(candidate.url);
     try {
-      const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
-          url: candidate.url,
-          attribution: {
-            sourceUrl,
-            license: 'UNKNOWN — internal archive only; not licensed for redistribution',
-            licenseUrl: candidate.licenseUrl || '',
-            creator: candidate.creator || '',
-            date: candidate.date || '',
-          },
-        }),
-        cache: 'no-store',
+      const response = await requestImportedImage(candidate.url, {
+        sourceUrl,
+        license: 'UNKNOWN — internal archive only; not licensed for redistribution',
+        licenseUrl: candidate.licenseUrl || '',
+        creator: candidate.creator || '',
+        date: candidate.date || '',
       });
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
@@ -8568,21 +8560,13 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            url: candidate.url,
-            attribution: candidate.discovered && candidate.licenseStatus === 'reusable' ? {
-              sourceUrl: candidate.sourceUrl,
-              license: candidate.license,
-              licenseUrl: candidate.licenseUrl,
-              creator: candidate.creator,
-              date: candidate.date,
-            } : undefined,
-          }),
-          cache: 'no-store',
-        });
+        const response = await requestImportedImage(candidate.url, candidate.discovered && candidate.licenseStatus === 'reusable' ? {
+          sourceUrl: candidate.sourceUrl,
+          license: candidate.license,
+          licenseUrl: candidate.licenseUrl,
+          creator: candidate.creator,
+          date: candidate.date,
+        } : undefined);
         if (await confirmSessionExpiry(response)) return;
         const payload = await response.json().catch(() => ({}));
         imageReference = typeof payload.mediaUrl === 'string' && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.mediaUrl)
@@ -8658,20 +8642,12 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
     try {
       let imageReference = candidate.mediaRef || '';
       if (!imageReference) {
-        const response = await fetchWithSessionRecovery(getCentralApiUrl('media/import-image'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            url: candidate.url,
-            attribution: {
-              sourceUrl: candidate.sourceUrl,
-              license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
-              licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
-              creator: candidate.creator,
-              date: candidate.date,
-            },
-          }),
-          cache: 'no-store',
+        const response = await requestImportedImage(candidate.url, {
+          sourceUrl: candidate.sourceUrl,
+          license: candidate.licenseStatus === 'reusable' ? candidate.license : 'UNKNOWN — internal archive only; not licensed for redistribution',
+          licenseUrl: candidate.licenseStatus === 'reusable' ? candidate.licenseUrl : '',
+          creator: candidate.creator,
+          date: candidate.date,
         });
         if (await confirmSessionExpiry(response)) return;
         const payload = await response.json().catch(() => ({}));
