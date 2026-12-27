@@ -41,3 +41,5 @@ Video processing is separate from the image rule. The current pipeline remains H
 - Dedicated B2 bucket name expected by the workflow: `bankresaneh-media-compression-preview`
 - The preview deployment has not been run. Confirm the dedicated B2 bucket exists before deploying.
 - Main and existing QA resources are not targeted.
+
+Preview deployment trigger: the isolated media-compression preview is deployed only from the dedicated `media-preview` Wrangler environment after all CI checks pass. This does not deploy Main or the existing QA environment.
