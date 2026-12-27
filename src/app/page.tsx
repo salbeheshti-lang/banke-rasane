@@ -6038,7 +6038,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         updated.descriptionFa = cleanDescription;
       }
       if (info.country && !updated.country) updated.country = info.country;
-      if (info.source && !String(updated.source || '').trim()) updated.source = normalizePersianDisplay(String(info.source));
+      if (info.source && !String(updated.source || '').trim()) updated.source = normalizeBroadcastNetwork(info.source) || normalizePersianDisplay(String(info.source));
       if (info.summary && !String(updated.summary || '').trim()) updated.summary = normalizePersianDisplay(String(info.summary));
       const splitImportedTags = (value: unknown): string[] => {
         const values = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,،;؛|\n]+/) : [];
@@ -6106,7 +6106,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const inferredCategory = inferArchiveCategory(categoryTopics, categoryEvidence, genres || []);
         if (inferredCategory) updated.category = inferredCategory;
       }
-      if (!updated.source && researchFacts.tvmazeNetwork) updated.source = normalizeBroadcastNetwork(researchFacts.tvmazeNetwork);
+      const importedNetwork = normalizeBroadcastNetwork(info.source || researchFacts.tvmazeNetwork || researchFacts.wikidataNetwork);
+      if (!String(updated.source || '').trim() && importedNetwork) updated.source = importedNetwork;
       if (!updated.country && (researchFacts.tvmazeCountry || researchFacts.wikidataCountry)) updated.country = normalizePersianDisplay(String(researchFacts.tvmazeCountry || researchFacts.wikidataCountry));
       if (!updated.summary && (researchFacts.wikipediaExtract || researchFacts.wikidataDescription)) updated.summary = normalizePersianDisplay(String(researchFacts.wikipediaExtract || researchFacts.wikidataDescription));
       if (!updated.runtime && researchFacts.tvmazeRuntime) updated.runtime = String(researchFacts.tvmazeRuntime).trim();
@@ -6128,8 +6129,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         directors: currentCredits.directors || [],
         hosts: currentCredits.hosts?.length ? currentCredits.hosts : incomingHosts,
       };
-      if (!String(updated.source || '').trim() && String(info.source || researchFacts.tvmazeNetwork || '').trim()) {
-        updated.source = String(info.source || researchFacts.tvmazeNetwork).trim();
+      if (!String(updated.source || '').trim() && importedNetwork) {
+        updated.source = importedNetwork;
+      } else if (String(updated.source || '').trim()) {
+        updated.source = normalizeBroadcastNetwork(updated.source);
       }
       if (info.format && !updated.isFilm && !updated.format) updated.isFilm = Boolean(info.isFilm);
       if (info.imdbUrl && !updated.imdb && !info.titleMismatch) updated.imdb = info.imdbUrl;
