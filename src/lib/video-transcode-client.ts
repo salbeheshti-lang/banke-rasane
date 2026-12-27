@@ -159,7 +159,8 @@ export async function transcodeAndBrandSocialVideo(
       '-filter_complex', filter,
       '-map', '[v]', '-map', '0:a?',
       '-map_metadata', '-1',
-      '-c:v', 'libx264', '-preset', 'veryfast',
+      // Faster WASM encoding preset; keep bitrate, frame rate, dimensions and clip duration unchanged.
+       '-c:v', 'libx264', '-preset', 'superfast',
       '-b:v', '1400k', '-maxrate', '1600k', '-bufsize', '2800k',
       '-s:v', '1280x720', '-aspect:v', '16:9', '-r:v', '30',
       '-metadata:s:v:0', 'rotate=0', '-metadata', 'comment=bankresaneh-social-v1', '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-level:v', '3.1',
