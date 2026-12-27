@@ -133,7 +133,7 @@ export async function POST(request: Request) {
     const svg = new TextDecoder().decode(bytes);
     if (/<script\b|<foreignObject\b|<!DOCTYPE|<!ENTITY|(?:href|xlink:href)\s*=\s*[\"'](?:https?:|file:|\/\/)|url\(\s*[\"']?(?:https?:|file:|\/\/)/i.test(svg)) return fail('فایل SVG دارای محتوای اجرایی یا منبع خارجی است', 415);
   }
-  const optimizationRow = await db.prepare(\"SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1\").first<{ setting_json: string }>();
+  const optimizationRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'media_optimization' LIMIT 1").first<{ setting_json: string }>();
   let optimizationEnabled = false;
   try { optimizationEnabled = JSON.parse(optimizationRow?.setting_json || '{}')?.enabled === true; } catch { optimizationEnabled = false; }
   if (prepareOnly) {
