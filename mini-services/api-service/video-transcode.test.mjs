@@ -22,7 +22,7 @@ test('server transcoder crops portrait source video to fill a landscape 16:9 H.2
     assert.equal(generated.status, 0, generated.stderr || 'Could not generate WebM fixture');
     const output = await transcodeVideoToMp4(readFileSync(input), 0.25, 1.75);
     assert.equal(output.subarray(4, 8).toString('ascii'), 'ftyp', 'output must be an MP4 container, not a renamed WebM file');
-    assert.ok(output.length > 1000 && output.length <= 8 * 1024 * 1024);
+    assert.ok(output.length > 1000 && output.length <= 12 * 1024 * 1024);
     const outputPath = join(dir, 'edited.mp4');
     writeFileSync(outputPath, output);
     const frame = spawnSync(ffmpegPath, [
@@ -85,7 +85,7 @@ test('landscape 16:9 source stays landscape when stale 90-degree rotation metada
 
 test('server transcoder rejects invalid trim ranges before starting FFmpeg', async () => {
   await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), -1, 1), /Clip range/);
-  await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), 0, 31), /Clip range/);
+  await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), 0, 61), /Clip range/);
 });
 
 test('social branding crops portrait footage full-bleed instead of centering a small portrait over blur', async () => {
@@ -117,6 +117,28 @@ test('social branding crops portrait footage full-bleed instead of centering a s
       assert.ok(data[offset] > 150 && data[offset + 1] < 100 && data[offset + 2] < 100,
         'source footage must extend to both horizontal edges; no centered portrait/blur composition');
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('server transcoder accepts the full 60-second trim window', async () => {
+  assert.ok(ffmpegPath, 'ffmpeg-static must provide a platform binary');
+  const dir = mkdtempSync(join(tmpdir(), 'bankresaneh-60s-transcode-test-'));
+  const input = join(dir, 'source.webm');
+  try {
+    const generated = spawnSync(ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=10:d=60',
+      '-an', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '80k',
+      '-f', 'webm', input,
+    ], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(generated.status, 0, generated.stderr || 'Could not generate 60-second WebM fixture');
+    const output = await transcodeVideoToMp4(readFileSync(input), 0, 60);
+    assert.equal(output.subarray(4, 8).toString('ascii'), 'ftyp');
+    assert.ok(output.length > 1000 && output.length <= 12 * 1024 * 1024);
+    await assert.rejects(() => transcodeVideoToMp4(readFileSync(input), 0, 60.1), /Clip range/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
