@@ -16,7 +16,7 @@ function isHostedPreview(): boolean {
   if (typeof window === 'undefined') return false;
   const hostname = window.location.hostname.toLowerCase();
   const isPreviewHost = hostname.endsWith('.workers.dev');
-  return isPreviewHost && /bankresaneh-(?:visual-)?preview/i.test(hostname);
+  return isPreviewHost && /bankresaneh-(?:(?:visual|media-compression)-)?preview/i.test(hostname);
 }
 
 function configuredHostedApiBase(): string {
@@ -54,7 +54,7 @@ function getStoredApiBase(): string | null {
       const saved = new URL(custom);
       const isRenderHost = saved.hostname === 'onrender.com' || saved.hostname.endsWith('.onrender.com');
       if (isRenderHost || saved.origin === window.location.origin ||
-          (saved.hostname.endsWith('.workers.dev') && /bankresaneh-(?:visual-)?preview/i.test(saved.hostname))) {
+          (saved.hostname.endsWith('.workers.dev') && /bankresaneh-(?:(?:visual|media-compression)-)?preview/i.test(saved.hostname))) {
         return null;
       }
     } catch {
