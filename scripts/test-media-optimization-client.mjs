@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import sharp from 'sharp';
+import { optimizeCentralMediaFile } from '../src/lib/media-optimization-client.ts';
+import { readFile } from 'node:fs/promises';
+
+const source = await readFile(new URL('../src/lib/media-optimization-client.ts', import.meta.url), 'utf8');
+const api = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
+assert.ok(source.includes("new CompressionStream('deflate')") && source.includes("new DecompressionStream('deflate')"));
+assert.ok(source.includes('outputWidth !== width || outputHeight !== height'));
+assert.ok(source.includes("'-crf', '19'") && source.includes("'-fps_mode', 'passthrough'"));
+assert.ok(source.includes('MAX_VIDEO_INPUT_BYTES = 200 * 1024 * 1024'));
+assert.ok(api.includes('optimizeCentralMediaFile(file, optimization?.enabled === true)'));
+const png = await sharp({ create: { width: 321, height: 197, channels: 3, background: { r: 25, g: 120, b: 170 } } }).png({ compressionLevel: 1 }).toBuffer();
+const file = new File([png], 'source.png', { type: 'image/png' });
+const optimized = await optimizeCentralMediaFile(file, true);
+const [a,b] = await Promise.all([sharp(png).metadata(), sharp(Buffer.from(await optimized.arrayBuffer())).metadata()]);
+assert.equal(a.width,b.width); assert.equal(a.height,b.height);
+assert.deepEqual(await sharp(png).raw().toBuffer(), await sharp(Buffer.from(await optimized.arrayBuffer())).raw().toBuffer());
+const jpeg = await sharp({ create: { width: 200, height: 100, channels: 3, background: 'orange' } }).jpeg().toBuffer();
+const unchanged = await optimizeCentralMediaFile(new File([jpeg], 'source.jpg', { type: 'image/jpeg' }), true);
+assert.deepEqual(Buffer.from(await unchanged.arrayBuffer()), jpeg);
+assert.equal(await optimizeCentralMediaFile(file, false), file);
+process.stdout.write('PASS: PNG pixel integrity/dimensions, JPEG pass-through and disabled behavior.\\n');
