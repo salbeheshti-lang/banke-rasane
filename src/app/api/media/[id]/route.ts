@@ -59,21 +59,36 @@ async function recoverLegacyVideo(db: NonNullable<Awaited<ReturnType<typeof getC
   // Older uploads can remain in B2 after their D1 media_objects row was lost
   // during migration. Search only the video namespaces and require the UUID
   // to be the exact basename; never accept a caller-supplied object key.
-  const inventory = legacyVideoInventoryCache && legacyVideoInventoryCache.expiresAt > Date.now()
-    ? { objects: legacyVideoInventoryCache.objects, complete: true }
-    : await listB2Objects('', 10000);
-  if (!inventory.complete) return null;
-  legacyVideoInventoryCache = { expiresAt: Date.now() + 60_000, objects: inventory.objects };
-  const object = inventory.objects.find(item => {
-    const name = item.key.split('/').pop() || '';
-    const basename = name.replace(/\.[^.]+$/, '');
-    return basename === id && /^(?:media\/(?:videos|video)|videos)\//i.test(item.key);
-  });
-  if (!object) return null;
-
-  const metadata = await b2Head(object.key);
-  if (!metadata || metadata.size !== object.size || metadata.size <= 0 || metadata.size > 200 * 1024 * 1024) return null;
-  const extension = (object.key.split('.').pop() || '').toLowerCase();
+  const extensions = ['mp4', 'webm', 'mov', 'm4v', 'avi', 'mkv'];
+  const candidateKeys = [
+    ...extensions.flatMap(ext => ['media/videos/' + id + '.' + ext, 'media/video/' + id + '.' + ext, 'videos/' + id + '.' + ext]),
+    'media/videos/' + id, 'media/video/' + id, 'videos/' + id,
+  ];
+  let objectKey = '';
+  let metadata: Awaited<ReturnType<typeof b2Head>> = null;
+  for (const key of candidateKeys) {
+    const found = await b2Head(key);
+    if (found) { objectKey = key; metadata = found; break; }
+  }
+  if (!metadata) {
+    const inventory = legacyVideoInventoryCache && legacyVideoInventoryCache.expiresAt > Date.now()
+      ? { objects: legacyVideoInventoryCache.objects, complete: true }
+      : await listB2Objects('', 10000);
+    if (!inventory.complete) return null;
+    legacyVideoInventoryCache = { expiresAt: Date.now() + 60_000, objects: inventory.objects };
+    const object = inventory.objects.find(item => {
+      const name = item.key.split('/').pop() || '';
+      const basename = name.replace(/\.[^.]+$/, '');
+      return basename === id && /^(?:media\/(?:videos|video)|videos)\//i.test(item.key);
+    });
+    if (!object) return null;
+    const found = await b2Head(object.key);
+    if (!found || found.size !== object.size) return null;
+    objectKey = object.key;
+    metadata = found;
+  }
+  if (!metadata || metadata.size <= 0 || metadata.size > 200 * 1024 * 1024) return null;
+  const extension = (objectKey.split('.').pop() || '').toLowerCase();
   const inferredMime: Record<string, string> = {
     mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/x-m4v',
     avi: 'video/x-msvideo', mkv: 'video/x-matroska',
@@ -85,7 +100,7 @@ async function recoverLegacyVideo(db: NonNullable<Awaited<ReturnType<typeof getC
   const now = Math.floor(Date.now() / 1000);
   await db.prepare(
     "INSERT OR IGNORE INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at, show_num) VALUES (?, ?, 'videos', ?, ?, ?, 0, ?, NULL, ?)",
-  ).bind(id, object.key, resolvedMime, metadata.size, metadata.checksum || '', now, Number(show.num)).run();
+  ).bind(id, objectKey, resolvedMime, metadata.size, metadata.checksum || '', now, Number(show.num)).run();
   return db.prepare(
     "SELECT object_key, mime_type, media_type, size_bytes FROM media_objects WHERE id = ? AND deleted_at IS NULL LIMIT 1",
   ).bind(id).first<MediaRow>();
