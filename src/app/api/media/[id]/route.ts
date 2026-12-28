@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
-import { getB2ProviderErrorDetails, presignB2 } from '@/lib/central-b2';
+import { b2Head, getB2ProviderErrorDetails, listB2Objects, presignB2 } from '@/lib/central-b2';
 import { getApiBaseForRequest, getConfiguredApiBase } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
@@ -48,6 +48,43 @@ async function legacyMedia(request: NextRequest, id: string): Promise<Response> 
   }
 }
 
+
+async function recoverLegacyVideo(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, id: string): Promise<MediaRow | null> {
+  const show = await db.prepare('SELECT num FROM shows WHERE videos LIKE ? LIMIT 1')
+    .bind('%' + id + '%').first<{ num: number }>();
+  if (!show) return null;
+
+  // Older uploads can remain in B2 after their D1 media_objects row was lost
+  // during migration. Search only the video namespaces and require the UUID
+  // to be the exact basename; never accept a caller-supplied object key.
+  const inventory = await listB2Objects('', 10000);
+  const object = inventory.objects.find(item => {
+    const name = item.key.split('/').pop() || '';
+    const basename = name.replace(/\.[^.]+$/, '');
+    return basename === id && /^(?:media\/(?:videos|video)|videos)\//i.test(item.key);
+  });
+  if (!object) return null;
+
+  const metadata = await b2Head(object.key);
+  if (!metadata || metadata.size !== object.size || metadata.size <= 0 || metadata.size > 200 * 1024 * 1024) return null;
+  const extension = (object.key.split('.').pop() || '').toLowerCase();
+  const inferredMime: Record<string, string> = {
+    mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/x-m4v',
+    avi: 'video/x-msvideo', mkv: 'video/x-matroska',
+  };
+  const mime = (metadata.mime || '').split(';')[0].trim().toLowerCase();
+  const resolvedMime = mime.startsWith('video/') ? mime : inferredMime[extension];
+  if (!resolvedMime) return null;
+
+  const now = Math.floor(Date.now() / 1000);
+  await db.prepare(
+    "INSERT OR IGNORE INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at, show_num) VALUES (?, ?, 'videos', ?, ?, ?, 0, ?, NULL, ?)",
+  ).bind(id, object.key, resolvedMime, metadata.size, metadata.checksum || '', now, Number(show.num)).run();
+  return db.prepare(
+    "SELECT object_key, mime_type, media_type, size_bytes FROM media_objects WHERE id = ? AND deleted_at IS NULL LIMIT 1",
+  ).bind(id).first<MediaRow>();
+}
+
 export async function GET(request: NextRequest, context: Context) {
   const { id } = await context.params;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
@@ -59,9 +96,9 @@ export async function GET(request: NextRequest, context: Context) {
   const media = await db.prepare(
     `SELECT object_key, mime_type, media_type, size_bytes FROM media_objects WHERE id = ? AND deleted_at IS NULL AND (media_type IN ('image','images','video','videos','social-videos') OR media_type IN ('documents','pdf','backups')) LIMIT 1`,
   ).bind(id).first<MediaRow>();
-  if (!media) return NextResponse.json({ error: 'فایل پیدا نشد' }, { status: 404 });
+  const resolvedMedia = media || await recoverLegacyVideo(db, id).catch((error) => {\n    console.error('[central-media] legacy video recovery failed', error instanceof Error ? error.name : 'UnknownError');\n    return null;\n  });\n  if (!resolvedMedia) return NextResponse.json({ error: 'فایل پیدا نشد' }, { status: 404 });\n  const activeMedia = resolvedMedia;
 
-  const privateCategory = ['documents', 'pdf', 'backups'].includes(media.media_type);
+  const privateCategory = ['documents', 'pdf', 'backups'].includes(activeMedia.media_type);
   if (privateCategory) {
     const user = await authenticateCentralRequest(request);
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -71,7 +108,7 @@ export async function GET(request: NextRequest, context: Context) {
   }
 
   try {
-    const signedUrl = await presignB2('GET', media.object_key, '', '', 600);
+    const signedUrl = await presignB2('GET', activeMedia.object_key, '', '', 600);
     const range = request.headers.get('range');
     const stored = await fetch(signedUrl, {
       headers: range ? { Range: range } : undefined,
@@ -84,8 +121,8 @@ export async function GET(request: NextRequest, context: Context) {
       return NextResponse.json({ error: stored.status === 404 ? 'فایل پیدا نشد' : 'دریافت رسانه از B2 ناموفق بود' }, { status: stored.status === 404 ? 404 : 503 });
     }
     const headers = copyHeaders(stored.headers);
-    const fileName = media.object_key.split('/').pop() || id;
-    headers.set('Content-Type', media.mime_type);
+    const fileName = activeMedia.object_key.split('/').pop() || id;
+    headers.set('Content-Type', activeMedia.mime_type);
     headers.set('Content-Disposition', (privateCategory ? 'attachment' : 'inline') + '; filename="' + fileName.replace(/["\\\\]/g, '_') + '"');
     if (privateCategory) {
       headers.set('Cache-Control', 'private, no-store');
