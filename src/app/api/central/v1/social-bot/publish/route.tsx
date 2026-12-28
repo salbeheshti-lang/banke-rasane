@@ -4,7 +4,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import { decryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
 import { presignB2 } from '@/lib/central-b2';
-import { buildProgramPostText, buildSocialPublishCaption } from '@/lib/social-post-text';
+import { buildProgramPostText, buildSocialPublishCaption, SOCIAL_MEDIA_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text';
 import { fetchDirectImageOnEdge } from '@/lib/edge-image-fetch';
 import { trimTransparentPngDataUrl } from '@/lib/trim-transparent-png';
 
@@ -476,7 +476,7 @@ export async function POST(request: Request) {
     if (!match) return fail('ویدئوی انتخاب‌شده باید از ویرایشگر ویدئوی برندشدهٔ نسخه مرکزی صادر شده باشد', 400);
     videoId = match[1];
   }
-  const captionLimit = hasImage && platform === 'telegram' ? 1024 : 4096;
+  const captionLimit = hasImage ? SOCIAL_MEDIA_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
   if (captionPlainText.length > captionLimit) return fail('متن کامل برنامه ' + captionPlainText.length + ' نویسه است و از سقف یک پست (' + captionLimit + ') بیشتر است؛ متن کوتاه یا چندپیامی ارسال نشد', 400);
 
   const audit = await db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
