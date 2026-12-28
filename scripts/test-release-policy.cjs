@@ -311,4 +311,16 @@ assert(!cloudflareWorkflow.includes('refs/heads/fix/qa-reports-users-activity-20
 assert(cloudflareWorkflow.includes('bunx wrangler deploy --config wrangler.jsonc') && !cloudflareWorkflow.includes('wrangler deploy --env=\"\"'), 'Main Worker must deploy through the root Wrangler environment without an empty env selector');
 assert(qaDeployWorkflow.includes('wrangler secret list --env qa --config wrangler.jsonc') && qaDeployWorkflow.includes('wrangler d1 migrations apply bankresaneh-central-qa --env qa --remote --config wrangler.jsonc') && qaDeployWorkflow.includes('wrangler deploy --env qa --config wrangler.jsonc'), 'QA secrets, migrations and deployment must explicitly target env.qa');
 
+const centralSocialSettings = read('src/app/api/central/v1/settings/social-publishing/route.ts');
+assert(centralSocialSettings.includes("user.role !== 'manager' && !hasCentralPermission(user, 'manage_settings')") &&
+  centralSocialSettings.includes("setting_key = 'social_publishing'") &&
+  centralSocialSettings.includes('publicUrl') && centralSocialSettings.includes('signatureLinkLabel'),
+  'only the manager or a user with manage_settings may change the shared public URL and social signature');
+assert(page.includes('لینک و امضای انتهای پست') && page.includes('ذخیره لینک و امضای انتشار') &&
+  page.includes("api/central/v1/settings/social-publishing"),
+  'the manager must be able to edit and preview the public link and signature from social bot settings');
+assert(centralPublish.includes("fetchDirectImageOnEdge(value, 6000)") &&
+  centralPublish.includes('candidateRows') && centralPublish.includes('.slice(0, 4)') &&
+  centralPublish.includes("parse_mode: 'HTML'"),
+  'social publication must bound stale artwork resolution and send an escaped HTML link in photo, video and text captions');
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
