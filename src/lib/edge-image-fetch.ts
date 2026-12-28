@@ -441,6 +441,25 @@ function parsePastedWebUrl(raw: string): URL | null {
   }
 }
 
+/**
+ * Fast publication-time fetch for already-resolved image URLs.
+ * Unlike the import workflow, this deliberately does not scrape web pages or
+ * query image metadata: social publishing must not spend tens of seconds
+ * resolving stale gallery URLs. The response is still validated by MIME and
+ * image magic bytes, and every redirect remains subject to the SSRF guard.
+ */
+export async function fetchDirectImageOnEdge(rawUrl: string, timeoutMs = 6_000): Promise<EdgeImageResult> {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    throw Object.assign(new Error('لینک تصویر الزامی است'), { statusCode: 400 });
+  }
+  const target = parsePastedWebUrl(rawUrl);
+  if (!target) throw Object.assign(new Error('لینک تصویر معتبر نیست'), { statusCode: 400 });
+  if (target.protocol === 'http:') target.protocol = 'https:';
+  const safeTarget = isAcceptableImageUrl(target.href);
+  if (!safeTarget) throw Object.assign(new Error('فقط لینک تصویر عمومی HTTPS پذیرفته می‌شود'), { statusCode: 400 });
+  return downloadImageBytes(safeTarget, Math.max(1_000, Math.min(10_000, timeoutMs)));
+}
+
 export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult> {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     throw Object.assign(new Error('لینک تصویر الزامی است'), { statusCode: 400 });
@@ -503,14 +522,14 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
  * redirect must land on an acceptable (HTTPS, non-private) host. Throws a
  * tagged Error on failure (caller maps to the appropriate HTTP status).
  */
-async function downloadImageBytes(initial: URL): Promise<EdgeImageResult> {
+async function downloadImageBytes(initial: URL, timeoutMs = 20_000): Promise<EdgeImageResult> {
   let response: Response | null = null;
   let current = initial;
   for (let redirectCount = 0; redirectCount <= 5; redirectCount++) {
     response = await fetch(current.href, {
       headers: { ...BROWSER_HEADERS, Referer: current.origin + '/' },
       redirect: 'manual',
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
