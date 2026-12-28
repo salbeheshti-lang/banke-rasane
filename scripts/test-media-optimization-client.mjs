@@ -9,7 +9,8 @@ assert.ok(source.includes("new CompressionStream('deflate')") && source.includes
 assert.ok(source.includes('outputWidth !== width || outputHeight !== height'));
 assert.ok(source.includes("'-crf', '19'") && source.includes("'-fps_mode', 'passthrough'"));
 assert.ok(source.includes('MAX_VIDEO_INPUT_BYTES = 200 * 1024 * 1024'));
-assert.ok(source.includes('MAX_VIDEO_DURATION_SECONDS = 60') && source.includes('sourceMeta.duration > MAX_VIDEO_DURATION_SECONDS'), 'compressed video mode must enforce the same sixty-second maximum while preserving the original duration');
+assert.ok(source.includes('MAX_VIDEO_DURATION_SECONDS = 60') && source.includes('sourceMeta.duration > MAX_VIDEO_DURATION_SECONDS'), 'video uploads must enforce the sixty-second maximum');
+assert.ok(source.includes('return enabled ? optimizeVideo(file, sourceMeta) : file'), 'the sixty-second duration check must run before either original or compressed mode is selected');
 assert.ok(api.includes('optimizeCentralMediaFile(file, optimization?.enabled === true)'));
 const png = await sharp({ create: { width: 321, height: 197, channels: 3, background: { r: 25, g: 120, b: 170 } } }).png({ compressionLevel: 1 }).toBuffer();
 const file = new File([png], 'source.png', { type: 'image/png' });
