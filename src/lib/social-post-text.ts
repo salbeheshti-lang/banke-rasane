@@ -273,7 +273,7 @@ function escapeSocialHtml(value: string): string {
 }
 export function buildSocialPublishCaption(rawText: string, options: SocialPublishSignatureOptions): SocialPublishCaption {
   const body = String(rawText || '')
-    .replace(/(?:^|\n\n)📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید\\.?/g, '')
+    .replace(/(?:^|\n\n)📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید\.?/g, '')
     .trim();
   let parsedUrl: URL;
   try { parsedUrl = new URL(String(options.publicUrl || '')); }
