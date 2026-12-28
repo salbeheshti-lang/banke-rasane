@@ -298,17 +298,16 @@ export function buildSocialPublishCaption(rawText: string, options: SocialPublis
   const url = parsedUrl.toString();
   const signatureText = normalizePersianProse(options.signatureText || 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی');
   const signatureLinkLabel = normalizePersianProse(options.signatureLinkLabel || 'مشاهدهٔ بانک رسانه');
-  const plainParts = [body, signatureText, signatureLinkLabel].filter(Boolean);
+  const linkedSignatureLabel = [signatureText, signatureLinkLabel].filter(Boolean).join(' — ');
+  const plainParts = [body, linkedSignatureLabel].filter(Boolean);
   const htmlParts = [
     body ? escapeSocialHtml(body) : '',
-    signatureText ? escapeSocialHtml(signatureText) : '',
-    signatureLinkLabel ? '<a href="' + escapeSocialHtml(url) + '">' + escapeSocialHtml(signatureLinkLabel) + '</a>' : '',
+    linkedSignatureLabel ? '<a href="' + escapeSocialHtml(url) + '">' + escapeSocialHtml(linkedSignatureLabel) + '</a>' : '',
   ].filter(Boolean);
   const markdownUrl = url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\[/g, '%5B').replace(/\]/g, '%5D');
   const markdownParts = [
     body ? escapeBaleMarkdown(body) : '',
-    signatureText ? escapeBaleMarkdown(signatureText) : '',
-    signatureLinkLabel ? '[' + escapeBaleMarkdown(signatureLinkLabel) + '](' + markdownUrl + ')' : '',
+    linkedSignatureLabel ? '[' + escapeBaleMarkdown(linkedSignatureLabel) + '](' + markdownUrl + ')' : '',
   ].filter(Boolean);
   return {
     html: htmlParts.join('\n\n'),
