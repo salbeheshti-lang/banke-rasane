@@ -321,6 +321,6 @@ assert(page.includes('لینک و امضای انتهای پست') && page.inclu
   'the manager must be able to edit and preview the public link and signature from social bot settings');
 assert(centralPublish.includes("fetchDirectImageOnEdge(value, 6000)") &&
   centralPublish.includes('candidateRows') && centralPublish.includes('.slice(0, 4)') &&
-  centralPublish.includes("parse_mode: 'HTML'"),
-  'social publication must bound stale artwork resolution and send an escaped HTML link in photo, video and text captions');
+  centralPublish.includes("parse_mode: 'HTML'") && centralPublish.includes('linkedCaption.markdown') && centralPublish.includes("platform === 'telegram' ? linkedCaption.html : linkedCaption.markdown"),
+  'social publication must bound stale artwork resolution and send a clickable platform-native link in photo, video and text captions (Telegram HTML; Bale Markdown)');
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
