@@ -425,8 +425,30 @@ export async function POST(request: Request) {
     imdb: row.imdb, wikipedia: row.wikipedia, youtube: row.youtube,
     tags: Array.isArray(row.tags) ? row.tags : (() => { try { return JSON.parse(row.tags || '[]'); } catch { return []; } })(),
   }).text);
-  const caption = posts.join('\n\n').trim();
-  if (!caption) return fail('برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد', 400);
+  const rawCaption = posts.join('\n\n').trim();
+  if (!rawCaption) return fail('برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد', 400);
+  const signatureRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'social_publishing' LIMIT 1")
+    .first<{ setting_json: string }>();
+  let signatureSettings: Record<string, unknown> = {};
+  try {
+    const parsed = signatureRow?.setting_json ? JSON.parse(signatureRow.setting_json) : {};
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) signatureSettings = parsed;
+  } catch { /* use safe defaults below */ }
+  let publicUrl = new URL(request.url).origin;
+  try {
+    const configured = new URL(String(signatureSettings.publicUrl || ''));
+    if (configured.protocol === 'https:' && !configured.username && !configured.password) {
+      configured.hash = '';
+      publicUrl = configured.toString();
+    }
+  } catch { /* the current Main Worker origin is the safe initial public URL */ }
+  const linkedCaption = buildSocialPublishCaption(rawCaption, {
+    publicUrl,
+    signatureText: typeof signatureSettings.signatureText === 'string' ? signatureSettings.signatureText : undefined,
+    signatureLinkLabel: typeof signatureSettings.signatureLinkLabel === 'string' ? signatureSettings.signatureLinkLabel : undefined,
+  });
+  const caption = linkedCaption.html;
+  const captionPlainText = linkedCaption.text;
   const hasImage = rows.results.length === 1;
   if (requestedCoverImage) {
     if (rows.results.length !== 1) return fail('انتخاب تصویر پوستر فقط برای انتشار یک برنامه در هر نوبت مجاز است', 400);
@@ -455,7 +477,7 @@ export async function POST(request: Request) {
     videoId = match[1];
   }
   const captionLimit = hasImage && platform === 'telegram' ? 1024 : 4096;
-  if (caption.length > captionLimit) return fail('متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + captionLimit + ') بیشتر است؛ متن کوتاه یا چندپیامی ارسال نشد', 400);
+  if (captionPlainText.length > captionLimit) return fail('متن کامل برنامه ' + captionPlainText.length + ' نویسه است و از سقف یک پست (' + captionLimit + ') بیشتر است؛ متن کوتاه یا چندپیامی ارسال نشد', 400);
 
   const audit = await db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(user.id, user.username, 'publish_social_post_attempt', destination, showNums.join(','), 'platform=' + platform + '; destination=' + credential.chat_id + '; status=attempt', now).run() as { meta?: { last_row_id?: number } };
@@ -549,7 +571,7 @@ export async function POST(request: Request) {
           return fail('ویدئوی برندشده در B2 پیدا نشد یا تطبیق SHA-256 آن ناموفق بود؛ انتشار انجام نشد', 422);
         }
         const media = [
-          { type: 'photo', media: 'attach://program_image', caption },
+          { type: 'photo', media: 'attach://program_image', caption, parse_mode: 'HTML' },
           { type: 'video', media: 'attach://program_video', supports_streaming: true },
         ];
         publishStage = 'send-video-and-cover-to-platform';
@@ -568,6 +590,7 @@ export async function POST(request: Request) {
         form.set('chat_id', String(credential.chat_id));
         form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: coverMime }), 'bankresaneh-programme.' + coverExtension);
         form.set('caption', caption);
+        form.set('parse_mode', 'HTML');
         response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(coverOrientation === 'portrait' ? 90000 : 60000) });
         methodName = 'sendPhoto';
       }
@@ -576,14 +599,14 @@ export async function POST(request: Request) {
       await markAuditStage(publishStage, 'method=sendMessage');
       response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: String(credential.chat_id), text: caption }),
+        body: JSON.stringify({ chat_id: String(credential.chat_id), text: caption, parse_mode: 'HTML' }),
         signal: AbortSignal.timeout(30000),
       });
       methodName = 'sendMessage';
     }
     const result = await response.json().catch(() => ({})) as any;
     if (!result?.ok) {
-      const error = String(result?.description || 'ارسال به کانال ناموفق بود').slice(0, 300);
+      const error = ('HTTP ' + response.status + ': ' + String(result?.description || 'ارسال به کانال ناموفق بود')).slice(0, 300);
       await markAudit(false, 'error=' + error + '; image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; source=' + coverSource);
       return fail(error, 502);
     }
