@@ -1,0 +1,168 @@
+name: Recover two approved legacy videos into Main
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/recover-two-legacy-videos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bankresaneh-recover-two-legacy-videos
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: b2-production-migration
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      B2_ENDPOINT: https://s3.us-east-005.backblazeb2.com
+      B2_REGION: us-east-005
+      B2_SOURCE_BUCKET: bankresaneh-media-test
+      B2_SOURCE_KEY_ID: ${{ secrets.B2_QA_KEY_ID }}
+      B2_SOURCE_APPLICATION_KEY: ${{ secrets.B2_QA_APPLICATION_KEY }}
+      B2_DESTINATION_BUCKET: bankresaneh-media-prod
+      B2_DESTINATION_KEY_ID: ${{ secrets.B2_PROD_KEY_ID }}
+      B2_DESTINATION_APPLICATION_KEY: ${{ secrets.B2_PROD_APPLICATION_KEY }}
+    steps:
+      - name: Checkout Main
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --no-save
+
+      - name: Export only the two approved source records
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p tool-results
+          node scripts/export-b2-media-manifest.mjs --database bankresaneh-central-qa --env qa --object-id cc918c92-bdd2-46db-babe-78e2b78b85ef --output tool-results/legacy-video-1303.json
+          node scripts/export-b2-media-manifest.mjs --database bankresaneh-central-qa --env qa --object-id eade91d5-3a81-4112-8776-f4bf63f063d4 --output tool-results/legacy-video-1305.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const a = JSON.parse(fs.readFileSync('tool-results/legacy-video-1303.json','utf8'));
+          const b = JSON.parse(fs.readFileSync('tool-results/legacy-video-1305.json','utf8'));
+          const expected = [
+            {object_key:'media/social-videos/cc918c92-bdd2-46db-babe-78e2b78b85ef.mp4',size_bytes:5595582,checksum_sha256:'566d616d054bfde1d1b60508ee1bb2bf9f5d1fbf5e1eb1239fd6ffdec3aa70a2',mime_type:'video/mp4',media_type:'social-videos'},
+            {object_key:'media/social-videos/eade91d5-3a81-4112-8776-f4bf63f063d4.mp4',size_bytes:5362108,checksum_sha256:'b8f4fd73581763784690fe58dc989e4c0ad403d97e217deba7d6096ba80fe1ad',mime_type:'video/mp4',media_type:'social-videos'}
+          ];
+          const rows = [...a,...b];
+          if (rows.length !== 2) throw new Error('Recovery scope must contain exactly two source objects.');
+          for (const item of expected) {
+            const row = rows.find(x => x.object_key === item.object_key);
+            if (!row || Object.keys(item).some(k => row[k] !== item[k])) throw new Error('Source D1 record differs from the approved immutable manifest: '+item.object_key);
+          }
+          fs.writeFileSync('tool-results/approved-two-video-manifest.json',JSON.stringify(rows,null,2)+'\n',{mode:0o600});
+          NODE
+
+      - name: Verify Main references and confirm metadata rows are absent
+        shell: bash
+        run: |
+          set -euo pipefail
+          node_modules/.bin/wrangler d1 execute bankresaneh-central --remote --json --config wrangler.jsonc --command "SELECT num, videos FROM shows WHERE num IN (1303,1305)" > tool-results/main-show-refs.json
+          node_modules/.bin/wrangler d1 execute bankresaneh-central --remote --json --config wrangler.jsonc --command "SELECT id, object_key FROM media_objects WHERE id IN ('cc918c92-bdd2-46db-babe-78e2b78b85ef','eade91d5-3a81-4112-8776-f4bf63f063d4')" > tool-results/main-existing-media.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          function rows(file) {
+            const text = fs.readFileSync(file,'utf8');
+            const start = text.search(/[\[{]/);
+            const parsed = JSON.parse(text.slice(start));
+            const first = Array.isArray(parsed) ? parsed[0] : parsed;
+            return first?.results ?? parsed?.results ?? [];
+          }
+          const shows = rows('tool-results/main-show-refs.json');
+          const existing = rows('tool-results/main-existing-media.json');
+          if (shows.length !== 2) throw new Error('Expected exactly the two approved Main show records.');
+          const expected = new Map([[1303,'/api/media/cc918c92-bdd2-46db-babe-78e2b78b85ef'],[1305,'/api/media/eade91d5-3a81-4112-8776-f4bf63f063d4']]);
+          for (const row of shows) {
+            const refs = JSON.parse(row.videos || '[]');
+            if (refs.length !== 1 || refs[0] !== expected.get(Number(row.num))) throw new Error('Main show video reference changed; refusing recovery.');
+          }
+          if (existing.length) throw new Error('A Main media metadata row appeared before recovery; stop for manual reconciliation.');
+          NODE
+
+      - name: Preflight exact source and destination bytes (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/b2-media-migration.mjs --manifest tool-results/approved-two-video-manifest.json | tee tool-results/recovery-dry-run.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report = JSON.parse(fs.readFileSync('tool-results/recovery-dry-run.json','utf8'));
+          if (report.objects !== 2 || report.plan?.length !== 2 || report.wouldCopy + report.alreadyIdentical !== 2) {
+            throw new Error('B2 preflight did not verify exactly the two approved objects.');
+          }
+          if (report.alreadyIdentical !== 0 || report.wouldCopy !== 2) {
+            throw new Error('Destination state differs from the expected missing-object state; stop without writes.');
+          }
+          NODE
+
+      - name: Copy only the two approved objects and verify SHA-256
+        shell: bash
+        env:
+          B2_MIGRATION_CONFIRM: copy-missing-only
+          B2_MIGRATION_ALLOW_NON_ATOMIC_CREATE: YES
+        run: |
+          set -euo pipefail
+          node scripts/b2-media-migration.mjs --manifest tool-results/approved-two-video-manifest.json --apply | tee tool-results/recovery-copy-report.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report = JSON.parse(fs.readFileSync('tool-results/recovery-copy-report.json','utf8'));
+          if (report.objects !== 2 || report.copied !== 2 || report.verified !== 2) {
+            throw new Error('Both approved videos were not copied and SHA-256 verified.');
+          }
+          NODE
+
+      - name: Restore only the two missing Main D1 media rows
+        shell: bash
+        run: |
+          set -euo pipefail
+          node_modules/.bin/wrangler d1 execute bankresaneh-central --remote --config wrangler.jsonc --command "INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, show_num) SELECT 'cc918c92-bdd2-46db-babe-78e2b78b85ef','media/social-videos/cc918c92-bdd2-46db-babe-78e2b78b85ef.mp4','social-videos','video/mp4',5595582,'566d616d054bfde1d1b60508ee1bb2bf9f5d1fbf5e1eb1239fd6ffdec3aa70a2',0,1797215755,1303 WHERE NOT EXISTS (SELECT 1 FROM media_objects WHERE id='cc918c92-bdd2-46db-babe-78e2b78b85ef') AND NOT EXISTS (SELECT 1 FROM media_objects WHERE object_key='media/social-videos/cc918c92-bdd2-46db-babe-78e2b78b85ef.mp4'); INSERT INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, show_num) SELECT 'eade91d5-3a81-4112-8776-f4bf63f063d4','media/social-videos/eade91d5-3a81-4112-8776-f4bf63f063d4.mp4','social-videos','video/mp4',5362108,'b8f4fd73581763784690fe58dc989e4c0ad403d97e217deba7d6096ba80fe1ad',0,1797594663,1305 WHERE NOT EXISTS (SELECT 1 FROM media_objects WHERE id='eade91d5-3a81-4112-8776-f4bf63f063d4') AND NOT EXISTS (SELECT 1 FROM media_objects WHERE object_key='media/social-videos/eade91d5-3a81-4112-8776-f4bf63f063d4.mp4');"
+
+      - name: Verify Main metadata and playback endpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          node_modules/.bin/wrangler d1 execute bankresaneh-central --remote --json --config wrangler.jsonc --command "SELECT id, object_key, media_type, mime_type, size_bytes, checksum_sha256, show_num FROM media_objects WHERE id IN ('cc918c92-bdd2-46db-babe-78e2b78b85ef','eade91d5-3a81-4112-8776-f4bf63f063d4')" > tool-results/main-restored-media.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const text = fs.readFileSync('tool-results/main-restored-media.json','utf8');
+          const start = text.search(/[\[{]/);
+          const parsed = JSON.parse(text.slice(start));
+          const first = Array.isArray(parsed) ? parsed[0] : parsed;
+          const rows = first?.results ?? parsed?.results ?? [];
+          if (rows.length !== 2) throw new Error('Main D1 does not contain exactly two restored rows.');
+          const ids = new Set(rows.map(x=>x.id));
+          if (!ids.has('cc918c92-bdd2-46db-babe-78e2b78b85ef') || !ids.has('eade91d5-3a81-4112-8776-f4bf63f063d4')) throw new Error('Restored IDs do not match approved scope.');
+          for (const row of rows) {
+            if (row.mime_type !== 'video/mp4' || row.media_type !== 'social-videos' || !row.checksum_sha256 || ![1303,1305].includes(Number(row.show_num))) throw new Error('Restored metadata failed validation.');
+          }
+          NODE
+          for id in cc918c92-bdd2-46db-babe-78e2b78b85ef eade91d5-3a81-4112-8776-f4bf63f063d4; do
+            code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --range 0-1023 "https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev/api/media/$id")"
+            if [[ "$code" != "206" && "$code" != "200" ]]; then
+              echo "::error::Main playback probe failed for $id (HTTP $code)"
+              exit 1
+            fi
+            echo "Main playback probe $id: HTTP $code"
+          done
+
+      - name: Upload recovery audit reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: bankresaneh-two-legacy-videos-recovery-${{ github.run_id }}
+          path: tool-results/*.json
+          if-no-files-found: error
+          retention-days: 30
