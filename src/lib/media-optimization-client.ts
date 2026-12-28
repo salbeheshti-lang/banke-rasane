@@ -3,6 +3,7 @@
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
 
 const MAX_VIDEO_INPUT_BYTES = 200 * 1024 * 1024;
+const MAX_VIDEO_DURATION_SECONDS = 60;
 const FFMPEG_CORE_BASES = [
   '/api/ffmpeg',
   'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd',
@@ -327,6 +328,9 @@ async function optimizeVideo(file: File): Promise<File> {
   if (!file.type.startsWith('video/')) throw new Error('نوع فایل ویدئو معتبر نیست.');
   if (file.size > MAX_VIDEO_INPUT_BYTES) throw new Error('برای جلوگیری از مصرف بیش از حد حافظه، ویدئوهای بالاتر از ۲۰۰ مگابایت فعلاً پشتیبانی نمی‌شوند.');
   const sourceMeta = await readVideoMetadata(file);
+  if (sourceMeta.duration > MAX_VIDEO_DURATION_SECONDS + 0.05) {
+    throw new Error('مدت ویدئو در حالت فشرده حداکثر باید ۶۰ ثانیه باشد.');
+  }
   const ffmpeg = await loadFFmpeg();
   const extension = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
   const inputName = 'archive-source.' + extension;
