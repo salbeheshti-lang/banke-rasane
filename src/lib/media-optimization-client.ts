@@ -327,7 +327,7 @@ async function measureVideoSsim(ffmpeg: FFmpeg, sourceName: string, outputName: 
 async function optimizeVideo(file: File, sourceMeta: { width: number; height: number; duration: number }): Promise<File> {
   if (!file.type.startsWith('video/')) throw new Error('نوع فایل ویدئو معتبر نیست.');
   if (file.size > MAX_VIDEO_INPUT_BYTES) throw new Error('برای جلوگیری از مصرف بیش از حد حافظه، ویدئوهای بالاتر از ۲۰۰ مگابایت فعلاً پشتیبانی نمی‌شوند.');
-    const ffmpeg = await loadFFmpeg();
+  const ffmpeg = await loadFFmpeg();
   const extension = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
   const inputName = 'archive-source.' + extension;
   const outputName = 'archive-optimized.mp4';
@@ -381,8 +381,14 @@ async function optimizeVideo(file: File, sourceMeta: { width: number; height: nu
   }
 }
 export async function optimizeCentralMediaFile(file: File, enabled: boolean): Promise<File> {
+  if (file.type.startsWith('video/')) {
+    const sourceMeta = await readVideoMetadata(file);
+    if (sourceMeta.duration > MAX_VIDEO_DURATION_SECONDS + 0.05) {
+      throw new Error('مدت ویدئو در هر دو حالت اصلی و فشرده حداکثر باید ۶۰ ثانیه باشد.');
+    }
+    return enabled ? optimizeVideo(file, sourceMeta) : file;
+  }
   if (!enabled) return file;
   if (file.type.startsWith('image/') || /\.(?:jpe?g|jpe|png|apng|webp|gif|avif|heic|heif|tiff?|bmp|svg|ico|jp2|j2k|jpx|jxl)$/i.test(file.name)) return optimizeImage(file);
-  if (file.type.startsWith('video/')) return optimizeVideo(file);
   return file;
 }
