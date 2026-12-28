@@ -49,6 +49,8 @@ async function legacyMedia(request: NextRequest, id: string): Promise<Response> 
 }
 
 
+let legacyVideoInventoryCache: { expiresAt: number; objects: Awaited<ReturnType<typeof listB2Objects>>['objects'] } | null = null;
+
 async function recoverLegacyVideo(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, id: string): Promise<MediaRow | null> {
   const show = await db.prepare('SELECT num FROM shows WHERE videos LIKE ? LIMIT 1')
     .bind('%' + id + '%').first<{ num: number }>();
@@ -57,7 +59,11 @@ async function recoverLegacyVideo(db: NonNullable<Awaited<ReturnType<typeof getC
   // Older uploads can remain in B2 after their D1 media_objects row was lost
   // during migration. Search only the video namespaces and require the UUID
   // to be the exact basename; never accept a caller-supplied object key.
-  const inventory = await listB2Objects('', 10000);
+  const inventory = legacyVideoInventoryCache && legacyVideoInventoryCache.expiresAt > Date.now()
+    ? { objects: legacyVideoInventoryCache.objects, complete: true }
+    : await listB2Objects('', 10000);
+  if (!inventory.complete) return null;
+  legacyVideoInventoryCache = { expiresAt: Date.now() + 60_000, objects: inventory.objects };
   const object = inventory.objects.find(item => {
     const name = item.key.split('/').pop() || '';
     const basename = name.replace(/\.[^.]+$/, '');
