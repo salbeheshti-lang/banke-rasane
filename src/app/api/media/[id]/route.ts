@@ -95,7 +95,7 @@ async function recoverLegacyVideo(db: NonNullable<Awaited<ReturnType<typeof getC
 
   const now = Math.floor(Date.now() / 1000);
   await db.prepare(
-    "INSERT OR IGNORE INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at, show_num) VALUES (?, ?, 'videos', ?, ?, ?, 0, ?, NULL, ?)",
+    "INSERT OR IGNORE INTO media_objects (id, object_key, media_type, mime_type, size_bytes, checksum_sha256, created_by, created_at, deleted_at, show_num) VALUES (?, ?, 'video', ?, ?, ?, 0, ?, NULL, ?)",
   ).bind(id, objectKey, resolvedMime, metadata.size, metadata.checksum || '', now, Number(show.num)).run();
   return db.prepare(
     "SELECT object_key, mime_type, media_type, size_bytes FROM media_objects WHERE id = ? AND deleted_at IS NULL LIMIT 1",
