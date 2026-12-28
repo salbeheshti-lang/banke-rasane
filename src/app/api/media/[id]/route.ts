@@ -96,7 +96,12 @@ export async function GET(request: NextRequest, context: Context) {
   const media = await db.prepare(
     `SELECT object_key, mime_type, media_type, size_bytes FROM media_objects WHERE id = ? AND deleted_at IS NULL AND (media_type IN ('image','images','video','videos','social-videos') OR media_type IN ('documents','pdf','backups')) LIMIT 1`,
   ).bind(id).first<MediaRow>();
-  const resolvedMedia = media || await recoverLegacyVideo(db, id).catch((error) => {\n    console.error('[central-media] legacy video recovery failed', error instanceof Error ? error.name : 'UnknownError');\n    return null;\n  });\n  if (!resolvedMedia) return NextResponse.json({ error: 'فایل پیدا نشد' }, { status: 404 });\n  const activeMedia = resolvedMedia;
+  const resolvedMedia = media || await recoverLegacyVideo(db, id).catch((error) => {
+    console.error('[central-media] legacy video recovery failed', error instanceof Error ? error.name : 'UnknownError');
+    return null;
+  });
+  if (!resolvedMedia) return NextResponse.json({ error: 'فایل پیدا نشد' }, { status: 404 });
+  const activeMedia = resolvedMedia;
 
   const privateCategory = ['documents', 'pdf', 'backups'].includes(activeMedia.media_type);
   if (privateCategory) {
