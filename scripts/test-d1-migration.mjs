@@ -147,7 +147,7 @@ try {
   // not ascending programme numbers, as the stable tie-breaker.
   insertActivity.run('3', 300);
 
-  const orderingSql = "SELECT s.num FROM shows s ORDER BY COALESCE((SELECT MAX(a.id) FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT)), 0) DESC, s.num DESC LIMIT ? OFFSET ?";
+  const orderingSql = "SELECT s.num FROM shows s ORDER BY COALESCE((SELECT a.id FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT) ORDER BY a.created_at DESC, a.id DESC LIMIT 1), 0) DESC, s.num DESC LIMIT ? OFFSET ?";
   const orderedShows = db.prepare(orderingSql).all(100, 0).map((row) => row.num);
   assert.deepEqual(orderedShows, [3, 2, 1], 'newly created programmes must stay first within their genre even when two creation events share the same second');
   const plan = db.prepare('EXPLAIN QUERY PLAN ' + orderingSql).all(100, 0);
