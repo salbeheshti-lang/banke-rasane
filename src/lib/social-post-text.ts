@@ -273,7 +273,7 @@ function escapeSocialHtml(value: string): string {
 }
 export function buildSocialPublishCaption(rawText: string, options: SocialPublishSignatureOptions): SocialPublishCaption {
   const body = String(rawText || '')
-    .replace(/(?:^|\\n\\n)📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید\\.?/g, '')
+    .replace(/(?:^|\n\n)📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید\\.?/g, '')
     .trim();
   let parsedUrl: URL;
   try { parsedUrl = new URL(String(options.publicUrl || '')); }
@@ -291,7 +291,7 @@ export function buildSocialPublishCaption(rawText: string, options: SocialPublis
     signatureText ? escapeSocialHtml(signatureText) : '',
     signatureLinkLabel ? '<a href="' + escapeSocialHtml(url) + '">' + escapeSocialHtml(signatureLinkLabel) + '</a>' : '',
   ].filter(Boolean);
-  return { html: htmlParts.join('\\n\\n'), text: plainParts.join('\\n\\n'), url };
+  return { html: htmlParts.join('\n\n'), text: plainParts.join('\n\n'), url };
 }
 
 // ---------------------------------------------------------------------------
