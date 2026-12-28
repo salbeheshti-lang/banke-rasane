@@ -323,4 +323,5 @@ assert(centralPublish.includes("fetchDirectImageOnEdge(value, 6000)") &&
   centralPublish.includes('candidateRows') && centralPublish.includes('.slice(0, 4)') &&
   centralPublish.includes("parse_mode: 'HTML'") && centralPublish.includes('linkedCaption.markdown') && centralPublish.includes("platform === 'telegram' ? linkedCaption.html : linkedCaption.markdown"),
   'social publication must bound stale artwork resolution and send a clickable platform-native link in photo, video and text captions (Telegram HTML; Bale Markdown)');
+assert(centralPublish.includes("platform === 'telegram' ? { supports_streaming: true } : {}"), 'Bale media albums must not receive the Telegram-only supports_streaming option');
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
