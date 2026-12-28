@@ -11190,7 +11190,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
                 <div className="rounded-lg px-3 py-3 text-xs" style={{ background: 'rgba(13,124,74,0.12)', color: '#a7f3d0' }}>
                   <div>{publishSignatureText}</div>
                   <a href={publishPublicUrl || '#'} target="_blank" rel="noreferrer" dir="ltr" className="inline-block mt-1 underline" style={{ color: '#6ee7b7' }}>
-                    {publishSignatureLinkLabel}
+                    {publishSignatureText} — {publishSignatureLinkLabel}
                   </a>
                 </div>
                 <button type="button" onClick={handleSaveSignatureSettings} disabled={savingSignatureSettings || !signatureSettingsReady} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.24)', color: '#6ee7b7', border: '1px solid rgba(13,124,74,0.4)', opacity: savingSignatureSettings || !signatureSettingsReady ? 0.55 : 1 }}>
