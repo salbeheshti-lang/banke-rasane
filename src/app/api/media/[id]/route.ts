@@ -70,7 +70,7 @@ async function recoverLegacyVideo(db: NonNullable<Awaited<ReturnType<typeof getC
     const inventory = legacyVideoInventoryCache && legacyVideoInventoryCache.expiresAt > Date.now()
       ? { objects: legacyVideoInventoryCache.objects, complete: true }
       : await listB2Objects('', 10000);
-    if (!inventory.complete) return null;
+    if (!inventory.complete) throw new Error('B2_LIST_OBJECTS_INCOMPLETE');
     legacyVideoInventoryCache = { expiresAt: Date.now() + 60_000, objects: inventory.objects };
     const object = inventory.objects.find(item => {
       const name = item.key.split('/').pop() || '';
@@ -114,10 +114,18 @@ export async function GET(request: NextRequest, context: Context) {
   const media = await db.prepare(
     `SELECT object_key, mime_type, media_type, size_bytes FROM media_objects WHERE id = ? AND deleted_at IS NULL AND (media_type IN ('image','images','video','videos','social-videos') OR media_type IN ('documents','pdf','backups')) LIMIT 1`,
   ).bind(id).first<MediaRow>();
-  const resolvedMedia = media || await recoverLegacyVideo(db, id).catch((error) => {
-    console.error('[central-media] legacy video recovery failed', error instanceof Error ? error.message.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 120) : 'UnknownError');
-    return null;
-  });
+  let resolvedMedia = media;
+  if (!resolvedMedia) {
+    try {
+      resolvedMedia = await recoverLegacyVideo(db, id);
+    } catch (error) {
+      const code = error instanceof Error
+        ? error.message.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 120) || 'RECOVERY_FAILED'
+        : 'UNKNOWN_ERROR';
+      console.error('[central-media] legacy video recovery failed', code);
+      return NextResponse.json({ error: 'بررسی آرشیو ویدیوی قدیمی ناموفق بود', code }, { status: 503 });
+    }
+  }
   if (!resolvedMedia) return NextResponse.json({ error: 'فایل پیدا نشد' }, { status: 404 });
   const activeMedia = resolvedMedia;
 
