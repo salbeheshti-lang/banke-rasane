@@ -117,5 +117,5 @@ jobs:
             echo "- Deployed commit: ${{ github.event.workflow_run.head_sha }}"
             echo "- Main Worker health endpoint: passed."
             echo "- Affected media endpoint HTTP status: $media_status (probe only; B2 access is diagnosed separately)."
-            echo "- No D1 migrations, data writes, media copies, or secret changes were performed."
+            echo "- No D1 migrations, B2 media rewrites/deletions, media copies, or secret changes were performed. The bounded probe may restore only a missing D1 metadata row after verifying an existing UUID-matched B2 video object."
           } >> "$GITHUB_STEP_SUMMARY"
