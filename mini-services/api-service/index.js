@@ -2595,7 +2595,7 @@ const server = Bun.serve({
         }, 200, req);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Video conversion failed';
-        if (message.includes('larger than 8 MiB')) return json({ error: 'حجم خروجی MP4 بیشتر از ۱۶ مگابایت است؛ فایل ورودی سبک‌تری انتخاب کنید' }, 413, req);
+        if (message.includes('larger than 16 MiB')) return json({ error: 'حجم خروجی MP4 بیشتر از ۱۶ مگابایت است؛ فایل ورودی سبک‌تری انتخاب کنید' }, 413, req);
         if (message.includes('180-second')) return json({ error: 'پردازش ویدیو بیش از سه دقیقه طول کشید؛ فایل سبک‌تر یا بازه کوتاه‌تری انتخاب کنید' }, 504, req);
         console.error('[video-transcode] conversion failed:', message.slice(0, 1400));
         return json({ error: 'تبدیل ویدیو به MP4 ناموفق بود؛ سلامت فایل و پشتیبانی کدک ورودی را بررسی کنید' }, 422, req);
