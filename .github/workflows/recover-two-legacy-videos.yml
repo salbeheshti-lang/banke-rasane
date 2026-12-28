@@ -100,7 +100,8 @@ jobs:
           node scripts/b2-media-migration.mjs --manifest tool-results/approved-two-video-manifest.json | tee tool-results/recovery-dry-run.json
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const report = JSON.parse(fs.readFileSync('tool-results/recovery-dry-run.json','utf8'));
+          const raw = fs.readFileSync('tool-results/recovery-dry-run.json','utf8');
+          const report = JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1));
           if (report.objects !== 2 || report.plan?.length !== 2 || report.wouldCopy + report.alreadyIdentical !== 2) {
             throw new Error('B2 preflight did not verify exactly the two approved objects.');
           }
@@ -119,7 +120,8 @@ jobs:
           node scripts/b2-media-migration.mjs --manifest tool-results/approved-two-video-manifest.json --apply | tee tool-results/recovery-copy-report.json
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const report = JSON.parse(fs.readFileSync('tool-results/recovery-copy-report.json','utf8'));
+          const raw = fs.readFileSync('tool-results/recovery-copy-report.json','utf8');
+          const report = JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1));
           if (report.objects !== 2 || report.copied !== 2 || report.verified !== 2) {
             throw new Error('Both approved videos were not copied and SHA-256 verified.');
           }
