@@ -255,8 +255,8 @@ export function buildProgramPostText(show: ProgramPostShow, limit: number = TELE
 
 /**
  * Convert the final archive call-to-action into a configurable, clickable
- * BankResaneh signature. The plain-text form is used for platform length
- * validation; the HTML form is sent with parse_mode=HTML.
+ * BankResaneh signature. The plain-text form is used for platform length validation; Telegram receives
+ * HTML and Bale receives its native Markdown link format.
  */
 export interface SocialPublishSignatureOptions {
   publicUrl: string;
@@ -303,7 +303,7 @@ export function buildSocialPublishCaption(rawText: string, options: SocialPublis
     signatureText ? escapeSocialHtml(signatureText) : '',
     signatureLinkLabel ? '<a href="' + escapeSocialHtml(url) + '">' + escapeSocialHtml(signatureLinkLabel) + '</a>' : '',
   ].filter(Boolean);
-  const markdownUrl = url.replace(/\(/g, '%28').replace(/\)/g, '%29');
+  const markdownUrl = url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\[/g, '%5B').replace(/\]/g, '%5D');
   const markdownParts = [
     body ? escapeBaleMarkdown(body) : '',
     signatureText ? escapeBaleMarkdown(signatureText) : '',
