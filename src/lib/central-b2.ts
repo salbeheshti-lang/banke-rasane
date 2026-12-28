@@ -123,6 +123,64 @@ export async function presignB2(method: 'GET' | 'PUT', key: string, mime = '', c
   return result.url;
 }
 
+
+function decodeXmlValue(value: string): string {
+  return value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+}
+
+export type B2ListedObject = { key: string; size: number; lastModified: string };
+export async function listB2Objects(prefix = '', maxObjects = 10000): Promise<{ objects: B2ListedObject[]; complete: boolean }> {
+  const cfg = await getB2Config();
+  const objects: B2ListedObject[] = [];
+  let continuationToken = '';
+  let complete = false;
+  for (let page = 0; page < 10 && objects.length < Math.max(1, Math.min(10000, maxObjects)); page++) {
+    const now = new Date();
+    const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '');
+    const timestamp = amzDate(now);
+    const scope = dateStamp + '/' + cfg.region + '/s3/aws4_request';
+    const uri = '/' + awsEncode(cfg.bucket);
+    const entries: Array<[string, string]> = [
+      ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+      ['X-Amz-Credential', cfg.keyId + '/' + scope],
+      ['X-Amz-Date', timestamp],
+      ['X-Amz-Expires', '60'],
+      ['X-Amz-SignedHeaders', 'host'],
+      ['list-type', '2'],
+      ['max-keys', String(Math.min(1000, Math.max(1, maxObjects - objects.length)))],
+    ];
+    if (prefix) entries.push(['prefix', prefix]);
+    if (continuationToken) entries.push(['continuation-token', continuationToken]);
+    const query = canonicalQuery(entries);
+    const canonicalRequest = ['GET', uri, query, 'host:' + cfg.endpoint.host + '\n', 'host', 'UNSIGNED-PAYLOAD'].join('\n');
+    const stringToSign = ['AWS4-HMAC-SHA256', timestamp, scope, await sha256(canonicalRequest)].join('\n');
+    const signature = hex(await hmac(await signatureKey(cfg.applicationKey, dateStamp, cfg.region), stringToSign));
+    const response = await fetch(cfg.endpoint.origin + uri + '?' + query + '&X-Amz-Signature=' + signature, {
+      signal: AbortSignal.timeout(15000), cache: 'no-store',
+    });
+    if (!response.ok) {
+      const details = await getB2ProviderErrorDetails(response, 'LIST_OBJECTS');
+      throw new Error('B2_LIST_OBJECTS_FAILED_' + details.status + '_' + details.code);
+    }
+    const xml = await response.text();
+    for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const block = match[1];
+      const key = decodeXmlValue(block.match(/<Key>([\s\S]*?)<\/Key>/)?.[1] || '');
+      const size = Number(block.match(/<Size>(\d+)<\/Size>/)?.[1] || 0);
+      const lastModified = block.match(/<LastModified>([\s\S]*?)<\/LastModified>/)?.[1] || '';
+      if (key && Number.isSafeInteger(size) && size >= 0) objects.push({ key, size, lastModified });
+      if (objects.length >= maxObjects) break;
+    }
+    const truncated = /<IsTruncated>true<\/IsTruncated>/i.test(xml);
+    const token = decodeXmlValue(xml.match(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/i)?.[1] || '');
+    if (!truncated) { complete = true; break; }
+    if (!token || token === continuationToken) break;
+    continuationToken = token;
+  }
+  return { objects, complete };
+}
+
 export async function b2Head(key: string): Promise<{ size: number; mime: string; checksum: string } | null> {
   // Backblaze's S3-compatible HEAD authorization has returned 403 in the QA
   // Worker even though the same credentials can PUT and GET the object.
