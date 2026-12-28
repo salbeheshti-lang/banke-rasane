@@ -75,7 +75,7 @@ async function recoverLegacyVideo(db: NonNullable<Awaited<ReturnType<typeof getC
     const object = inventory.objects.find(item => {
       const name = item.key.split('/').pop() || '';
       const basename = name.replace(/\.[^.]+$/, '');
-      return basename === id && /^(?:media\/(?:videos|video)|videos)\//i.test(item.key);
+      return basename === id || (item.key.includes(id) && /\\.(?:mp4|webm|mov|m4v|avi|mkv)$/i.test(item.key));
     });
     if (!object) return null;
     const found = await b2Head(object.key);
@@ -114,7 +114,7 @@ export async function GET(request: NextRequest, context: Context) {
     `SELECT object_key, mime_type, media_type, size_bytes FROM media_objects WHERE id = ? AND deleted_at IS NULL AND (media_type IN ('image','images','video','videos','social-videos') OR media_type IN ('documents','pdf','backups')) LIMIT 1`,
   ).bind(id).first<MediaRow>();
   const resolvedMedia = media || await recoverLegacyVideo(db, id).catch((error) => {
-    console.error('[central-media] legacy video recovery failed', error instanceof Error ? error.name : 'UnknownError');
+    console.error('[central-media] legacy video recovery failed', error instanceof Error ? error.message.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 120) : 'UnknownError');
     return null;
   });
   if (!resolvedMedia) return NextResponse.json({ error: 'فایل پیدا نشد' }, { status: 404 });
