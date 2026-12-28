@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/lib/video-transcode-client.ts', import.meta.url), 'utf8');
+const serverTranscoder = await readFile(new URL('../mini-services/api-service/video-transcode.mjs', import.meta.url), 'utf8');
+const serverApi = await readFile(new URL('../mini-services/api-service/index.js', import.meta.url), 'utf8');
+assert.ok(source.includes('const MAX_CLIP_SECONDS = 60') && source.includes('duration > MAX_CLIP_SECONDS'), 'browser social-video processing must allow clips up to exactly sixty seconds');
+assert.ok(source.includes('const MAX_OUTPUT_BYTES = 16 * 1024 * 1024'), 'browser branded video must allow a one-minute MP4 output');
+assert.ok(serverTranscoder.includes('const MAX_CLIP_SECONDS = 60') && serverTranscoder.includes('const MAX_OUTPUT_BYTES = 16 * 1024 * 1024'), 'server video transcoding must allow one-minute clips and matching output size');
+assert.ok(serverApi.includes('حداکثر ۶۰ ثانیه') && serverApi.includes('بیشتر از ۱۶ مگابایت'), 'server API validation and output errors must match the one-minute contract');
 const filter = source.match(/const filter = '([^']+)';/)?.[1] || '';
 assert.ok(filter, 'browser video filter must be present');
 assert.ok(filter.includes('scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'), 'video output must keep its own 16:9 frame');

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ffmpegPath from 'ffmpeg-static';
 import sharp from 'sharp';
-import { brandVideoForSocial, transcodeVideoToMp4 } from './video-transcode.mjs';
+import { brandVideoForSocial, transcodeVideoToMp4, VIDEO_TRANSCODE_LIMITS } from './video-transcode.mjs';
 
 test('server transcoder crops portrait source video to fill a landscape 16:9 H.264 MP4 frame without padding', async () => {
   assert.ok(ffmpegPath, 'ffmpeg-static must provide a platform binary');
@@ -83,9 +83,34 @@ test('landscape 16:9 source stays landscape when stale 90-degree rotation metada
   }
 });
 
-test('server transcoder rejects invalid trim ranges before starting FFmpeg', async () => {
+test('server transcoder accepts a full sixty-second clip and rejects longer ranges', async () => {
+  assert.equal(VIDEO_TRANSCODE_LIMITS.maxClipSeconds, 60);
+  assert.equal(VIDEO_TRANSCODE_LIMITS.maxOutputBytes, 16 * 1024 * 1024);
+  const dir = mkdtempSync(join(tmpdir(), 'bankresaneh-one-minute-video-test-'));
+  const input = join(dir, 'sixty-seconds.webm');
+  try {
+    const generated = spawnSync(ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'color=c=red:s=16x16:r=1:d=60',
+      '-an', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8',
+      '-f', 'webm', input,
+    ], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(generated.status, 0, generated.stderr || 'Could not generate sixty-second WebM fixture');
+    const output = await transcodeVideoToMp4(readFileSync(input), 0, 60);
+    assert.equal(output.subarray(4, 8).toString('ascii'), 'ftyp');
+    assert.ok(output.length > 1000 && output.length <= 16 * 1024 * 1024);
+    const outputPath = join(dir, 'sixty-seconds.mp4');
+    writeFileSync(outputPath, output);
+    const probe = spawnSync(ffmpegPath, [
+      '-hide_banner', '-i', outputPath, '-f', 'null', '-',
+    ], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(probe.status, 0, probe.stderr || 'Could not decode sixty-second MP4');
+    assert.match(probe.stderr, /Duration: 00:01:00/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), 0, 61), /Clip range/);
   await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), -1, 1), /Clip range/);
-  await assert.rejects(() => transcodeVideoToMp4(Buffer.from('x'), 0, 31), /Clip range/);
 });
 
 test('social branding crops portrait footage full-bleed instead of centering a small portrait over blur', async () => {
