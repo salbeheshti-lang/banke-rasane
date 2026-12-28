@@ -167,7 +167,7 @@ assert(showImageRouteSource.includes('async function mediaResponse') &&
 
 const publishRouteSource = await readFile(new URL('../src/app/api/central/v1/social-bot/publish/route.tsx', import.meta.url), 'utf8');
 assert(publishRouteSource.includes('preferredArtworkReference') && publishRouteSource.includes('requestedCoverImage') && publishRouteSource.includes('selectedExists'), 'central social publishing must validate and prioritize the exact selected programme gallery image');
-assert(publishRouteSource.includes("? { width: 360, height: 640 }") && publishRouteSource.includes("? { width: 288, height: 512 }") && publishRouteSource.includes(": { width: 960, height: 540 }"), 'central cover rendering must preserve 9:16 portrait and 16:9 landscape while using Worker-safe output dimensions');
+assert(publishRouteSource.includes("? { width: 360, height: 640 }") && publishRouteSource.includes("? { width: 288, height: 512 }") && publishRouteSource.includes(": { width: 720, height: 405 }"), 'central cover rendering must preserve 9:16 portrait and 16:9 landscape while using Worker-safe output dimensions');
 assert(publishRouteSource.includes("gap: 0") && publishRouteSource.includes('marginLeft: 0') &&
   publishRouteSource.includes("appLogoWidth") &&
   publishRouteSource.includes("orgLogoWidth") &&
@@ -191,8 +191,8 @@ assert(publishRouteSource.includes('catch { artwork = null; }') &&
   publishRouteSource.includes('const decorCandidates = parseImageList(show.images)') &&
   publishRouteSource.includes('const galleryReferenceSet = new Set([...programCandidates, ...decorCandidates])') &&
   publishRouteSource.includes('const preferred = galleryReferenceSet.has(requestedOrSavedCover) ? requestedOrSavedCover : \'\'') &&
-  publishRouteSource.includes('for (const candidate of decorCandidates)'),
-  'a truly image-less programme gets the branded title fallback, broken stored artwork fails closed, and a selected or fallback decor-gallery image may serve as the primary cover');
+  publishRouteSource.includes('decorCandidates.slice(0, 1)') && publishRouteSource.includes('candidateRows'),
+  'a truly image-less programme gets the branded title fallback, broken stored artwork fails closed, and a selected or first decor-gallery fallback may serve as the primary cover without unbounded gallery scans');
 assert(publishRouteSource.includes("detail=' + errorDetail") &&
   publishRouteSource.includes("replace(/https?:\\/\\/\\S+/gi, '[url]')"),
   'cover failures must record a sanitized technical reason without leaking signed URLs or bot tokens');
