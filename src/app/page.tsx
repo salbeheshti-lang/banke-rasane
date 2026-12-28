@@ -10173,20 +10173,27 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   });
   useEffect(() => {
     let cancelled = false;
-    fetch(getApiFeatureUrl('api/settings/social-publishing', 'api/central/v1/settings/social-publishing'), {
-      headers: authHeaders(), cache: 'no-store',
-    })
-      .then(response => response.ok ? response.json() : null)
-      .then(data => {
-        if (cancelled || !data) return;
-        setPublishSignatureSettings({
-          publicUrl: String(data.publicUrl || window.location.origin),
-          signatureText: String(data.signatureText || 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی'),
-          signatureLinkLabel: String(data.signatureLinkLabel || 'مشاهدهٔ بانک رسانه'),
-        });
+    const loadSignatureSettings = () => {
+      fetch(getApiFeatureUrl('api/settings/social-publishing', 'api/central/v1/settings/social-publishing'), {
+        headers: authHeaders(), cache: 'no-store',
       })
-      .catch(() => {});
-    return () => { cancelled = true; };
+        .then(response => response.ok ? response.json() : null)
+        .then(data => {
+          if (cancelled || !data) return;
+          setPublishSignatureSettings({
+            publicUrl: String(data.publicUrl || window.location.origin),
+            signatureText: String(data.signatureText || 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی'),
+            signatureLinkLabel: String(data.signatureLinkLabel || 'مشاهدهٔ بانک رسانه'),
+          });
+        })
+        .catch(() => {});
+    };
+    loadSignatureSettings();
+    window.addEventListener('bankresaneh:social-config-updated', loadSignatureSettings);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('bankresaneh:social-config-updated', loadSignatureSettings);
+    };
   }, []);
   // Preview the same linked signature that the central API will publish.
   const initialPost = useMemo(() => {
@@ -10905,6 +10912,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
       setPublishPublicUrl(String(data.settings?.publicUrl || publishPublicUrl));
       setSignatureSettingsReady(true);
       setTestResult({ ok: true, msg: 'لینک سایت و امضای انتشار برای بله و تلگرام ذخیره شد.' });
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
     } catch (error: any) {
       setTestResult({ ok: false, msg: error?.message || 'خطای شبکه در ذخیره امضای انتشار' });
     } finally {
