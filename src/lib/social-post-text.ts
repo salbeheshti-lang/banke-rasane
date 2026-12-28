@@ -272,6 +272,17 @@ export interface SocialPublishCaption {
 function escapeSocialHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
+function escapeBaleMarkdown(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\*/g, '\\*')
+    .replace(/_/g, '\\_')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)')
+    .replace(new RegExp(String.fromCharCode(96), 'g'), '\\' + String.fromCharCode(96));
+}
 export function buildSocialPublishCaption(rawText: string, options: SocialPublishSignatureOptions): SocialPublishCaption {
   const body = String(rawText || '')
     .replace(/(?:^|\n\n)📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید\.?/g, '')
@@ -292,7 +303,7 @@ export function buildSocialPublishCaption(rawText: string, options: SocialPublis
     signatureText ? escapeSocialHtml(signatureText) : '',
     signatureLinkLabel ? '<a href="' + escapeSocialHtml(url) + '">' + escapeSocialHtml(signatureLinkLabel) + '</a>' : '',
   ].filter(Boolean);
-  const markdownUrl = url.replace(/\\(/g, '%28').replace(/\\)/g, '%29');
+  const markdownUrl = url.replace(/\(/g, '%28').replace(/\)/g, '%29');
   const markdownParts = [
     body ? escapeBaleMarkdown(body) : '',
     signatureText ? escapeBaleMarkdown(signatureText) : '',
