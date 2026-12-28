@@ -143,8 +143,13 @@ try {
   insertActivity.run('1', 100);
   insertActivity.run('2', 300);
   insertActivity.run('1', 200);
+  // Same-second programme creation must still use the later creation event,
+  // not ascending programme numbers, as the stable tie-breaker.
+  insertActivity.run('3', 300);
 
-  const orderingSql = "SELECT s.num FROM shows s ORDER BY COALESCE((SELECT MAX(a.created_at) FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT)), 0) DESC, s.num ASC LIMIT ? OFFSET ?";
+  const orderingSql = "SELECT s.num FROM shows s ORDER BY COALESCE((SELECT a.created_at FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT) ORDER BY a.created_at DESC, a.id DESC LIMIT 1), 0) DESC, COALESCE((SELECT a.id FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT) ORDER BY a.created_at DESC, a.id DESC LIMIT 1), 0) DESC, s.num DESC LIMIT ? OFFSET ?";
+  const orderedShows = db.prepare(orderingSql).all(100, 0).map((row) => row.num);
+  assert.deepEqual(orderedShows, [3, 2, 1], 'newly created programmes must stay first within their genre even when two creation events share the same second');
   const plan = db.prepare('EXPLAIN QUERY PLAN ' + orderingSql).all(100, 0);
   assert.ok(
     plan.some((row) => String(row.detail || '').includes('idx_activity_log_show_creation')),
@@ -163,7 +168,7 @@ try {
   const activityUserFilterPlan = db.prepare(`EXPLAIN QUERY PLAN SELECT u.id AS userId, u.username, u.name AS userName FROM users u WHERE EXISTS (SELECT 1 FROM activity_log a WHERE a.user_id = u.id AND a.action <> 'developer_contact_sent') ORDER BY userName, u.username`).all();
   assert.ok(activityUserFilterPlan.some((row) => String(row.detail || '').includes('idx_activity_log_user_action')), 'activity user dropdown must use the user/action index instead of scanning all activity rows');
   const ordered = db.prepare(orderingSql).all(100, 0).map((row) => row.num);
-  assert.deepEqual(ordered, [2, 1, 3], 'programme ordering must preserve latest-created-first behavior');
+  assert.deepEqual(ordered, [3, 2, 1], 'programme ordering must put the newest same-second creation event first and preserve creation-time ordering');
 
   const runColumns = columns('central_migration_runs');
   for (const name of ['migration_id', 'source_counts_json', 'source_manifest_sha256', 'status']) {

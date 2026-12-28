@@ -13,8 +13,9 @@ import { CLIENT_BRANDING } from '@/lib/branding';
 import { composeSocialCover16x9, composeSocialCoverDataUrl } from '@/lib/social-cover';
 import {
   buildProgramPostText,
+  buildSocialPublishCaption,
   buildSelectionPostText,
-  TELEGRAM_CAPTION_LIMIT,
+  SOCIAL_MEDIA_CAPTION_LIMIT,
   TELEGRAM_MESSAGE_LIMIT,
 } from '@/lib/social-post-text';
 import { todayJalali, jalaliMonthLength, JALALI_MONTHS, formatJalaliFull } from '@/lib/jalali-date';
@@ -10165,18 +10166,48 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
   const [selectedCoverImageReference, setSelectedCoverImageReference] = useState('');
   const [coverOrientation, setCoverOrientation] = useState<'landscape' | 'portrait'>('landscape');
-  // Preview the complete archive description, including operational capacity
-  // and all recorded programme characteristics. Never silently omit sections.
+  const [publishSignatureSettings, setPublishSignatureSettings] = useState({
+    publicUrl: 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev/',
+    signatureText: 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی',
+    signatureLinkLabel: 'مشاهدهٔ بانک رسانه',
+  });
+  useEffect(() => {
+    let cancelled = false;
+    const loadSignatureSettings = () => {
+      fetch(getApiFeatureUrl('api/settings/social-publishing', 'api/central/v1/settings/social-publishing'), {
+        headers: authHeaders(), cache: 'no-store',
+      })
+        .then(response => response.ok ? response.json() : null)
+        .then(data => {
+          if (cancelled || !data) return;
+          setPublishSignatureSettings({
+            publicUrl: String(data.publicUrl || window.location.origin),
+            signatureText: String(data.signatureText || 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی'),
+            signatureLinkLabel: String(data.signatureLinkLabel || 'مشاهدهٔ بانک رسانه'),
+          });
+        })
+        .catch(() => {});
+    };
+    loadSignatureSettings();
+    window.addEventListener('bankresaneh:social-config-updated', loadSignatureSettings);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('bankresaneh:social-config-updated', loadSignatureSettings);
+    };
+  }, []);
+  // Preview the same linked signature that the central API will publish.
   const initialPost = useMemo(() => {
     const results = [...shows].sort((a, b) => a.num - b.num)
       .map((show) => buildProgramPostText(show, 3900));
+    const baseText = results.map((result) => result.text).filter(Boolean).join('\n\n').trim();
+    const linked = buildSocialPublishCaption(baseText, publishSignatureSettings);
     return {
-      text: results.map((result) => result.text).filter(Boolean).join('\n\n').trim(),
+      text: linked.text,
       aboutTruncated: results.some((result) => result.aboutTruncated),
       droppedSections: results.flatMap((result) => result.droppedSections),
     };
-  }, [shows]);
-  const [postText, setPostText] = useState(initialPost.text);
+  }, [shows, publishSignatureSettings]);
+  const postText = initialPost.text;
   const postNotes = { droppedSections: initialPost.droppedSections, aboutTruncated: initialPost.aboutTruncated };
 
   // Server-backed metadata only. Bot tokens never enter browser state.
@@ -10379,7 +10410,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // caption exceeds the platform limit: at send time the route shortens it
   // at the last complete sentence (never mid-word) so the channel always
   // receives exactly ONE clean post.
-  const directSendCaptionLimit = selectedPlatformId === 'telegram' && shows.length === 1 && (directImageUrl || directVideoUrl) ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
+  const directSendCaptionLimit = shows.length === 1 ? SOCIAL_MEDIA_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
   const postTextOverLimit = postText.trim().length > directSendCaptionLimit;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
@@ -10819,6 +10850,11 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [eligibleAdmins, setEligibleAdmins] = useState<any[]>([]);
   const [publisherIds, setPublisherIds] = useState<number[]>([]);
   const [foundChats, setFoundChats] = useState<Array<{id:string;title:string;type:string}>>([]);
+  const [publishPublicUrl, setPublishPublicUrl] = useState('');
+  const [publishSignatureText, setPublishSignatureText] = useState('بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی');
+  const [publishSignatureLinkLabel, setPublishSignatureLinkLabel] = useState('مشاهدهٔ بانک رسانه');
+  const [signatureSettingsReady, setSignatureSettingsReady] = useState(false);
+  const [savingSignatureSettings, setSavingSignatureSettings] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -10836,6 +10872,52 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     return () => { cancelled = true; };
   }, [platform]);
 
+  useEffect(() => {
+    if (currentUser.role !== 'manager') return;
+    let cancelled = false;
+    fetch(getApiFeatureUrl('api/settings/social-publishing', 'api/central/v1/settings/social-publishing'), {
+      headers: authHeaders(), cache: 'no-store',
+    })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (cancelled || !data) return;
+        setPublishPublicUrl(String(data.publicUrl || window.location.origin));
+        setPublishSignatureText(String(data.signatureText || 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی'));
+        setPublishSignatureLinkLabel(String(data.signatureLinkLabel || 'مشاهدهٔ بانک رسانه'));
+        setSignatureSettingsReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setPublishPublicUrl(window.location.origin);
+      });
+    return () => { cancelled = true; };
+  }, [currentUser.role]);
+
+  const handleSaveSignatureSettings = async () => {
+    if (savingSignatureSettings) return;
+    setSavingSignatureSettings(true);
+    setTestResult(null);
+    try {
+      const response = await fetch(getApiFeatureUrl('api/settings/social-publishing', 'api/central/v1/settings/social-publishing'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          publicUrl: publishPublicUrl,
+          signatureText: publishSignatureText,
+          signatureLinkLabel: publishSignatureLinkLabel,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ذخیره امضای انتشار ناموفق بود');
+      setPublishPublicUrl(String(data.settings?.publicUrl || publishPublicUrl));
+      setSignatureSettingsReady(true);
+      setTestResult({ ok: true, msg: 'لینک سایت و امضای انتشار برای بله و تلگرام ذخیره شد.' });
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه در ذخیره امضای انتشار' });
+    } finally {
+      setSavingSignatureSettings(false);
+    }
+  };
 
   const handleDiscoverChats = async () => {
     if (!token || testing) return;
@@ -11059,6 +11141,59 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
                 ))}
                 <button type="button" onClick={handleSavePublishers} disabled={testing} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.18)', color: '#54D9C0', border: '1px solid rgba(13,124,74,0.3)' }}>
                   ذخیره مجوزهای انتشار رسمی
+                </button>
+              </div>
+              <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
+                <div>
+                  <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>لینک و امضای انتهای پست</div>
+                  <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.65)' }}>
+                    این امضا در انتهای متن انتشار عکس، ویدئو و پیام متنی بله و تلگرام قرار می‌گیرد. بعد از خرید دامنه، فقط همین نشانی را تغییر بده.
+                  </p>
+                </div>
+                <label className="block text-xs font-bold" style={{ color: '#f0fdf4' }}>
+                  نشانی اصلی سایت (HTTPS)
+                  <input
+                    type="url"
+                    value={publishPublicUrl}
+                    onChange={(e) => setPublishPublicUrl(e.target.value)}
+                    placeholder="https://example.com"
+                    dir="ltr"
+                    disabled={savingSignatureSettings}
+                    className="mt-1 w-full rounded-lg px-3 py-2 font-normal"
+                    style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.16)', color: '#f0fdf4', outline: 'none' }}
+                  />
+                </label>
+                <label className="block text-xs font-bold" style={{ color: '#f0fdf4' }}>
+                  متن امضا
+                  <input
+                    type="text"
+                    value={publishSignatureText}
+                    onChange={(e) => setPublishSignatureText(e.target.value)}
+                    maxLength={160}
+                    disabled={savingSignatureSettings}
+                    className="mt-1 w-full rounded-lg px-3 py-2 font-normal"
+                    style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.16)', color: '#f0fdf4', outline: 'none' }}
+                  />
+                </label>
+                <label className="block text-xs font-bold" style={{ color: '#f0fdf4' }}>
+                  عنوان لینک قابل کلیک
+                  <input
+                    type="text"
+                    value={publishSignatureLinkLabel}
+                    onChange={(e) => setPublishSignatureLinkLabel(e.target.value)}
+                    maxLength={80}
+                    disabled={savingSignatureSettings}
+                    className="mt-1 w-full rounded-lg px-3 py-2 font-normal"
+                    style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.16)', color: '#f0fdf4', outline: 'none' }}
+                  />
+                </label>
+                <div className="rounded-lg px-3 py-3 text-xs" style={{ background: 'rgba(13,124,74,0.12)', color: '#a7f3d0' }}>
+                  <a href={publishPublicUrl || '#'} target="_blank" rel="noreferrer" className="inline-block underline" style={{ color: '#6ee7b7' }}>
+                    {publishSignatureText} — {publishSignatureLinkLabel}
+                  </a>
+                </div>
+                <button type="button" onClick={handleSaveSignatureSettings} disabled={savingSignatureSettings || !signatureSettingsReady} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.24)', color: '#6ee7b7', border: '1px solid rgba(13,124,74,0.4)', opacity: savingSignatureSettings || !signatureSettingsReady ? 0.55 : 1 }}>
+                  {savingSignatureSettings ? 'در حال ذخیره…' : 'ذخیره لینک و امضای انتشار'}
                 </button>
               </div>
             </>

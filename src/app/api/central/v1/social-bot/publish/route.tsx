@@ -4,8 +4,8 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import { decryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
 import { presignB2 } from '@/lib/central-b2';
-import { buildProgramPostText } from '@/lib/social-post-text';
-import { fetchImageOnEdge } from '@/lib/edge-image-fetch';
+import { buildProgramPostText, buildSocialPublishCaption, SOCIAL_MEDIA_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text';
+import { fetchDirectImageOnEdge } from '@/lib/edge-image-fetch';
 import { trimTransparentPngDataUrl } from '@/lib/trim-transparent-png';
 
 export const dynamic = 'force-dynamic';
@@ -83,7 +83,7 @@ async function fetchSafeImage(value: string): Promise<{ bytes: Uint8Array; mime:
   const data = parseDataImage(value);
   if (data) return data;
   try {
-    const imported = await fetchImageOnEdge(value);
+    const imported = await fetchDirectImageOnEdge(value, 6000);
     const mime = imported.mime.toLowerCase();
     const bytes = new Uint8Array(imported.buffer);
     if (!IMAGE_MIMES.has(mime) || bytes.byteLength <= 0 || bytes.byteLength > MAX_MEDIA_BYTES) return null;
@@ -110,7 +110,7 @@ async function fetchB2Image(db: NonNullable<Awaited<ReturnType<typeof import('@/
   let signed: string;
   try { signed = await presignB2('GET', media.object_key, '', '', 120); }
   catch { return reject('b2-signing-failed'); }
-  const response = await fetch(signed, { signal: AbortSignal.timeout(12000), cache: 'no-store' }).catch(() => null);
+  const response = await fetch(signed, { signal: AbortSignal.timeout(6000), cache: 'no-store' }).catch(() => null);
   if (!response) return reject('b2-fetch-failed');
   if (!response.ok) return reject('b2-http-' + response.status);
   const image = await readBounded(response, MAX_SOURCE_IMAGE_BYTES, media.mime_type);
@@ -241,48 +241,37 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   const persistedCoverReference = typeof show.cover_image === 'string' ? show.cover_image.trim() : '';
   const loadArtworkCandidate = async (candidate: string) => {
     const mediaId = mediaReferenceId(candidate);
-    if (mediaId) return fetchB2Image(db, mediaId);
+    if (mediaId || candidate.startsWith('media/')) return fetchB2Image(db, mediaId || candidate);
     if (candidate.startsWith('/')) return fetchSafeImage(new URL(candidate, baseUrl).toString());
+    // At publish time only direct image URLs are fetched. Web-page scraping and
+    // multi-provider image resolution belong to import/research, not a time-
+    // sensitive publish request.
     return fetchSafeImage(candidate);
   };
 
-  // An explicit primary-cover selection is authoritative, regardless of
-  // whether it belongs to the decor or programme gallery. Without one, prefer
-  // programme artwork and use the decor gallery only as a safe fallback.
+  // An explicit primary-cover selection is authoritative. Bound the fallback
+  // list so stale gallery URLs cannot serially consume the Worker request
+  // budget (older records can contain 5 programme + 8 decor references).
   const galleryReferenceSet = new Set([...programCandidates, ...decorCandidates]);
   const requestedOrSavedCover = preferredArtworkReference || persistedCoverReference;
   const preferred = galleryReferenceSet.has(requestedOrSavedCover) ? requestedOrSavedCover : '';
-  const orderedProgramCandidates = [...new Set([...(preferred ? [preferred] : []), ...programCandidates])];
-  for (const candidate of orderedProgramCandidates) {
+  const legacyImageKey = typeof show.image_key === 'string' ? show.image_key.trim() : '';
+  const candidateRows = [
+    ...(preferred ? [{ reference: preferred, source: 'selected-primary-cover' }] : []),
+    ...programCandidates.slice(0, 2).map(reference => ({ reference, source: 'program-gallery' })),
+    ...(legacyImageKey ? [{ reference: legacyImageKey, source: 'legacy-image-key' }] : []),
+    ...decorCandidates.slice(0, 1).map(reference => ({ reference, source: 'decor-gallery-fallback' })),
+  ];
+  const uniqueCandidates = [...new Map(candidateRows.map(item => [item.reference, item])).values()].slice(0, 4);
+  for (let index = 0; index < uniqueCandidates.length; index += 1) {
+    const candidate = uniqueCandidates[index];
+    await onProgress?.('resolve-artwork-candidate-start', 'candidate=' + (index + 1) + '/' + uniqueCandidates.length + '; source=' + candidate.source);
     try {
-      artwork = await loadArtworkCandidate(candidate);
-      if (artwork) {
-        artworkSource = preferred === candidate ? 'selected-primary-cover' : 'program-gallery';
-        break;
-      }
+      artwork = await loadArtworkCandidate(candidate.reference);
+      if (artwork) artworkSource = candidate.source;
     } catch { artwork = null; }
-  }
-
-  // Older central records may keep the primary programme cover in image_key.
-  if (!artwork && typeof show.image_key === 'string' && show.image_key.trim()) {
-    try {
-      const imageKey = show.image_key.trim();
-      const mediaId = mediaReferenceId(imageKey);
-      artwork = await fetchB2Image(db, mediaId || imageKey);
-      if (artwork) artworkSource = 'legacy-image-key';
-    } catch { artwork = null; }
-  }
-
-  // If no explicit/programme cover is available, the decor gallery may also
-  // supply the programme's primary cover. The same user-selected reference is
-  // accepted regardless of which gallery currently contains it.
-  if (!artwork) {
-    for (const candidate of decorCandidates) {
-      try {
-        artwork = await loadArtworkCandidate(candidate);
-        if (artwork) { artworkSource = 'decor-gallery-fallback'; break; }
-      } catch { artwork = null; }
-    }
+    await onProgress?.('resolve-artwork-candidate-complete', 'candidate=' + (index + 1) + '/' + uniqueCandidates.length + '; found=' + Boolean(artwork));
+    if (artwork) break;
   }
 
   // Resolve the canonical archive route as a final source of truth. This mode
@@ -290,7 +279,7 @@ async function createBrandedCover(db: NonNullable<Awaited<ReturnType<typeof getC
   if (!artwork) {
     try {
       const imageUrl = new URL('/api/central/v1/shows/' + encodeURIComponent(String(show.num)) + '/image?kind=program', baseUrl);
-      const response = await fetch(imageUrl, { signal: AbortSignal.timeout(20000), cache: 'no-store' }).catch(() => null);
+      const response = await fetch(imageUrl, { signal: AbortSignal.timeout(6000), cache: 'no-store' }).catch(() => null);
       if (response?.ok) {
         const resolved = await readBounded(response, MAX_SOURCE_IMAGE_BYTES, response.headers.get('content-type') || '');
         if (resolved) { artwork = resolved; artworkSource = 'archive-program-image-route'; }
@@ -436,8 +425,30 @@ export async function POST(request: Request) {
     imdb: row.imdb, wikipedia: row.wikipedia, youtube: row.youtube,
     tags: Array.isArray(row.tags) ? row.tags : (() => { try { return JSON.parse(row.tags || '[]'); } catch { return []; } })(),
   }).text);
-  const caption = posts.join('\n\n').trim();
-  if (!caption) return fail('برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد', 400);
+  const rawCaption = posts.join('\n\n').trim();
+  if (!rawCaption) return fail('برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد', 400);
+  const signatureRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'social_publishing' LIMIT 1")
+    .first<{ setting_json: string }>();
+  let signatureSettings: Record<string, unknown> = {};
+  try {
+    const parsed = signatureRow?.setting_json ? JSON.parse(signatureRow.setting_json) : {};
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) signatureSettings = parsed;
+  } catch { /* use safe defaults below */ }
+  let publicUrl = new URL(request.url).origin;
+  try {
+    const configured = new URL(String(signatureSettings.publicUrl || ''));
+    if (configured.protocol === 'https:' && !configured.username && !configured.password) {
+      configured.hash = '';
+      publicUrl = configured.toString();
+    }
+  } catch { /* the current Main Worker origin is the safe initial public URL */ }
+  const linkedCaption = buildSocialPublishCaption(rawCaption, {
+    publicUrl,
+    signatureText: typeof signatureSettings.signatureText === 'string' ? signatureSettings.signatureText : undefined,
+    signatureLinkLabel: typeof signatureSettings.signatureLinkLabel === 'string' ? signatureSettings.signatureLinkLabel : undefined,
+  });
+  const caption = platform === 'telegram' ? linkedCaption.html : linkedCaption.markdown;
+  const captionPlainText = linkedCaption.text;
   const hasImage = rows.results.length === 1;
   if (requestedCoverImage) {
     if (rows.results.length !== 1) return fail('انتخاب تصویر پوستر فقط برای انتشار یک برنامه در هر نوبت مجاز است', 400);
@@ -465,8 +476,8 @@ export async function POST(request: Request) {
     if (!match) return fail('ویدئوی انتخاب‌شده باید از ویرایشگر ویدئوی برندشدهٔ نسخه مرکزی صادر شده باشد', 400);
     videoId = match[1];
   }
-  const captionLimit = hasImage && platform === 'telegram' ? 1024 : 4096;
-  if (caption.length > captionLimit) return fail('متن کامل برنامه ' + caption.length + ' نویسه است و از سقف یک پست (' + captionLimit + ') بیشتر است؛ متن کوتاه یا چندپیامی ارسال نشد', 400);
+  const captionLimit = hasImage ? SOCIAL_MEDIA_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
+  if (captionPlainText.length > captionLimit) return fail('متن کامل برنامه ' + captionPlainText.length + ' نویسه است و از سقف یک پست (' + captionLimit + ') بیشتر است؛ متن کوتاه یا چندپیامی ارسال نشد', 400);
 
   const audit = await db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(user.id, user.username, 'publish_social_post_attempt', destination, showNums.join(','), 'platform=' + platform + '; destination=' + credential.chat_id + '; status=attempt', now).run() as { meta?: { last_row_id?: number } };
@@ -517,7 +528,7 @@ export async function POST(request: Request) {
       // The same selected dimensions are used for both programme artwork and the branded no-image fallback.
       const coverDimensions = coverOrientation === 'portrait'
         ? { width: 360, height: 640 }
-        : { width: 960, height: 540 };
+        : { width: 720, height: 405 };
       let coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, coverDimensions.width, coverDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''), async (stage, details = '') => {
         publishStage = 'create-official-cover:' + stage;
         await markAuditStage(publishStage, details + (details ? '; ' : '') + 'video=' + Boolean(videoId));
@@ -533,7 +544,7 @@ export async function POST(request: Request) {
         // aspect ratio and every brand element.
         const reducedDimensions = coverOrientation === 'portrait'
           ? { width: 288, height: 512 }
-          : { width: 720, height: 405 };
+          : { width: 540, height: 304 };
         coverResult = await createBrandedCover(db, rows.results[0], new URL(request.url).origin, reducedDimensions.width, reducedDimensions.height, requestedCoverImage || String(rows.results[0].cover_image || ''), async (stage, details = '') => {
           publishStage = 'create-official-cover-retry:' + stage;
           await markAuditStage(publishStage, details + (details ? '; ' : '') + 'video=' + Boolean(videoId));
@@ -560,8 +571,8 @@ export async function POST(request: Request) {
           return fail('ویدئوی برندشده در B2 پیدا نشد یا تطبیق SHA-256 آن ناموفق بود؛ انتشار انجام نشد', 422);
         }
         const media = [
-          { type: 'photo', media: 'attach://program_image', caption },
-          { type: 'video', media: 'attach://program_video', supports_streaming: true },
+          { type: 'photo', media: 'attach://program_image', caption, ...(platform === 'telegram' ? { parse_mode: 'HTML' } : {}) },
+          { type: 'video', media: 'attach://program_video', ...(platform === 'telegram' ? { supports_streaming: true } : {}) },
         ];
         publishStage = 'send-video-and-cover-to-platform';
         await markAuditStage(publishStage, 'image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; video_bytes=' + videoBytes.byteLength + '; method=sendMediaGroup');
@@ -579,6 +590,7 @@ export async function POST(request: Request) {
         form.set('chat_id', String(credential.chat_id));
         form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: coverMime }), 'bankresaneh-programme.' + coverExtension);
         form.set('caption', caption);
+        if (platform === 'telegram') form.set('parse_mode', 'HTML');
         response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(coverOrientation === 'portrait' ? 90000 : 60000) });
         methodName = 'sendPhoto';
       }
@@ -587,14 +599,14 @@ export async function POST(request: Request) {
       await markAuditStage(publishStage, 'method=sendMessage');
       response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: String(credential.chat_id), text: caption }),
+        body: JSON.stringify({ chat_id: String(credential.chat_id), text: caption, ...(platform === 'telegram' ? { parse_mode: 'HTML' } : {}) }),
         signal: AbortSignal.timeout(30000),
       });
       methodName = 'sendMessage';
     }
     const result = await response.json().catch(() => ({})) as any;
     if (!result?.ok) {
-      const error = String(result?.description || 'ارسال به کانال ناموفق بود').slice(0, 300);
+      const error = ('HTTP ' + response.status + ': ' + String(result?.description || 'ارسال به کانال ناموفق بود')).slice(0, 300);
       await markAudit(false, 'error=' + error + '; image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; source=' + coverSource);
       return fail(error, 502);
     }

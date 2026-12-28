@@ -57,8 +57,9 @@ export interface SelectionPostResult {
   droppedCount: number;
 }
 
-/** Telegram media-caption and full-message limits; Bale media captions use its 4096-character allowance. */
-export const TELEGRAM_CAPTION_LIMIT = 1024;
+/** Both Telegram and Bale media captions use 1,024 characters; text messages allow 4,096. */
+export const SOCIAL_MEDIA_CAPTION_LIMIT = 1024;
+export const TELEGRAM_CAPTION_LIMIT = SOCIAL_MEDIA_CAPTION_LIMIT;
 export const TELEGRAM_MESSAGE_LIMIT = 4096;
 
 // ---------------------------------------------------------------------------
@@ -251,6 +252,69 @@ export function buildProgramPostText(show: ProgramPostShow, limit: number = TELE
     text = blocks.join('\n\n').trim();
   }
   return { text, aboutTruncated, droppedSections };
+}
+
+/**
+ * Convert the final archive call-to-action into a configurable, clickable
+ * BankResaneh signature. The plain-text form is used for platform length validation; Telegram receives
+ * HTML and Bale receives its native Markdown link format.
+ */
+export interface SocialPublishSignatureOptions {
+  publicUrl: string;
+  signatureText?: string;
+  signatureLinkLabel?: string;
+}
+export interface SocialPublishCaption {
+  html: string;
+  markdown: string;
+  text: string;
+  url: string;
+}
+function escapeSocialHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function escapeBaleMarkdown(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\*/g, '\\*')
+    .replace(/_/g, '\\_')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)')
+    .replace(new RegExp(String.fromCharCode(96), 'g'), '\\' + String.fromCharCode(96));
+}
+export function buildSocialPublishCaption(rawText: string, options: SocialPublishSignatureOptions): SocialPublishCaption {
+  const body = String(rawText || '')
+    .replace(/(?:^|\n\n)📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید\.?/g, '')
+    .trim();
+  let parsedUrl: URL;
+  try { parsedUrl = new URL(String(options.publicUrl || '')); }
+  catch { throw new Error('نشانی عمومی بانک رسانه معتبر نیست'); }
+  if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
+    throw new Error('نشانی عمومی بانک رسانه باید یک لینک HTTPS معتبر باشد');
+  }
+  parsedUrl.hash = '';
+  const url = parsedUrl.toString();
+  const signatureText = normalizePersianProse(options.signatureText || 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی');
+  const signatureLinkLabel = normalizePersianProse(options.signatureLinkLabel || 'مشاهدهٔ بانک رسانه');
+  const linkedSignatureLabel = [signatureText, signatureLinkLabel].filter(Boolean).join(' — ');
+  const plainParts = [body, linkedSignatureLabel].filter(Boolean);
+  const htmlParts = [
+    body ? escapeSocialHtml(body) : '',
+    linkedSignatureLabel ? '<a href="' + escapeSocialHtml(url) + '">' + escapeSocialHtml(linkedSignatureLabel) + '</a>' : '',
+  ].filter(Boolean);
+  const markdownUrl = url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\[/g, '%5B').replace(/\]/g, '%5D');
+  const markdownParts = [
+    body ? escapeBaleMarkdown(body) : '',
+    linkedSignatureLabel ? '[' + escapeBaleMarkdown(linkedSignatureLabel) + '](' + markdownUrl + ')' : '',
+  ].filter(Boolean);
+  return {
+    html: htmlParts.join('\n\n'),
+    markdown: markdownParts.join('\n\n'),
+    text: plainParts.join('\n\n'),
+    url,
+  };
 }
 
 // ---------------------------------------------------------------------------
