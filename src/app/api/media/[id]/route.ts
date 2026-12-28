@@ -59,11 +59,7 @@ async function recoverLegacyVideo(db: NonNullable<Awaited<ReturnType<typeof getC
   // Older uploads can remain in B2 after their D1 media_objects row was lost
   // during migration. Search only the video namespaces and require the UUID
   // to be the exact basename; never accept a caller-supplied object key.
-  const extensions = ['mp4', 'webm', 'mov', 'm4v', 'avi', 'mkv'];
-  const candidateKeys = [
-    ...extensions.flatMap(ext => ['media/videos/' + id + '.' + ext, 'media/video/' + id + '.' + ext, 'videos/' + id + '.' + ext]),
-    'media/videos/' + id, 'media/video/' + id, 'videos/' + id,
-  ];
+  const candidateKeys = ['media/videos/' + id + '.mp4', 'media/videos/' + id + '.webm'];
   let objectKey = '';
   let metadata: Awaited<ReturnType<typeof b2Head>> = null;
   for (const key of candidateKeys) {
