@@ -1600,10 +1600,11 @@ function applyStructuredResearchMetadata(info: Record<string, any>): void {
     .flatMap(value => splitImportedMetadataList(value))
     .filter(value => value && !/^Q\d+$/i.test(value) && !/\/entity\/Q\d+$/i.test(value));
   const existingNetwork = String(info.source || '').trim();
-  if (!existingNetwork || /^Q\d+$/i.test(existingNetwork) || /\/entity\/Q\d+$/i.test(existingNetwork)) {
-    if (networkCandidates.length) info.source = [...new Set(networkCandidates)].join(', ');
-    else if (existingNetwork) delete info.source;
-  }
+  const existingNetworkNames = splitImportedMetadataList(existingNetwork)
+    .filter(value => !/^Q\d+$/i.test(value) && !/\/entity\/Q\d+$/i.test(value));
+  if (existingNetworkNames.length) info.source = [...new Set(existingNetworkNames)].join(', ');
+  else if (networkCandidates.length) info.source = [...new Set(networkCandidates)].join(', ');
+  else if (existingNetwork) delete info.source;
   if (!info.releaseYear && facts.tvmazeYearRange) info.year = String(facts.tvmazeYearRange);
   if (!info.broadcastStatus && facts.tvmazeStatus) info.broadcastStatus = String(facts.tvmazeStatus);
   if (!info.runtime && facts.tvmazeRuntime) info.runtime = String(facts.tvmazeRuntime);
