@@ -10207,8 +10207,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
       droppedSections: results.flatMap((result) => result.droppedSections),
     };
   }, [shows, publishSignatureSettings]);
-  const [postText, setPostText] = useState(initialPost.text);
-  useEffect(() => { setPostText(initialPost.text); }, [initialPost.text]);
+  const postText = initialPost.text;
   const postNotes = { droppedSections: initialPost.droppedSections, aboutTruncated: initialPost.aboutTruncated };
 
   // Server-backed metadata only. Bot tokens never enter browser state.
