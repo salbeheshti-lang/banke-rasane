@@ -13,6 +13,7 @@ import { CLIENT_BRANDING } from '@/lib/branding';
 import { composeSocialCover16x9, composeSocialCoverDataUrl } from '@/lib/social-cover';
 import {
   buildProgramPostText,
+  buildSocialPublishCaption,
   buildSelectionPostText,
   TELEGRAM_CAPTION_LIMIT,
   TELEGRAM_MESSAGE_LIMIT,
@@ -10165,18 +10166,42 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
   const [selectedCoverImageReference, setSelectedCoverImageReference] = useState('');
   const [coverOrientation, setCoverOrientation] = useState<'landscape' | 'portrait'>('landscape');
-  // Preview the complete archive description, including operational capacity
-  // and all recorded programme characteristics. Never silently omit sections.
+  const [publishSignatureSettings, setPublishSignatureSettings] = useState({
+    publicUrl: 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev/',
+    signatureText: 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی',
+    signatureLinkLabel: 'مشاهدهٔ بانک رسانه',
+  });
+  useEffect(() => {
+    let cancelled = false;
+    fetch(getApiFeatureUrl('api/settings/social-publishing', 'api/central/v1/settings/social-publishing'), {
+      headers: authHeaders(), cache: 'no-store',
+    })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (cancelled || !data) return;
+        setPublishSignatureSettings({
+          publicUrl: String(data.publicUrl || window.location.origin),
+          signatureText: String(data.signatureText || 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی'),
+          signatureLinkLabel: String(data.signatureLinkLabel || 'مشاهدهٔ بانک رسانه'),
+        });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+  // Preview the same linked signature that the central API will publish.
   const initialPost = useMemo(() => {
     const results = [...shows].sort((a, b) => a.num - b.num)
       .map((show) => buildProgramPostText(show, 3900));
+    const baseText = results.map((result) => result.text).filter(Boolean).join('\n\n').trim();
+    const linked = buildSocialPublishCaption(baseText, publishSignatureSettings);
     return {
-      text: results.map((result) => result.text).filter(Boolean).join('\n\n').trim(),
+      text: linked.text,
       aboutTruncated: results.some((result) => result.aboutTruncated),
       droppedSections: results.flatMap((result) => result.droppedSections),
     };
-  }, [shows]);
+  }, [shows, publishSignatureSettings]);
   const [postText, setPostText] = useState(initialPost.text);
+  useEffect(() => { setPostText(initialPost.text); }, [initialPost.text]);
   const postNotes = { droppedSections: initialPost.droppedSections, aboutTruncated: initialPost.aboutTruncated };
 
   // Server-backed metadata only. Bot tokens never enter browser state.
