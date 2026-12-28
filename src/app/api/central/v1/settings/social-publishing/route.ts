@@ -21,10 +21,11 @@ async function readSettings(db: NonNullable<Awaited<ReturnType<typeof getCentral
   try {
     const saved = row?.setting_json ? JSON.parse(row.setting_json) : {};
     const values = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+    const storedUrl = typeof values.publicUrl === 'string' ? normalizePublicUrl(values.publicUrl) : null;
     return {
       ...DEFAULTS,
       ...values,
-      publicUrl: typeof values.publicUrl === 'string' && values.publicUrl.trim() ? values.publicUrl.trim() : fallbackUrl,
+      publicUrl: storedUrl || fallbackUrl,
     };
   } catch {
     return { ...DEFAULTS, publicUrl: fallbackUrl };
