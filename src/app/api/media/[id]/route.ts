@@ -74,9 +74,10 @@ async function recoverLegacyVideo(db: NonNullable<Awaited<ReturnType<typeof getC
     legacyVideoInventoryCache = { expiresAt: Date.now() + 60_000, objects: inventory.objects };
     const object = inventory.objects.find(item => {
       const name = item.key.split('/').pop() || '';
-      const basename = name.replace(/\.[^.]+$/, '');
-      return basename === id || (item.key.includes(id) && /\.(?:mp4|webm|mov|m4v|avi|mkv)$/i.test(item.key));
-    });
+      return name.replace(/\.[^.]+$/, '') === id;
+    }) || inventory.objects.find(item =>
+      item.key.includes(id) && /\.(?:mp4|webm|mov|m4v|avi|mkv)$/i.test(item.key),
+    );
     if (!object) return null;
     const found = await b2Head(object.key);
     if (!found || found.size !== object.size) return null;
