@@ -447,7 +447,7 @@ export async function POST(request: Request) {
     signatureText: typeof signatureSettings.signatureText === 'string' ? signatureSettings.signatureText : undefined,
     signatureLinkLabel: typeof signatureSettings.signatureLinkLabel === 'string' ? signatureSettings.signatureLinkLabel : undefined,
   });
-  const caption = linkedCaption.html;
+  const caption = platform === 'telegram' ? linkedCaption.html : linkedCaption.markdown;
   const captionPlainText = linkedCaption.text;
   const hasImage = rows.results.length === 1;
   if (requestedCoverImage) {
@@ -571,7 +571,7 @@ export async function POST(request: Request) {
           return fail('ویدئوی برندشده در B2 پیدا نشد یا تطبیق SHA-256 آن ناموفق بود؛ انتشار انجام نشد', 422);
         }
         const media = [
-          { type: 'photo', media: 'attach://program_image', caption, parse_mode: 'HTML' },
+          { type: 'photo', media: 'attach://program_image', caption, ...(platform === 'telegram' ? { parse_mode: 'HTML' } : {}) },
           { type: 'video', media: 'attach://program_video', supports_streaming: true },
         ];
         publishStage = 'send-video-and-cover-to-platform';
@@ -590,7 +590,7 @@ export async function POST(request: Request) {
         form.set('chat_id', String(credential.chat_id));
         form.set('photo', new Blob([cover.buffer as ArrayBuffer], { type: coverMime }), 'bankresaneh-programme.' + coverExtension);
         form.set('caption', caption);
-        form.set('parse_mode', 'HTML');
+        if (platform === 'telegram') form.set('parse_mode', 'HTML');
         response = await fetch(apiBase + '/bot' + token + '/sendPhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(coverOrientation === 'portrait' ? 90000 : 60000) });
         methodName = 'sendPhoto';
       }
@@ -599,7 +599,7 @@ export async function POST(request: Request) {
       await markAuditStage(publishStage, 'method=sendMessage');
       response = await fetch(apiBase + '/bot' + token + '/sendMessage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: String(credential.chat_id), text: caption, parse_mode: 'HTML' }),
+        body: JSON.stringify({ chat_id: String(credential.chat_id), text: caption, ...(platform === 'telegram' ? { parse_mode: 'HTML' } : {}) }),
         signal: AbortSignal.timeout(30000),
       });
       methodName = 'sendMessage';
