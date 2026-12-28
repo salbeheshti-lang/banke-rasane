@@ -324,14 +324,10 @@ async function measureVideoSsim(ffmpeg: FFmpeg, sourceName: string, outputName: 
   return score;
 }
 
-async function optimizeVideo(file: File): Promise<File> {
+async function optimizeVideo(file: File, sourceMeta: { width: number; height: number; duration: number }): Promise<File> {
   if (!file.type.startsWith('video/')) throw new Error('نوع فایل ویدئو معتبر نیست.');
   if (file.size > MAX_VIDEO_INPUT_BYTES) throw new Error('برای جلوگیری از مصرف بیش از حد حافظه، ویدئوهای بالاتر از ۲۰۰ مگابایت فعلاً پشتیبانی نمی‌شوند.');
-  const sourceMeta = await readVideoMetadata(file);
-  if (sourceMeta.duration > MAX_VIDEO_DURATION_SECONDS + 0.05) {
-    throw new Error('مدت ویدئو در حالت فشرده حداکثر باید ۶۰ ثانیه باشد.');
-  }
-  const ffmpeg = await loadFFmpeg();
+    const ffmpeg = await loadFFmpeg();
   const extension = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
   const inputName = 'archive-source.' + extension;
   const outputName = 'archive-optimized.mp4';
