@@ -525,11 +525,12 @@ export async function fetchImageOnEdge(rawUrl: string): Promise<EdgeImageResult>
 async function downloadImageBytes(initial: URL, timeoutMs = 20_000): Promise<EdgeImageResult> {
   let response: Response | null = null;
   let current = initial;
+  const signal = AbortSignal.timeout(timeoutMs);
   for (let redirectCount = 0; redirectCount <= 5; redirectCount++) {
     response = await fetch(current.href, {
       headers: { ...BROWSER_HEADERS, Referer: current.origin + '/' },
       redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     });
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
