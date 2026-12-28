@@ -265,6 +265,7 @@ export interface SocialPublishSignatureOptions {
 }
 export interface SocialPublishCaption {
   html: string;
+  markdown: string;
   text: string;
   url: string;
 }
@@ -291,7 +292,18 @@ export function buildSocialPublishCaption(rawText: string, options: SocialPublis
     signatureText ? escapeSocialHtml(signatureText) : '',
     signatureLinkLabel ? '<a href="' + escapeSocialHtml(url) + '">' + escapeSocialHtml(signatureLinkLabel) + '</a>' : '',
   ].filter(Boolean);
-  return { html: htmlParts.join('\n\n'), text: plainParts.join('\n\n'), url };
+  const markdownUrl = url.replace(/\\(/g, '%28').replace(/\\)/g, '%29');
+  const markdownParts = [
+    body ? escapeBaleMarkdown(body) : '',
+    signatureText ? escapeBaleMarkdown(signatureText) : '',
+    signatureLinkLabel ? '[' + escapeBaleMarkdown(signatureLinkLabel) + '](' + markdownUrl + ')' : '',
+  ].filter(Boolean);
+  return {
+    html: htmlParts.join('\n\n'),
+    markdown: markdownParts.join('\n\n'),
+    text: plainParts.join('\n\n'),
+    url,
+  };
 }
 
 // ---------------------------------------------------------------------------
