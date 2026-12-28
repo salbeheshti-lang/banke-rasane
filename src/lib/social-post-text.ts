@@ -57,8 +57,9 @@ export interface SelectionPostResult {
   droppedCount: number;
 }
 
-/** Telegram media-caption and full-message limits; Bale media captions use its 4096-character allowance. */
-export const TELEGRAM_CAPTION_LIMIT = 1024;
+/** Both Telegram and Bale media captions use 1,024 characters; text messages allow 4,096. */
+export const SOCIAL_MEDIA_CAPTION_LIMIT = 1024;
+export const TELEGRAM_CAPTION_LIMIT = SOCIAL_MEDIA_CAPTION_LIMIT;
 export const TELEGRAM_MESSAGE_LIMIT = 4096;
 
 // ---------------------------------------------------------------------------
