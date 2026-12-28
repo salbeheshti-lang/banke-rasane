@@ -10410,7 +10410,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // caption exceeds the platform limit: at send time the route shortens it
   // at the last complete sentence (never mid-word) so the channel always
   // receives exactly ONE clean post.
-  const directSendCaptionLimit = shows.length === 1 && (directImageUrl || directVideoUrl) ? SOCIAL_MEDIA_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
+  const directSendCaptionLimit = shows.length === 1 ? SOCIAL_MEDIA_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
   const postTextOverLimit = postText.trim().length > directSendCaptionLimit;
   const hasVideoLinksWithoutDirectMp4 = shows.length === 1 &&
     ((shows[0].videos || []).length > 0 || !!shows[0].youtube) && !directVideoUrl;
