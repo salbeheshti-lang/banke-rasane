@@ -56,7 +56,7 @@ export async function GET(request: Request) {
     const filter = where.length ? ' WHERE ' + where.join(' AND ') : '';
 
     try {
-      const result = await db.prepare(`SELECT s.* FROM shows s${filter} ORDER BY COALESCE((SELECT a.id FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT) ORDER BY a.created_at DESC, a.id DESC LIMIT 1), 0) DESC, s.num DESC LIMIT ? OFFSET ?`)
+      const result = await db.prepare(`SELECT s.* FROM shows s${filter} ORDER BY COALESCE((SELECT a.created_at FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT) ORDER BY a.created_at DESC, a.id DESC LIMIT 1), 0) DESC, COALESCE((SELECT a.id FROM activity_log a WHERE a.action = 'create' AND a.target_type = 'show' AND a.target_id = CAST(s.num AS TEXT) ORDER BY a.created_at DESC, a.id DESC LIMIT 1), 0) DESC, s.num DESC LIMIT ? OFFSET ?`)
         .bind(...values, limit + 1, offset)
         .all<Record<string, unknown>>();
       const fetchedShows = result.results || [];
