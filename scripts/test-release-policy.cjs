@@ -239,7 +239,7 @@ const reportSettingsRoute = read('src/app/api/central/v1/settings/report/route.t
 assert(!pdfFile.includes('متن انتشار') && !pdfClient.includes('متن انتشار') &&
   !pdfFile.includes('show.socialPost') && !pdfClient.includes('show.socialPost'),
   'archive PDF must never include the social-media publication caption or a publication-text section');
-assert(centralPublish.includes("import { buildProgramPostText, buildSocialPublishCaption } from '@/lib/social-post-text'") &&
+assert(centralPublish.includes("import { buildProgramPostText, buildSocialPublishCaption, SOCIAL_MEDIA_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text'") &&
   centralPublish.includes('buildProgramPostText({') && centralPublish.includes('socialPost: row.socialPost') &&
   page.includes("getCentralApiUrl('social-bot/publish')"),
   'removing publication captions from archive PDFs must not remove the Cloudflare D1 social publishing pipeline');
