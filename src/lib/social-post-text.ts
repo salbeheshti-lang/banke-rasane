@@ -253,6 +253,47 @@ export function buildProgramPostText(show: ProgramPostShow, limit: number = TELE
   return { text, aboutTruncated, droppedSections };
 }
 
+/**
+ * Convert the final archive call-to-action into a configurable, clickable
+ * BankResaneh signature. The plain-text form is used for platform length
+ * validation; the HTML form is sent with parse_mode=HTML.
+ */
+export interface SocialPublishSignatureOptions {
+  publicUrl: string;
+  signatureText?: string;
+  signatureLinkLabel?: string;
+}
+export interface SocialPublishCaption {
+  html: string;
+  text: string;
+  url: string;
+}
+function escapeSocialHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+export function buildSocialPublishCaption(rawText: string, options: SocialPublishSignatureOptions): SocialPublishCaption {
+  const body = String(rawText || '')
+    .replace(/(?:^|\\n\\n)📺 برای مشاهده اطلاعات و جزئیات بیشتر این برنامه، به بانک رسانه مراجعه کنید\\.?/g, '')
+    .trim();
+  let parsedUrl: URL;
+  try { parsedUrl = new URL(String(options.publicUrl || '')); }
+  catch { throw new Error('نشانی عمومی بانک رسانه معتبر نیست'); }
+  if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
+    throw new Error('نشانی عمومی بانک رسانه باید یک لینک HTTPS معتبر باشد');
+  }
+  parsedUrl.hash = '';
+  const url = parsedUrl.toString();
+  const signatureText = normalizePersianProse(options.signatureText || 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی');
+  const signatureLinkLabel = normalizePersianProse(options.signatureLinkLabel || 'مشاهدهٔ بانک رسانه');
+  const plainParts = [body, signatureText, signatureLinkLabel].filter(Boolean);
+  const htmlParts = [
+    body ? escapeSocialHtml(body) : '',
+    signatureText ? escapeSocialHtml(signatureText) : '',
+    signatureLinkLabel ? '<a href="' + escapeSocialHtml(url) + '">' + escapeSocialHtml(signatureLinkLabel) + '</a>' : '',
+  ].filter(Boolean);
+  return { html: htmlParts.join('\\n\\n'), text: plainParts.join('\\n\\n'), url };
+}
+
 // ---------------------------------------------------------------------------
 // Multi-programme selection post
 // ---------------------------------------------------------------------------
