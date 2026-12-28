@@ -274,15 +274,24 @@ function escapeSocialHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 function escapeBaleMarkdown(value: string): string {
-  return value
-    .replace(/\\/g, '\\\\')
-    .replace(/\*/g, '\\*')
-    .replace(/_/g, '\\_')
-    .replace(/\[/g, '\\[')
-    .replace(/\]/g, '\\]')
-    .replace(/\(/g, '\\(')
-    .replace(/\)/g, '\\)')
-    .replace(new RegExp(String.fromCharCode(96), 'g'), '\\' + String.fromCharCode(96));
+  // Underscores are valid parts of hashtags. Protect hashtag tokens before
+  // escaping Markdown punctuation so Bale receives #برنامه_رقابتی verbatim.
+  const hashtags: string[] = [];
+  const protectedText = value.replace(/#[\\p{L}\\p{N}_\\u200c]+/gu, (hashtag) => {
+    const marker = 'BANKRESANEHTAG' + hashtags.length + 'TOKEN';
+    hashtags.push(hashtag);
+    return marker;
+  });
+  const escaped = protectedText
+    .replace(/\\\\/g, '\\\\\\\\')
+    .replace(/\*/g, '\\\\*')
+    .replace(/_/g, '\\\\_')
+    .replace(/\[/g, '\\\\[')
+    .replace(/\]/g, '\\\\]')
+    .replace(/\(/g, '\\\\(')
+    .replace(/\)/g, '\\\\)')
+    .replace(new RegExp(String.fromCharCode(96), 'g'), '\\\\' + String.fromCharCode(96));
+  return hashtags.reduce((result, hashtag, index) => result.replace('BANKRESANEHTAG' + index + 'TOKEN', hashtag), escaped);
 }
 export function buildSocialPublishCaption(rawText: string, options: SocialPublishSignatureOptions): SocialPublishCaption {
   const body = String(rawText || '')
