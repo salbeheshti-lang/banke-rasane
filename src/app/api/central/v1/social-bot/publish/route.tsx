@@ -572,7 +572,7 @@ export async function POST(request: Request) {
         }
         const media = [
           { type: 'photo', media: 'attach://program_image', caption, ...(platform === 'telegram' ? { parse_mode: 'HTML' } : {}) },
-          { type: 'video', media: 'attach://program_video', supports_streaming: true },
+          { type: 'video', media: 'attach://program_video', ...(platform === 'telegram' ? { supports_streaming: true } : {}) },
         ];
         publishStage = 'send-video-and-cover-to-platform';
         await markAuditStage(publishStage, 'image_bytes=' + coverByteLength + '; image_resolution=' + coverResolution + '; video_bytes=' + videoBytes.byteLength + '; method=sendMediaGroup');
