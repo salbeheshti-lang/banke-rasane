@@ -32,6 +32,13 @@ declare global {
   }
 }
 
+function isVersionNewer(candidate: string, installed: string): boolean {
+  const parse = (value: string) => String(value || '').replace(/^v/i, '').split(/[.+-]/).slice(0, 3).map((part) => Number(part) || 0);
+  const a = parse(candidate); const b = parse(installed);
+  for (let index = 0; index < 3; index += 1) { if (a[index] !== b[index]) return a[index] > b[index]; }
+  return false;
+}
+
 function formatDate(value: string | null): string {
   if (!value) return 'تاریخ ثبت نشده';
   const date = new Date(value);
@@ -52,6 +59,9 @@ export function UpdatesView() {
   const [checking, setChecking] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>('default');
   const [error, setError] = useState('');
+  const isDesktop = typeof window !== 'undefined' && !!window.bankresanehDesktop?.checkForUpdates;
+  const installedVersion = process.env.NEXT_PUBLIC_APP_VERSION || feed?.currentVersion || '—';
+  const hasUpdate = !!feed?.latestRelease && isVersionNewer(feed.latestVersion, installedVersion);
 
   const loadFeed = useCallback(async () => {
     setLoading(true);
@@ -137,7 +147,7 @@ export function UpdatesView() {
             <p className="mt-2 text-sm leading-7 text-emerald-100/75">نسخه‌های منتشرشده، توضیحات تغییرات و راه دریافت نسخهٔ جدید را از اینجا دنبال کن.</p>
           </div>
           <div className="rounded-xl border px-3 py-2 text-sm text-emerald-100" style={{ borderColor: 'rgba(110,231,183,.25)', background: 'rgba(255,255,255,.05)' }}>
-            نسخهٔ نصب‌شده: <b dir="ltr">{feed?.currentVersion || process.env.NEXT_PUBLIC_APP_VERSION || '—'}</b>
+            نسخهٔ نصب‌شده: <b dir="ltr">{installedVersion}</b>
           </div>
         </div>
 
@@ -158,7 +168,7 @@ export function UpdatesView() {
 
       {loading ? (
         <div className="rounded-2xl border p-6 text-center text-emerald-100/70" style={{ borderColor: 'rgba(110,231,183,.18)' }}>در حال دریافت فهرست نسخه‌ها…</div>
-      ) : feed?.updateAvailable && feed.latestRelease ? (
+      ) : hasUpdate && feed?.latestRelease ? (
         <div className="rounded-2xl border p-5" style={{ borderColor: 'rgba(52,211,153,.55)', background: 'rgba(16,185,129,.12)' }}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -170,7 +180,7 @@ export function UpdatesView() {
           </div>
           {feed.latestRelease.notes && <pre className="mt-4 whitespace-pre-wrap break-words font-sans text-sm leading-7 text-emerald-50/90">{feed.latestRelease.notes}</pre>}
           <div className="mt-4 flex flex-wrap gap-2">
-            {window.bankresanehDesktop?.checkForUpdates ? (
+            {isDesktop ? (
               <button type="button" onClick={() => void checkNow()} className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-bold text-emerald-950">دانلود و نصب از به‌روزرسان دسکتاپ</button>
             ) : (
               <button type="button" onClick={() => void applyWebUpdate()} className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-bold text-emerald-950">بارگذاری نسخهٔ جدید وب</button>
