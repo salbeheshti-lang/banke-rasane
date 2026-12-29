@@ -40,6 +40,8 @@ assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.inclu
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
 assert(centralUsersApi.includes("if (Number(target.is_super_admin || 0) === 1) return jsonError('حساب مالک سامانه ثابت و غیرقابل تغییر از بخش مدیریت کاربران است', 403)"), 'the system owner account must be immutable for all user-admin updates, including manager actors');
+assert(!/if\s*\(!actor\.isSuperAdmin\)\s*return jsonError/.test(centralUsersApi), 'non-owner user managers may edit non-sensitive profile fields; privileged account controls remain owner-only');
+assert(centralUsersApi.includes("if (!actor.isSuperAdmin && (body.role !== undefined || body.permissions !== undefined ||"), 'role, permissions, activation and password changes must remain owner-only');
 assert(centralUsersApi.includes("if (target.is_super_admin === 1) return jsonError('مدیر اصلی قابل حذف نیست', 403)"), 'the system owner account must not be deletable');
 const roleSelectorStart = page.indexOf('{/* Role selector — manager can repeatedly change every non-super-admin account; admins cannot alter admin/manager roles. */}');
 const roleSelectorEnd = page.indexOf('{/* Suspend/Activate button', roleSelectorStart);
