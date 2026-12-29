@@ -7,7 +7,7 @@
 // hydration) gets a chance to run.
 //
 // Security posture is unchanged: nodeIntegration stays off, the renderer is
-// sandboxed, contextIsolation stays on. Only these four functions cross the
+// sandboxed, contextIsolation stays on. Only these narrowly scoped functions cross the
 // boundary, and every one of them is a narrow central-server operation.
 
 'use strict';
