@@ -1,10 +1,12 @@
 'use strict';
+/* eslint-disable @typescript-eslint/no-require-imports -- This test intentionally runs as CommonJS (.cjs). */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const route = read('src/app/api/updates/route.ts');
+const versionHelpers = read('src/lib/release-versions.ts');
 const center = read('src/components/updates/UpdatesView.tsx');
 const monitor = read('src/components/updates/UpdateMonitor.tsx');
 const worker = read('public/sw.js');
@@ -17,6 +19,7 @@ assert.match(route, /api\.github\.com\/repos\/salbeheshti-lang\/banke-rasane\/re
 assert.match(route, /!release\.draft/);
 assert.match(route, /!release\.prerelease/);
 assert.match(route, /compareReleaseVersions\(latestVersion, currentVersion\) > 0/);
+assert.match(versionHelpers, /export function compareReleaseVersions/);
 assert.match(route, /Cache-Control/);
 assert.match(center, /تاریخچهٔ انتشارها/);
 assert.match(center, /Notification\.requestPermission\(\)/);
