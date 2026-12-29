@@ -24,14 +24,6 @@ type UpdateFeed = {
   message?: string;
 };
 
-declare global {
-  interface Window {
-    bankresanehDesktop?: {
-      checkForUpdates?: () => Promise<{ ok?: boolean; started?: boolean; error?: string }>;
-    };
-  }
-}
-
 function isVersionNewer(candidate: string, installed: string): boolean {
   const parse = (value: string) => String(value || '').replace(/^v/i, '').split(/[.+-]/).slice(0, 3).map((part) => Number(part) || 0);
   const a = parse(candidate); const b = parse(installed);
