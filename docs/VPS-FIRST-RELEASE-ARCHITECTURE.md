@@ -29,7 +29,7 @@ Existing Next.js standalone application
         +---- Existing application/API contracts
         |
         v
-Central API service (adapt existing mini-services/api-service)
+VPS-native central API (port Main central routes and preserve response contracts)
         |
         +---- PostgreSQL on the same VPS (private network only)
         |
@@ -42,26 +42,28 @@ The first release is VPS-backed for application records, users, roles, permissio
 
 ## Why this is not a simple domain change
 
-The current Electron server settings are Worker-specific:
+The current Main backend and Electron server settings are Worker-specific:
 - `electron/central-server.cjs` writes `mode: cloudflare-worker`.
 - Its health check requires `provider: cloudflare-d1`.
 - `src/lib/central-api-url.ts` only routes through the configured origin when the mode is `cloudflare-worker`.
-- Main currently uses a Cloudflare Worker with a D1 binding.
+- Main currently uses a Cloudflare Worker with a D1 binding. `src/lib/central-d1.ts` returns only a D1 binding and performs authentication directly against D1. The Main health route reports `provider: cloudflare-d1`. The catch-all API proxy deliberately returns 503 in the Cloudflare runtime instead of forwarding arbitrary API paths.
+- The legacy `mini-services/api-service/index.js` opens a local SQLite database using `bun:sqlite`; its existing migration manifest covers its own SQLite tables, not the complete Main D1 schema.
 
-Therefore a domain purchased for the VPS cannot safely be pasted into the existing setting yet. The setting, health check, browser routing, and backend provider need an explicit VPS mode and a compatible health contract before it can be used.
+Therefore a domain purchased for the VPS cannot safely be pasted into the existing setting yet. This requires an actual VPS/PostgreSQL backend and a backend-neutral Main data-access layer, not just changing DNS or reusing the old desktop SQLite API.
 
 ## Migration approach: preserve and adapt, do not rewrite
 
-1. Inventory all Main Worker/D1 routes and the existing Bun API service routes; map every UI operation to its current API contract.
-2. Introduce a database adapter boundary in the existing API service. Keep current route and response shapes; add PostgreSQL support without removing the current SQLite test/local adapter.
-3. Create versioned PostgreSQL schema migrations for every required table, unique constraint, index, role/permission field, audit record, and settings table.
-4. Build an idempotent D1-to-PostgreSQL export/import with row counts, stable IDs, timestamps, relationships, and deterministic checksums. Do not overwrite or delete the source.
-5. Add a VPS health endpoint that reports application version, database provider, migration/schema version, and media-store readiness without revealing secrets.
-6. Add an explicit `vps` server mode to the desktop settings and a single canonical API-origin resolver used by Web/PWA/EXE/APK.
-7. Deploy to the VPS first as a staging endpoint on the purchased domain. Test login, role protections, CRUD, reports, media presigning, AI calls, and all API routes against the imported copy.
-8. Freeze writes for the cutover window, export the latest Main D1 snapshot, import and reconcile, switch all clients to the VPS origin, then run read/write smoke tests.
-9. Keep the D1 snapshot and previous Worker deployment available for rollback. Do not delete the source database or B2 objects during the rollback window.
-10. Publish Web/PWA/EXE/APK only after all clients are verified against the same VPS backend and update/upgrade tests pass.
+1. Inventory all Main `src/app/api/central/v1/**` routes and map each operation, permission gate, response shape, and side effect. Main central routes currently call `getCentralDatabase()` directly; they are not thin wrappers around the legacy Bun API.
+2. Audit the legacy `mini-services/api-service/index.js` before reuse. It is Bun + `bun:sqlite`, has its own SQLite schema and local session model; it is not a drop-in replacement for the Main D1 backend and must not be pointed at production data as-is.
+3. Extract a backend-neutral repository/service layer from the Main central route logic, preserving the existing API paths, JSON shapes, permission checks, owner immutability rules, and audit behavior. Implement PostgreSQL storage for that layer. Keep the current D1 adapter temporarily for rollback and parity tests.
+4. Create versioned PostgreSQL schema migrations for every required table, unique constraint, index, role/permission field, audit record, and settings table. Include tests for transaction and concurrency semantics.
+5. Build an idempotent D1-to-PostgreSQL export/import with row counts, stable IDs, timestamps, relationships, and deterministic checksums. Do not overwrite or delete the source.
+6. Add a VPS health endpoint that reports application version, database provider (`postgresql`), migration/schema version, and media-store readiness without revealing secrets.
+7. Add an explicit `vps` server mode to the desktop settings and a single canonical API-origin resolver used by Web/PWA/EXE/APK. The health checker must distinguish Worker/D1 from VPS/PostgreSQL.
+8. Deploy to the VPS first as a staging endpoint on the purchased domain. Test login, role protections, CRUD, reports, media presigning, AI calls, and all API routes against the imported copy.
+9. Freeze writes for the cutover window, export the latest Main D1 snapshot, import and reconcile, switch all clients to the VPS origin, then run read/write smoke tests.
+10. Keep the D1 snapshot and previous Worker deployment available for rollback. Do not delete the source database or B2 objects during the rollback window.
+11. Publish Web/PWA/EXE/APK only after all clients are verified against the same VPS backend and update/upgrade tests pass.
 
 ## VPS baseline for the first release
 
