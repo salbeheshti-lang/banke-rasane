@@ -14804,7 +14804,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     </div>
                   )}
                 </div>
-                {/* Role selector — manager can repeatedly change every non-super-admin account; admins cannot alter admin/manager roles. */}
+                {/* Role selector — only the original system owner may change another account's role. */}
                 <select
                   value={u.role}
                   onChange={(e) => handleChangeRole(u, e.target.value)}
@@ -14827,7 +14827,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                   {canManagePrivilegedRoles && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
                   <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین</option>
                 </select>
-                {/* Suspend/Activate button — only for admins, not for super admin or self */}
+                {/* Suspend/Activate controls — only the original owner may change another account's active state. */}
                 {currentUser.isSuperAdmin && !u.isSuperAdmin && u.id !== currentUser.id && (
                   <button
                     onClick={() => handleToggleSuspend(u)}
@@ -14856,7 +14856,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     🔑 تنظیم رمز جدید
                   </button>
                 )}
-                {/* Delete button — disabled for super admin, self, and protected manager accounts */}
+                {/* Delete control — only the original owner may delete another account; owner and self stay protected. */}
                 {currentUser.isSuperAdmin && <button
                   onClick={() => handleDelete(u)}
                   disabled={u.id === currentUser.id || u.isSuperAdmin}
@@ -14875,7 +14875,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                   </svg>
                 </button>}
-              {/* Viewer PDF export permission is managed by admins only. */}
+              {/* User permissions are managed only by the original system owner. */}
               {currentUser.isSuperAdmin && !u.isSuperAdmin && (
                 <PermissionsPanel
                   key={`${u.id}-${(u.permissions || []).join(',')}`}
