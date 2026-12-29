@@ -26,6 +26,7 @@ const publish = read('src/app/api/publish-social/route.ts');
 const serverAuth = read('src/lib/server-auth.ts');
 const wranglerConfig = read('wrangler.jsonc');
 const cloudflareWorkflow = read('.github/workflows/cloudflare-preview.yml');
+const mainDeployWorkflow = read('.github/workflows/deploy-main-cloudflare.yml');
 assert(api.includes("user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS))"));
 assert(api.includes("admin.role === 'admin' && target.role === 'manager'"));
 assert(api.includes("admin.role === 'manager' || isSuperAdmin(admin)"));
@@ -36,6 +37,8 @@ assert(!serverAuth.includes('password-change-required') && !/if\s*\(user\.mustCh
 assert(!fs.existsSync(path.join(__dirname, '..', 'render.yaml')), 'Render deployment configuration must remain removed');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'Main and QA Workers must not proxy application traffic to Render');
 assert(!cloudflareWorkflow.includes('onrender.com'), 'Cloudflare deployment workflow must not depend on a Render API origin');
+assert(mainDeployWorkflow.includes('--head -o /dev/null') && mainDeployWorkflow.includes('probe_failed=1') && mainDeployWorkflow.includes('D1 row repairs') && mainDeployWorkflow.includes('never downloads the full media file'), 'Main media deployment checks must use bodyless bounded HEAD probes and fail closed without D1/B2 writes');
+assert(mainDeployWorkflow.includes('wrangler rollback --name bankresaneh-visual-preview') && mainDeployWorkflow.includes("steps.media-probe.outcome == 'failure'"), 'Main must roll back only when the live media gate fails after deployment');
 assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.includes('BANKRESANEH_DB'), 'QA Worker must bind directly to central QA D1');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));

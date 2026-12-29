@@ -41,6 +41,7 @@ const centralShowImage = read('src/app/api/central/v1/shows/[num]/image/route.ts
 const centralMediaAudit = read('src/app/api/central/v1/media/audit/route.ts');
 const videoClient = read('src/lib/video-transcode-client.ts');
 const centralB2 = read('src/lib/central-b2.ts');
+const mainDeployWorkflow = read('.github/workflows/deploy-main-cloudflare.yml');
 const media = centralMediaImport;
 const packageJson = read('package.json');
 const bunLock = read('bun.lock');
@@ -243,6 +244,8 @@ assert.ok(centralMediaFile.includes('recoverLegacyVideo') && centralMediaFile.in
 assert.ok(centralMediaFile.includes('B2_LIST_OBJECTS_INCOMPLETE') && centralMediaFile.includes("{ status: 503 }"), 'Legacy B2 inventory permission or completeness failures are surfaced as service errors, not false media-not-found responses');
 assert.ok(centralMediaFile.includes("'media/videos/' + id + '.mp4'") && centralMediaFile.includes('metadata.size > 200 * 1024 * 1024') && centralMediaFile.includes("name.replace(/\\.[^.]+$/, '') === id") && centralMediaFile.includes('item.key.includes(id)'), 'Legacy recovery uses the established B2 video key pattern, exact UUID matching and the existing 200 MiB limit');
 assert.ok(centralMediaFile.includes('const db = await getCentralDatabase()') && centralMediaFile.includes('presignB2') && centralMediaFile.includes('media_objects') && centralMediaFile.includes('Range') && !centralMediaFile.includes('proxyRenderMedia'), 'Cloudflare media references stream directly from D1/B2 and never proxy through Render');
+assert.ok(centralMediaFile.includes('export async function HEAD') && centralMediaFile.includes('b2Head(media.object_key)') && centralMediaFile.includes('Number(metadata.size) !== Number(media.size_bytes)') && centralMediaFile.includes('legacyMediaProbe'), 'Main media verification uses a read-only HEAD route that checks B2 metadata without streaming the complete file');
+assert.ok(mainDeployWorkflow.includes('--head -o /dev/null') && mainDeployWorkflow.includes('D1 row repairs') && mainDeployWorkflow.includes('never downloads the full media file'), 'Main deployment gate uses bounded bodyless probes and performs no D1/B2 writes');
 assert.ok(imageFetchProxy.includes('IMAGE_FETCH_PROXY_KEY') && imageFetchProxy.includes('constantTimeEqual') && imageFetchProxy.includes('fetchImageOnEdge') && imageFetchProxy.includes('X-Image-Mime'), 'Cloudflare edge image fetch proxy requires a server-side shared secret and returns validated image bytes');
 assert.ok(legacyImageImport.includes('IMAGE_FETCH_PROXY_URL') && legacyImageImport.includes('IMAGE_FETCH_PROXY_KEY') && legacyImageImport.includes('fetchImageForRender') && legacyImageImport.includes('X-Image-Fetch-Key'), 'Render image import retrieves external image bytes through the authenticated Cloudflare edge proxy before storing them in its existing media backend');
 assert.ok(deepSeekProxy.includes('DEEPSEEK_API_KEY') && deepSeekProxy.includes('IMAGE_FETCH_PROXY_KEY') && deepSeekProxy.includes('constantTimeEqual') && deepSeekProxy.includes('https://api.deepseek.com/chat/completions') && deepSeekProxy.includes("model: 'deepseek-chat'"), 'Cloudflare provides an authenticated, bounded DeepSeek JSON proxy using the existing Worker secret');

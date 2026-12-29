@@ -24,6 +24,28 @@ function copyHeaders(source: Headers): Headers {
   return headers;
 }
 
+async function legacyMediaProbe(request: NextRequest, id: string): Promise<Response> {
+  if (isCloudflareRuntime()) {
+    return NextResponse.json({ error: 'فضای رسانه مرکزی در D1 پیکربندی نشده است' }, { status: 503 });
+  }
+  const apiBase = getApiBaseForRequest(request) || getConfiguredApiBase();
+  const upstreamUrl = new URL('/api/media/' + encodeURIComponent(id), apiBase);
+  const headers = new Headers();
+  for (const name of ['authorization', 'if-none-match', 'if-modified-since']) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  headers.set('Range', 'bytes=0-0');
+  try {
+    const upstream = await fetch(upstreamUrl, { method: 'GET', headers, cache: 'no-store', redirect: 'manual' });
+    const responseHeaders = copyHeaders(upstream.headers);
+    await upstream.body?.cancel().catch(() => {});
+    return new Response(null, { status: upstream.status, headers: responseHeaders });
+  } catch {
+    return NextResponse.json({ error: 'Media service is unavailable' }, { status: 503 });
+  }
+}
+
 async function legacyMedia(request: NextRequest, id: string): Promise<Response> {
   if (isCloudflareRuntime()) {
     return NextResponse.json({ error: 'فضای رسانه مرکزی در D1 پیکربندی نشده است' }, { status: 503 });
@@ -147,7 +169,7 @@ export async function GET(request: NextRequest, context: Context) {
     });
     if (!stored.ok && stored.status !== 206) {
       const details = await getB2ProviderErrorDetails(stored, 'READ_GET');
-      console.error('[central-media] B2 read rejected', details);
+      console.error('[central-media] B2 read rejected', { operation: details.operation, status: details.status, code: details.code, providerMessage: details.providerMessage, requestId: details.requestId });
       await stored.body?.cancel().catch(() => {});
       return NextResponse.json({ error: stored.status === 404 ? 'فایل پیدا نشد' : 'دریافت رسانه از B2 ناموفق بود' }, { status: stored.status === 404 ? 404 : 503 });
     }
@@ -171,3 +193,50 @@ export async function GET(request: NextRequest, context: Context) {
     return NextResponse.json({ error: 'دریافت رسانه از فضای B2 ناموفق بود' }, { status: 503 });
   }
 }
+
+export async function HEAD(request: NextRequest, context: Context) {
+  const { id } = await context.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    return new Response(null, { status: 400 });
+  }
+  const db = await getCentralDatabase();
+  if (!db) return legacyMediaProbe(request, id);
+
+  // HEAD is a bounded read probe: b2Head issues a presigned one-byte Range
+  // request and cancels the response body after its headers, so a 200 response
+  // from a provider that ignores Range never downloads the complete media file.
+  const media = await db.prepare(
+    `SELECT object_key, mime_type, media_type, size_bytes FROM media_objects WHERE id = ? AND deleted_at IS NULL AND (media_type IN ('image','images','video','videos','social-videos') OR media_type IN ('documents','pdf','backups')) LIMIT 1`,
+  ).bind(id).first<MediaRow>();
+  if (!media) return new Response(null, { status: 404 });
+
+  const privateCategory = ['documents', 'pdf', 'backups'].includes(media.media_type);
+  if (privateCategory) {
+    const user = await authenticateCentralRequest(request);
+    if (!user) return new Response(null, { status: 401 });
+    if (user.role !== 'manager' && !(user.role === 'admin' && user.isSuperAdmin)) {
+      return new Response(null, { status: 403 });
+    }
+  }
+
+  try {
+    const metadata = await b2Head(media.object_key);
+    if (!metadata) return new Response(null, { status: 404 });
+    if (Number(metadata.size) !== Number(media.size_bytes)) {
+      console.error('[central-media] bounded B2 probe size mismatch', { id, expected: media.size_bytes, actual: metadata.size });
+      return new Response(null, { status: 503 });
+    }
+    const headers = new Headers({
+      'Content-Type': media.mime_type,
+      'Content-Length': String(metadata.size),
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': privateCategory ? 'private, no-store' : 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return new Response(null, { status: 200, headers });
+  } catch (error) {
+    console.error('[central-media] bounded B2 probe failed', error instanceof Error ? error.name : 'UnknownError');
+    return new Response(null, { status: 503 });
+  }
+}
+
