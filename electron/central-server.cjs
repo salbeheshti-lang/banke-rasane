@@ -26,6 +26,9 @@ const fs = require('fs');
 const path = require('path');
 
 const CONFIG_FILENAME = 'central-server.json';
+// Fresh EXE installs must join the active Main Worker by default. An explicit
+// local-mode choice is persisted as mode:'local' and is never overwritten.
+const DEFAULT_CENTRAL_WORKER_URL = 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev';
 
 function configPath(userDataDir) {
   return path.join(userDataDir, CONFIG_FILENAME);
@@ -79,7 +82,7 @@ function validateCentralServerUrl(raw, options = {}) {
  * Shape: { url: string|null, lastCentralUrl: string|null, updatedAt: string|null }
  */
 function readCentralServerConfig(userDataDir) {
-  const empty = { url: null, lastCentralUrl: null, mode: 'local', updatedAt: null };
+  const empty = { url: DEFAULT_CENTRAL_WORKER_URL, lastCentralUrl: DEFAULT_CENTRAL_WORKER_URL, mode: 'cloudflare-worker', updatedAt: null };
   try {
     const raw = fs.readFileSync(configPath(userDataDir), 'utf-8');
     const parsed = JSON.parse(raw);
@@ -87,8 +90,10 @@ function readCentralServerConfig(userDataDir) {
     const lastCentralUrl = typeof parsed.lastCentralUrl === 'string' ? parsed.lastCentralUrl.trim() : '';
     return {
       url: url || null,
-      lastCentralUrl: lastCentralUrl || null,
-      mode: parsed.mode === 'cloudflare-worker' ? 'cloudflare-worker' : (url ? 'legacy' : 'local'),
+      lastCentralUrl: lastCentralUrl || (parsed.mode === 'local' ? null : DEFAULT_CENTRAL_WORKER_URL),
+      mode: parsed.mode === 'local' ? 'local' : (parsed.mode === 'cloudflare-worker' ? 'cloudflare-worker' : (url ? 'legacy' : 'cloudflare-worker')),
+      // A missing URL is valid only for an explicitly persisted local choice.
+      url: url || (parsed.mode === 'local' ? null : DEFAULT_CENTRAL_WORKER_URL),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch {
@@ -176,6 +181,7 @@ async function testCentralServer(rawUrl, options = {}) {
 
 module.exports = {
   CONFIG_FILENAME,
+  DEFAULT_CENTRAL_WORKER_URL,
   configPath,
   validateCentralServerUrl,
   readCentralServerConfig,
