@@ -77,6 +77,12 @@ Recommended minimum:
 
 Run PostgreSQL, the app, and the API on the same VPS initially, with PostgreSQL bound to localhost/private Docker network only. Do not run media transcoding concurrently with database-heavy jobs without a queue and resource limits.
 
+## Iran VPS candidate (public price checked 2026-12-29)
+
+PikoHost's published Iran VPS plan 3 currently lists 4 CPU cores, 8 GB RAM, 80 GB NVMe, KVM, dedicated resources, root access, dedicated IPv4, Tehran location, and 200 GB monthly free download traffic for 2,220,000 toman/month. Additional download traffic is listed at 500,000 toman per TB. The provider advertises a 7-day refund for technical service issues. Reconfirm final checkout price, stock, backup/snapshot availability, and support response before purchase; do not prepay annually before a real workload test.
+
+This plan is the economical first-stage candidate only while media objects stay in B2. It is not enough to promise that the entire media archive can be moved onto the same 80 GB disk. If media files must also be on the VPS before first release, measure the exact B2 object total and growth first, then choose a larger disk or separate storage plan.
+
 ## Security and operations baseline
 
 - SSH key-only access; disable password SSH after confirming console recovery.
