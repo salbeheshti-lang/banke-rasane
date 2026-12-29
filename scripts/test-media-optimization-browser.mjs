@@ -40,33 +40,41 @@ const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
   await page.setContent('<!doctype html><html><body></body></html>');
-  const runInBrowser = async (bytes, name, mime) => page.evaluate(async ({ moduleCode, bytes, name, mime }) => {
+  const runInBrowser = async (bytes, name, mime) => page.evaluate(async ({ moduleCode, base64, name, mime }) => {
     const moduleUrl = URL.createObjectURL(new Blob([moduleCode], { type: 'text/javascript' }));
     try {
       const { optimizeCentralMediaFile } = await import(moduleUrl);
-      const source = new File([new Uint8Array(bytes)], name, { type: mime });
+      const binary = atob(base64);
+      const inputBytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) inputBytes[i] = binary.charCodeAt(i);
+      const source = new File([inputBytes], name, { type: mime });
       const output = await optimizeCentralMediaFile(source, true);
       const bitmap = await createImageBitmap(output);
+      const outputBytes = new Uint8Array(await output.arrayBuffer());
+      let outputBinary = '';
+      for (let i = 0; i < outputBytes.length; i += 0x8000) {
+        outputBinary += String.fromCharCode(...outputBytes.subarray(i, i + 0x8000));
+      }
       const result = {
         type: output.type,
         size: output.size,
         width: bitmap.width,
         height: bitmap.height,
-        bytes: Array.from(new Uint8Array(await output.arrayBuffer())),
+        base64: btoa(outputBinary),
       };
       bitmap.close();
       return result;
     } finally {
       URL.revokeObjectURL(moduleUrl);
     }
-  }, { moduleCode, bytes: Array.from(bytes), name, mime });
+  }, { moduleCode, base64: Buffer.from(bytes).toString('base64'), name, mime });
 
   const pngResult = await runInBrowser(png, 'fixture.png', 'image/png');
   assert.ok(['image/png', 'image/webp'].includes(pngResult.type), 'PNG may remain lossless PNG or use the smaller WebP fallback');
   assert.equal(pngResult.width, width);
   assert.equal(pngResult.height, height);
   assert.ok(pngResult.size < png.length, 'real Chromium must reduce the low-compression PNG fixture');
-  const pngOutput = Buffer.from(pngResult.bytes);
+  const pngOutput = Buffer.from(pngResult.base64, 'base64');
   const [pngBefore, pngAfter] = await Promise.all([
     sharp(png).removeAlpha().raw().toBuffer(),
     sharp(pngOutput).removeAlpha().raw().toBuffer(),
@@ -86,7 +94,7 @@ try {
   assert.equal(jpegResult.height, height, 'JPEG output height must not change');
   assert.equal(jpegResult.type, 'image/webp', 'real Chromium must exercise the static JPEG-to-WebP path');
   assert.ok(jpegResult.size < jpeg.length, 'WebP output must be smaller than the original JPEG');
-  const jpegOutput = Buffer.from(jpegResult.bytes);
+  const jpegOutput = Buffer.from(jpegResult.base64, 'base64');
   const [jpegMeta, webpMeta, jpegPixels, webpPixels] = await Promise.all([
     sharp(jpeg).metadata(),
     sharp(jpegOutput).metadata(),
@@ -107,7 +115,39 @@ try {
 
   const orientedResult = await runInBrowser(orientedJpeg, 'oriented.jpg', 'image/jpeg');
   assert.equal(orientedResult.type, 'image/jpeg', 'non-default EXIF orientation must bypass re-encoding');
-  assert.deepEqual(Buffer.from(orientedResult.bytes), orientedJpeg, 'EXIF-oriented JPEG bytes must remain unchanged');
+  assert.deepEqual(Buffer.from(orientedResult.base64, 'base64'), orientedJpeg, 'EXIF-oriented JPEG bytes must remain unchanged');
+
+  const mainWorkerUrl = String(process.env.BANKRESANEH_MAIN_WORKER_URL || '').replace(/\\/$/, '');
+  const mainMediaId = String(process.env.BANKRESANEH_MAIN_MEDIA_IMAGE_ID || '').trim();
+  if (mainWorkerUrl && mainMediaId) {
+    const response = await fetch(mainWorkerUrl + '/api/media/' + encodeURIComponent(mainMediaId), { cache: 'no-store' });
+    assert.equal(response.status, 200, 'a real existing Main B2 image must be readable for the image optimization test');
+    const mime = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    assert.ok(['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(mime), 'Main media endpoint must return a supported raster image');
+    const original = Buffer.from(await response.arrayBuffer());
+    const originalMeta = await sharp(original).metadata();
+    assert.ok(originalMeta.width && originalMeta.height, 'Main B2 image must decode and expose real dimensions');
+    const actualResult = await runInBrowser(original, 'main-real-image' + (mime === 'image/png' ? '.png' : '.jpg'), mime);
+    assert.equal(actualResult.width, originalMeta.width, 'real Main image width must remain unchanged');
+    assert.equal(actualResult.height, originalMeta.height, 'real Main image height must remain unchanged');
+    const actualOutput = Buffer.from(actualResult.base64, 'base64');
+    assert.ok(actualOutput.length <= original.length, 'real Main image optimization must never increase the uploaded file size');
+    if (actualResult.type === 'image/webp') {
+      const [beforePixels, afterPixels] = await Promise.all([
+        sharp(original).removeAlpha().raw().toBuffer(),
+        sharp(actualOutput).removeAlpha().raw().toBuffer(),
+      ]);
+      assert.equal(afterPixels.length, beforePixels.length, 'real Main image output pixel geometry must match');
+      let actualSquaredError = 0;
+      for (let i = 0; i < beforePixels.length; i++) { const delta = beforePixels[i] - afterPixels[i]; actualSquaredError += delta * delta; }
+      const actualMse = actualSquaredError / beforePixels.length;
+      const actualPsnr = actualMse === 0 ? Infinity : 10 * Math.log10((255 * 255) / actualMse);
+      assert.ok(actualPsnr >= 35, 'real Main image must retain at least 35 dB PSNR; got ' + actualPsnr.toFixed(2));
+    } else {
+      assert.deepEqual(actualOutput, original, 'when no smaller real-image result is available, the accepted original must remain unchanged');
+    }
+    process.stdout.write('PASS: real Main B2 image ' + mainMediaId + ' (' + originalMeta.width + 'x' + originalMeta.height + ', ' + original.length + ' -> ' + actualOutput.length + ' bytes).\\n');
+  }
 
   process.stdout.write(
     'PASS: real Chromium image encoding; PNG lossless/WebP fallback quality and dimensions; JPEG-to-WebP size, dimensions and PSNR; EXIF orientation preservation.\n',
