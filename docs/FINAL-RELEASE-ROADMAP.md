@@ -18,11 +18,11 @@ Current release line: `5.4.7`
 ## Current known baseline
 
 - Main Worker deployment and health checks have succeeded on the current Main preview.
-- Main D1 latest audit: 1,309 shows, one active super-admin, 325 active media metadata records. These figures are an audit snapshot, not a substitute for a fresh pre-release/pre-migration audit.
+- Main D1 latest read-only audit (2026-12-29): 1,310 shows, 37 distinct category labels, 4 active users, 354 active media_objects rows, 418 activity_log rows, and one active super-admin. These are table-specific snapshot counts; reconcile them against B2 object keys and the previous 1,309/325 snapshot before release or migration.
 - Main remains on D1; existing private B2 remains the media object store.
 - PWA base assets and service worker exist, but real installation, update/cache, and offline behavior still require device testing.
-- Electron installer and updater code exist. A fresh install currently defaults to local SQLite rather than Main Worker; the active fix is being developed and must pass tests before being considered complete.
-- Android packaging/build path has not yet been confirmed in Main; implement or select a wrapper/build pipeline only after inspecting the current repo and its API integration.
+- Electron installer and updater code exist. The current Main baseline had a fresh-install local-SQLite default; PR #372 now contains a Main Worker default fix and expanded smoke checks. The Windows build is not yet executed, so fresh-install and upgrade acceptance remain open.
+- Android packaging/build path has not yet been confirmed in Main. PR #373 also does not implement APK packaging or closed-app Web Push; both remain explicit release blockers.
 - VPS migration preparation exists in `docs/VPS-FIRST-RELEASE-ARCHITECTURE.md` and `docs/VPS-D1-DEPENDENCY-INVENTORY.md`. These are planning/inventory documents, not a completed migration.
 
 ## Track A — finish the current Main release (highest priority)
@@ -60,7 +60,7 @@ Current release line: `5.4.7`
 - [ ] All authenticated Next.js API routes must allow the selected central origin, including Worker mode.
 - [ ] Test fresh install, login, CRUD, media, reports, and central settings.
 - [ ] Test upgrade from the previous EXE while preserving userData, settings, and session safety.
-- [ ] Publish a GitHub Release with valid installer and updater metadata (`latest.yml`) and verify the actual update path.
+- [ ] Run the manual Windows Build from the reviewed branch; verify the actual installer, `latest.yml` SHA-512 against the installer bytes, and the actual update path. Publishing a GitHub Release remains a separate owner-approved action.
 
 ### A5. Android APK acceptance
 - [ ] Confirm the current repository's Android packaging status and choose a maintainable wrapper approach.
