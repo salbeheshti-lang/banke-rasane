@@ -4,6 +4,13 @@ import { useEffect, useState } from 'react';
 
 type UpdateNotice = { version: string; title: string; notes: string; url: string };
 
+function isVersionNewer(candidate: string, installed: string): boolean {
+  const parse = (value: string) => String(value || '').replace(/^v/i, '').split(/[.+-]/).slice(0, 3).map((part) => Number(part) || 0);
+  const a = parse(candidate); const b = parse(installed);
+  for (let index = 0; index < 3; index += 1) { if (a[index] !== b[index]) return a[index] > b[index]; }
+  return false;
+}
+
 export function UpdateMonitor() {
   const [notice, setNotice] = useState<UpdateNotice | null>(null);
   const [shellUpdated, setShellUpdated] = useState(false);
@@ -29,7 +36,8 @@ export function UpdateMonitor() {
         const response = await fetch('/api/updates', { cache: 'no-store' });
         if (!response.ok) return;
         const feed = await response.json();
-        if (!active || !feed?.updateAvailable || !feed?.latestRelease?.version) return;
+        const installedVersion = process.env.NEXT_PUBLIC_APP_VERSION || String(feed?.currentVersion || '0.0.0');
+        if (!active || !feed?.latestRelease?.version || !isVersionNewer(String(feed.latestVersion || ''), installedVersion)) return;
         const version = String(feed.latestRelease.version);
         setNotice({ version, title: String(feed.latestRelease.title || 'نسخهٔ جدید بانک رسانه'), notes: String(feed.latestRelease.notes || ''), url: String(feed.latestRelease.url || '') });
         const key = 'bankresaneh:update-notified-version';
