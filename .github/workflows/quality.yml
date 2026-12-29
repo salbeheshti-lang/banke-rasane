@@ -171,6 +171,10 @@ jobs:
 
       - name: Verify preview output contracts
         run: bun run test:preview-output-contracts
+      - name: Test IMDb host and presenter extraction
+        run: bun run test:imdb-credits
+      - name: Test Wikidata network/platform label resolution
+        run: bun run test:wikidata-entity-label
 
       - name: Test Persian translation provider fallback
         run: bun run test:translation-provider
