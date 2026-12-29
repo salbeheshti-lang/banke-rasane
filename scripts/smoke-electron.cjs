@@ -122,7 +122,7 @@ async function verifyLoginScreen(timeoutMs = 30000) {
         const verifyVideoExport = process.env.BANKRESANEH_VERIFY_VIDEO_EXPORT === '1';
         const loginPassed = Boolean(state && state.user && state.password && state.login);
         const videoPassed = Boolean(state && state.videoCapture && state.canvasCapture && state.webmBytes > 0 && state.webmPlayable);
-        const centralPassed = !expectCentralWorker || Boolean(state && state.centralConfig?.active === true && state.centralConfig.mode === 'cloudflare-worker' && state.centralConfig.url === DEFAULT_CENTRAL_WORKER_URL && String(state.storedServerUrl || '').replace(/\\/+$/, '') === DEFAULT_CENTRAL_WORKER_URL);
+        const centralPassed = !expectCentralWorker || Boolean(state && state.centralConfig?.active === true && state.centralConfig.mode === 'cloudflare-worker' && state.centralConfig.url === DEFAULT_CENTRAL_WORKER_URL && String(state.storedServerUrl || '').replace(/\/+$/, '') === DEFAULT_CENTRAL_WORKER_URL);
         if (loginPassed && (!verifyVideoExport || videoPassed) && centralPassed) {
           process.stdout.write('Fresh desktop launch displays the login screen (' + state.url + ').\\n');
           if (verifyVideoExport) {
