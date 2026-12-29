@@ -20,6 +20,10 @@ async function main() {
   try {
     assert.equal(validateCentralServerUrl('https://api.example.com').origin, 'https://api.example.com');
 
+    const electronMain = fs.readFileSync(path.join(__dirname, '../electron/main.js'), 'utf8');
+    assert.match(electronMain, /if \(centralConfig\.url\) \{/, 'Worker origins must be included in the Next.js authenticated API allow-list');
+    assert.doesNotMatch(electronMain, /centralConfig\.mode !== 'cloudflare-worker'/, 'Worker mode must not be excluded from the authenticated API allow-list');
+
     // A genuinely fresh profile joins Main centrally; local mode is an
     // explicit persisted choice, not the absence of a config file.
     assert.deepEqual(readCentralServerConfig(temp), {
