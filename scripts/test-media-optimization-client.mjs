@@ -23,6 +23,10 @@ const jpegFile = new File([jpeg], 'source.jpg', { type: 'image/jpeg' });
 const unchanged = await optimizeCentralMediaFile(jpegFile, true);
 assert.deepEqual(Buffer.from(await unchanged.arrayBuffer()), jpeg, 'without browser canvas APIs the original accepted image must still upload');
 
+const orientedJpeg = await sharp({ create: { width: 200, height: 100, channels: 3, background: 'orange' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+const orientedFile = new File([orientedJpeg], 'oriented.jpg', { type: 'image/jpeg' });
+assert.equal(await optimizeCentralMediaFile(orientedFile, true), orientedFile, 'JPEG EXIF rotation must be preserved rather than swapping stored dimensions');
+
 const originalCreateImageBitmap = globalThis.createImageBitmap;
 const originalOffscreenCanvas = globalThis.OffscreenCanvas;
 let encodedBytes = 48;
