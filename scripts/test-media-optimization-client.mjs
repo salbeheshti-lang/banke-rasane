@@ -19,7 +19,37 @@ const [a,b] = await Promise.all([sharp(png).metadata(), sharp(Buffer.from(await 
 assert.equal(a.width,b.width); assert.equal(a.height,b.height);
 assert.deepEqual(await sharp(png).raw().toBuffer(), await sharp(Buffer.from(await optimized.arrayBuffer())).raw().toBuffer());
 const jpeg = await sharp({ create: { width: 200, height: 100, channels: 3, background: 'orange' } }).jpeg().toBuffer();
-const unchanged = await optimizeCentralMediaFile(new File([jpeg], 'source.jpg', { type: 'image/jpeg' }), true);
-assert.deepEqual(Buffer.from(await unchanged.arrayBuffer()), jpeg);
+const jpegFile = new File([jpeg], 'source.jpg', { type: 'image/jpeg' });
+const unchanged = await optimizeCentralMediaFile(jpegFile, true);
+assert.deepEqual(Buffer.from(await unchanged.arrayBuffer()), jpeg, 'without browser canvas APIs the original accepted image must still upload');
+
+const originalCreateImageBitmap = globalThis.createImageBitmap;
+const originalOffscreenCanvas = globalThis.OffscreenCanvas;
+let encodedBytes = 48;
+let canvasDimensions = null;
+class FakeOffscreenCanvas {
+  constructor(width, height) { this.width = width; this.height = height; canvasDimensions = { width, height }; }
+  getContext() { return { drawImage() {} }; }
+  async convertToBlob({ type }) { return new Blob([new Uint8Array(encodedBytes)], { type }); }
+}
+try {
+  globalThis.createImageBitmap = async () => ({ width: 200, height: 100, close() {} });
+  globalThis.OffscreenCanvas = FakeOffscreenCanvas;
+  const webp = await optimizeCentralMediaFile(jpegFile, true);
+  assert.equal(webp.type, 'image/webp', 'static JPEG should be optimized to WebP when the browser encoder is available');
+  assert.ok(webp.size < jpegFile.size, 'WebP output must be smaller before replacing the source');
+  assert.deepEqual(canvasDimensions, { width: 200, height: 100 }, 'canvas must use the exact decoded source dimensions without resizing');
+
+  encodedBytes = jpegFile.size + 10;
+  const noSavings = await optimizeCentralMediaFile(jpegFile, true);
+  assert.equal(noSavings, jpegFile, 'when no smaller result is available, retain the accepted source rather than reject the upload');
+} finally {
+  if (originalCreateImageBitmap === undefined) delete globalThis.createImageBitmap;
+  else globalThis.createImageBitmap = originalCreateImageBitmap;
+  if (originalOffscreenCanvas === undefined) delete globalThis.OffscreenCanvas;
+  else globalThis.OffscreenCanvas = originalOffscreenCanvas;
+}
 assert.equal(await optimizeCentralMediaFile(file, false), file);
-process.stdout.write('PASS: PNG pixel integrity/dimensions, JPEG pass-through and disabled behavior.\\n');
+const logoRoute = await readFile(new URL('../src/app/api/central/v1/settings/logo/route.ts', import.meta.url), 'utf8');
+assert.ok(logoRoute.includes('function validWebp') && logoRoute.includes("const mime = png ? 'image/png' : jpeg ? 'image/jpeg' : 'image/webp'"), 'report logo endpoint must accept optimized WebP output');
+process.stdout.write('PASS: PNG pixel integrity/dimensions, static JPEG-to-WebP optimization, no-savings fallback and disabled behavior.\\n');
