@@ -117,7 +117,8 @@ try {
   assert.equal(orientedResult.type, 'image/jpeg', 'non-default EXIF orientation must bypass re-encoding');
   assert.deepEqual(Buffer.from(orientedResult.base64, 'base64'), orientedJpeg, 'EXIF-oriented JPEG bytes must remain unchanged');
 
-  const mainWorkerUrl = String(process.env.BANKRESANEH_MAIN_WORKER_URL || '').replace(/\\/$/, '');
+  const mainWorkerUrlRaw = String(process.env.BANKRESANEH_MAIN_WORKER_URL || '');
+  const mainWorkerUrl = mainWorkerUrlRaw.endsWith('/') ? mainWorkerUrlRaw.slice(0, -1) : mainWorkerUrlRaw;
   const mainMediaId = String(process.env.BANKRESANEH_MAIN_MEDIA_IMAGE_ID || '').trim();
   if (mainWorkerUrl && mainMediaId) {
     const response = await fetch(mainWorkerUrl + '/api/media/' + encodeURIComponent(mainMediaId), { cache: 'no-store' });
