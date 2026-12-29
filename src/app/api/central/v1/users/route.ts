@@ -93,6 +93,7 @@ export async function POST(request: Request) {
     const elevated = requestedPermissions.filter((permission) => !actor.permissions.includes(permission));
     if (elevated.length) return jsonError('ادمین نمی‌تواند اختیاراتی فراتر از دسترسی‌های خودش به مدیر جدید بدهد', 403);
   }
+  if (!actor.isSuperAdmin && requestedPermissions.length > 0) return jsonError('اختصاص اولیه کاربران فقط در اختیار مالک اصلی سامانه است', 403);
   const storedPermissions = requestedPermissions.join(',') || 'NONE';
 
   const username = typeof body.username === 'string' ? body.username.trim() : '';
