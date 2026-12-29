@@ -58,6 +58,7 @@ export function UpdatesView() {
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>('default');
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [error, setError] = useState('');
   const isDesktop = typeof window !== 'undefined' && !!window.bankresanehDesktop?.checkForUpdates;
   const installedVersion = process.env.NEXT_PUBLIC_APP_VERSION || feed?.currentVersion || '—';
@@ -82,6 +83,7 @@ export function UpdatesView() {
   useEffect(() => {
     void loadFeed();
     if (typeof window !== 'undefined' && 'Notification' in window) setPermission(Notification.permission);
+    try { setNotificationsEnabled(localStorage.getItem('bankresaneh:update-notifications-enabled') === 'true'); } catch { setNotificationsEnabled(false); }
   }, [loadFeed]);
 
   const enableNotifications = async () => {
@@ -92,6 +94,8 @@ export function UpdatesView() {
     const result = await Notification.requestPermission();
     setPermission(result);
     if (result === 'granted') {
+      localStorage.setItem('bankresaneh:update-notifications-enabled', 'true');
+      setNotificationsEnabled(true);
       try {
         const registration = await navigator.serviceWorker?.ready;
         if (registration) {
@@ -108,6 +112,11 @@ export function UpdatesView() {
         // Permission remains enabled even if the optional confirmation cannot be shown.
       }
     }
+  };
+
+  const disableNotifications = () => {
+    localStorage.setItem('bankresaneh:update-notifications-enabled', 'false');
+    setNotificationsEnabled(false);
   };
 
   const checkNow = async () => {
@@ -151,12 +160,12 @@ export function UpdatesView() {
           <button type="button" onClick={() => void checkNow()} disabled={checking || loading} className="rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ background: '#10b981', color: '#052e24' }}>
             {checking ? 'در حال بررسی…' : 'بررسی نسخهٔ جدید'}
           </button>
-          <button type="button" onClick={() => void enableNotifications()} disabled={permission === 'granted' || isDesktop} className="rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ borderColor: 'rgba(110,231,183,.4)', color: '#d1fae5', background: 'rgba(255,255,255,.04)' }}>
-            {isDesktop ? 'اعلان بومی ویندوز فعال است' : permission === 'granted' ? 'اعلان سیستم فعال است' : 'فعال‌سازی اعلان سیستم'}
-          </button>
+          {!isDesktop && <button type="button" onClick={() => notificationsEnabled ? disableNotifications() : void enableNotifications()} disabled={!notificationsEnabled && permission === 'denied'} className="rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ borderColor: 'rgba(110,231,183,.4)', color: '#d1fae5', background: 'rgba(255,255,255,.04)' }}>
+            {notificationsEnabled ? 'غیرفعال‌سازی اعلان سیستم' : 'فعال‌سازی اعلان سیستم'}
+          </button>}
         </div>
         <p className="mt-3 text-xs leading-6 text-emerald-100/60">
-          اعلان‌های سیستم در PWA به اجازهٔ مرورگر نیاز دارند. نسخهٔ دسکتاپ از اعلان بومی ویندوز استفاده می‌کند.
+          {isDesktop ? 'نسخهٔ دسکتاپ از اعلان بومی ویندوز برای نسخه‌های جدید و دانلودهای آماده استفاده می‌کند.' : permission === 'denied' ? 'اجازهٔ اعلان در تنظیمات مرورگر مسدود شده است؛ برای فعال‌سازی، مجوز سایت را از تنظیمات مرورگر تغییر بده.' : notificationsEnabled ? 'اعلان سیستم فعال است؛ می‌توانی هر زمان از همین‌جا آن را خاموش کنی.' : 'اعلان سیستم فقط پس از اجازهٔ مرورگر و فعال‌سازی از همین بخش نمایش داده می‌شود.'}
         </p>
       </div>
 
