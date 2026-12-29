@@ -649,10 +649,17 @@ app.whenReady().then(async () => {
 });
 
 ipcMain.handle('check-for-updates', async () => {
+  if (!app.isPackaged) return { ok: false, error: 'بررسی به‌روزرسانی فقط در نسخهٔ نصب‌شده امکان‌پذیر است.' };
+  if (manualUpdateCheck) return { ok: true, started: false };
+  manualUpdateCheck = true;
   try {
-    const result = await autoUpdater.checkForUpdates();
-    return { hasUpdate: !!result, version: result?.updateInfo?.version || null };
-  } catch(e) { return { hasUpdate: false, error: e.message }; }
+    await autoUpdater.checkForUpdates();
+    return { ok: true, started: true };
+  } catch (error) {
+    manualUpdateCheck = false;
+    log('Update check IPC failed: ' + error.message);
+    return { ok: false, error: error.message };
+  }
 });
 
 
