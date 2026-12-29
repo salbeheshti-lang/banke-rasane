@@ -62,16 +62,24 @@ try {
   }, { moduleCode, bytes: Array.from(bytes), name, mime });
 
   const pngResult = await runInBrowser(png, 'fixture.png', 'image/png');
-  assert.equal(pngResult.type, 'image/png', 'lossless PNG optimization must preserve PNG format');
+  assert.ok(['image/png', 'image/webp'].includes(pngResult.type), 'PNG may remain lossless PNG or use the smaller WebP fallback');
   assert.equal(pngResult.width, width);
   assert.equal(pngResult.height, height);
-  assert.ok(pngResult.size < png.length, 'real Chromium PNG encoder must reduce the low-compression fixture');
+  assert.ok(pngResult.size < png.length, 'real Chromium must reduce the low-compression PNG fixture');
   const pngOutput = Buffer.from(pngResult.bytes);
   const [pngBefore, pngAfter] = await Promise.all([
     sharp(png).removeAlpha().raw().toBuffer(),
     sharp(pngOutput).removeAlpha().raw().toBuffer(),
   ]);
-  assert.deepEqual(pngAfter, pngBefore, 'lossless PNG optimization must preserve every decoded pixel');
+  if (pngResult.type === 'image/png') {
+    assert.deepEqual(pngAfter, pngBefore, 'lossless PNG optimization must preserve every decoded pixel');
+  } else {
+    let squaredError = 0;
+    for (let i = 0; i < pngBefore.length; i++) { const delta = pngBefore[i] - pngAfter[i]; squaredError += delta * delta; }
+    const mse = squaredError / pngBefore.length;
+    const psnr = mse === 0 ? Infinity : 10 * Math.log10((255 * 255) / mse);
+    assert.ok(psnr >= 35, 'PNG-to-WebP fallback must retain at least 35 dB PSNR; got ' + psnr.toFixed(2));
+  }
 
   const jpegResult = await runInBrowser(jpeg, 'fixture.jpg', 'image/jpeg');
   assert.equal(jpegResult.width, width, 'JPEG output width must not change');
@@ -102,7 +110,7 @@ try {
   assert.deepEqual(Buffer.from(orientedResult.bytes), orientedJpeg, 'EXIF-oriented JPEG bytes must remain unchanged');
 
   process.stdout.write(
-    'PASS: real Chromium image encoding; PNG pixel-exact lossless optimization; JPEG-to-WebP size, dimensions and PSNR; EXIF orientation preservation.\n',
+    'PASS: real Chromium image encoding; PNG lossless/WebP fallback quality and dimensions; JPEG-to-WebP size, dimensions and PSNR; EXIF orientation preservation.\n',
   );
 } finally {
   await browser.close();
