@@ -209,8 +209,8 @@ export function UpdatesView() {
         </div>
       ) : (
         <div className="rounded-2xl border p-5" style={{ borderColor: 'rgba(110,231,183,.18)', background: 'rgba(255,255,255,.035)' }}>
-          <h3 className="font-bold text-emerald-50">نسخهٔ فعلی به‌روز است</h3>
-          <p className="mt-1 text-sm text-emerald-100/70">آخرین نسخهٔ عمومی: {feed?.latestVersion || feed?.currentVersion || '—'}</p>
+          <h3 className="font-bold text-emerald-50">نسخهٔ نصب‌شده: {installedVersion}</h3>
+          <p className="mt-1 text-sm text-emerald-100/70">{feed?.latestRelease ? `آخرین نسخهٔ عمومی: ${feed.latestVersion}` : 'هنوز انتشار عمومی جدیدی در فهرست GitHub ثبت نشده است.'}</p>
         </div>
       )}
 
