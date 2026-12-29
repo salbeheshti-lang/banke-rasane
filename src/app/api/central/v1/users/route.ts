@@ -81,6 +81,8 @@ export async function POST(request: Request) {
 
   const role = typeof body.role === 'string' ? body.role : 'viewer';
   if (!['admin', 'manager', 'viewer'].includes(role)) return jsonError('نقش انتخاب‌شده معتبر نیست', 400);
+  // Only the original owner may create privileged roles or assign their initial permissions.
+  if (role !== 'viewer' && !actor.isSuperAdmin) return jsonError('ایجاد حساب ادمین یا مدیر فقط در اختیار مالک اصلی سامانه است', 403);
   if (role === 'admin' && !hasCentralPermission(actor, 'create_admins')) return jsonError('شما اجازه ساخت مدیر جدید ندارید', 403);
   if (role === 'manager' && actor.role !== 'manager') return jsonError('فقط مدیر می‌تواند حساب مدیر ایجاد کند', 403);
   const requestedPermissions = parseCentralPermissions(
@@ -91,6 +93,7 @@ export async function POST(request: Request) {
     const elevated = requestedPermissions.filter((permission) => !actor.permissions.includes(permission));
     if (elevated.length) return jsonError('ادمین نمی‌تواند اختیاراتی فراتر از دسترسی‌های خودش به مدیر جدید بدهد', 403);
   }
+  if (!actor.isSuperAdmin && requestedPermissions.length > 0) return jsonError('اختصاص اولیه کاربران فقط در اختیار مالک اصلی سامانه است', 403);
   const storedPermissions = requestedPermissions.join(',') || 'NONE';
 
   const username = typeof body.username === 'string' ? body.username.trim() : '';
