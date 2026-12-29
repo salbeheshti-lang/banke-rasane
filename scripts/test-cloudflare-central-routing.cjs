@@ -109,6 +109,13 @@ assert.match(docs, /Main Worker must not proxy normal application requests to Re
 
 assert.match(centralUsersRoute, /role === 'admin' && !Array\.isArray\(body\.permissions\) \? 'NONE'/,
   'new admin accounts must default to no permissions until the manager grants them');
+assert.match(centralUsersRoute, /viewer\.role === 'admin' && hasCentralPermission\(viewer, 'manage_users'\)/,
+  'admins with user-management access must see all non-secret user profile fields by default');
+assert.match(centralUserUpdateRoute, /viewer\.role === 'admin' && hasCentralPermission\(viewer, 'manage_users'\)/,
+  'admin user-update responses must include the same non-secret profile fields as the user directory');
+assert.ok(page.includes("!['view_user_phone', 'view_user_details'].includes(perm)") &&
+  page.includes('مدیرانی که مجوز «مدیریت کاربران» دارند، به‌صورت خودکار عکس و اطلاعات غیرمحرمانهٔ پروفایل همهٔ کاربران را می‌بینند'),
+  'obsolete per-field profile visibility toggles are hidden and the default manager policy is explained');
 assert.match(centralUsersRoute, /requestedPermissions\.filter\(\(permission\) => !actor\.permissions\.includes\(permission\)\)/,
   'an admin creating another admin cannot grant permissions the actor does not possess');
 assert.match(centralUsersRoute, /now, storedPermissions/,
