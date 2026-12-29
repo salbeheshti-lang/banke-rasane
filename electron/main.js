@@ -289,10 +289,11 @@ function startNextServer() {
       BANKRESANEH_API_BASE: 'http://127.0.0.1:' + API_PORT,
     };
 
-    // Add the selected shared API origin to the Next.js allow-list so every
-    // authenticated route uses the same backend as the archive UI.
+    // Add the selected shared API origin (including Cloudflare Worker mode)
+    // to the Next.js allow-list so every authenticated route uses the same
+    // backend as the archive UI.
     const centralConfig = readCentralServerConfig(userDataDir);
-    if (centralConfig.url && centralConfig.mode !== 'cloudflare-worker') {
+    if (centralConfig.url) {
       const validated = validateCentralServerUrl(centralConfig.url);
       if (validated.ok) {
         const existing = (env.BANKRESANEH_ALLOWED_API_ORIGINS || '')
