@@ -118,10 +118,6 @@ export function UpdatesView() {
         if (result?.error) setError(result.error);
       }
       await loadFeed();
-      if (feed?.updateAvailable && !window.bankresanehDesktop) {
-        const registration = await navigator.serviceWorker?.getRegistration();
-        await registration?.update().catch(() => undefined);
-      }
     } finally {
       setChecking(false);
     }
@@ -155,8 +151,8 @@ export function UpdatesView() {
           <button type="button" onClick={() => void checkNow()} disabled={checking || loading} className="rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ background: '#10b981', color: '#052e24' }}>
             {checking ? 'در حال بررسی…' : 'بررسی نسخهٔ جدید'}
           </button>
-          <button type="button" onClick={() => void enableNotifications()} disabled={permission === 'granted'} className="rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ borderColor: 'rgba(110,231,183,.4)', color: '#d1fae5', background: 'rgba(255,255,255,.04)' }}>
-            {permission === 'granted' ? 'اعلان سیستم فعال است' : 'فعال‌سازی اعلان سیستم'}
+          <button type="button" onClick={() => void enableNotifications()} disabled={permission === 'granted' || isDesktop} className="rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-50" style={{ borderColor: 'rgba(110,231,183,.4)', color: '#d1fae5', background: 'rgba(255,255,255,.04)' }}>
+            {isDesktop ? 'اعلان بومی ویندوز فعال است' : permission === 'granted' ? 'اعلان سیستم فعال است' : 'فعال‌سازی اعلان سیستم'}
           </button>
         </div>
         <p className="mt-3 text-xs leading-6 text-emerald-100/60">
