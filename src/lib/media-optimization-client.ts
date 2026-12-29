@@ -54,6 +54,11 @@ function hasAnimatedImageMarkers(bytes: Uint8Array, mime: string): boolean {
       if (length > bytes.length || i > bytes.length) break;
     }
   }
+  if (mime === 'image/avif' && bytes.length >= 16 && ascii(4, 8) === 'ftyp') {
+    const boxSize = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, false);
+    const brands = ascii(8, Math.min(bytes.length, Math.max(16, boxSize)));
+    if (brands.includes('avis') || brands.includes('msf1')) return true;
+  }
   if (mime === 'image/webp') {
     for (let i = 12; i + 8 <= bytes.length;) {
       const chunk = ascii(i, i + 4);
@@ -69,6 +74,7 @@ function hasAnimatedImageMarkers(bytes: Uint8Array, mime: string): boolean {
 
 function inferImageMime(file: File): string {
   const declared = file.type.split(';')[0].trim().toLowerCase();
+  if (declared === 'image/jpg') return 'image/jpeg';
   if (declared.startsWith('image/')) return declared;
   const extension = file.name.split('.').pop()?.toLowerCase() || '';
   const byExtension: Record<string, string> = {
@@ -116,7 +122,7 @@ async function transformPngDeflate(data: Uint8Array, mode: 'compress' | 'decompr
  * If the browser cannot prove a smaller, byte-identical result, keep the
  * original file and let the normal upload continue.
  */
-async function optimizeImage(file: File): Promise<File> {
+async function optimizePngLossless(file: File): Promise<File> {
   const mime = inferImageMime(file);
   const original = mime && file.type !== mime ? fileWithType(file, file.name, mime) : file;
   if (mime !== 'image/png' || typeof CompressionStream === 'undefined' ||
@@ -209,6 +215,86 @@ async function optimizeImage(file: File): Promise<File> {
     return original;
   }
 }
+async function optimizeRasterToWebp(file: File, mime: string): Promise<File> {
+  // WebP is already a compressed delivery format. Avoid repeated lossy generations.
+  if (mime === 'image/webp') return file;
+  try {
+    const sourceBytes = new Uint8Array(await file.arrayBuffer());
+    // Animated formats must retain every frame. They are already compressed
+    // formats, so preserve them rather than flattening animation to one frame.
+    if (hasAnimatedImageMarkers(sourceBytes, mime)) return file;
+    if (typeof createImageBitmap !== 'function') return file;
+
+    const bitmap = await createImageBitmap(file);
+    const width = bitmap.width;
+    const height = bitmap.height;
+    if (!width || !height) {
+      bitmap.close();
+      return file;
+    }
+
+    let canvas: OffscreenCanvas | HTMLCanvasElement;
+    if (typeof OffscreenCanvas !== 'undefined') {
+      canvas = new OffscreenCanvas(width, height);
+    } else if (typeof document !== 'undefined') {
+      const element = document.createElement('canvas');
+      element.width = width;
+      element.height = height;
+      canvas = element;
+    } else {
+      bitmap.close();
+      return file;
+    }
+
+    const context = canvas.getContext('2d', { alpha: true });
+    if (!context) {
+      bitmap.close();
+      return file;
+    }
+    context.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+
+    const qualities = [0.995, 0.99, 0.985, 0.98, 0.96, 0.94, 0.92];
+    for (const quality of qualities) {
+      let blob: Blob | null = null;
+      if ('convertToBlob' in canvas) {
+        blob = await canvas.convertToBlob({ type: 'image/webp', quality });
+      } else {
+        blob = await new Promise<Blob | null>(resolve => {
+          (canvas as HTMLCanvasElement).toBlob(resolve, 'image/webp', quality);
+        });
+      }
+      if (!blob || blob.type !== 'image/webp' || blob.size < 1 || blob.size >= file.size) continue;
+
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'image';
+      const output = fileWithType(blob, baseName + '.webp', 'image/webp');
+      const decoded = await createImageBitmap(output);
+      const dimensionsMatch = decoded.width === width && decoded.height === height;
+      decoded.close();
+      if (!dimensionsMatch) return file;
+      return output;
+    }
+    // If the source is already efficiently encoded, keep it; never reject an
+    // otherwise valid image just because re-encoding cannot make it smaller.
+    return file;
+  } catch {
+    // Browser decoder/encoder availability is optional; the upload must remain
+    // available on browsers that cannot perform this secondary optimization.
+    return file;
+  }
+}
+
+async function optimizeImage(file: File): Promise<File> {
+  const mime = inferImageMime(file);
+  if (!mime) return file;
+  const normalized = file.type === mime ? file : fileWithType(file, file.name, mime);
+  if (mime === 'image/png') {
+    const lossless = await optimizePngLossless(normalized);
+    if (lossless !== normalized) return lossless;
+  }
+  return optimizeRasterToWebp(normalized, mime);
+}
+
 async function toBlobURL(url: string, type: string): Promise<string> {
   const response = await fetch(url, { mode: 'cors', cache: 'force-cache' });
   if (!response.ok) throw new Error('دریافت موتور فشرده‌سازی ویدئو ناموفق بود.');
