@@ -193,6 +193,11 @@ export function UpdatesView() {
             </div>
           )}
         </div>
+      ) : feed?.source === 'local-fallback' ? (
+        <div className="rounded-2xl border p-5" style={{ borderColor: 'rgba(251,191,36,.25)', background: 'rgba(251,191,36,.06)' }}>
+          <h3 className="font-bold text-amber-100">وضعیت نسخهٔ جدید مشخص نیست</h3>
+          <p className="mt-1 text-sm leading-6 text-amber-100/70">اتصال به فهرست انتشارها برقرار نشد؛ این وضعیت به معنی به‌روز بودن برنامه نیست. بعداً دوباره بررسی کن.</p>
+        </div>
       ) : (
         <div className="rounded-2xl border p-5" style={{ borderColor: 'rgba(110,231,183,.18)', background: 'rgba(255,255,255,.035)' }}>
           <h3 className="font-bold text-emerald-50">نسخهٔ فعلی به‌روز است</h3>
