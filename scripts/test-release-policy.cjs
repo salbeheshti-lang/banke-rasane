@@ -36,6 +36,8 @@ assert(!serverAuth.includes('password-change-required') && !/if\s*\(user\.mustCh
 assert(!fs.existsSync(path.join(__dirname, '..', 'render.yaml')), 'Render deployment configuration must remain removed');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'Main and QA Workers must not proxy application traffic to Render');
 assert(!cloudflareWorkflow.includes('onrender.com'), 'Cloudflare deployment workflow must not depend on a Render API origin');
+assert(cloudflareWorkflow.includes("-H 'Range: bytes=0-0' -o /dev/null") && cloudflareWorkflow.includes('probe_failed=1'), 'Main media deployment checks must be bounded and fail closed for non-readable objects');
+assert(cloudflareWorkflow.includes('wrangler rollback --name bankresaneh-visual-preview') && cloudflareWorkflow.includes("steps.media-probe.outcome == 'failure'"), 'Main must roll back only when the live media gate fails after deployment');
 assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.includes('BANKRESANEH_DB'), 'QA Worker must bind directly to central QA D1');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
