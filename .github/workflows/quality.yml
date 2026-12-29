@@ -213,6 +213,8 @@ jobs:
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
       - name: Install Chromium for Playwright
         run: bunx playwright install --with-deps chromium
+      - name: Run real Chromium image optimization and quality checks
+        run: bun run scripts/test-media-optimization-browser.mjs
       - name: Run PWA and browser login flows
         run: bun run test:e2e
         env:
