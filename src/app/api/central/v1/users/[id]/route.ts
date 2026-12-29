@@ -57,6 +57,7 @@ export async function PUT(request: Request, context: RouteContext) {
   const actor = await authenticateCentralRequest(request);
   if (!actor) return jsonError('Unauthorized', 401);
   if (!hasCentralPermission(actor, 'manage_users')) return jsonError('شما اجازه مدیریت کاربران را ندارید', 403);
+  if (!actor.isSuperAdmin) return jsonError('حذف حساب کاربران فقط در اختیار مالک اصلی سامانه است', 403);
 
   const { id: rawId } = await context.params;
   const id = Number(rawId);
@@ -76,6 +77,13 @@ export async function PUT(request: Request, context: RouteContext) {
   // may change this account's role, active state, permissions, password, or profile via user administration.
   if (Number(target.is_super_admin || 0) === 1) return jsonError('حساب مالک سامانه ثابت و غیرقابل تغییر از بخش مدیریت کاربران است', 403);
   const targetRole = normalizeRole({ role: String(target.role || ''), is_super_admin: Number(target.is_super_admin || 0) });
+
+  // Only the original system owner may change another account's role, permissions,
+  // active state, or password. The owner account itself is immutable above.
+  if (!actor.isSuperAdmin && (body.role !== undefined || body.permissions !== undefined ||
+      body.isActive !== undefined || typeof body.passwordKey === 'string' || typeof body.passwordSalt === 'string')) {
+    return jsonError('تغییر نقش، اختیارات، وضعیت یا رمز حساب‌ها فقط در اختیار مالک اصلی سامانه است', 403);
+  }
 
   const hasPasswordChange = typeof body.passwordKey === 'string' || typeof body.passwordSalt === 'string';
   if (id === actor.id && (body.role !== undefined || body.isActive !== undefined || hasPasswordChange)) {
