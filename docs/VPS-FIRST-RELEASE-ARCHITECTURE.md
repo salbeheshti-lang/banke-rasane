@@ -53,7 +53,7 @@ Therefore a domain purchased for the VPS cannot safely be pasted into the existi
 
 ## Migration approach: preserve and adapt, do not rewrite
 
-1. Inventory all Main `src/app/api/central/v1/**` routes and map each operation, permission gate, response shape, and side effect. Main central routes currently call `getCentralDatabase()` directly; they are not thin wrappers around the legacy Bun API.
+1. Inventory all Main `src/app/api/central/v1/**` routes and map each operation, permission gate, response shape, and side effect. The current GitHub code search finds 60 source/test files referencing `getCentralDatabase()`. Main central routes currently call the D1 helper directly; they are not thin wrappers around the legacy Bun API.
 2. Audit the legacy `mini-services/api-service/index.js` before reuse. It is Bun + `bun:sqlite`, has its own SQLite schema and local session model; it is not a drop-in replacement for the Main D1 backend and must not be pointed at production data as-is.
 3. Extract a backend-neutral repository/service layer from the Main central route logic, preserving the existing API paths, JSON shapes, permission checks, owner immutability rules, and audit behavior. Implement PostgreSQL storage for that layer. Keep the current D1 adapter temporarily for rollback and parity tests.
 4. Create versioned PostgreSQL schema migrations for every required table, unique constraint, index, role/permission field, audit record, and settings table. Include tests for transaction and concurrency semantics.
