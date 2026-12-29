@@ -2,7 +2,7 @@
 // Electron Main Process — بانک رسانه
 // Starts the Bun API service (port 3002) and the Next.js standalone server
 // (port 3000), then opens a window pointed at the Next.js UI.
-const { app, BrowserWindow, shell, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, Menu, dialog, Notification } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -351,6 +351,22 @@ async function checkForUpdatesManually() {
     // The autoUpdater 'error' event presents the user-facing message.
     // Keep the promise rejection from producing a duplicate dialog.
     log('Manual update check failed: ' + error.message);
+  }
+}
+
+function showDesktopUpdateNotification(title, body) {
+  try {
+    if (!Notification.isSupported()) return;
+    const notification = new Notification({ title, body, silent: false });
+    notification.on('click', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    });
+    notification.show();
+  } catch (error) {
+    log('Native update notification failed: ' + error.message);
   }
 }
 
