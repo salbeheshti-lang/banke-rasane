@@ -89,11 +89,10 @@ function readCentralServerConfig(userDataDir) {
     const url = typeof parsed.url === 'string' ? parsed.url.trim() : '';
     const lastCentralUrl = typeof parsed.lastCentralUrl === 'string' ? parsed.lastCentralUrl.trim() : '';
     return {
-      url: url || null,
       lastCentralUrl: lastCentralUrl || (parsed.mode === 'local' ? null : DEFAULT_CENTRAL_WORKER_URL),
       mode: parsed.mode === 'local' ? 'local' : (parsed.mode === 'cloudflare-worker' ? 'cloudflare-worker' : (url ? 'legacy' : 'cloudflare-worker')),
       // A missing URL is valid only for an explicitly persisted local choice.
-      url: url || (parsed.mode === 'local' ? null : DEFAULT_CENTRAL_WORKER_URL),
+      url: parsed.mode === 'local' ? null : (url || DEFAULT_CENTRAL_WORKER_URL),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch {
