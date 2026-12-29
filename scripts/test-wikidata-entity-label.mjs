@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolveWikidataEntityLabel } from '../src/lib/wikidata-entity-label.ts';
 
-const fetcher: typeof fetch = async (input) => {
+const fetcher = async (input) => {
   assert.equal(String(input), 'https://www.wikidata.org/wiki/Special:EntityData/Q67765302.json');
   return new Response(JSON.stringify({
     entities: {
