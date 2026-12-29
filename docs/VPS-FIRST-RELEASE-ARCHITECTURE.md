@@ -8,13 +8,17 @@ Current release line: `5.4.7`
 
 - `main` is the only product source of truth. Do not revive QA or create a QA application.
 - Do not publish a release until the same verified backend is used by Web, PWA, EXE, and APK.
-- The production application database must live on the purchased Iran VPS before the next public release. Do not publish against a temporary local SQLite database or assume that a Worker URL is a VPS URL.
+- The immediate release target remains the current Main architecture: Cloudflare Worker + Main D1 + existing private B2. Do not block this release on purchasing or migrating to a VPS. The VPS is the planned next-stage migration after the current release is stable and real user activity/data have accumulated. Never mistake the Worker URL for a VPS URL.
 - Do not rebuild the product. Preserve the existing Next.js UI, Electron wrapper, PWA assets, API contracts, role model, media-processing pipeline, and release/update workflows wherever possible.
 - Keep existing Cloudflare D1 and B2 data intact until migration is verified and a rollback window has passed.
 - B2 remains the initial object store for images/videos while the database and application API move to the VPS. Moving media bytes onto the VPS is a separate, later cutover because it changes disk, bandwidth, backup, and restore requirements. No 100GB quota is to be introduced.
 - Never commit VPS passwords, SSH private keys, PostgreSQL passwords, B2 keys, signing keys, or provider tokens.
 
-## Target architecture for the first VPS-backed release
+## Current release architecture (before VPS migration)
+
+The first public release is completed on the already-running Main stack: Web/PWA/EXE/APK -> Main Cloudflare Worker -> Main D1, with private Backblaze B2 for media objects. Main remains the only source of truth. No QA application, QA database, or new B2 bucket is to be created. The user has explicitly prioritized releasing the current architecture first, while VPS preparation proceeds in parallel.
+
+## Target architecture for the later VPS-backed migration
 
 ```
 Web / PWA / EXE / APK
@@ -38,7 +42,7 @@ VPS-native central API (port Main central routes and preserve response contracts
         +---- Existing external AI/search providers through server-side secrets
 ```
 
-The first release is VPS-backed for application records, users, roles, permissions, activity, settings, and other relational data. Media objects remain in the existing private B2 bucket until a separately tested media migration is approved. The database must never be exposed directly to the public internet.
+After the current release is in operation, the later migration will move application records, users, roles, permissions, activity, settings, and other relational data to PostgreSQL on the Iran VPS. Media objects remain in the existing private B2 bucket initially, unless a separately approved capacity and cost assessment supports moving them. The database must never be exposed directly to the public internet.
 
 ## Why this is not a simple domain change
 
@@ -94,8 +98,9 @@ This plan is the economical first-stage candidate only while media objects stay 
 - Health monitoring, disk alerts, CPU/RAM monitoring, log rotation, and an incident/rollback runbook.
 - Keep app, database, and media backup policies separate.
 
-## Release gates
+## VPS migration gates (after current release)
 
+- [ ] Current Main Web/PWA/EXE/APK release is stable and its data is backed up.
 - [ ] VPS account and server purchased by the owner; access delivered securely.
 - [ ] Domain DNS and HTTPS operational.
 - [ ] PostgreSQL schema migrations and D1 import tested on a disposable copy.
@@ -106,7 +111,7 @@ This plan is the economical first-stage candidate only while media objects stay 
 - [ ] EXE fresh install and upgrade preserve central connection and local user files.
 - [ ] APK install and update path tested.
 - [ ] Backups and restore tested.
-- [ ] Final four outputs built from one release SHA and point to the same VPS origin.
+- [ ] After migration, final four outputs are rebuilt from one migration-approved release SHA and point to the same VPS origin.
 - [ ] Rollback plan documented and tested.
 
 ## Explicit non-goals for this stage
@@ -116,4 +121,9 @@ This plan is the economical first-stage candidate only while media objects stay 
 - No immediate deletion of Cloudflare D1 or existing B2 data.
 - No reimplementation of the UI or role system.
 - No 100GB media cap.
-- No public release before VPS migration and cross-client verification.
+- No VPS migration before backup, parity tests, and an approved cutover window.
+
+
+## Sequencing correction (2026-12-29)
+
+The attached legacy planning notes described QA as the canonical development branch and suggested completing a QA-to-Main merge before release. That plan is superseded. Main is now the sole source of truth; QA is closed and must not be revived. The current release proceeds on Main's Cloudflare Worker + D1 + B2 stack. VPS work is a parallel preparation track and a later migration, not a precondition for this release. The current Main data snapshot is not empty: the latest audited figures supplied for this project are 1,309 shows, one active super-admin, and 325 active media metadata records. Preserve the actual current snapshot and re-audit at migration time; never use the obsolete claim that Main D1 is empty.
