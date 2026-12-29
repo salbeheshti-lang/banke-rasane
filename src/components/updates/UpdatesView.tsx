@@ -57,8 +57,16 @@ export function UpdatesView() {
   const [feed, setFeed] = useState<UpdateFeed | null>(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
-  const [permission, setPermission] = useState<NotificationPermission>('default');
-  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const [permission, setPermission] = useState<NotificationPermission>(() => (
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default'
+  ));
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && localStorage.getItem('bankresaneh:update-notifications-enabled') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [error, setError] = useState('');
   const isDesktop = typeof window !== 'undefined' && !!window.bankresanehDesktop?.checkForUpdates;
   const installedVersion = process.env.NEXT_PUBLIC_APP_VERSION || feed?.currentVersion || '—';
@@ -81,9 +89,8 @@ export function UpdatesView() {
   }, []);
 
   useEffect(() => {
-    void loadFeed();
-    if (typeof window !== 'undefined' && 'Notification' in window) setPermission(Notification.permission);
-    try { setNotificationsEnabled(localStorage.getItem('bankresaneh:update-notifications-enabled') === 'true'); } catch { setNotificationsEnabled(false); }
+    const timer = window.setTimeout(() => { void loadFeed(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadFeed]);
 
   const enableNotifications = async () => {
