@@ -120,7 +120,7 @@ jobs:
           for media_id in "${media_ids[@]}"; do
             media_status="$(curl --silent --show-error --max-time 30 --head -o /dev/null -w '%{http_code}' "$WORKER_URL/api/media/$media_id" || true)"
             echo "Legacy media $media_id bounded HEAD status: $media_status"
-            echo "- Legacy media $media_id bounded HEAD status: $media_status (200/206 means the existing B2 object is readable)." >> "$GITHUB_STEP_SUMMARY"
+            echo "- Legacy media $media_id bounded HEAD status: $media_status (200/206 means the existing B2 object is readable without downloading its body)." >> "$GITHUB_STEP_SUMMARY"
             if [[ "$media_status" != "200" && "$media_status" != "206" ]]; then
               probe_failed=1
             fi
