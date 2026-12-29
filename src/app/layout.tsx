@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { themeNoFlashScript } from "@/hooks/use-theme";
 import { langNoFlashScript } from "@/lib/i18n-context";
+import { UpdateMonitor } from "@/components/updates/UpdateMonitor";
 
 export const metadata: Metadata = {
   title: "بانک رسانه",
@@ -27,6 +28,7 @@ export default function RootLayout({
       </head>
       <body className="antialiased">
         {children}
+        <UpdateMonitor />
         <script dangerouslySetInnerHTML={{ __html: `if ('serviceWorker' in navigator && location.protocol !== 'file:') { window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).then(registration => registration.update()).catch(() => {}); }); }` }} />
       </body>
     </html>
