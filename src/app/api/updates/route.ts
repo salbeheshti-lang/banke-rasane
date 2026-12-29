@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import packageJson from '../../../../package.json';
+import { compareReleaseVersions } from '@/lib/release-versions';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,23 +20,6 @@ type GitHubRelease = {
     size?: number;
   }>;
 };
-
-function versionParts(value: string): { numbers: number[]; prerelease: boolean } | null {
-  const match = String(value || '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
-  if (!match) return null;
-  return { numbers: [Number(match[1]), Number(match[2]), Number(match[3])], prerelease: Boolean(match[4]) };
-}
-
-export function compareReleaseVersions(left: string, right: string): number {
-  const a = versionParts(left);
-  const b = versionParts(right);
-  if (!a || !b) return 0;
-  for (let index = 0; index < 3; index += 1) {
-    if (a.numbers[index] !== b.numbers[index]) return a.numbers[index] > b.numbers[index] ? 1 : -1;
-  }
-  if (a.prerelease !== b.prerelease) return a.prerelease ? -1 : 1;
-  return 0;
-}
 
 export async function GET() {
   const currentVersion = String(packageJson.version || '0.0.0');
