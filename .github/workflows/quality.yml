@@ -215,6 +215,9 @@ jobs:
         run: bunx playwright install --with-deps chromium
       - name: Run real Chromium image optimization and quality checks
         run: bun run scripts/test-media-optimization-browser.mjs
+        env:
+          BANKRESANEH_MAIN_WORKER_URL: ${{ github.event.pull_request.number == 376 && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || '' }}
+          BANKRESANEH_MAIN_MEDIA_IMAGE_ID: ${{ github.event.pull_request.number == 376 && 'cc81d323-21c9-4527-a4d0-03a42d623242' || '' }}
       - name: Run PWA and browser login flows
         run: bun run test:e2e
         env:
