@@ -57,8 +57,6 @@ export async function PUT(request: Request, context: RouteContext) {
   const actor = await authenticateCentralRequest(request);
   if (!actor) return jsonError('Unauthorized', 401);
   if (!hasCentralPermission(actor, 'manage_users')) return jsonError('شما اجازه مدیریت کاربران را ندارید', 403);
-  if (!actor.isSuperAdmin) return jsonError('حذف حساب کاربران فقط در اختیار مالک اصلی سامانه است', 403);
-
   const { id: rawId } = await context.params;
   const id = Number(rawId);
   if (!Number.isSafeInteger(id) || id < 1) return jsonError('شناسه کاربر نامعتبر است', 400);
