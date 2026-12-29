@@ -48,7 +48,8 @@ export async function GET() {
         'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'BankResaneh-Update-Center',
       },
-      cache: 'no-store',
+      cache: 'force-cache',
+      next: { revalidate: 300 },
       signal: AbortSignal.timeout(7000),
     });
     if (!response.ok) throw new Error('Release feed unavailable');
