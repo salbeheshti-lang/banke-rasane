@@ -31,8 +31,10 @@ function publicUser(row: Record<string, unknown>, viewer: CentralUser) {
     isSuperAdmin: Number(row.is_super_admin) === 1,
     permissions: parseCentralPermissions(row.permissions, role),
   };
+  // Managers and admins authorized to manage users can view every non-secret profile.
+  // Password hashes and password material are never selected or serialized.
   const canViewProfile = viewer.id === Number(row.id) || viewer.role === 'manager' ||
-    (viewer.role === 'admin' && (viewer.permissions.includes('view_user_details') || viewer.permissions.includes('view_user_phone')));
+    (viewer.role === 'admin' && hasCentralPermission(viewer, 'manage_users'));
   if (canViewProfile) {
     base.name = String(row.name || '');
     base.phone = String(row.phone || '');
