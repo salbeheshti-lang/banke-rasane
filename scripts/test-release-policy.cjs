@@ -41,13 +41,14 @@ assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.inclu
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
 assert(centralUsersApi.includes("if (Number(target.is_super_admin || 0) === 1) return jsonError('حساب مالک سامانه ثابت و غیرقابل تغییر از بخش مدیریت کاربران است', 403)"), 'the system owner account must be immutable for all user-admin updates, including manager actors');
-assert(!/if\s*\(!actor\.isSuperAdmin\)\s*return jsonError/.test(centralUsersApi), 'non-owner user managers may edit non-sensitive profile fields; privileged account controls remain owner-only');
+const centralUserPutApi = centralUsersApi.slice(centralUsersApi.indexOf('export async function PUT'), centralUsersApi.indexOf('export async function DELETE'));
+assert(!/if\s*\(!actor\.isSuperAdmin\)\s*return jsonError/.test(centralUserPutApi), 'non-owner user managers may edit non-sensitive profile fields; privileged account controls remain owner-only');
 assert(centralUsersApi.includes("if (!actor.isSuperAdmin && (body.role !== undefined || body.permissions !== undefined ||"), 'role, permissions, activation and password changes must remain owner-only');
 assert(centralUsersApi.includes("if (target.is_super_admin === 1) return jsonError('مدیر اصلی قابل حذف نیست', 403)"), 'the system owner account must not be deletable');
 assert(centralUsersApi.includes("if (!actor.isSuperAdmin) return jsonError('حذف حساب کاربران فقط در اختیار مالک اصلی سامانه است', 403)"), 'account deletion must be owner-only at the API boundary');
 assert(centralUsersListApi.includes("if (!actor.isSuperAdmin && requestedPermissions.length > 0) return jsonError('اختصاص اولیه کاربران فقط در اختیار مالک اصلی سامانه است', 403)"), 'non-owners may not assign initial permissions even when creating viewer accounts');
 const roleSelectorStart = page.indexOf('{/* Role selector — only the original system owner may change another account\'s role. */}');
-const roleSelectorEnd = page.indexOf('{/* Suspend/Activate button', roleSelectorStart);
+const roleSelectorEnd = page.indexOf('{/* Suspend/Activate controls', roleSelectorStart);
 const roleSelector = page.slice(roleSelectorStart, roleSelectorEnd);
 assert(roleSelectorStart >= 0 && roleSelectorEnd > roleSelectorStart, 'user role selector must remain present');
 assert(roleSelector.includes("canManagePrivilegedRoles && <option value=\"manager\"") && page.includes("const canManagePrivilegedRoles = currentUser.isSuperAdmin === true;"), 'only the original owner may change roles, regardless of the owner profile role');
