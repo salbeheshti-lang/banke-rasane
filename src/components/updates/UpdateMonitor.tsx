@@ -52,7 +52,9 @@ export function UpdateMonitor() {
       }
     };
 
+    let wasControlled = !!navigator.serviceWorker?.controller;
     const onControllerChange = async () => {
+      if (!wasControlled) { wasControlled = true; return; }
       setShellUpdated(true);
       await notifySystem('نسخهٔ جدید بانک رسانه آماده است', 'برای بارگذاری نسخهٔ تازه، برنامه را دوباره بارگذاری کن.', 'bankresaneh-shell-updated');
     };
