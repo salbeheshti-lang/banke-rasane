@@ -45,6 +45,7 @@ interface DesktopBridgeApi {
   getCentralServer(): Promise<{ ok: boolean } & CentralServerConfig>;
   setCentralServer(url: string): Promise<CentralServerSaveResult>;
   testCentralServer(url?: string): Promise<CentralServerTestResult>;
+  checkForUpdates?(): Promise<{ ok?: boolean; started?: boolean; error?: string }>;
 }
 
 declare global {
