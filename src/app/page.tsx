@@ -14337,8 +14337,13 @@ function PermissionsPanel({ user, currentUser, onSaved }: {
         {lang === 'fa' ? 'اختیارات دسترسی' : 'Permissions'}
         {isSuper && <span className="mr-2 text-[10px]" style={{ color: '#10b981' }}>({lang === 'fa' ? 'مدیر اصلی — همه اختیارات' : 'Super admin — all permissions'})</span>}
       </div>
+      {canEditAdminPermissions && (
+        <p className="text-[11px] mb-2" style={{ color: 'rgba(244,255,255,0.62)', lineHeight: 1.7 }}>
+          مدیرانی که مجوز «مدیریت کاربران» دارند، به‌صورت خودکار عکس و اطلاعات غیرمحرمانهٔ پروفایل همهٔ کاربران را می‌بینند. رمز عبورها هرگز نمایش داده نمی‌شوند.
+        </p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        {Object.keys(PERMISSION_LABELS).filter(perm => (canEditAdminPermissions && perm !== 'view_user_phone') || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
+        {Object.keys(PERMISSION_LABELS).filter(perm => (canEditAdminPermissions && !['view_user_phone', 'view_user_details'].includes(perm)) || (user.role === 'viewer' && perm === 'export_reports')).map(perm => {
           const label = lang === 'fa' ? PERMISSION_LABELS[perm].fa : PERMISSION_LABELS[perm].en;
           const checked = isSuper || (isRoleFixed
             ? (user.role === 'admin' || user.role === 'manager' || (user.role === 'viewer' && perm === 'export_reports'))
