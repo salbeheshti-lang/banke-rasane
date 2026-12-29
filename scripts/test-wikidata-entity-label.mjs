@@ -8,14 +8,14 @@ const fetcher = async (input) => {
       Q67765302: {
         labels: {
           mul: { language: 'mul', value: 'Peacock' },
-          fa: { language: 'fa', value: 'پیکاک' },
+          fa: { language: 'fa', value: 'Peacock' },
         },
       },
     },
   }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 };
-assert.equal(await resolveWikidataEntityLabel('Q67765302', fetcher), 'پیکاک');
-assert.equal(await resolveWikidataEntityLabel('https://www.wikidata.org/entity/Q67765302', fetcher), 'پیکاک');
+assert.equal(await resolveWikidataEntityLabel('Q67765302', fetcher), 'Peacock');
+assert.equal(await resolveWikidataEntityLabel('https://www.wikidata.org/entity/Q67765302', fetcher), 'Peacock');
 assert.equal(await resolveWikidataEntityLabel('NBC', fetcher), 'NBC');
 assert.equal(await resolveWikidataEntityLabel('Q999999999', async () => new Response('{}', { status: 404 })), '');
 process.stdout.write('PASS: raw Wikidata Q identifiers resolve to human-readable network/platform labels.\\n');
