@@ -11,7 +11,7 @@ Current release line: `5.4.7`
 - The immediate release target remains the current Main architecture: Cloudflare Worker + Main D1 + existing private B2. Do not block this release on purchasing or migrating to a VPS. The VPS is the planned next-stage migration after the current release is stable and real user activity/data have accumulated. Never mistake the Worker URL for a VPS URL.
 - Do not rebuild the product. Preserve the existing Next.js UI, Electron wrapper, PWA assets, API contracts, role model, media-processing pipeline, and release/update workflows wherever possible.
 - Keep existing Cloudflare D1 and B2 data intact until migration is verified and a rollback window has passed.
-- B2 remains the initial object store for images/videos while the database and application API move to the VPS. Moving media bytes onto the VPS is a separate, later cutover because it changes disk, bandwidth, backup, and restore requirements. No 100GB quota is to be introduced.
+- During the later VPS migration, B2 remains the initial object store for images/videos. Moving media bytes onto the VPS is a separate, later cutover because it changes disk, bandwidth, backup, and restore requirements. No 100GB quota is to be introduced.
 - Never commit VPS passwords, SSH private keys, PostgreSQL passwords, B2 keys, signing keys, or provider tokens.
 
 ## Current release architecture (before VPS migration)
@@ -67,9 +67,9 @@ Therefore a domain purchased for the VPS cannot safely be pasted into the existi
 8. Deploy to the VPS first as a staging endpoint on the purchased domain. Test login, role protections, CRUD, reports, media presigning, AI calls, and all API routes against the imported copy.
 9. Freeze writes for the cutover window, export the latest Main D1 snapshot, import and reconcile, switch all clients to the VPS origin, then run read/write smoke tests.
 10. Keep the D1 snapshot and previous Worker deployment available for rollback. Do not delete the source database or B2 objects during the rollback window.
-11. Publish Web/PWA/EXE/APK only after all clients are verified against the same VPS backend and update/upgrade tests pass.
+11. After the later cutover, update the canonical origin for Web/PWA/EXE/APK together and run the cross-client update/upgrade acceptance tests; the first release itself is already delivered on the current Main Worker/D1 backend.
 
-## VPS baseline for the first release
+## VPS baseline for later migration planning
 
 Recommended minimum:
 - Ubuntu 24.04 LTS
@@ -85,7 +85,7 @@ Run PostgreSQL, the app, and the API on the same VPS initially, with PostgreSQL 
 
 PikoHost's published Iran VPS plan 3 currently lists 4 CPU cores, 8 GB RAM, 80 GB NVMe, KVM, dedicated resources, root access, dedicated IPv4, Tehran location, and 200 GB monthly free download traffic for 2,220,000 toman/month. Additional download traffic is listed at 500,000 toman per TB. The provider advertises a 7-day refund for technical service issues. Reconfirm final checkout price, stock, backup/snapshot availability, and support response before purchase; do not prepay annually before a real workload test.
 
-This plan is the economical first-stage candidate only while media objects stay in B2. It is not enough to promise that the entire media archive can be moved onto the same 80 GB disk. If media files must also be on the VPS before first release, measure the exact B2 object total and growth first, then choose a larger disk or separate storage plan.
+This plan is an economical candidate for the later migration stage only while media objects stay in B2. It is not enough to promise that the entire media archive can be moved onto the same 80 GB disk. If media files must also be on the VPS before first release, measure the exact B2 object total and growth first, then choose a larger disk or separate storage plan.
 
 ## Security and operations baseline
 
