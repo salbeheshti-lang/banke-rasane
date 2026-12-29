@@ -19,6 +19,7 @@ export function UpdateMonitor() {
     let active = true;
     const notifySystem = async (title: string, body: string, tag: string): Promise<boolean> => {
       if (!('Notification' in window) || Notification.permission !== 'granted' || window.bankresanehDesktop) return false;
+      if (localStorage.getItem('bankresaneh:update-notifications-enabled') !== 'true') return false;
       try {
         const registration = await navigator.serviceWorker?.getRegistration();
         if (registration) {
