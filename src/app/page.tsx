@@ -26,6 +26,7 @@ import { inferArchiveCategory, inferProgramStructure } from '@/lib/program-struc
 import { normalizeArchiveSearchText } from '@/lib/search-normalization';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
+import { UpdatesView } from '@/components/updates/UpdatesView';
 
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
@@ -1052,7 +1053,7 @@ function HomeInner() {
   // The toggle button calls toggleLang() which switches fa ↔ en and updates
   // <html lang/dir> + persists to localStorage.
   const { lang, toggleLang, t } = useLang();
-  const [currentView, setCurrentView] = useState<'dashboard' | 'programs' | 'genre' | 'reports' | 'add' | 'suggestions' | 'favorites'>('dashboard');
+  const [currentView, setCurrentView] = useState<'dashboard' | 'programs' | 'genre' | 'reports' | 'add' | 'suggestions' | 'favorites' | 'updates'>('dashboard');
   const [selectedGenre, setSelectedGenre] = useState<Genre | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
@@ -1334,6 +1335,12 @@ function HomeInner() {
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  useEffect(() => {
+    const openUpdates = () => { setCurrentView('updates'); setSelectedGenre(null); setDrawerOpen(false); };
+    window.addEventListener('bankresaneh:open-updates', openUpdates);
+    return () => window.removeEventListener('bankresaneh:open-updates', openUpdates);
+  }, []);
+
   // Pop the history stack and restore the previous view (used by the back button).
   const goBack = () => {
     setViewStack(prev => {
@@ -1366,7 +1373,7 @@ function HomeInner() {
     }
   };
 
-  const handleNavigate = (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites') => {
+  const handleNavigate = (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites' | 'updates') => {
     navigate(v, null);
   };
 
@@ -1560,6 +1567,7 @@ function HomeInner() {
         {currentView === 'genre' && selectedGenre && <ProgramsView genre={selectedGenre} talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} onAdd={() => handleAddFromGenre(selectedGenre)} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
         {currentView === 'reports' && <ReportsView talkShows={talkShows} uploadedShows={uploadedShows} showToast={showToast} canManageSettings={hasPermission('manage_settings') || isAdmin} onExport={(shows, format, meta) => setExportPreview({ shows, format, ...meta })} />}
         {currentView === 'suggestions' && currentUser && <SuggestionsView currentUser={currentUser} showToast={showToast} />}
+        {currentView === 'updates' && <UpdatesView />}
         {currentView === 'add' && canEdit && <AddEditView key={editingShow?.num ?? 'new'} talkShows={talkShows} onSave={handleSaveShow} editingShow={editingShow} setEditingShow={setEditingShow} onDone={() => { setEditingShow(null); setSelectedGenre(null); setPresetCategory(undefined); setPresetGenre(null); setCurrentView('programs'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} showToast={showToast} presetCategory={presetCategory} presetGenre={presetGenre} genres={genres} canManageCapacity={isAdmin} canApproveInternalDecor={currentUser?.role === 'manager'} />}
         {currentView === 'add' && !canEdit && (
           <div className="premium-glass p-8 text-center">
@@ -2235,7 +2243,7 @@ function DrawerMenu({
   open: boolean;
   onClose: () => void;
   currentView: string;
-  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites') => void;
+  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites' | 'updates') => void;
   onGenreSelect: (g: Genre) => void;
   onLogout: () => void;
   onOpenSettings: () => void;
@@ -2261,6 +2269,7 @@ function DrawerMenu({
     { key: 'favorites', label: 'برنامه‌های ذخیره‌شده', icon: 'bookmark', desc: favoriteCount ? `${favoriteCount.toLocaleString('fa-IR')} برنامه انتخاب‌شده` : 'فهرست شخصی برنامه‌ها' },
     ...(canEditShows ? [{ key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') }] : []),
     { key: 'reports', label: t('view.reports'), icon: 'reports', desc: t('view.reports.desc') },
+    { key: 'updates', label: 'به‌روزرسانی‌ها', icon: 'download', desc: 'نسخه‌های جدید و فهرست تغییرات برنامه' },
     { key: 'suggestions', label: 'پیام جدید', icon: 'mail-plus', desc: isAdmin ? 'صندوق پیام‌ها و پیگیری کاربران' : 'ارسال پیام مستقیم به مدیر' },
   ] as const;
 
@@ -2584,7 +2593,7 @@ function MobileBottomNav({
   canEdit,
 }: {
   currentView: string;
-  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions') => void;
+  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'updates') => void;
   onGenreSelect: (g: Genre) => void;
   onLogout: () => void;
   onOpenDrawer: () => void;
