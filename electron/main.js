@@ -545,7 +545,8 @@ app.whenReady().then(async () => {
 
   // === Auto-updater ===
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Never install a downloaded update on quit without the user's explicit choice.
+  autoUpdater.autoInstallOnAppQuit = false;
 
   autoUpdater.on('update-available', (info) => {
     log('Update available: ' + info.version);
@@ -591,9 +592,13 @@ app.whenReady().then(async () => {
     dialog.showMessageBox(mainWindow, {
       type: 'info', title: 'آماده نصب',
       message: 'نسخه جدید دانلود شد.',
-      detail: 'برنامه برای نصب مجدداً راه‌اندازی می‌شود.',
-      buttons: ['نصب و راه‌اندازی مجدد'],
-    }).then(() => { autoUpdater.quitAndInstall(); });
+      detail: 'می‌توانی اکنون نصب کنی یا نصب را به زمان دیگری موکول کنی.',
+      buttons: ['نصب و راه‌اندازی مجدد', 'بعداً'],
+      defaultId: 0,
+      cancelId: 1,
+    }).then(({ response }) => {
+      if (response === 0) autoUpdater.quitAndInstall();
+    });
   });
 
   autoUpdater.on('error', (err) => {
