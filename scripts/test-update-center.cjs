@@ -35,5 +35,8 @@ assert.match(page, /currentView === 'updates' && <UpdatesView \/>/);
 assert.match(nextConfig, /NEXT_PUBLIC_APP_VERSION: packageJson\.version/);
 assert.match(electron, /showDesktopUpdateNotification\('به‌روزرسانی جدید بانک رسانه'/);
 assert.match(electron, /showDesktopUpdateNotification\('به‌روزرسانی آمادهٔ نصب است'/);
+assert.match(electron, /autoInstallOnAppQuit = false/);
+assert.match(electron, /buttons: \['نصب و راه‌اندازی مجدد', 'بعداً'\]/);
+assert.match(electron, /if \(response === 0\) autoUpdater\.quitAndInstall\(\)/);
 assert.match(preload, /checkForUpdates: \(\) => ipcRenderer\.invoke\('check-for-updates'\)/);
 console.log('PASS unified release feed, in-app update center, PWA update notices, permission-gated OS notifications, and Electron native updater bridge.');
