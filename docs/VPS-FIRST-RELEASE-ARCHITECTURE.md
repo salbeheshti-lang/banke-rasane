@@ -1,4 +1,4 @@
-# VPS-first release and migration architecture
+# Main-first release and later VPS migration
 
 Date: 2026-12-29
 Repository source of truth: `main`
@@ -16,7 +16,7 @@ Current release line: `5.4.7`
 
 ## Current release architecture (before VPS migration)
 
-The first public release is completed on the already-running Main stack: Web/PWA/EXE/APK -> Main Cloudflare Worker -> Main D1, with private Backblaze B2 for media objects. Main remains the only source of truth. No QA application, QA database, or new B2 bucket is to be created. The user has explicitly prioritized releasing the current architecture first, while VPS preparation proceeds in parallel.
+The first public release is to be delivered on the already-running Main stack: Web/PWA/EXE/APK -> Main Cloudflare Worker -> Main D1, with private Backblaze B2 for media objects. Main remains the only source of truth. No QA application, QA database, or new B2 bucket is to be created. The current release must pass acceptance before publication; VPS preparation proceeds in parallel.
 
 ## Target architecture for the later VPS-backed migration
 
@@ -67,7 +67,7 @@ Therefore a domain purchased for the VPS cannot safely be pasted into the existi
 8. Deploy to the VPS first as a staging endpoint on the purchased domain. Test login, role protections, CRUD, reports, media presigning, AI calls, and all API routes against the imported copy.
 9. Freeze writes for the cutover window, export the latest Main D1 snapshot, import and reconcile, switch all clients to the VPS origin, then run read/write smoke tests.
 10. Keep the D1 snapshot and previous Worker deployment available for rollback. Do not delete the source database or B2 objects during the rollback window.
-11. After the later cutover, update the canonical origin for Web/PWA/EXE/APK together and run the cross-client update/upgrade acceptance tests; the first release itself is already delivered on the current Main Worker/D1 backend.
+11. After the later cutover, update the canonical origin for Web/PWA/EXE/APK together and run the cross-client update/upgrade acceptance tests; the first release will have been delivered on the current Main Worker/D1 backend before this later migration.
 
 ## VPS baseline for later migration planning
 
@@ -126,4 +126,4 @@ This plan is an economical candidate for the later migration stage only while me
 
 ## Sequencing correction (2026-12-29)
 
-The attached legacy planning notes described QA as the canonical development branch and suggested completing a QA-to-Main merge before release. That plan is superseded. Main is now the sole source of truth; QA is closed and must not be revived. The current release proceeds on Main's Cloudflare Worker + D1 + B2 stack. VPS work is a parallel preparation track and a later migration, not a precondition for this release. The current Main data snapshot is not empty: the latest audited figures supplied for this project are 1,309 shows, one active super-admin, and 325 active media metadata records. Preserve the actual current snapshot and re-audit at migration time; never use the obsolete claim that Main D1 is empty.
+The attached legacy planning notes described QA as the canonical development branch and suggested completing a QA-to-Main merge before release. That plan is superseded. Main is now the sole source of truth; QA is closed and must not be revived. The current release proceeds on Main's Cloudflare Worker + D1 + B2 stack. VPS work is a parallel preparation track and a later migration, not a precondition for this release. The current Main data snapshot is not empty: the latest read-only Main D1 audit (2026-12-29) recorded 1,310 shows, 37 distinct category labels, 4 active users, 354 active media_objects rows, 418 activity_log rows, and one active super-admin. A previous snapshot showed 1,309 shows and 325 media rows; reconcile the table-specific differences rather than assuming they are equivalent. Preserve the actual current snapshot and re-audit at migration time; never use the obsolete claim that Main D1 is empty.
