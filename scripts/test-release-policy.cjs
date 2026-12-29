@@ -26,6 +26,7 @@ const publish = read('src/app/api/publish-social/route.ts');
 const serverAuth = read('src/lib/server-auth.ts');
 const wranglerConfig = read('wrangler.jsonc');
 const cloudflareWorkflow = read('.github/workflows/cloudflare-preview.yml');
+const windowsBuildWorkflow = read('.github/workflows/build-exe.yml');
 assert(api.includes("user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS))"));
 assert(api.includes("admin.role === 'admin' && target.role === 'manager'"));
 assert(api.includes("admin.role === 'manager' || isSuperAdmin(admin)"));
@@ -36,6 +37,10 @@ assert(!serverAuth.includes('password-change-required') && !/if\s*\(user\.mustCh
 assert(!fs.existsSync(path.join(__dirname, '..', 'render.yaml')), 'Render deployment configuration must remain removed');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'Main and QA Workers must not proxy application traffic to Render');
 assert(!cloudflareWorkflow.includes('onrender.com'), 'Cloudflare deployment workflow must not depend on a Render API origin');
+assert(windowsBuildWorkflow.includes('if: github.event_name == \'workflow_dispatch\''), 'Windows installer build must be manually runnable from a selected branch without a repository variable gate');
+assert(windowsBuildWorkflow.includes('default: false') && windowsBuildWorkflow.includes('inputs.publish_release == true'), 'manual Windows builds must produce artifacts only unless release publishing is explicitly enabled on a version tag');
+assert(windowsBuildWorkflow.includes('actualSha512') && windowsBuildWorkflow.includes('latest.yml SHA-512 does not match the actual installer bytes'), 'Windows build must verify latest.yml checksum against the actual installer bytes');
+assert(windowsBuildWorkflow.includes('Fresh install current installer and verify Main Worker plus D1') && windowsBuildWorkflow.includes('BANKRESANEH_EXPECT_CENTRAL_WORKER'), 'Windows acceptance must test a fresh installed profile against Main Worker and non-empty D1');
 assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.includes('BANKRESANEH_DB'), 'QA Worker must bind directly to central QA D1');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
