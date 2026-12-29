@@ -30,7 +30,7 @@ When a new BankResaneh version is published, the user should be able to:
 
 ### PWA
 - The service worker checks for new code; the app displays an in-app banner when the controller changes.
-- OS notifications are shown only after the user explicitly grants browser notification permission.
+- OS notifications are shown only after the user explicitly grants browser notification permission and enables the in-app notification switch; the user can disable them again from the update center.
 - Notification clicks return to the application/update center.
 - The current implementation checks while the PWA is open/active. It does NOT promise notification delivery while the PWA/browser is closed.
 - Background notifications require a complete Web Push implementation: Push API subscription, VAPID public/private keys stored as secrets, D1 subscription records with account/device ownership, authenticated subscribe/unsubscribe endpoints, a release-triggered sender, expired-subscription cleanup, and real Android/desktop browser tests.
@@ -65,7 +65,7 @@ When a new BankResaneh version is published, the user should be able to:
 - [ ] No-release and GitHub-unavailable states do not break application startup.
 - [ ] Release history and Persian notes render in the in-app section.
 - [ ] An update is announced once per release per device, not on every poll.
-- [ ] PWA permission can be granted/denied; denied permission leaves in-app notices working.
+- [ ] PWA permission can be granted/denied and the in-app OS-notification switch can be enabled/disabled; denied permission leaves in-app notices working.
 - [ ] PWA notification click returns to the update center.
 - [ ] Service-worker activation does not silently discard unsaved user work; reload remains user-controlled.
 - [ ] Windows native notification appears for update available and downloaded states.
