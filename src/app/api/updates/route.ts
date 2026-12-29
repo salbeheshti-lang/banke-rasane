@@ -77,6 +77,7 @@ export async function GET() {
         };
       });
 
+    releases.sort((left, right) => compareReleaseVersions(right.version, left.version));
     const latest = releases.find((release) => !release.prerelease) || null;
     const latestVersion = latest?.version || currentVersion;
     return NextResponse.json({
