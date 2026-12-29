@@ -42,7 +42,6 @@ export function UpdateMonitor() {
         const installedVersion = process.env.NEXT_PUBLIC_APP_VERSION || String(feed?.currentVersion || '0.0.0');
         if (!active || !feed?.latestRelease?.version || !isVersionNewer(String(feed.latestVersion || ''), installedVersion)) return;
         const version = String(feed.latestRelease.version);
-        setNotice({ version, title: String(feed.latestRelease.title || 'نسخهٔ جدید بانک رسانه'), notes: String(feed.latestRelease.notes || ''), url: String(feed.latestRelease.url || '') });
         const key = 'bankresaneh:update-notified-version';
         const previouslyNotified = localStorage.getItem(key);
         if (previouslyNotified !== version) {
