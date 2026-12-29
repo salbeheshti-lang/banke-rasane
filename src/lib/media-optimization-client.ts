@@ -215,11 +215,59 @@ async function optimizePngLossless(file: File): Promise<File> {
     return original;
   }
 }
+function hasNonDefaultJpegOrientation(bytes: Uint8Array): boolean {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+  const read16 = (offset: number, little: boolean) => little
+    ? bytes[offset] | (bytes[offset + 1] << 8)
+    : (bytes[offset] << 8) | bytes[offset + 1];
+  const read32 = (offset: number, little: boolean) => little
+    ? (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0
+    : ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+  let offset = 2;
+  while (offset + 4 < bytes.length) {
+    if (bytes[offset] !== 0xff) { offset++; continue; }
+    while (offset < bytes.length && bytes[offset] === 0xff) offset++;
+    const marker = bytes[offset++];
+    if (marker === 0xda || marker === 0xd9) break;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (offset + 2 > bytes.length) break;
+    const length = read16(offset, false);
+    if (length < 2 || offset + length > bytes.length) break;
+    if (marker === 0xe1 && length >= 14 &&
+        bytes[offset + 2] === 0x45 && bytes[offset + 3] === 0x78 &&
+        bytes[offset + 4] === 0x69 && bytes[offset + 5] === 0x66 &&
+        bytes[offset + 6] === 0 && bytes[offset + 7] === 0) {
+      const tiff = offset + 8;
+      const little = bytes[tiff] === 0x49 && bytes[tiff + 1] === 0x49;
+      const big = bytes[tiff] === 0x4d && bytes[tiff + 1] === 0x4d;
+      if (!little && !big) return true;
+      const ifd = tiff + read32(tiff + 4, little);
+      if (ifd + 2 > bytes.length) return true;
+      const entries = read16(ifd, little);
+      for (let index = 0; index < entries; index++) {
+        const entry = ifd + 2 + index * 12;
+        if (entry + 12 > bytes.length) return true;
+        if (read16(entry, little) === 0x0112) {
+          const type = read16(entry + 2, little);
+          const count = read32(entry + 4, little);
+          if (type !== 3 || count < 1) return true;
+          const orientation = read16(entry + 8, little);
+          return orientation !== 1;
+        }
+      }
+    }
+    offset += length;
+  }
+  return false;
+}
+
 async function optimizeRasterToWebp(file: File, mime: string): Promise<File> {
   // WebP is already a compressed delivery format. Avoid repeated lossy generations.
   if (mime === 'image/webp') return file;
   try {
     const sourceBytes = new Uint8Array(await file.arrayBuffer());
+    // EXIF rotation can swap displayed width/height. Preserve these files byte-for-byte rather than risk changing the original dimensions or orientation.
+    if (mime === 'image/jpeg' && hasNonDefaultJpegOrientation(sourceBytes)) return file;
     // Animated formats must retain every frame. They are already compressed
     // formats, so preserve them rather than flattening animation to one frame.
     if (hasAnimatedImageMarkers(sourceBytes, mime)) return file;
