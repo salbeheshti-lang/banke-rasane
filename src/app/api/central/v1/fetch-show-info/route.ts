@@ -1596,7 +1596,15 @@ function splitImportedMetadataList(value: unknown): string[] {
 function applyStructuredResearchMetadata(info: Record<string, any>): void {
   const facts = info?.research?.facts || {};
   if (!info.country && (facts.wikidataCountry || facts.tvmazeCountry)) info.country = String(facts.wikidataCountry || facts.tvmazeCountry);
-  if (!info.source && (facts.wikidataNetwork || facts.tvmazeNetwork)) info.source = String(facts.wikidataNetwork || facts.tvmazeNetwork);
+  const networkCandidates = [facts.tvmazeNetwork, facts.wikidataNetwork]
+    .flatMap(value => splitImportedMetadataList(value))
+    .filter(value => value && !/^Q\d+$/i.test(value) && !/\/entity\/Q\d+$/i.test(value));
+  const existingNetwork = String(info.source || '').trim();
+  const existingNetworkNames = splitImportedMetadataList(existingNetwork)
+    .filter(value => !/^Q\d+$/i.test(value) && !/\/entity\/Q\d+$/i.test(value));
+  if (existingNetworkNames.length) info.source = [...new Set(existingNetworkNames)].join(', ');
+  else if (networkCandidates.length) info.source = [...new Set(networkCandidates)].join(', ');
+  else if (existingNetwork) delete info.source;
   if (!info.releaseYear && facts.tvmazeYearRange) info.year = String(facts.tvmazeYearRange);
   if (!info.broadcastStatus && facts.tvmazeStatus) info.broadcastStatus = String(facts.tvmazeStatus);
   if (!info.runtime && facts.tvmazeRuntime) info.runtime = String(facts.tvmazeRuntime);
@@ -1953,10 +1961,10 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     try {
       const imdbId = String(expectedImdbId).trim();
       const sparql = [
-        'PREFIX schema: <http://schema.org/> SELECT ?item ?itemLabel ?itemDescription ?countryLabel ?networkLabel ?genreLabel ?enArticleTitle ?faArticleTitle WHERE {',
+        'PREFIX schema: <http://schema.org/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT ?item ?itemLabel ?itemDescription ?countryLabel ?networkLabel ?genreLabel ?enArticleTitle ?faArticleTitle WHERE {',
         '?item wdt:P345 "' + imdbId + '".',
         'OPTIONAL { ?item wdt:P17 ?country. }',
-        'OPTIONAL { ?item wdt:P449 ?network. }',
+        'OPTIONAL { ?item wdt:P449 ?network. ?network rdfs:label ?networkLabel. FILTER(LANG(?networkLabel) = "en") }',
         'OPTIONAL { ?item wdt:P136 ?genre. }',
         'OPTIONAL { ?enArticle schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?enArticleTitle. }',
         'OPTIONAL { ?faArticle schema:about ?item; schema:isPartOf <https://fa.wikipedia.org/>; schema:name ?faArticleTitle. }',
