@@ -1338,6 +1338,7 @@ function HomeInner() {
   useEffect(() => {
     const openUpdates = () => { setCurrentView('updates'); setSelectedGenre(null); setDrawerOpen(false); };
     window.addEventListener('bankresaneh:open-updates', openUpdates);
+    if (new URLSearchParams(window.location.search).get('updates') === '1') openUpdates();
     return () => window.removeEventListener('bankresaneh:open-updates', openUpdates);
   }, []);
 
