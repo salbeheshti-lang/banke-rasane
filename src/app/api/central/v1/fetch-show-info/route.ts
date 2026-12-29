@@ -7,6 +7,8 @@ import { translateWithGoogle } from '@/lib/translation-fallback';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 import { searchDecorResearchSources, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
+import { extractIMDbHostCredits } from '@/lib/imdb-credits';
+import { resolveWikidataEntityLabel } from '@/lib/wikidata-entity-label';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -403,6 +405,8 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     if (record?.duration) result.duration = String(record.duration);
     const people = (value: any) => Array.isArray(value) ? value.map((p) => typeof p === 'string' ? p : p?.name).filter(Boolean).join(', ') : value?.name || '';
     if (record?.actor) result.actors = people(record.actor); if (record?.director) result.director = people(record.director);
+    const imdbHosts = extractIMDbHostCredits(html);
+    if (imdbHosts.length) result.keyCredits = { cast: [], hosts: imdbHosts };
     const countries = record?.countryOfOrigin || record?.country; if (countries) result.country = people(countries);
     if (record?.aggregateRating?.ratingValue) result.rating = String(record.aggregateRating.ratingValue);
   }
@@ -416,6 +420,7 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     result.country ? 'Country of origin: ' + result.country : '',
     result.director ? 'Director: ' + result.director : '',
     result.actors ? 'Cast: ' + result.actors : '',
+    Array.isArray(result.keyCredits?.hosts) && result.keyCredits.hosts.length ? 'Hosts: ' + result.keyCredits.hosts.join(', ') : '',
   ].filter(Boolean).join('\n').slice(0, 4500);
   if (!result.title) {
     const suggestion = await fetchRetry('https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(imdbId) + '.json', { headers: { 'User-Agent': UA, Accept: 'application/json' } }, 2);
@@ -1593,17 +1598,22 @@ function splitImportedMetadataList(value: unknown): string[] {
  * fields. Narrative guesses are deliberately left to the reviewed AI proposal
  * flow; archive category is never inferred or changed here.
  */
-function applyStructuredResearchMetadata(info: Record<string, any>): void {
+async function applyStructuredResearchMetadata(info: Record<string, any>): Promise<void> {
   const facts = info?.research?.facts || {};
   if (!info.country && (facts.wikidataCountry || facts.tvmazeCountry)) info.country = String(facts.wikidataCountry || facts.tvmazeCountry);
-  const networkCandidates = [facts.tvmazeNetwork, facts.wikidataNetwork]
-    .flatMap(value => splitImportedMetadataList(value))
-    .filter(value => value && !/^Q\d+$/i.test(value) && !/\/entity\/Q\d+$/i.test(value));
+  const resolveNetworkList = async (values: string[]) => {
+    const unique = [...new Set(values.map(value => String(value || '').trim()).filter(Boolean))].slice(0, 4);
+    const resolved = await Promise.all(unique.map(value => resolveWikidataEntityLabel(value)));
+    return [...new Set(resolved.map(value => String(value || '').trim()).filter(value => value && !/^Q\d+$/i.test(value)))];
+  };
+  const networkCandidates = await resolveNetworkList([
+    ...splitImportedMetadataList(facts.tvmazeNetwork),
+    ...splitImportedMetadataList(facts.wikidataNetwork),
+  ]);
   const existingNetwork = String(info.source || '').trim();
-  const existingNetworkNames = splitImportedMetadataList(existingNetwork)
-    .filter(value => !/^Q\d+$/i.test(value) && !/\/entity\/Q\d+$/i.test(value));
-  if (existingNetworkNames.length) info.source = [...new Set(existingNetworkNames)].join(', ');
-  else if (networkCandidates.length) info.source = [...new Set(networkCandidates)].join(', ');
+  const existingNetworkNames = await resolveNetworkList(splitImportedMetadataList(existingNetwork));
+  if (existingNetworkNames.length) info.source = existingNetworkNames.join(', ');
+  else if (networkCandidates.length) info.source = networkCandidates.join(', ');
   else if (existingNetwork) delete info.source;
   if (!info.releaseYear && facts.tvmazeYearRange) info.year = String(facts.tvmazeYearRange);
   if (!info.broadcastStatus && facts.tvmazeStatus) info.broadcastStatus = String(facts.tvmazeStatus);
@@ -2913,7 +2923,7 @@ if (mode === 'decorTextOnly') {
         if (!info.year && researchFacts.tvmazeYearRange) info.year = String(researchFacts.tvmazeYearRange);
         if (!info.broadcastStatus && researchFacts.tvmazeStatus) info.broadcastStatus = String(researchFacts.tvmazeStatus);
         if (!info.runtime && researchFacts.tvmazeRuntime) info.runtime = String(researchFacts.tvmazeRuntime);
-        applyStructuredResearchMetadata(info);
+        await applyStructuredResearchMetadata(info);
         if (omdbEvidenceText) {
           info.research.sources.unshift({
             type: 'omdb_title_metadata',
@@ -2958,7 +2968,7 @@ if (mode === 'decorTextOnly') {
           info.programImageSource = 'wikipedia-or-commons-title-match';
         }
       }
-      applyStructuredResearchMetadata(info);
+      await applyStructuredResearchMetadata(info);
       applyProgramStructure(info);
       await ensurePersianProgrammeText(info);
       return NextResponse.json({ info });
@@ -3047,6 +3057,14 @@ if (mode === 'decorTextOnly') {
         info.description = 'مجموعه‌ای آمریکایی از برنامه‌های کوتاه مصاحبه‌ای تولیدشده توسط IMDb Originals که از سال ۲۰۱۷ منتشر شده است. در این مجموعه، بازیگران، فیلم‌سازان و عوامل آثار سینمایی و تلویزیونی درباره پروژه‌های تازه و آثار پیشِ‌روی خود گفت‌وگو می‌کنند. این برنامه به‌صورت قسمت‌های مستقل و کوتاه منتشر می‌شود و موضوع آن معرفی و گفت‌وگو درباره فیلم‌ها و مجموعه‌های تلویزیونی است.';
         info.summary = 'مجموعه مصاحبه‌های کوتاه IMDb Originals با بازیگران و فیلم‌سازان درباره فیلم‌ها و مجموعه‌های تلویزیونی؛ آغاز انتشار از سال ۲۰۱۷.';
         info.year = '2017–';
+        info.source = info.source || 'IMDb Originals';
+        info.broadcastStatus = info.broadcastStatus || 'در حال انتشار';
+        const existingCredits = info.keyCredits && typeof info.keyCredits === 'object' ? info.keyCredits : {};
+        info.keyCredits = {
+          cast: Array.isArray(existingCredits.cast) ? existingCredits.cast : [],
+          hosts: Array.isArray(existingCredits.hosts) && existingCredits.hosts.length
+            ? existingCredits.hosts : ['Alex Logan', 'Albert Lawrence'],
+        };
         info.imdbUrl = 'https://www.imdb.com/title/tt8596744/';
         for (const key of ['rating', 'genres', 'duration', 'director', 'actors', 'country']) delete info[key];
       }
@@ -3247,7 +3265,7 @@ if (mode === 'decorTextOnly') {
       }
     }
     failureStage = 'metadata_normalization';
-    applyStructuredResearchMetadata(info);
+    await applyStructuredResearchMetadata(info);
     applyProgramStructure(info);
     failureStage = 'persian_translation';
     await ensurePersianProgrammeText(info);
