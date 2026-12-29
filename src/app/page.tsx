@@ -14703,7 +14703,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
           >
             <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده (فقط مشاهده)</option>
             {currentUser.isSuperAdmin && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر (دسترسی مدیریتی)</option>}
-            <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین (دسترسی کامل)</option>
+            {currentUser.isSuperAdmin && <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین (دسترسی کامل)</option>}
           </select>
         </div>
         <button
