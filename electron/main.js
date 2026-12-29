@@ -549,6 +549,7 @@ app.whenReady().then(async () => {
 
   autoUpdater.on('update-available', (info) => {
     log('Update available: ' + info.version);
+    showDesktopUpdateNotification('به‌روزرسانی جدید بانک رسانه', `نسخهٔ ${info.version} منتشر شده است.`);
     manualUpdateCheck = false;
     if (mainWindow) {
       dialog.showMessageBox(mainWindow, {
@@ -585,6 +586,7 @@ app.whenReady().then(async () => {
 
   autoUpdater.on('update-downloaded', (info) => {
     log('Update downloaded: ' + info.version);
+    showDesktopUpdateNotification('به‌روزرسانی آمادهٔ نصب است', `نسخهٔ ${info.version} دانلود شد؛ برای نصب برنامه را راه‌اندازی مجدد کن.`);
     if (mainWindow) mainWindow.setProgressBar(-1);
     dialog.showMessageBox(mainWindow, {
       type: 'info', title: 'آماده نصب',
