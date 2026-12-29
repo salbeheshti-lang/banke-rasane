@@ -14524,7 +14524,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
   };
 
   // The protected owner is always a manager, even if a stale/raw profile still carries role=admin.
-  const canManagePrivilegedRoles = currentUser.role === 'manager' || currentUser.isSuperAdmin;
+  const canManagePrivilegedRoles = currentUser.isSuperAdmin === true;
   const roleLabel: Record<string, string> = { admin: 'ادمین', manager: 'مدیر', viewer: 'کاربر مشاهده‌گر' };
   const filteredUsers = useMemo(() => {
     const query = userSearch.trim().toLocaleLowerCase();
@@ -14544,10 +14544,10 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
           {currentUser.role === 'manager' ? '👑 پنل مدیریت کاربران و اطلاعات حساب‌ها' : '👥 مدیریت کاربران'}
         </h3>
         <p className="text-sm" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
-          افزودن، حذف یا تغییر نقش کاربران سیستم. مدیر می‌تواند اطلاعات کامل پروفایل همه کاربران را ببیند و تعیین کند کدام ادمین اجازه مشاهده این اطلاعات را داشته باشد.
+          افزودن کاربران و مشاهده اطلاعات پروفایل‌ها. تغییر نقش، اختیارات، تعلیق، بازنشانی رمز و حذف حساب‌ها فقط در اختیار مالک اصلی سامانه است.
         </p>
       </div>
-      {currentUser.role === 'manager' && (
+      {currentUser.isSuperAdmin && (
         <div className="p-4 rounded-xl" style={{ background: 'rgba(16,185,129,0.10)', border: '1px solid rgba(110,231,183,0.25)' }}>
           <div className="font-bold text-sm mb-1" style={{ color: '#a7f3d0' }}>🔐 کنترل محرمانگی اطلاعات کاربران</div>
           <p className="text-xs leading-7" style={{ color: 'rgba(244,255,255,0.82)' }}>
@@ -14702,7 +14702,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
             }}
           >
             <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده (فقط مشاهده)</option>
-            {(currentUser.role === 'admin' || currentUser.isSuperAdmin) && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر (دسترسی مدیریتی)</option>}
+            {currentUser.isSuperAdmin && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر (دسترسی مدیریتی)</option>}
             <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین (دسترسی کامل)</option>
           </select>
         </div>
@@ -14808,7 +14808,7 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                 <select
                   value={u.role}
                   onChange={(e) => handleChangeRole(u, e.target.value)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin || (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin || !canManagePrivilegedRoles}
                   style={{
                     background: 'rgba(255, 255, 255, 0.1)',
                     border: '1px solid rgba(255, 255, 255, 0.25)',
@@ -14818,17 +14818,17 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     color: '#f0fdf4',
                     outline: 'none',
                     fontFamily: 'inherit',
-                    cursor: (u.id === currentUser.id || u.isSuperAdmin || (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))) ? 'not-allowed' : 'pointer',
-                    opacity: (u.id === currentUser.id || u.isSuperAdmin || (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin'))) ? 0.6 : 1,
+                    cursor: (u.id === currentUser.id || u.isSuperAdmin || !canManagePrivilegedRoles) ? 'not-allowed' : 'pointer',
+                    opacity: (u.id === currentUser.id || u.isSuperAdmin || !canManagePrivilegedRoles) ? 0.6 : 1,
                   }}
-                  title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : (!canManagePrivilegedRoles && currentUser.role === 'admin' && (u.role === 'manager' || u.role === 'admin')) ? 'تغییر نقش ادمین و مدیر فقط در اختیار مدیر است' : 'تغییر نقش'}
+                  title={u.isSuperAdmin ? t('settings.users.cannotChangeSuper') : u.id === currentUser.id ? 'نمی‌توانید نقش خودتان را تغییر دهید' : !canManagePrivilegedRoles ? 'تغییر نقش فقط در اختیار مالک اصلی سامانه است' : 'تغییر نقش'}
                 >
                   <option value="viewer" style={{ background: '#0a1f14', color: '#f0fdf4' }}>بیننده</option>
                   {canManagePrivilegedRoles && <option value="manager" style={{ background: '#0a1f14', color: '#f0fdf4' }}>مدیر</option>}
                   <option value="admin" style={{ background: '#0a1f14', color: '#f0fdf4' }}>ادمین</option>
                 </select>
                 {/* Suspend/Activate button — only for admins, not for super admin or self */}
-                {(currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin) && !u.isSuperAdmin && u.id !== currentUser.id && !(currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) && !(currentUser.role === 'manager' && u.role === 'manager') && (
+                {currentUser.isSuperAdmin && !u.isSuperAdmin && u.id !== currentUser.id && (
                   <button
                     onClick={() => handleToggleSuspend(u)}
                     className="p-2 rounded-lg transition-colors flex-shrink-0"
@@ -14851,15 +14851,15 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                     )}
                   </button>
                 )}
-                {(currentUser.role === 'admin' || currentUser.role === 'manager' || currentUser.isSuperAdmin) && u.id !== currentUser.id && !u.isSuperAdmin && !(currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) && (
+                {currentUser.isSuperAdmin && u.id !== currentUser.id && !u.isSuperAdmin && (
                   <button onClick={() => handleResetPassword(u)} className="px-2.5 py-2 rounded-lg text-xs font-bold flex-shrink-0" style={{ color: '#fcd34d', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)' }}>
                     🔑 تنظیم رمز جدید
                   </button>
                 )}
                 {/* Delete button — disabled for super admin, self, and protected manager accounts */}
-                <button
+                {currentUser.isSuperAdmin && <button
                   onClick={() => handleDelete(u)}
-                  disabled={u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager' && u.id !== currentUser.id)}
+                  disabled={u.id === currentUser.id || u.isSuperAdmin}
                   className="p-2 rounded-lg transition-colors flex-shrink-0"
                   style={{
                     color: (u.id === currentUser.id || u.isSuperAdmin || (currentUser.role === 'admin' && u.role === 'manager' && !currentUser.isSuperAdmin) || (currentUser.role === 'manager' && u.role === 'manager')) ? 'rgba(107, 143, 122, 0.4)' : '#dc2626',
@@ -14874,9 +14874,9 @@ function SettingsUsersTab({ currentUser, showToast }: { currentUser: User; showT
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                   </svg>
-                </button>
+                </button>}
               {/* Viewer PDF export permission is managed by admins only. */}
-              {((u.role === 'viewer' && (currentUser.role === 'admin' || currentUser.role === 'manager')) || (u.role === 'admin' && currentUser.role === 'manager')) && !u.isSuperAdmin && (
+              {currentUser.isSuperAdmin && !u.isSuperAdmin && (
                 <PermissionsPanel
                   key={`${u.id}-${(u.permissions || []).join(',')}`}
                   user={u}
