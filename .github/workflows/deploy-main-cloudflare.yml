@@ -118,14 +118,14 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           probe_failed=0
           for media_id in "${media_ids[@]}"; do
-            media_status="$(curl --silent --show-error --max-time 30 -H 'Range: bytes=0-0' -o /dev/null -w '%{http_code}' "$WORKER_URL/api/media/$media_id" || true)"
-            echo "Legacy media $media_id HTTP status: $media_status"
-            echo "- Legacy media $media_id HTTP status: $media_status (200/206 means the existing B2 object is readable)." >> "$GITHUB_STEP_SUMMARY"
+            media_status="$(curl --silent --show-error --max-time 30 --head -o /dev/null -w '%{http_code}' "$WORKER_URL/api/media/$media_id" || true)"
+            echo "Legacy media $media_id bounded HEAD status: $media_status"
+            echo "- Legacy media $media_id bounded HEAD status: $media_status (200/206 means the existing B2 object is readable)." >> "$GITHUB_STEP_SUMMARY"
             if [[ "$media_status" != "200" && "$media_status" != "206" ]]; then
               probe_failed=1
             fi
           done
-          echo "- No D1 migrations, B2 media rewrites/deletions, media copies, or secret changes were performed. The bounded probes may restore only missing D1 metadata rows after verifying existing UUID-matched B2 video objects." >> "$GITHUB_STEP_SUMMARY"
+          echo "- No D1 migrations, D1 row repairs, B2 media rewrites/deletions, media copies, or secret changes were performed. Each bounded HEAD probe asks B2 for a one-byte range and cancels the response body after headers, so it never downloads the full media file." >> "$GITHUB_STEP_SUMMARY"
           if [[ "$probe_failed" -ne 0 ]]; then
             echo "::error::At least one existing Main media object failed the bounded read verification."
             exit 1
@@ -146,7 +146,7 @@ jobs:
           node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/main-rollback-health.json','utf8'));if(h.status!=='ok'||h.service!=='bankresaneh')throw Error('Main health failed after rollback');"
           IFS=',' read -r -a media_ids <<< "$MEDIA_IDS"
           for media_id in "${media_ids[@]}"; do
-            media_status="$(curl --silent --show-error --max-time 30 -H 'Range: bytes=0-0' -o /dev/null -w '%{http_code}' "$WORKER_URL/api/media/$media_id" || true)"
+            media_status="$(curl --silent --show-error --max-time 30 --head -o /dev/null -w '%{http_code}' "$WORKER_URL/api/media/$media_id" || true)"
             if [[ "$media_status" != "200" && "$media_status" != "206" ]]; then
               echo "::error::Previous Main version also failed media verification for $media_id (HTTP $media_status)."
               exit 1
