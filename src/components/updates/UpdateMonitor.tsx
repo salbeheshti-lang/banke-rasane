@@ -17,8 +17,8 @@ export function UpdateMonitor() {
 
   useEffect(() => {
     let active = true;
-    const notifySystem = async (title: string, body: string, tag: string) => {
-      if (!('Notification' in window) || Notification.permission !== 'granted' || window.bankresanehDesktop) return;
+    const notifySystem = async (title: string, body: string, tag: string): Promise<boolean> => {
+      if (!('Notification' in window) || Notification.permission !== 'granted' || window.bankresanehDesktop) return false;
       try {
         const registration = await navigator.serviceWorker?.getRegistration();
         if (registration) {
@@ -26,8 +26,10 @@ export function UpdateMonitor() {
         } else {
           new Notification(title, { body, tag });
         }
+        return true;
       } catch {
         // In-app update notices remain available if OS notifications are unavailable.
+        return false;
       }
     };
 
@@ -45,7 +47,15 @@ export function UpdateMonitor() {
         if (previouslyNotified !== version) {
           localStorage.setItem(key, version);
           window.dispatchEvent(new CustomEvent('bankresaneh:update-available', { detail: { version } }));
-          await notifySystem('نسخهٔ جدید بانک رسانه', `نسخهٔ ${version} منتشر شده است. برای مشاهدهٔ تغییرات وارد بخش به‌روزرسانی‌ها شو.`, `bankresaneh-update-${version}`);
+        }
+        const dismissedVersion = localStorage.getItem('bankresaneh:update-dismissed-version');
+        if (dismissedVersion !== version) {
+          setNotice({ version, title: String(feed.latestRelease.title || 'نسخهٔ جدید بانک رسانه'), notes: String(feed.latestRelease.notes || ''), url: String(feed.latestRelease.url || '') });
+        }
+        const systemKey = 'bankresaneh:update-system-notified-version';
+        if (localStorage.getItem(systemKey) !== version) {
+          const shown = await notifySystem('نسخهٔ جدید بانک رسانه', `نسخهٔ ${version} منتشر شده است. برای مشاهدهٔ تغییرات وارد بخش به‌روزرسانی‌ها شو.`, `bankresaneh-update-${version}`);
+          if (shown) localStorage.setItem(systemKey, version);
         }
       } catch {
         // Update checks are best-effort and must never block normal app use.
@@ -91,7 +101,7 @@ export function UpdateMonitor() {
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" onClick={() => window.dispatchEvent(new Event('bankresaneh:open-updates'))} className="rounded-lg bg-emerald-400 px-3 py-2 text-xs font-bold text-emerald-950">مشاهدهٔ تغییرات</button>
             {shellUpdated && <button type="button" onClick={() => window.location.reload()} className="rounded-lg border border-emerald-200/30 px-3 py-2 text-xs font-bold text-emerald-50">بارگذاری مجدد</button>}
-            <button type="button" onClick={() => { setNotice(null); setShellUpdated(false); }} className="rounded-lg px-3 py-2 text-xs text-emerald-100/70">بعداً</button>
+            <button type="button" onClick={() => { if (notice?.version) localStorage.setItem('bankresaneh:update-dismissed-version', notice.version); setNotice(null); setShellUpdated(false); }} className="rounded-lg px-3 py-2 text-xs text-emerald-100/70">بعداً</button>
           </div>
         </div>
       </div>
