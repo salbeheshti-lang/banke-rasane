@@ -291,14 +291,6 @@ export async function POST(request: Request) {
         preservationFallbacks.push('جلوگیری از ادغام دو فیلد');
       }
 
-      const changes = preservationFallbacks.length ? [] : Array.isArray(parsed.changes)
-        ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
-      if (preservationFallbacks.length) {
-        warnings.push('برای جلوگیری از حذف یا تغییر واقعیت‌های موجود، این بخش‌ها بدون بازنویسی حفظ شدند: ' +
-          [...new Set(preservationFallbacks)].join('، ') + '.');
-      }
-      warnings.unshift('این متن فقط بر پایه منابع پذیرفته‌شده پیشنهاد شده است؛ پیش از ثبت، متن و لینک منابع را بازبینی کنید.');
-
       const allowedSourceUrls = new Set(sources.map((source: any) => source.url));
       let usedSourceUrls = Array.isArray(parsed.usedSourceUrls)
         ? parsed.usedSourceUrls.map(value => cleanText(value, 1200)).filter(url => allowedSourceUrls.has(url)).slice(0, MAX_SOURCE_COUNT)
@@ -316,8 +308,16 @@ export async function POST(request: Request) {
       if (factPreservationFailed) {
         descriptionFa = rawDescription;
         summary = rawSummary;
+        preservationFallbacks.push('کنترل نهایی حفظ اطلاعات');
         warnings.push('AI_FACT_PRESERVATION_FAILED: کنترل نهایی، متن اصلی را برای جلوگیری از حذف اطلاعات بازیابی کرد.');
       }
+      if (preservationFallbacks.length) {
+        warnings.push('برای جلوگیری از حذف یا تغییر واقعیت‌های موجود، این بخش‌ها بدون بازنویسی حفظ شدند: ' +
+          [...new Set(preservationFallbacks)].join('، ') + '.');
+      }
+      const changes = preservationFallbacks.length ? [] : Array.isArray(parsed.changes)
+        ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
+      warnings.unshift('این متن فقط بر پایه منابع پذیرفته‌شده پیشنهاد شده است؛ پیش از ثبت، متن و لینک منابع را بازبینی کنید.');
 
       try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, actualModel, 'decor-text-optimization', 'success'); }
       catch (telemetryError) { console.warn('[decor-text-optimization] success telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
@@ -331,7 +331,7 @@ export async function POST(request: Request) {
         usedSourceUrls,
         changes,
         warnings,
-        fallbackUsed: failures.length > 0,
+        fallbackUsed: failures.length > 0 || preservationFallbacks.length > 0,
         providerAttempts: failures,
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     } catch (error) {
