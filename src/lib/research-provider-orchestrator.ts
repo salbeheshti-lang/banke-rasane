@@ -462,6 +462,7 @@ export async function searchDecorImagesWithTavily(
   try {
     let items: DecorImageSearchItem[] = [];
     let pagesFetched = 0;
+    const providerErrors: string[] = [];
     if (isTavily) {
       // Tavily exposes a ranked result set rather than page-number pagination;
       // max_results=20 returns the first two conventional 10-result pages in one call.
@@ -472,7 +473,6 @@ export async function searchDecorImagesWithTavily(
       pagesFetched = items.length ? 1 : 0;
     } else {
       const pages = await Promise.allSettled([1, 2].map(page => callSerperImages(apiKey, clean, page)));
-      const providerErrors: string[] = [];
       for (const result of pages) {
         if (result.status === 'fulfilled') {
           pagesFetched += 1;
@@ -501,6 +501,7 @@ export async function searchDecorImagesWithTavily(
       pagesRequested: isFirecrawl || isTavily ? 1 : 2,
       pagesFetched,
       resultWindow: 20,
+      ...(providerErrors.length ? { providerErrors, error: providerErrors[0] } : {}),
     };
     if (db) {
       await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
