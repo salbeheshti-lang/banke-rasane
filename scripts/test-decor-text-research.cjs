@@ -35,6 +35,7 @@ assert.ok(providers.includes('decor-free-public-search-v4-text-social-excluded::
 assert.ok(providers.includes("'instagram.com', 'facebook.com'") && providers.includes('-site:instagram.com -site:facebook.com'), 'Text providers must exclude Instagram/Facebook.');
 assert.ok(research.includes('isLowTrustDecorSourceHost'), 'The web-text source validator must reject Instagram/Facebook.');
 assert.ok(providers.includes('SERPER_IMAGE_HTTP_') && providers.includes('providerErrors.push(message.match(/SERPER_IMAGE_') && providers.includes("decor-images-' + selectedProvider + '-v4::"), 'Serper image HTTP failures must be surfaced and stale empty-image cache entries invalidated.');
+assert.ok(providers.includes('SERPER_DECOR_API_KEY') && providers.includes('SERPER_DECOR_IMAGE_API_KEY'), 'dedicated Serper décor text and image credentials take precedence over the shared search key when configured.');
 assert.ok(page.includes('const providerErrors = Array.isArray(diagnostics.providerErrors)') && page.includes('خطای سرویس:'), 'Serper text provider failures must be visible instead of appearing as an ordinary zero-result search.');
 
 console.log('Décor text research and optimizer contracts passed.');
