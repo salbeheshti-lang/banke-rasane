@@ -344,7 +344,8 @@ assert.match(specialistRoute, /for \(const provider of \['tavily', 'serper', 'fi
 assert.match(specialistRoute, /await searchDecorResearchSources\(db, queries, provider\)/, 'each specialist provider must be queried independently before moving to the next provider');
 assert.match(specialistRoute, /SOURCES\.find\(entry => url\.hostname === entry\.domain \|\| url\.hostname\.endsWith\('\.' \+ entry\.domain\)\)/, 'specialist evidence must be restricted to the configured publisher allowlist');
 assert.match(specialistRoute, /for \(const \{ source, candidate \} of candidates\.slice\(0, 12\)\)/, 'specialist publisher candidates must be inspected sequentially with a bounded limit');
-assert.match(specialistRoute, /matchesProgramIdentity\(identity, titleVariants\)/, 'a specialist page must match the entered programme identity before acceptance');
+assert.match(specialistRoute, /matchesProgramIdentity\(text, titleVariants\)/, 'a specialist page must match the entered programme identity in publisher body text before acceptance');
+assert.match(specialistRoute, /const concreteDetail =/ && /if \(!designContext \|\| !concreteDetail\) continue/, 'specialist pages need a concrete set-design fact, not only generic design vocabulary');
 assert.match(specialistRoute, /return NextResponse\.json\(\{\s*found: true/, 'specialist search must stop and return immediately on its first relevant page');
 assert.match(specialistRoute, /extractEvidenceFields\(text \+ ' ' \+ candidate\.snippet\)/, 'specialist field suggestions must be grounded in inspected page evidence');
 assert.match(specialistRoute, /\['spaceType'/, 'specialist search extracts explicit execution-space evidence');
