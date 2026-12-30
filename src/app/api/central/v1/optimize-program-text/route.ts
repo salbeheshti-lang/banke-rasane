@@ -278,7 +278,7 @@ export async function POST(request: Request) {
         summary,
         changes,
         warnings,
-        fallbackUsed: failures.length > 0,
+        fallbackUsed: failures.length > 0 || preservationFallbacks.length > 0,
         providerAttempts: failures,
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     } catch (error) {
