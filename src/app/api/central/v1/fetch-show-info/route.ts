@@ -110,56 +110,28 @@ function isProgrammeSpecificDecorSource(
   item: { title?: string; snippet?: string; url?: string; pageTitle?: string; pageText?: string },
   programmeNames: string[],
 ): boolean {
-  // A source is accepted only when the full programme name occurs in the
-  // publisher's body text, not merely in a search title or URL.
-  const body = String(item.pageText || item.snippet || '').trim();
-  if (body.length < 280) return false;
-  const normalizedBody = normalizeDecorResearchText(body.slice(0, 30000));
-  const names = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(name => name.length >= 4))];
-  const matchedName = names.find(name => normalizedBody.includes(name));
-  if (!matchedName) return false;
+  // Restore the proven, programme-aware acceptance threshold used before the
+  // latest regression: exact programme title/alias plus explicit décor evidence.
+  // Do not require two technical-detail categories or an attributed designer;
+  // those requirements were suppressing useful programme-specific articles.
+  const titleEvidence = normalizeDecorResearchText([item.title, item.pageTitle].map(value => String(value || '')).join(' '));
+  const bodyEvidence = normalizeDecorResearchText([item.snippet, item.pageText].map(value => String(value || '')).join(' ').slice(0, 24000));
+  const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(name => name.length >= 4))];
+  const identityMatch = normalizedNames.some(identity =>
+    titleEvidence.includes(identity) || bodyEvidence.includes(identity)
+  );
+  if (!identityMatch) return false;
 
   const rawEvidence = [item.title, item.pageTitle, item.snippet, item.pageText]
-    .map(value => String(value || '')).join(' ').slice(0, 30000);
-  const employmentListing = /\b(?:jobs?\s+(?:for|in)|careers?\s+(?:at|in)|vacanc(?:y|ies)|job\s+description|apply\s+now|salary\s+range|hiring\s+now|open\s+positions?)\b/i.test(rawEvidence);
+    .map(value => String(value || '')).join(' ').slice(0, 24000);
+  const employmentListing = /\\b(?:jobs?\\s+(?:for|in)|careers?\\s+(?:at|in)|vacanc(?:y|ies)|job\\s+description|apply\\s+now|salary\\s+range|hiring\\s+now|open\\s+positions?)\\b/i.test(rawEvidence);
   if (employmentListing) return false;
 
-  // A generic phrase such as "beautiful set design" is not sufficient.
-  // At least one sentence must directly connect the named programme to its
-  // own set/studio/stage design or a named production-design credit.
-  const sentences = body.split(/(?<=[.!?؟])\s+/).map(value => value.trim()).filter(Boolean);
-  const directProgrammeLink = sentences.some(sentence => {
-    const normalizedSentence = normalizeDecorResearchText(sentence);
-    const hasProgramme = names.some(name => normalizedSentence.includes(name));
-    const hasDesignLink = /(?:set|studio|stage|scenic|production|art direction|lighting|decor|دکور|صحنه|استودیو|طراحی تولید|طراحی صحنه)/i.test(sentence);
-    return hasProgramme && hasDesignLink;
-  });
-  if (!directProgrammeLink) return false;
-
-  // Require concrete details from at least two independent design dimensions.
-  // This keeps broad reviews with a single generic design sentence in review.
-  const detailCategories = [
-    /\b(?:wall|walls|tunnel|tunnels|room|rooms|hall|corridor|level|platform|architecture|floor plan|layout|stage zone|set piece)\b|دیوار|تونل|اتاق|سالن|راهرو|طبقه|سکو|معماری|چیدمان/i,
-    /\b(?:lighting|spotlight|backlight|LED|video wall|projection|screen wall|camera layout|lighting rig|lighting scheme)\b|نورپردازی|نور موضعی|ال ای دی|نمایشگر|پروژکشن|چیدمان دوربین/i,
-    /\b(?:wood|timber|metal|steel|glass|acrylic|fabric|concrete|stone|material|finish|surface)\b|چوب|فلز|فولاد|شیشه|پلکسی|پارچه|بتن|سنگ|متریال|مصالح/i,
-    /\b(?:round table|podium|audience seating|desk|control room|stage arrangement|seating arrangement|backdrop|set dressing|props)\b|میز گرد|سکو|جایگاه تماشاگر|میز|اتاق کنترل|چیدمان صحنه|پس زمینه|لوازم صحنه/i,
-    /\b(?:fabricat|built|constructed|installation|modular|moving set|kinetic|mechanical stage|custom-built)\w*\b|ساخت|اجرا|نصب|ماژولار|متحرک|مکانیکی/i,
-  ];
-  const detailCount = detailCategories.filter(pattern => pattern.test(body)).length;
-  let sourceHost = '';
-  try { sourceHost = new URL(String(item.url || '')).hostname.toLowerCase().replace(/^www\./, ''); } catch {}
-  const trustedPublisher = [
-    'newscaststudio.com', 'setdesign.tv', 'jackmorton.com', 'scottfleary.com', 'scenapro.com',
-    'tvscenery.com', 'cjenm.com', 'jtbc.co.kr', 'mbc.co.kr', 'tvs.com.tr', 'setheasterdesign.com', 'michaelgilldesigns.com', 'studiozier.com',
-    'netflix.com', 'mk.co.kr', 'variety.com', 'hollywoodreporter.com', 'deadline.com',
-    'thewrap.com', 'bbc.co.uk', 'bbc.com', 'itv.com', 'channel4.com', 'nbc.com',
-    'cbs.com', 'abc.com', 'peacocktv.com', 'sbs.co.kr', 'kbs.co.kr', 'tvn.cjenm.com', 'koreaherald.com',
-  ].some(domain => sourceHost === domain || sourceHost.endsWith('.' + domain));
-  const namedProductionEvidence = /(?:production designer|set designer|scenic designer|art director|designed by|design studio|production company|طراح صحنه|طراح تولید|شرکت طراحی|گروه طراحی)/i.test(body);
-  // Trusted broadcasters, specialist studios and established trade/news outlets
-  // may pass with two concrete design dimensions. A general-interest site needs
-  // at least three dimensions plus an attributable designer/studio/production credit.
-  return detailCount >= 2 && (trustedPublisher || (detailCount >= 3 && namedProductionEvidence));
+  // A programme-specific editorial/specialist page with explicit set, studio,
+  // stage, production-design or lighting evidence is useful. Unrelated pages
+  // without the complete programme identity never pass this gate.
+  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|lighting scheme|set architecture|interior design|طراحی تولید|طراح تولید|دکوراتور صحنه|طراحی صحنه|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence);
+  return designEvidence;
 }
 
 async function translateDecorFields(fields: Record<string, string>) {
