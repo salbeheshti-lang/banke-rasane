@@ -3,6 +3,7 @@ import { ImageResponse } from 'next/og';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import { decryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
+import { hasSocialPublishPermission } from '@/lib/social-publish-permissions';
 import { presignB2 } from '@/lib/central-b2';
 import { buildProgramPostText, buildSocialPublishCaption, SOCIAL_MEDIA_CAPTION_LIMIT, TELEGRAM_MESSAGE_LIMIT } from '@/lib/social-post-text';
 import { fetchDirectImageOnEdge } from '@/lib/edge-image-fetch';
@@ -370,10 +371,15 @@ export async function POST(request: Request) {
   const showNums = [...new Set(requestedNums.map(Number).filter(n => Number.isSafeInteger(n) && n > 0))].slice(0, 10);
   if (!showNums.length || showNums.length !== requestedNums.length) return fail('حداقل یک برنامه معتبر از آرشیو انتخاب کنید', 400);
 
+  const permitted = await hasSocialPublishPermission(db, user, destination as 'personal' | 'official');
+  if (!permitted) {
+    return fail(destination === 'official'
+      ? 'مالک سامانه هنوز مجوز انتشار در کانال رسمی سازمان را برای این حساب فعال نکرده است'
+      : 'مالک سامانه هنوز مجوز انتشار در کانال شخصی را برای این حساب فعال نکرده است', 403);
+  }
+
   let credential: any = null;
   if (destination === 'official') {
-    const designated = user.role === 'admin' ? await db.prepare('SELECT 1 FROM social_official_publishers WHERE user_id = ?').bind(user.id).first() : null;
-    if (user.role !== 'manager' && !designated) return fail('اجازه انتشار در کانال رسمی سازمان برای این حساب ثبت نشده است', 403);
     credential = await db.prepare('SELECT * FROM social_bot_credentials WHERE platform = ? AND is_primary = 1').bind(platform).first();
   } else {
     credential = await db.prepare('SELECT * FROM social_bot_credentials WHERE user_id = ? AND platform = ? AND is_primary = 0').bind(user.id, platform).first();
