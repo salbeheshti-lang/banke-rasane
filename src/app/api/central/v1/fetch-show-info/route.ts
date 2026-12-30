@@ -146,7 +146,20 @@ function isProgrammeSpecificDecorSource(
     /\b(?:fabricat|built|constructed|installation|modular|moving set|kinetic|mechanical stage|custom-built)\w*\b|ساخت|اجرا|نصب|ماژولار|متحرک|مکانیکی/i,
   ];
   const detailCount = detailCategories.filter(pattern => pattern.test(body)).length;
-  return detailCount >= 2;
+  let sourceHost = '';
+  try { sourceHost = new URL(String(item.url || '')).hostname.toLowerCase().replace(/^www\./, ''); } catch {}
+  const trustedPublisher = [
+    'newscaststudio.com', 'setdesign.tv', 'jackmorton.com', 'scottfleary.com',
+    'tvs.com.tr', 'setheasterdesign.com', 'michaelgilldesigns.com', 'studiozier.com',
+    'netflix.com', 'mk.co.kr', 'variety.com', 'hollywoodreporter.com', 'deadline.com',
+    'thewrap.com', 'bbc.co.uk', 'bbc.com', 'itv.com', 'channel4.com', 'nbc.com',
+    'cbs.com', 'abc.com', 'peacocktv.com', 'sbs.co.kr', 'kbs.co.kr', 'koreaherald.com',
+  ].some(domain => sourceHost === domain || sourceHost.endsWith('.' + domain));
+  const namedProductionEvidence = /(?:production designer|set designer|scenic designer|art director|designed by|design studio|production company|طراح صحنه|طراح تولید|شرکت طراحی|گروه طراحی)/i.test(body);
+  // Trusted broadcasters, specialist studios and established trade/news outlets
+  // may pass with two concrete design dimensions. A general-interest site needs
+  // at least three dimensions plus an attributable designer/studio/production credit.
+  return detailCount >= 2 && (trustedPublisher || (detailCount >= 3 && namedProductionEvidence));
 }
 
 async function translateDecorFields(fields: Record<string, string>) {
