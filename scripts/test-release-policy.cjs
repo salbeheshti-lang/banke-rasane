@@ -155,7 +155,7 @@ assert(socialConfig.includes('if (requestPrimary && !user.isSuperAdmin)') && soc
   'only the original owner may designate or remove the official organization bot');
 assert(page.includes('currentUser.isSuperAdmin === true && (') && page.includes('تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم') && page.includes('مدیریت مجوز انتشار کاربران'), 'the official organization-token switch and per-user permission editor must be visible to the original owner rather than all manager-role accounts');
 
-// Social publishing security regression checks for the manager-controlled channel model.
+// Social publishing security regression checks for immutable-owner destination grants.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
 // credential decryption, destination selection, caption construction and audit.
 assert(publish.includes("'/api/social-bot/publish'"));
