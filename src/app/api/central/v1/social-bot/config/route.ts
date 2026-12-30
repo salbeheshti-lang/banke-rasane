@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
 import { encryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
+import { ensureSocialPublishPermissions } from '@/lib/social-publish-permissions';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,37 +19,45 @@ export async function GET(request: Request) {
   const user = await authenticateCentralRequest(request);
   if (!user) return fail('Unauthorized', 401);
 
+  await ensureSocialPublishPermissions(db);
   const personalResult = await db.prepare(
     'SELECT platform, chat_id, is_primary, updated_at FROM social_bot_credentials WHERE user_id = ? ORDER BY platform',
   ).bind(user.id).all<{ platform: string; chat_id: string; is_primary: number; updated_at: number }>();
 
-  let canPublishOfficial = user.role === 'manager';
-  if (!canPublishOfficial) {
-    const designation = await db.prepare(
-      'SELECT 1 AS allowed FROM social_official_publishers WHERE user_id = ? LIMIT 1',
-    ).bind(user.id).first<{ allowed: number }>();
-    canPublishOfficial = Boolean(designation);
-  }
+  const grantResult = user.isSuperAdmin
+    ? { results: [{ destination: 'personal' }, { destination: 'official' }] as Array<{ destination: string }> }
+    : await db.prepare(
+        'SELECT destination FROM social_publish_permissions WHERE user_id = ?',
+      ).bind(user.id).all<{ destination: string }>();
+  const destinations = new Set((grantResult.results || []).map(row => row.destination));
+  const canPublishPersonal = user.isSuperAdmin || destinations.has('personal');
+  const canPublishOfficial = user.isSuperAdmin || destinations.has('official');
 
-  // Never expose the organisation's destination metadata to viewers or
-  // admins who have not been designated by the manager.
+  // Organisation channel metadata is returned only to the owner or a user
+  // explicitly granted official-channel publishing permission.
   const primaryResult = canPublishOfficial
     ? await db.prepare(
         'SELECT platform, chat_id, user_id, updated_at FROM social_bot_credentials WHERE is_primary = 1 ORDER BY platform',
       ).all<{ platform: string; chat_id: string; user_id: number; updated_at: number }>()
     : { results: [] as Array<{ platform: string; chat_id: string; user_id: number; updated_at: number }> };
 
-  let eligibleAdmins: Array<{ id: number; username: string; name: string }> = [];
-  let officialPublishers: Array<{ id: number; username: string; name: string }> = [];
-  if (user.role === 'manager') {
-    const [eligible, designated] = await Promise.all([
-      db.prepare("SELECT id, username, name FROM users WHERE role = 'admin' AND is_active = 1 ORDER BY id")
-        .all<{ id: number; username: string; name: string }>(),
-      db.prepare("SELECT u.id, u.username, u.name FROM social_official_publishers p JOIN users u ON u.id = p.user_id WHERE u.role = 'admin' ORDER BY u.id")
-        .all<{ id: number; username: string; name: string }>(),
+  let eligibleUsers: Array<{ id: number; username: string; name: string; role: string }> = [];
+  let publisherPermissions: Array<{ userId: number; destinations: string[] }> = [];
+  if (user.isSuperAdmin) {
+    const [eligible, grants] = await Promise.all([
+      db.prepare("SELECT id, username, name, role FROM users WHERE is_active = 1 AND is_super_admin = 0 ORDER BY id")
+        .all<{ id: number; username: string; name: string; role: string }>(),
+      db.prepare('SELECT user_id, destination FROM social_publish_permissions ORDER BY user_id, destination')
+        .all<{ user_id: number; destination: string }>(),
     ]);
-    eligibleAdmins = eligible.results || [];
-    officialPublishers = designated.results || [];
+    eligibleUsers = eligible.results || [];
+    const byUser = new Map<number, string[]>();
+    for (const grant of grants.results || []) {
+      const current = byUser.get(Number(grant.user_id)) || [];
+      current.push(grant.destination);
+      byUser.set(Number(grant.user_id), current);
+    }
+    publisherPermissions = [...byUser.entries()].map(([userId, allowed]) => ({ userId, destinations: allowed }));
   }
 
   return NextResponse.json({
@@ -58,9 +67,11 @@ export async function GET(request: Request) {
     primary: (primaryResult.results || []).map(row => ({
       platform: row.platform, chatId: row.chat_id, isPrimary: true, ownerUserId: row.user_id, updatedAt: row.updated_at,
     })),
-    canDesignatePrimary: user.role === 'manager',
+    canDesignatePrimary: user.isSuperAdmin,
+    canManagePublishPermissions: user.isSuperAdmin,
+    canPublishPersonal,
     canPublishOfficial,
-    ...(user.role === 'manager' ? { eligibleAdmins, officialPublishers } : {}),
+    ...(user.isSuperAdmin ? { eligibleUsers, publisherPermissions } : {}),
   }, { headers: { 'Cache-Control': 'no-store, private' } });
 }
 function validToken(value: string) {
@@ -94,7 +105,7 @@ export async function POST(request: Request) {
   if (!['telegram', 'bale'].includes(platform) || !validToken(token) || !chatId || chatId.length > 200) {
     return fail('پلتفرم، توکن یا شناسه مقصد معتبر نیست', 400);
   }
-  if (requestPrimary && user.role !== 'manager') return fail('فقط مدیر می‌تواند ربات اصلی سازمان را تعیین کند', 403);
+  if (requestPrimary && !user.isSuperAdmin) return fail('فقط مالک اصلی سامانه می‌تواند ربات اصلی سازمان را تعیین کند', 403);
 
   const key = await getSocialEncryptionKey();
   if (!key) return fail('کلید رمزگذاری پایدار توکن‌های انتشار روی Worker تنظیم نشده است', 503);
@@ -181,7 +192,7 @@ export async function DELETE(request: Request) {
     'SELECT is_primary FROM social_bot_credentials WHERE user_id = ? AND platform = ?',
   ).bind(user.id, platform).first<{ is_primary: number }>();
   if (!existing) return NextResponse.json({ success: true });
-  if (existing.is_primary === 1 && user.role !== 'manager') {
+  if (existing.is_primary === 1 && !user.isSuperAdmin) {
     return fail('فقط مدیر می‌تواند ربات اصلی سازمان را حذف کند', 403);
   }
   const now = Math.floor(Date.now() / 1000);
