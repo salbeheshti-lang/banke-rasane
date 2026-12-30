@@ -11198,7 +11198,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
                 ) : eligibleUsers.map((person) => (
                   <div key={person.id} className="rounded-lg p-2 space-y-2" style={{ background: 'rgba(255,255,255,0.035)' }}>
                     <div className="text-xs font-bold" style={{ color: '#f0fdf4' }}>
-                      {person.name || person.username} (@{person.username}) · {person.role === 'viewer' ? 'بیننده' : person.role === 'admin' ? 'ادمین' : 'مدیر'}
+                      {person.name || person.username} (@{person.username}) · {person.role === 'viewer' ? 'بیننده' : person.role === 'admin' ? 'ادمین' : person.role === 'manager' ? 'مدیر' : 'کاربر'}
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-2">
                       <label className="flex items-center gap-2 text-xs" style={{ color: '#f0fdf4' }}>
