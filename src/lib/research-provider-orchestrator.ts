@@ -819,7 +819,7 @@ export async function searchDecorResearchSources(
         if (outcome.status === 'rejected') {
           const error = outcome.reason;
           const message = error instanceof Error ? error.message : String(error);
-          providerErrors.push(message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
+          providerErrors.push(message.match(/SERPER_HTTP_\d+(?:_[A-Z0-9_]+)?/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
           continue;
         }
         pagesFetched += 1;
