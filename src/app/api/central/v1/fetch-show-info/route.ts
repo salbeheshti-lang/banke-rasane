@@ -2789,6 +2789,7 @@ if (mode === 'decorTextOnly') {
           pagesRequested: providerImages.pagesRequested || 0,
           pagesFetched: providerImages.pagesFetched || 0,
           error: providerImages.error || '',
+          providerErrors: providerImages.providerErrors || [],
           resultCount: info.decorImages.length,
           sourceMatchedCount: inspectedImages.filter((item: any) => item.verificationStatus === 'source_matched').length,
           needsManualReviewCount: inspectedImages.filter((item: any) => item.verificationStatus !== 'source_matched').length,
