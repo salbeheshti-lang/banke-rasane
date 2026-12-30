@@ -90,6 +90,7 @@ export async function POST(request: Request) {
   if (!db) return fail('Central D1 database is not configured', 503);
   const user = await authenticateCentralRequest(request);
   if (!user) return fail('Unauthorized', 401);
+  await ensureSocialPublishPermissions(db);
 
   let body: unknown;
   try { body = await request.json(); } catch { return fail('درخواست نامعتبر است', 400); }
