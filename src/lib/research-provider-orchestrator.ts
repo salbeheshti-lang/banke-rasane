@@ -428,7 +428,7 @@ export async function searchDecorImagesWithTavily(
   db: ResearchDatabase | undefined,
   query: string,
   selectedProvider: 'serper' | 'tavily' | 'firecrawl' = 'tavily',
-): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string; provider?: string; providerErrors?: string[]; fallbackUsed?: boolean; pagesRequested?: number; pagesFetched?: number }> {
+): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string; provider?: string; providerErrors?: string[]; fallbackUsed?: boolean; pagesRequested?: number; pagesFetched?: number; resultWindow?: number }> {
   const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
   if (!clean) return { items: [], configured: false, cached: false };
   if (db) await ensureResearchTables(db);
