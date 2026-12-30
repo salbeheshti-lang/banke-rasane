@@ -2616,7 +2616,7 @@ if (mode === 'decorTextOnly') {
         .map((value: unknown) => String(value || '').trim()).filter(Boolean);
       const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource({
         title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
-        pageTitle: entry.pageTitle, pageText: entry.pageText,
+        url: entry.url, pageTitle: entry.pageTitle, pageText: entry.pageText,
       }, programmeNames));
       const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry));
       const translationFields: Record<string, string> = {};
