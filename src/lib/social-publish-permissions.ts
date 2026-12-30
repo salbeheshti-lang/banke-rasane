@@ -17,7 +17,7 @@ export async function ensureSocialPublishPermissions(db: any): Promise<void> {
 
   const marker = await db.prepare(
     "SELECT setting_key FROM app_settings WHERE setting_key = 'social_publish_permissions_migrated_v1' LIMIT 1",
-  ).first<{ setting_key: string }>();
+  ).first() as { setting_key: string } | null;
   if (marker) return;
 
   const now = Math.floor(Date.now() / 1000);
@@ -38,6 +38,6 @@ export async function hasSocialPublishPermission(
   await ensureSocialPublishPermissions(db);
   const grant = await db.prepare(
     'SELECT 1 AS allowed FROM social_publish_permissions WHERE user_id = ? AND destination = ? LIMIT 1',
-  ).bind(user.id, destination).first<{ allowed: number }>();
+  ).bind(user.id, destination).first() as { allowed: number } | null;
   return Boolean(grant);
 }
