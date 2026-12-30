@@ -10887,6 +10887,9 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [platform, setPlatform] = useState<'telegram' | 'bale'>('telegram');
   const [token, setToken] = useState('');
   const [chatId, setChatId] = useState('');
+  const [officialToken, setOfficialToken] = useState('');
+  const [officialChatId, setOfficialChatId] = useState('');
+  const [hasOfficialConfig, setHasOfficialConfig] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [showToken, setShowToken] = useState(false);
@@ -10915,7 +10918,9 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
         setIsPrimary(!!saved?.isPrimary);
         setHasSavedConfig(!!saved);
         setCanDesignatePrimary(data.canDesignatePrimary === true);
-        setIsPrimary(Array.isArray(data.primary) && data.primary.some((item: any) => item.platform === platform));
+        const official = Array.isArray(data.primary) ? data.primary.find((item: any) => item.platform === platform) : null;
+        setOfficialChatId(official?.chatId || '');
+        setHasOfficialConfig(!!official);
         setEligibleUsers(Array.isArray(data.eligibleUsers) ? data.eligibleUsers : []);
         const grants = Array.isArray(data.publisherPermissions) ? data.publisherPermissions : [];
         setPublisherIds(grants.filter((item: any) => Array.isArray(item.destinations) && item.destinations.includes('official')).map((item: any) => Number(item.userId)));
@@ -10999,7 +11004,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   };
 
   const handleSavePublishers = async () => {
-    if (!permissionsReady || !currentUser.isSuperAdmin) return;
+    if (!permissionsReady || !canDesignatePrimary) return;
     setTesting(true);
     try {
       const permissions = eligibleUsers.map((person) => ({
@@ -11033,7 +11038,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
       const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.isSuperAdmin === true && isPrimary }),
+        body: JSON.stringify({ platform, token, chatId, isPrimary: false, destination: 'personal' }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات ناموفق بود');
@@ -11044,6 +11049,31 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
       onSaved();
     } catch (error: any) {
       setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleSaveOfficial = async () => {
+    if (!canDesignatePrimary || !officialToken.trim() || !officialChatId.trim() || testing) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ platform, token: officialToken.trim(), chatId: officialChatId.trim(), destination: 'official' }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'ذخیره ربات رسمی سازمان ناموفق بود');
+      setOfficialToken('');
+      setOfficialChatId(String(data.chatId || officialChatId));
+      setHasOfficialConfig(true);
+      setTestResult({ ok: true, msg: 'توکن مستقل ربات رسمی سازمان بررسی و به‌صورت رمزگذاری‌شده ذخیره شد.' });
+      window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
+      onSaved();
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه در ذخیره ربات رسمی سازمان' });
     } finally {
       setTesting(false);
     }
@@ -11193,11 +11223,28 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
           </div>
 
           {canDesignatePrimary && (
-            <>
-              <label className="flex items-center gap-2 text-sm" style={{ color: '#f0fdf4' }}>
-                <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
-                تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم
+            <section className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.25)' }}>
+              <div>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>ربات مستقل کانال رسمی سازمان</div>
+                <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.65)' }}>توکن این بخش جدا از ربات شخصی مالک ذخیره می‌شود. برای انتشار رسمی، ربات را در کانال رسمی مدیر کنید.</p>
+                {hasOfficialConfig && <div className="text-xs mt-2" style={{ color: '#6ee7b7' }}>ربات رسمی برای این پلتفرم ثبت شده است: <span dir="ltr">{officialChatId}</span></div>}
+              </div>
+              <label className="block text-xs font-bold" style={{ color: '#f0fdf4' }}>
+                توکن ربات رسمی سازمان
+                <input type="password" value={officialToken} onChange={(e) => setOfficialToken(e.target.value)} placeholder="توکن مستقل ربات رسمی را وارد کنید" dir="ltr" className="mt-1 w-full rounded-lg px-3 py-2 font-normal" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.16)', color: '#f0fdf4', outline: 'none' }} />
               </label>
+              <label className="block text-xs font-bold" style={{ color: '#f0fdf4' }}>
+                شناسه کانال رسمی سازمان
+                <input type="text" value={officialChatId} onChange={(e) => setOfficialChatId(e.target.value)} placeholder="@official_channel یا -100..." dir="ltr" className="mt-1 w-full rounded-lg px-3 py-2 font-normal" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.16)', color: '#f0fdf4', outline: 'none' }} />
+              </label>
+              <button type="button" onClick={handleSaveOfficial} disabled={testing || !officialToken.trim() || !officialChatId.trim()} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.24)', color: '#6ee7b7', border: '1px solid rgba(13,124,74,0.4)', opacity: testing || !officialToken.trim() || !officialChatId.trim() ? 0.55 : 1 }}>
+                {testing ? 'در حال بررسی و ذخیره…' : 'ذخیره توکن مستقل کانال رسمی'}
+              </button>
+            </section>
+          )}
+          {canDesignatePrimary && (
+            <>
+              <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>ربات رسمی در بخش مستقل بالا ذخیره می‌شود و دیگر به توکن شخصی مالک وابسته نیست.</div>
               <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
                 <div>
                   <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>مدیریت مجوز انتشار کاربران</div>
