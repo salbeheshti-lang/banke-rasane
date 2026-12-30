@@ -6364,7 +6364,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextReviewCandidates(reviewCandidates);
       setDecorTextSearchProgramme(suggestions.length ? title : '');
       const providerLabel = decorTextProvider.toUpperCase();
-      setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
+      const providerErrors = Array.isArray(diagnostics.providerErrors) ? diagnostics.providerErrors.map((value: unknown) => String(value)).slice(0, 3) : [];
+      setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (providerErrors.length ? 'خطای سرویس: ' + providerErrors.join('، ') + '. ' : '') + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
       if (!suggestions.length) showToast('منبع متنِ قابل‌تطبیق پیدا نشد؛ نامزدهای نیازمند بررسی در پایین نمایش داده می‌شوند.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'جست‌وجوی متن دکور ناموفق بود.';
@@ -8270,7 +8271,12 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
           label: item.verificationStatus === 'source_matched' ? 'صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری' : 'نیازمند بررسی دستی',
         }));
       if (!valid.length) {
-        showToast('برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
+        const diagnostics = info.decorSearchDiagnostics || {};
+        const providerErrors = Array.isArray(diagnostics.providerErrors) ? diagnostics.providerErrors : [];
+        const providerError = String(diagnostics.error || providerErrors[0] || '');
+        showToast(providerError
+          ? 'سرویس ' + decorImageProvider.toUpperCase() + ' درخواست تصویر را نپذیرفت (' + providerError + '). کلید یا دسترسی سرویس را بررسی کنید.'
+          : 'برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
         return;
       }
       setPendingCandidates((previous) => {
