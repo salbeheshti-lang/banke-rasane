@@ -108,6 +108,11 @@ async function translateGoogleChunk(value: string): Promise<string | null> {
       });
       if (!response.ok) {
         console.warn('[google-translate] endpoint returned HTTP', response.status, url.hostname);
+        if (response.status === 429 || response.status === 503) {
+          const retryAfter = Number(response.headers.get('retry-after') || 0);
+          const backoffMs = Math.min(1200, Math.max(300, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 350));
+          await new Promise((resolve) => setTimeout(resolve, backoffMs));
+        }
         continue;
       }
       const rawPayload = await response.text();
