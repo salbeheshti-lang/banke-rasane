@@ -2754,6 +2754,7 @@ if (mode === 'decorTextOnly') {
 
           const sourceMatched = sourceIsPage && !!sourcePage.text && isProgrammeSpecificDecorSource({
             title: sourcePage.title || item.description,
+            url: sourceUrl,
             pageTitle: sourcePage.title,
             snippet: item.description,
             pageText: sourcePage.text,
