@@ -475,7 +475,7 @@ export async function searchDecorImagesWithTavily(
       cached: false,
       provider: isTavily ? 'tavily-images' : isFirecrawl ? 'firecrawl-images' : 'serper-images',
       fallbackUsed: false,
-      pagesRequested: isFirecrawl ? 1 : 2,
+      pagesRequested: isFirecrawl || isTavily ? 1 : 2,
       pagesFetched,
       resultWindow: 20,
     };
