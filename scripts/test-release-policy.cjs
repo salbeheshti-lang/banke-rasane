@@ -140,13 +140,19 @@ assert(page.includes('reader.readAsDataURL(preparedFile)') &&
   !page.includes('if (!usesCentralApi()) throw new Error(\'بارگذاری تصویر پروفایل به فضای مرکزی Cloudflare + B2 نیاز دارد.\')'),
   'the quick profile modal must keep local/offline avatar saving available while using B2 in central mode');
 
-// Official destination must never be auto-selected for a viewer or non-designated admin.
-assert(page.includes('const effectiveDestination = canPublishOfficial') &&
-  page.includes(": 'personal';") && page.includes('destination: effectiveDestination'),
-  'the publish UI must not fall through to the official bot for an account without official-publisher permission');
-assert(centralPublish.includes("user.role === 'admin' ? await db.prepare('SELECT 1 FROM social_official_publishers") &&
-  centralPublish.includes("if (user.role !== 'manager' && !designated)"),
-  'the central publish API must allow managers and only manager-designated admins to publish to the official channel');
+// Personal and official publishing are separate owner-controlled grants.
+assert(page.includes('const effectiveDestination = canPublishPersonal && canPublishOfficial') &&
+  page.includes('canPublishSelectedDestination') && page.includes('disabled={!botConfig || !canPublishSelectedDestination || sending}') &&
+  page.includes("getApiFeatureUrl('api/social-bot/permissions'"), 'the UI must show only granted destinations, allow the owner to manage each user and not block server-shortened long captions');
+assert(centralPublish.includes('hasSocialPublishPermission') && centralPublish.includes('اجازه انتشار در کانال رسمی سازمان') === false &&
+  centralPublish.includes('اجازه انتشار در کانال شخصی'), 'the central publishing API must independently require an explicit destination grant for non-owners');
+const socialPermissionsRoute = read('src/app/api/central/v1/social-bot/permissions/route.ts');
+const socialPermissionHelper = read('src/lib/social-publish-permissions.ts');
+assert(socialPermissionsRoute.includes('if (!actor.isSuperAdmin)') && socialPermissionsRoute.includes("destination !== 'personal' && destination !== 'official'") &&
+  socialPermissionHelper.includes('if (user.isSuperAdmin) return true') && socialPermissionHelper.includes('social_publish_permissions_migrated_v1'),
+  'only the original owner may grant or revoke personal/official publishing and existing official grants migrate once');
+assert(socialConfig.includes('if (requestPrimary && !user.isSuperAdmin)') && socialConfig.includes('existing.is_primary === 1 && !user.isSuperAdmin'),
+  'only the original owner may designate or remove the official organization bot');
 
 // Social publishing security regression checks for the manager-controlled channel model.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
@@ -227,9 +233,9 @@ const configGetStart = socialConfig.indexOf('export async function GET');
 const configGetEnd = socialConfig.indexOf('export async function POST', configGetStart);
 const configGet = socialConfig.slice(configGetStart, configGetEnd);
 assert(configGetStart >= 0 && configGetEnd > configGetStart, 'central social bot configuration must expose the GET endpoint used by the publish UI');
-assert(configGet.includes('social_official_publishers') && configGet.includes("user.role === 'manager'") && configGet.includes('canPublishOfficial'), 'official bot metadata must be visible only to the manager and manager-designated publishers');
+assert(configGet.includes('social_publish_permissions') && configGet.includes('user.isSuperAdmin') && configGet.includes('canPublishOfficial') && configGet.includes('canPublishPersonal'), 'personal and official destination access must come from explicit owner-managed grants, with owner bypass only');
 assert(configGet.includes('WHERE user_id = ? ORDER BY platform') && configGet.includes('WHERE is_primary = 1'), 'configuration lookup must return the caller saved bot and authorised primary bot separately');
-assert(configGet.includes('canDesignatePrimary') && configGet.includes('eligibleAdmins') && configGet.includes('officialPublishers'), 'manager bot settings must receive primary designation and official-publisher management metadata');
+assert(configGet.includes('canDesignatePrimary') && configGet.includes('canManagePublishPermissions') && configGet.includes('eligibleUsers') && configGet.includes('publisherPermissions'), 'only the immutable owner receives all-user publishing permission controls');
 assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv') && !configGet.includes('token_auth_tag'), 'configuration GET must never return encrypted bot credentials');
 
 
