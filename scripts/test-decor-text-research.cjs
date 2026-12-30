@@ -10,7 +10,7 @@ const page = read('src/app/page.tsx');
 const providers = read('src/lib/research-provider-orchestrator.ts');
 
 assert.ok(research.includes('const exactTitleQuery = \'"\' + titleQuery + \'"\''), 'Every décor text query must preserve the complete programme title as a quoted phrase.');
-assert.ok(research.includes('const body = String(item.pageText || item.snippet ||').includes('') === false || research.includes('const body = String(item.pageText || item.snippet ||'), 'Programme relevance must use publisher body text rather than title-only matches.');
+assert.ok(research.includes('const body = String(item.pageText || item.snippet ||'), 'Programme relevance must use publisher body text rather than title-only matches.');
 assert.ok(research.includes('const matchedName = names.find(name => normalizedBody.includes(name))') && research.includes('directProgrammeLink') && research.includes('detailCount >= 2'), 'accepted décor sources must directly connect the full programme name to at least two concrete design-detail categories.');
 assert.ok(!research.includes('tokens.filter(token => evidence.includes(token))'), 'Partial token overlap must not identify an unrelated programme.');
 assert.ok(research.includes('employmentListing') && research.includes('vacanc(?:y|ies)'), 'Job listings must be rejected as décor evidence.');
