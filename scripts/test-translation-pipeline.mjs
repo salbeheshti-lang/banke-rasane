@@ -73,7 +73,7 @@ const suggestionsView = page.slice(page.indexOf('function SuggestionsView'));
 assert.ok(!suggestionsView.includes('submitToDeveloper') && !suggestionsView.includes('ارسال مستقیم به توسعه‌دهنده'), 'manager message inbox does not expose a separate developer-contact action');
 assert.ok(page.includes('metadataTranslations') && page.includes('finalMetadataTranslations'), 'programme import translates metadata and late Wikipedia/Wikidata fallback descriptions before filling the form');
 assert.ok(page.includes('browserTranslations') && page.includes('automaticTranslations'), 'manual and automatic decor research translate untranslated source excerpts in the browser');
-assert.ok(page.includes('decorOutputTranslations') && page.includes('programmeOutputTranslations'), 'both decor and programme text optimization previews are normalized to Persian before display');
+assert.ok(!page.includes('decorOutputTranslations') && !page.includes('programmeOutputTranslations') && page.includes('Do not translate model output a second time') && page.includes('protected facts have already been checked by the server-side optimizer'), 'AI optimization output is not translated a second time, preserving exact names, dates, source citations and numeric facts');
 const centralMetadata = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const legacyMetadata = readFileSync(new URL('../src/app/api/fetch-show-info/route.ts', import.meta.url), 'utf8');
 for (const route of [centralMetadata, legacyMetadata]) {
