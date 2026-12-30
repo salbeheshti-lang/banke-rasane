@@ -21,7 +21,7 @@ assert.ok(!textValidator.includes('detailCount >= 2') && !textValidator.includes
 assert.ok(specialist.includes('const directProgrammeDesign =') && specialist.includes('const concreteDetail =') && specialist.includes('!directProgrammeDesign || !concreteDetail'), 'specialist image research keeps its independent strict programme-and-design evidence gate unchanged.');
 assert.ok(!research.includes('tokens.filter(token => evidence.includes(token))'), 'Partial token overlap must not identify an unrelated programme.');
 assert.ok(research.includes('employmentListing') && research.includes('vacanc(?:y|ies)'), 'Job listings must be rejected as décor evidence.');
-assert.ok(research.includes("entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource") && research.includes("entry.status === 'full_text'"), 'keyed-provider results are accepted only after full publisher text is read and programme-specific relevance passes.');
+assert.ok(research.includes("entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorTextSource") && research.includes("entry.status === 'full_text'"), 'keyed-provider text results are accepted only after full publisher text is read and the text-specific programme relevance check passes.');
 assert.ok(research.includes("entry.status === 'full_text'"), 'Paid-provider results are accepted only after full publisher text is available.');
 assert.ok(research.includes('searchDecorResearchSources(db, providerQueries, decorTextProvider)') && research.includes('provider: decorTextProvider === \'serper\'') && !research.includes("decorTextProvider === 'web'"), 'The independent décor text search uses only keyed Tavily/Serper/Firecrawl providers and reports the selected provider.');
 
