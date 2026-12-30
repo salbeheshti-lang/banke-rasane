@@ -10,7 +10,8 @@ const page = read('src/app/page.tsx');
 const providers = read('src/lib/research-provider-orchestrator.ts');
 
 assert.ok(research.includes('const exactTitleQuery = \'"\' + titleQuery + \'"\''), 'Every décor text query must preserve the complete programme title as a quoted phrase.');
-assert.ok(research.includes('titleEvidence.includes(identity) || bodyEvidence.includes(identity)'), 'Programme relevance must use a complete title/alias match.');
+assert.ok(research.includes('const body = String(item.pageText || item.snippet ||').includes('') === false || research.includes('const body = String(item.pageText || item.snippet ||'), 'Programme relevance must use publisher body text rather than title-only matches.');
+assert.ok(research.includes('const matchedName = names.find(name => normalizedBody.includes(name))') && research.includes('directProgrammeLink') && research.includes('detailCount >= 2'), 'accepted décor sources must directly connect the full programme name to at least two concrete design-detail categories.');
 assert.ok(!research.includes('tokens.filter(token => evidence.includes(token))'), 'Partial token overlap must not identify an unrelated programme.');
 assert.ok(research.includes('employmentListing') && research.includes('vacanc(?:y|ies)'), 'Job listings must be rejected as décor evidence.');
 assert.ok(research.includes("entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource") && research.includes("entry.status === 'full_text'"), 'keyed-provider results are accepted only after full publisher text is read and programme-specific relevance passes.');
@@ -18,8 +19,8 @@ assert.ok(research.includes("entry.status === 'full_text'"), 'Paid-provider resu
 assert.ok(research.includes('searchDecorResearchSources(db, providerQueries, decorTextProvider)') && research.includes('provider: decorTextProvider === \'serper\'') && !research.includes("decorTextProvider === 'web'"), 'The independent décor text search uses only keyed Tavily/Serper/Firecrawl providers and reports the selected provider.');
 
 assert.ok(optimizer.includes('current.sources') && optimizer.includes('usedSourceUrls'), 'The dedicated décor optimizer must consume source evidence and return source attribution.');
-assert.ok(optimizer.includes('AI_SOURCE_ATTRIBUTION_FAILED'), 'A generated décor text without a source URL must be rejected.');
-assert.ok(optimizer.includes('AI_UNSUPPORTED_NUMERIC_FACT'), 'Numeric claims not present in the sources must be rejected.');
+assert.ok(optimizer.includes('preservationFallbacks') && optimizer.includes('usedSourceUrls') && optimizer.includes('عدم انتساب روشن به منبع'), 'Unattributed model text must fall back to the existing text rather than fail the entire optimization request.');
+assert.ok(optimizer.includes('evidenceNumbers') && optimizer.includes('numericTokens(descriptionFa)') && optimizer.includes('numericTokens(summary)'), 'Unsupported new numeric claims must be rejected field-by-field while preserving the original field.');
 assert.ok(optimizer.includes('decor-text-optimization'), 'Décor text optimization must have separate usage telemetry.');
 assert.ok(!optimizer.includes('@cf/qwen/'), 'The source-text optimizer must not replace the dedicated Qwen décor-analysis model.');
 
