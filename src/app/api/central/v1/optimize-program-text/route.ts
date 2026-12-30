@@ -13,6 +13,7 @@ export const dynamic = 'force-dynamic';
 const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const MAX_DESCRIPTION_CHARS = 24000;
 const MAX_SUMMARY_CHARS = 12000;
+const FACT_PRESERVATION_FAILURE_CODE = 'AI_FACT_PRESERVATION_FAILED';
 
 function cleanText(value: unknown, limit: number): string {
   return typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -261,7 +262,7 @@ export async function POST(request: Request) {
       const changes = Array.isArray(parsed.changes)
         ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
       if (preservationFallbacks.length) {
-        warnings.push('برای جلوگیری از حذف نام‌ها، اعداد یا اطلاعات موجود، این بخش‌ها بدون بازنویسی حفظ شدند: ' +
+        warnings.push(FACT_PRESERVATION_FAILURE_CODE + ': برای جلوگیری از حذف نام‌ها، اعداد یا اطلاعات موجود، این بخش‌ها بدون بازنویسی حفظ شدند: ' +
           [...new Set(preservationFallbacks)].join('، ') + '.');
       }
       warnings.unshift('این خروجی فقط ویرایش متن‌های واردشده است و پیش از ذخیره باید توسط شما بازبینی شود.');
