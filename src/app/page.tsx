@@ -10887,8 +10887,9 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [showToken, setShowToken] = useState(false);
   const [isPrimary, setIsPrimary] = useState(false);
   const [hasSavedConfig, setHasSavedConfig] = useState(false);
-  const [eligibleAdmins, setEligibleAdmins] = useState<any[]>([]);
+  const [eligibleUsers, setEligibleUsers] = useState<any[]>([]);
   const [publisherIds, setPublisherIds] = useState<number[]>([]);
+  const [personalPublisherIds, setPersonalPublisherIds] = useState<number[]>([]);
   const [foundChats, setFoundChats] = useState<Array<{id:string;title:string;type:string}>>([]);
   const [publishPublicUrl, setPublishPublicUrl] = useState('');
   const [publishSignatureText, setPublishSignatureText] = useState('بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی');
@@ -10906,8 +10907,10 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
         setChatId(saved?.chatId || '');
         setIsPrimary(!!saved?.isPrimary);
         setHasSavedConfig(!!saved);
-        setEligibleAdmins(Array.isArray(data.eligibleAdmins) ? data.eligibleAdmins : []);
-        setPublisherIds(Array.isArray(data.officialPublishers) ? data.officialPublishers.map((item: any) => Number(item.id)) : []);
+        setEligibleUsers(Array.isArray(data.eligibleUsers) ? data.eligibleUsers : []);
+        const grants = Array.isArray(data.publisherPermissions) ? data.publisherPermissions : [];
+        setPublisherIds(grants.filter((item: any) => Array.isArray(item.destinations) && item.destinations.includes('official')).map((item: any) => Number(item.userId)));
+        setPersonalPublisherIds(grants.filter((item: any) => Array.isArray(item.destinations) && item.destinations.includes('personal')).map((item: any) => Number(item.userId)));
       }).catch(() => {});
     return () => { cancelled = true; };
   }, [platform]);
@@ -10985,14 +10988,21 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const handleSavePublishers = async () => {
     setTesting(true);
     try {
-      const response = await fetch(getApiFeatureUrl('api/social-bot/official-publishers', 'api/central/v1/social-bot/official-publishers'), {
+      const permissions = eligibleUsers.map((person) => ({
+        userId: Number(person.id),
+        destinations: [
+          ...(personalPublisherIds.includes(Number(person.id)) ? ['personal'] : []),
+          ...(publisherIds.includes(Number(person.id)) ? ['official'] : []),
+        ],
+      }));
+      const response = await fetch(getApiFeatureUrl('api/social-bot/permissions', 'api/central/v1/social-bot/permissions'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ userIds: publisherIds }),
+        body: JSON.stringify({ permissions }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'ذخیره فهرست مجازان ناموفق بود');
-      setTestResult({ ok: true, msg: 'فهرست ادمین‌های مجاز کانال رسمی ذخیره شد.' });
+      if (!response.ok) throw new Error(data.error || 'ذخیره مجوزهای انتشار ناموفق بود');
+      setTestResult({ ok: true, msg: 'مجوزهای انتشار شخصی و رسمی کاربران ذخیره شد.' });
       window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
     } catch (error: any) {
       setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
@@ -11009,7 +11019,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
       const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.role === 'manager' && isPrimary }),
+        body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.isSuperAdmin === true && isPrimary }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات ناموفق بود');
@@ -11163,24 +11173,38 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             )}
           </div>
 
-          {currentUser.role === 'manager' && (
+          {currentUser.isSuperAdmin === true && (
             <>
               <label className="flex items-center gap-2 text-sm" style={{ color: '#f0fdf4' }}>
                 <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
                 تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم
               </label>
-              <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
-                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>ادمین‌های مجاز انتشار در کانال رسمی</div>
-                {eligibleAdmins.length === 0 ? (
-                  <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>ادمین فعالی برای تعیین دسترسی وجود ندارد.</div>
-                ) : eligibleAdmins.map((admin) => (
-                  <label key={admin.id} className="flex items-center gap-2 text-xs" style={{ color: '#f0fdf4' }}>
-                    <input type="checkbox" checked={publisherIds.includes(Number(admin.id))} onChange={(e) => setPublisherIds((current) => e.target.checked ? [...current, Number(admin.id)] : current.filter((id) => id !== Number(admin.id)))} />
-                    {admin.name || admin.username} (@{admin.username})
-                  </label>
+              <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
+                <div>
+                  <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>مدیریت مجوز انتشار کاربران</div>
+                  <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.65)' }}>برای هر حساب، اجازهٔ انتشار در کانال شخصی و کانال رسمی سازمان مستقل است. برداشتن تیک، مجوز را لغو می‌کند.</p>
+                </div>
+                {eligibleUsers.length === 0 ? (
+                  <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>کاربر فعال دیگری برای تعیین دسترسی وجود ندارد.</div>
+                ) : eligibleUsers.map((person) => (
+                  <div key={person.id} className="rounded-lg p-2 space-y-2" style={{ background: 'rgba(255,255,255,0.035)' }}>
+                    <div className="text-xs font-bold" style={{ color: '#f0fdf4' }}>
+                      {person.name || person.username} (@{person.username}) · {person.role === 'viewer' ? 'بیننده' : person.role === 'admin' ? 'ادمین' : 'مدیر'}
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-2">
+                      <label className="flex items-center gap-2 text-xs" style={{ color: '#f0fdf4' }}>
+                        <input type="checkbox" checked={personalPublisherIds.includes(Number(person.id))} onChange={(e) => setPersonalPublisherIds((current) => e.target.checked ? [...current, Number(person.id)] : current.filter((id) => id !== Number(person.id)))} />
+                        انتشار در کانال شخصی
+                      </label>
+                      <label className="flex items-center gap-2 text-xs" style={{ color: '#f0fdf4' }}>
+                        <input type="checkbox" checked={publisherIds.includes(Number(person.id))} onChange={(e) => setPublisherIds((current) => e.target.checked ? [...current, Number(person.id)] : current.filter((id) => id !== Number(person.id)))} />
+                        انتشار در کانال رسمی سازمان
+                      </label>
+                    </div>
+                  </div>
                 ))}
                 <button type="button" onClick={handleSavePublishers} disabled={testing} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.18)', color: '#54D9C0', border: '1px solid rgba(13,124,74,0.3)' }}>
-                  ذخیره مجوزهای انتشار رسمی
+                  ذخیره مجوزهای انتشار
                 </button>
               </div>
               <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
