@@ -2737,20 +2737,15 @@ if (mode === 'decorTextOnly') {
             if (sourceIsPage && index < 8) sourcePage = await scrapeGenericPage(parsedSource);
           } catch { sourceIsPage = false; }
 
-          const sourceText = [sourcePage.title, sourcePage.description, sourcePage.text].filter(Boolean).join(' ');
           const sourceMatched = sourceIsPage && !!sourcePage.text && isProgrammeSpecificDecorSource({
             title: sourcePage.title || item.description,
             pageTitle: sourcePage.title,
             snippet: item.description,
             pageText: sourcePage.text,
           }, imageNames);
-          const metadata = [item.description, sourceUrl].filter(Boolean).join(' ');
-          const metadataHasTitle = imageNames.some(name => normalizeDecorResearchText(metadata).includes(normalizeDecorResearchText(name)));
-          const metadataHasDecor = /(?:set|studio|stage|scen|decor|lighting|backdrop|طراحی صحنه|دکور|استودیو|نورپردازی)/i.test(metadata);
           const verificationStatus = sourceMatched ? 'source_matched'
             : index >= 8 ? 'not_inspected'
-              : sourceIsPage && sourcePage.blocked ? 'source_unavailable'
-                : metadataHasTitle && metadataHasDecor ? 'needs_review' : 'needs_review';
+              : sourceIsPage && sourcePage.blocked ? 'source_unavailable' : 'needs_review';
           const verificationReason = sourceMatched
             ? 'صفحهٔ ناشر شامل نام کامل برنامه و جزئیات مشخص طراحی صحنه است؛ خود تصویر همچنان باید از نظر تطابق بصری و مجوز بازنشر بررسی شود.'
             : verificationStatus === 'not_inspected'
