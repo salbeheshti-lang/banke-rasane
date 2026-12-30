@@ -259,7 +259,7 @@ export async function POST(request: Request) {
         preservationFallbacks.push('کنترل نهایی حفظ اطلاعات');
       }
 
-      const changes = Array.isArray(parsed.changes)
+      const changes = preservationFallbacks.length ? [] : Array.isArray(parsed.changes)
         ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
       if (preservationFallbacks.length) {
         warnings.push(FACT_PRESERVATION_FAILURE_CODE + ': برای جلوگیری از حذف نام‌ها، اعداد یا اطلاعات موجود، این بخش‌ها بدون بازنویسی حفظ شدند: ' +
