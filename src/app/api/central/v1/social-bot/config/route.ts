@@ -250,9 +250,6 @@ export async function DELETE(request: Request) {
   const platform = new URL(request.url).searchParams.get('platform') || '';
   if (!['telegram', 'bale'].includes(platform)) return fail('پلتفرم نامعتبر است', 400);
 
-  if (user.isSuperAdmin) {
-    await db.prepare('DELETE FROM social_official_bot_credentials WHERE platform = ?').bind(platform).run();
-  }
   const existing = await db.prepare(
     'SELECT is_primary FROM social_bot_credentials WHERE user_id = ? AND platform = ?',
   ).bind(user.id, platform).first<{ is_primary: number }>();
