@@ -153,7 +153,7 @@ assert(socialPermissionsRoute.includes('if (!actor.isSuperAdmin)') && socialPerm
   'only the original owner may grant or revoke personal/official publishing and existing official grants migrate once');
 assert(socialConfig.includes('if (requestPrimary && !user.isSuperAdmin)') && socialConfig.includes('existing.is_primary === 1 && !user.isSuperAdmin'),
   'only the original owner may designate or remove the official organization bot');
-assert(page.includes('data.canDesignatePrimary === true') && page.includes('data.canManagePublishPermissions === true') && page.includes('{canDesignatePrimary && (') && page.includes('تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم') && page.includes('مدیریت مجوز انتشار کاربران'), 'the official organization-token switch and per-user permission editor must follow the authenticated server owner flags, not a stale client cache');
+assert(page.includes('data.canDesignatePrimary === true') && page.includes('data.canManagePublishPermissions === true') && page.includes('{canDesignatePrimary && (') && page.includes('توکن مستقل ربات رسمی سازمان') && page.includes('ذخیره توکن مستقل کانال رسمی') && page.includes('مدیریت مجوز انتشار کاربران'), 'the independent official organization-token form and per-user permission editor must follow authenticated server owner flags, not a stale client cache');
 const migrationManifest = read('mini-services/api-service/migration-manifest.mjs');
 const d1MigrationWorker = read('mini-services/d1-migration-worker/index.js');
 assert(migrationManifest.includes("['social_publish_permissions', ['user_id', 'destination']]") && d1MigrationWorker.includes("'social_publish_permissions'") && api.includes('CREATE TABLE IF NOT EXISTS social_publish_permissions'), 'personal and official publishing grants must be included in the future VPS schema and data migration manifest');
@@ -238,7 +238,7 @@ const configGetEnd = socialConfig.indexOf('export async function POST', configGe
 const configGet = socialConfig.slice(configGetStart, configGetEnd);
 assert(configGetStart >= 0 && configGetEnd > configGetStart, 'central social bot configuration must expose the GET endpoint used by the publish UI');
 assert(configGet.includes('social_publish_permissions') && configGet.includes('user.isSuperAdmin') && configGet.includes('canPublishOfficial') && configGet.includes('canPublishPersonal'), 'personal and official destination access must come from explicit owner-managed grants, with owner bypass only');
-assert(configGet.includes('WHERE user_id = ? ORDER BY platform') && configGet.includes('WHERE is_primary = 1'), 'configuration lookup must return the caller saved bot and authorised primary bot separately');
+assert(configGet.includes('WHERE user_id = ? ORDER BY platform') && configGet.includes('FROM social_official_bot_credentials'), 'configuration lookup must return the caller saved bot and authorised primary bot separately');
 assert(configGet.includes('canDesignatePrimary') && configGet.includes('canManagePublishPermissions') && configGet.includes('eligibleUsers') && configGet.includes('publisherPermissions'), 'only the immutable owner receives all-user publishing permission controls');
 assert(!configGet.includes('token_ciphertext') && !configGet.includes('token_iv') && !configGet.includes('token_auth_tag'), 'configuration GET must never return encrypted bot credentials');
 
@@ -346,7 +346,10 @@ assert(centralPublish.includes("platform === 'telegram' ? { supports_streaming: 
 const decorTextOptimizer = read('src/app/api/central/v1/optimize-decor-text/route.ts');
 const socialConfigPost = socialConfig.slice(socialConfig.indexOf('export async function POST'));
 assert(socialConfigPost.includes('if (!token)') && socialConfigPost.includes('decryptSocialToken(existing.token_ciphertext') &&
-  socialConfigPost.includes('socialTokenFingerprint(token)'), 'saved personal bot credentials may be safely reused server-side when changing channel details or promoting the owner bot to official; tokens remain hidden from the browser');
+  socialConfigPost.includes('socialTokenFingerprint(token)'), 'saved personal bot credentials may be safely reused server-side when changing personal channel details; tokens remain hidden from the browser');
+assert(socialConfigPost.includes("input.destination === 'official'") && socialConfigPost.includes('social_official_bot_credentials') && socialConfigPost.includes("destination: 'official'"), 'the owner must save an independent encrypted official bot token and channel, separate from personal credentials');
+assert(centralPublish.includes('FROM social_official_bot_credentials') && centralPublish.includes('FROM social_bot_credentials WHERE user_id = ? AND platform = ? AND is_primary = 0'), 'official publishing must use the dedicated organisation credential while personal publishing remains user-scoped');
+assert(page.includes('توکن مستقل ربات رسمی سازمان') && page.includes('destination: \'official\'') && page.includes('ذخیره توکن مستقل کانال رسمی'), 'the owner UI must expose a separate official token input and save action');
 assert(centralPublish.includes('const bodyBudget = Math.max(180, captionLimit - signatureLength - 8)') &&
   centralPublish.includes('buildSocialPostForRow(row, bodyBudget)') &&
   centralPublish.includes('پس از کوتاه‌سازی ایمن') &&

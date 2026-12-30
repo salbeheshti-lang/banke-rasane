@@ -9,6 +9,7 @@ const TABLES = Object.freeze([
   ['activity_log', ['id']],
   ['show_revisions', ['id']],
   ['social_bot_credentials', ['user_id', 'platform']],
+  ['social_official_bot_credentials', ['platform']],
   ['social_official_publishers', ['user_id']],
   ['social_publish_permissions', ['user_id', 'destination']],
   ['app_migrations', ['id']],

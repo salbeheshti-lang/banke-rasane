@@ -10,6 +10,7 @@ try {
   db.prepare("INSERT INTO users (id, username, password_hash, role) VALUES (2, 'legacy-publisher', 'unused', 'admin')").run();
   db.prepare('INSERT INTO social_official_publishers (user_id, designated_by, created_at) VALUES (2, 1, 100)').run();
   db.exec(readFileSync(new URL('../../migrations/0027_social_publish_permissions.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../../migrations/0028_social_official_bot_credentials.sql', import.meta.url), 'utf8'));
   db.prepare("INSERT INTO shows (num, name, category) VALUES (1001, 'نمونه', 'آزمایشی')").run();
   db.prepare("INSERT INTO genre_files (genre_id, file_name, mime_type, data, size) VALUES ('g1', 'logo.png', 'image/png', ?, 4)").run(Buffer.from([0, 1, 2, 255]));
   db.prepare("INSERT INTO sessions (token, user_id, created, expires) VALUES ('session-secret', 1, 1, 9999999999)").run();
