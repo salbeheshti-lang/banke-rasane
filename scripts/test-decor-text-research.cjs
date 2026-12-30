@@ -38,4 +38,13 @@ assert.ok(providers.includes('SERPER_IMAGE_HTTP_') && providers.includes('provid
 assert.ok(providers.includes('SERPER_DECOR_API_KEY') && providers.includes('SERPER_DECOR_IMAGE_API_KEY'), 'dedicated Serper décor text and image credentials take precedence over the shared search key when configured.');
 assert.ok(page.includes('const providerErrors = Array.isArray(diagnostics.providerErrors)') && page.includes('خطای سرویس:'), 'Serper text provider failures must be visible instead of appearing as an ordinary zero-result search.');
 
+const decorResearchRoute = read('src/app/api/central/v1/fetch-show-info/route.ts');
+assert.ok(decorResearchRoute.includes('programmeIdentityVariants') &&
+  decorResearchRoute.includes('const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry) && mentionsProgramme(entry))') &&
+  decorResearchRoute.includes('rawCandidates.slice(inspected.length).filter(mentionsProgramme)'),
+  'manual review must preserve only candidates that actually mention the requested programme, excluding unrelated shows and generic theatre/video results');
+assert.ok(decorResearchRoute.includes("normalized.replace(/^the\\s+/, '')") &&
+  decorResearchRoute.includes("normalized.replace(/\\b(\\p{L}+)\\s+s\\b/gu, '$1s')"),
+  'programme identity matching may normalize a missing English article or apostrophe, but must not use loose partial-token overlap');
+
 console.log('Décor text research and optimizer contracts passed.');
