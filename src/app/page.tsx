@@ -10212,6 +10212,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
 
   // Server-backed metadata only. Bot tokens never enter browser state.
   const [botConfigs, setBotConfigs] = useState<SocialBotConfig[]>([]);
+  const [canPublishPersonal, setCanPublishPersonal] = useState(false);
   const [canPublishOfficial, setCanPublishOfficial] = useState(false);
   const [destination, setDestination] = useState<'personal' | 'official'>('personal');
   const [sending, setSending] = useState(false);
@@ -10220,15 +10221,14 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
   const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
-  // Never let an un-designated admin/viewer fall through to the organisation bot
-  // when they have no personal bot. The central API independently enforces this rule.
-  const effectiveDestination = canPublishOfficial
-    ? (!hasPersonalBot && hasPrimaryBot
-      ? 'official'
-      : !hasPrimaryBot && hasPersonalBot
-        ? 'personal'
-        : destination)
-    : 'personal';
+  // Destination availability is server-issued and checked again by the API.
+  // Owners can use both destinations; other users need an explicit owner grant.
+  const effectiveDestination = canPublishPersonal && canPublishOfficial
+    ? (destination === 'official' && hasPrimaryBot ? 'official'
+      : destination === 'personal' && hasPersonalBot ? 'personal'
+        : hasPersonalBot ? 'personal' : hasPrimaryBot ? 'official' : destination)
+    : canPublishOfficial ? 'official' : 'personal';
+  const canPublishSelectedDestination = effectiveDestination === 'official' ? canPublishOfficial : canPublishPersonal;
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
 
   useEffect(() => {
@@ -10257,6 +10257,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
             ...personal.filter((item: any) => !item.isPrimary),
             ...primary.map((item: any) => ({ platform: item.platform, chatId: item.chatId, isPrimary: true })),
           ]);
+          setCanPublishPersonal(data.canPublishPersonal === true);
           setCanPublishOfficial(data.canPublishOfficial === true);
         }
       } catch {
@@ -10444,6 +10445,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // the read-only caption/media from the database.
   const handleDirectSend = async () => {
     if (!selectedPlatformId) return;
+    if (!canPublishSelectedDestination) {
+      setSendResult({ ok: false, msg: 'مالک سامانه هنوز مجوز انتشار در این مقصد را برای حساب شما فعال نکرده است.' });
+      return;
+    }
     if (shows.length === 1 && !directProgramImageUrl && !window.confirm(
       'این برنامه عکس ندارد؛ بهتر است قبل از انتشار عکس برنامه را ویرایش کنید. آیا با کاور جایگزین و درج نام برنامه ادامه می‌دهید؟'
     )) return;
@@ -10796,20 +10801,30 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     {botConfig ? '⚙ تنظیمات ربات' : '＋ پیکربندی ربات'}
                   </button>
                 </div>
-                {canPublishOfficial && (
+                {(canPublishPersonal || canPublishOfficial) && (
                   <div className="flex gap-2 mt-3">
-                    <button onClick={() => setDestination('personal')} disabled={!hasPersonalBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
-                    <button onClick={() => setDestination('official')} disabled={!hasPrimaryBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
+                    {canPublishPersonal && <button onClick={() => setDestination('personal')} disabled={!hasPersonalBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>}
+                    {canPublishOfficial && <button onClick={() => setDestination('official')} disabled={!hasPrimaryBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>}
                   </div>
                 )}
                 <button
                   onClick={handleDirectSend}
-                  disabled={!botConfig || sending || postTextOverLimit}
+                  disabled={!botConfig || !canPublishSelectedDestination || sending}
                   className="btn-enter-premium w-full mt-3"
-                  style={{ opacity: botConfig && !sending && !postTextOverLimit ? 1 : 0.5, cursor: botConfig && !sending && !postTextOverLimit ? 'pointer' : 'not-allowed' }}
+                  style={{ opacity: botConfig && canPublishSelectedDestination && !sending ? 1 : 0.5, cursor: botConfig && canPublishSelectedDestination && !sending ? 'pointer' : 'not-allowed' }}
                 >
                   {sending ? '⏳ در حال ارسال...' : `📡 ارسال مستقیم به ${selectedPlatform}`}
                 </button>
+                {postTextOverLimit && (
+                  <div className="mt-2 text-xs" style={{ color: '#fbbf24' }}>
+                    متن از سقف کپشن رسانه‌ای بلندتر است؛ هنگام ارسال در انتهای جمله کوتاه می‌شود و به‌صورت یک پیام واحد باقی می‌ماند.
+                  </div>
+                )}
+                {!canPublishPersonal && !canPublishOfficial && (
+                  <div className="mt-2 text-xs" style={{ color: '#fca5a5' }}>
+                    هنوز مجوز انتشار شخصی یا رسمی برای حساب شما ثبت نشده است.
+                  </div>
+                )}
                 {sendResult && (
                   <div
                     className="mt-2 text-xs font-medium px-3 py-2 rounded-lg"
