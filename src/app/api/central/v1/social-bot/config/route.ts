@@ -127,10 +127,9 @@ export async function POST(request: Request) {
       if (!member.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
         return fail('ربات رسمی باید در کانال مقصد مدیر و دارای مجوز انتشار باشد', 400);
       }
+      // The same bot may serve the owner's personal channel and the organisation channel.
+      // Isolation is enforced by destination chat IDs and the publish route, not by banning token reuse.
       const fingerprint = await socialTokenFingerprint(token);
-      const duplicate = await db.prepare('SELECT user_id FROM social_bot_credentials WHERE token_fingerprint = ? LIMIT 1')
-        .bind(fingerprint).first();
-      if (duplicate) return fail('برای ربات رسمی از توکنی استفاده کنید که به‌عنوان ربات شخصی ثبت نشده باشد', 409);
       const encrypted = await encryptSocialToken(token, key);
       const now = Math.floor(Date.now() / 1000);
       await db.prepare(`INSERT INTO social_official_bot_credentials
@@ -204,11 +203,19 @@ export async function POST(request: Request) {
       ).bind(platform, verifiedChatId, user.id).first();
       if (personal) return fail('این کانال قبلاً به‌عنوان مقصد شخصی کاربر دیگری ثبت شده است', 409);
     } else {
+      // The official destination lives in its own table. Check it here as well as
+      // the legacy primary row so no user can register the official channel as personal.
       const official = await db.prepare(
-        'SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1 LIMIT 1',
+        'SELECT chat_id FROM social_official_bot_credentials WHERE platform = ? LIMIT 1',
       ).bind(platform).first<{ chat_id: string }>();
       if (official && String(official.chat_id) === verifiedChatId) {
-        return fail('کانال رسمی سازمان را نمی‌توان به‌عنوان مقصد شخصی ثبت کرد', 403);
+        return fail('کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است', 403);
+      }
+      const legacyOfficial = await db.prepare(
+        'SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1 LIMIT 1',
+      ).bind(platform).first<{ chat_id: string }>();
+      if (legacyOfficial && String(legacyOfficial.chat_id) === verifiedChatId) {
+        return fail('کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است', 403);
       }
     }
 
