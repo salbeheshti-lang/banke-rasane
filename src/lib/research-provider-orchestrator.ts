@@ -306,7 +306,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
   const dedicatedDecorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
   const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;
-  const serperConfigured = Boolean(readKey(env, ['SERPER_API_KEY']));
+  const serperConfigured = Boolean(readKey(env, ['SERPER_DECOR_API_KEY', 'SERPER_DECOR_IMAGE_API_KEY', 'SERPER_IMAGE_API_KEY', 'SERPER_API_KEY']));
   const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
     if (!apiKey) return { configured: false, ok: false };
     try {
