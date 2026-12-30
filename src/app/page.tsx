@@ -6340,8 +6340,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const info = payload.info || {};
       const rawSuggestions = Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [];
       const untranslatedFields: Record<string, string> = {};
-      rawSuggestions.slice(0, 4).forEach((item: any, index: number) => {
-        untranslatedFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
+      rawSuggestions.slice(0, 3).forEach((item: any, index: number) => {
+        untranslatedFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 2200);
       });
       const browserTranslations = await translateFieldsToPersianInBrowser(untranslatedFields, [
         title, String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || []),
@@ -6423,24 +6423,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن دکور ناموفق بود.');
-      let decorDescription = String(result.decorDescription || '').trim();
-      let decorSummary = String(result.decorSummary || '').trim();
-      const decorOutputTranslations = await translateFieldsToPersianInBrowser({
-        decorDescription, decorSummary,
-      }, [String(form.name || ''), String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || [])]);
-      decorDescription = decorOutputTranslations.translations.decorDescription || decorDescription;
-      decorSummary = decorOutputTranslations.translations.decorSummary || decorSummary;
+      // The optimizer already returns Persian and validates protected facts.
+      // Do not run a second translation pass that could alter names, numbers or citations.
+      const decorDescription = String(result.decorDescription || '').trim();
+      const decorSummary = String(result.decorSummary || '').trim();
       const usedSourceUrls = Array.isArray(result.usedSourceUrls)
         ? result.usedSourceUrls.filter((url: unknown) => acceptedSources.some(item => item.url === url))
         : [];
-      if ((decorDescription || decorSummary) && !usedSourceUrls.length) {
-        throw new Error('مدل منبع قابل استنادی برای متن پیشنهادی برنگرداند؛ متن اصلی حفظ شد.');
-      }
       setDecorTextOptimizationPreview({
         model: String(result.model || '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
         originalDecorDescription, originalDecorSummary, decorDescription, decorSummary, usedSourceUrls,
         changes: Array.isArray(result.changes) ? result.changes.filter((item: unknown) => typeof item === 'string').slice(0, 8) : [],
-        warnings: Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string').slice(0, 8) : [],
+        warnings: [...(Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string').slice(0, 8) : []), ...((decorDescription === originalDecorDescription && decorSummary === originalDecorSummary && !usedSourceUrls.length) ? ['متن اصلی برای حفظ اطلاعات موجود نگه داشته شد؛ خروجی جدیدی با انتساب منبع تولید نشد.'] : [])],
       });
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'بهینه‌سازی متن دکور انجام نشد.');
@@ -6547,8 +6541,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
       const rawUniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
       const automaticTranslationFields: Record<string, string> = {};
-      rawUniqueSources.slice(0, 4).forEach((item: any, index: number) => {
-        automaticTranslationFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
+      rawUniqueSources.slice(0, 3).forEach((item: any, index: number) => {
+        automaticTranslationFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 2200);
       });
       const automaticTranslations = await translateFieldsToPersianInBrowser(automaticTranslationFields, [
         title, String(researchForm.source || ''), ...(researchForm.keyCredits?.hosts || []), ...(researchForm.keyCredits?.cast || []),
@@ -6571,8 +6565,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextSearchProgramme(uniqueSources.length ? title : '');
 
       if (uniqueSources.length) {
-        const sourceBlocks = uniqueSources.slice(0, 4).map((item: any) => {
-          const excerpt = String(item.excerpt || item.originalExcerpt || '').trim().slice(0, 4500);
+        const sourceBlocks = uniqueSources.slice(0, 3).map((item: any) => {
+          const excerpt = String(item.excerpt || item.originalExcerpt || '').trim().slice(0, 2200);
           return [String(item.title || '').trim(), excerpt, 'منبع: ' + String(item.url || '')].filter(Boolean).join('\n');
         }).filter(Boolean);
         const summary = sourceBlocks[0]?.slice(0, 900) || '';
@@ -6695,13 +6689,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن ناموفق بود.');
-      let nextDescription = String(result.descriptionFa || '').trim();
-      let nextSummary = String(result.summary || '').trim();
-      const programmeOutputTranslations = await translateFieldsToPersianInBrowser({
-        descriptionFa: nextDescription, summary: nextSummary,
-      }, [String(form.name || ''), String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || [])]);
-      nextDescription = programmeOutputTranslations.translations.descriptionFa || nextDescription;
-      nextSummary = programmeOutputTranslations.translations.summary || nextSummary;
+      // Do not translate model output a second time: exact names, dates and
+      // protected facts have already been checked by the server-side optimizer.
+      const nextDescription = String(result.descriptionFa || '').trim();
+      const nextSummary = String(result.summary || '').trim();
       if ((originalDescription && !nextDescription) || (originalSummary && !nextSummary)) {
         throw new Error('مدل برای یکی از فیلدهای دارای متن، خروجی معتبر نداد؛ متن اصلی حفظ شد.');
       }
