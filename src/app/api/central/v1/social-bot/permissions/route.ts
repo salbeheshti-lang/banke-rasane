@@ -60,22 +60,25 @@ export async function PUT(request: Request) {
     batchDb.prepare('DELETE FROM social_publish_permissions WHERE user_id != ?').bind(actor.id),
     batchDb.prepare('DELETE FROM social_official_publishers'),
   ];
-  for (const entry of entries) {
-    for (const destination of entry.destinations) {
-      statements.push(batchDb.prepare(
-        'INSERT INTO social_publish_permissions (user_id, destination, designated_by, created_at) VALUES (?, ?, ?, ?)',
-      ).bind(entry.userId, destination, actor.id, now));
-      if (destination === 'official') {
-        statements.push(batchDb.prepare(
-          'INSERT INTO social_official_publishers (user_id, designated_by, created_at) VALUES (?, ?, ?)',
-        ).bind(entry.userId, actor.id, now));
-      }
-    }
+  const grants = entries.flatMap(entry => entry.destinations.map(destination => ({
+    userId: entry.userId, destination, designatedBy: actor.id, createdAt: now,
+  })));
+  if (grants.length) {
+    const values = grants.map(() => '(?, ?, ?, ?)').join(', ');
+    statements.push(batchDb.prepare(
+      'INSERT INTO social_publish_permissions (user_id, destination, designated_by, created_at) VALUES ' + values,
+    ).bind(...grants.flatMap(grant => [grant.userId, grant.destination, grant.designatedBy, grant.createdAt])));
   }
-  const compact = entries.filter(entry => entry.destinations.length).map(entry => entry.userId + ':' + entry.destinations.join('+'));
+  const officialIds = entries.filter(entry => entry.destinations.includes('official')).map(entry => entry.userId);
+  if (officialIds.length) {
+    const values = officialIds.map(() => '(?, ?, ?)').join(', ');
+    statements.push(batchDb.prepare(
+      'INSERT INTO social_official_publishers (user_id, designated_by, created_at) VALUES ' + values,
+    ).bind(...officialIds.flatMap(userId => [userId, actor.id, now])));
+  }
   statements.push(batchDb.prepare(
     "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'update_social_publish_permissions', 'social_bot', 'all-users', ?, ?)",
-  ).bind(actor.id, actor.username, 'permissions=' + compact.join(','), now));
+  ).bind(actor.id, actor.username, 'users=' + entries.length + ';grants=' + grants.length, now));
   await batchDb.batch(statements);
 
   return NextResponse.json({
