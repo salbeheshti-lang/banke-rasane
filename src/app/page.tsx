@@ -10896,6 +10896,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [publisherIds, setPublisherIds] = useState<number[]>([]);
   const [personalPublisherIds, setPersonalPublisherIds] = useState<number[]>([]);
   const [permissionsReady, setPermissionsReady] = useState(false);
+  const [canDesignatePrimary, setCanDesignatePrimary] = useState(false);
   const [foundChats, setFoundChats] = useState<Array<{id:string;title:string;type:string}>>([]);
   const [publishPublicUrl, setPublishPublicUrl] = useState('');
   const [publishSignatureText, setPublishSignatureText] = useState('بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی');
@@ -10913,11 +10914,13 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
         setChatId(saved?.chatId || '');
         setIsPrimary(!!saved?.isPrimary);
         setHasSavedConfig(!!saved);
+        setCanDesignatePrimary(data.canDesignatePrimary === true);
+        setIsPrimary(Array.isArray(data.primary) && data.primary.some((item: any) => item.platform === platform));
         setEligibleUsers(Array.isArray(data.eligibleUsers) ? data.eligibleUsers : []);
         const grants = Array.isArray(data.publisherPermissions) ? data.publisherPermissions : [];
         setPublisherIds(grants.filter((item: any) => Array.isArray(item.destinations) && item.destinations.includes('official')).map((item: any) => Number(item.userId)));
         setPersonalPublisherIds(grants.filter((item: any) => Array.isArray(item.destinations) && item.destinations.includes('personal')).map((item: any) => Number(item.userId)));
-        if (currentUser.isSuperAdmin === true) setPermissionsReady(true);
+        setPermissionsReady(data.canManagePublishPermissions === true);
       }).catch(() => {});
     return () => { cancelled = true; };
   }, [platform]);
@@ -11189,7 +11192,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             )}
           </div>
 
-          {currentUser.isSuperAdmin === true && (
+          {canDesignatePrimary && (
             <>
               <label className="flex items-center gap-2 text-sm" style={{ color: '#f0fdf4' }}>
                 <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
