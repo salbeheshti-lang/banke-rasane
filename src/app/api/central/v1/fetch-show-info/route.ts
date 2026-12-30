@@ -110,25 +110,56 @@ function isProgrammeSpecificDecorSource(
   item: { title?: string; snippet?: string; url?: string; pageTitle?: string; pageText?: string },
   programmeNames: string[],
 ): boolean {
-  // A programme is identified by its complete normalized title or a complete,
-  // explicitly supplied alias. Token overlap is unsafe for generic titles
-  // (e.g. "Today" must never identify "We Got Time Today").
-  const titleEvidence = normalizeDecorResearchText([item.title, item.pageTitle].map(value => String(value || '')).join(' '));
-  const bodyEvidence = normalizeDecorResearchText([item.snippet, item.pageText].map(value => String(value || '')).join(' ').slice(0, 24000));
-  const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(name => name.length >= 4))];
-  const identityMatch = normalizedNames.some(identity =>
-    titleEvidence.includes(identity) || bodyEvidence.includes(identity)
-  );
-  if (!identityMatch) return false;
+  // A source is accepted only when the full programme name occurs in the
+  // publisher's body text, not merely in a search title or URL.
+  const body = String(item.pageText || item.snippet || '').trim();
+  if (body.length < 280) return false;
+  const normalizedBody = normalizeDecorResearchText(body.slice(0, 30000));
+  const names = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(name => name.length >= 4))];
+  const matchedName = names.find(name => normalizedBody.includes(name));
+  if (!matchedName) return false;
 
   const rawEvidence = [item.title, item.pageTitle, item.snippet, item.pageText]
-    .map(value => String(value || '')).join(' ').slice(0, 24000);
-  const employmentListing = /\\b(?:jobs?\\s+(?:for|in)|careers?\\s+(?:at|in)|vacanc(?:y|ies)|job\\s+description|apply\\s+now|salary\\s+range|hiring\\s+now|open\\s+positions?)\\b/i.test(rawEvidence);
+    .map(value => String(value || '')).join(' ').slice(0, 30000);
+  const employmentListing = /\b(?:jobs?\s+(?:for|in)|careers?\s+(?:at|in)|vacanc(?:y|ies)|job\s+description|apply\s+now|salary\s+range|hiring\s+now|open\s+positions?)\b/i.test(rawEvidence);
   if (employmentListing) return false;
 
-  // "Behind the scenes" and "filming location" alone are not set-design evidence.
-  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|lighting scheme|set architecture|interior design|طراحی تولید|طراح تولید|دکوراتور صحنه|طراحی صحنه|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence);
-  return designEvidence;
+  // A generic phrase such as "beautiful set design" is not sufficient.
+  // At least one sentence must directly connect the named programme to its
+  // own set/studio/stage design or a named production-design credit.
+  const sentences = body.split(/(?<=[.!?؟])\s+/).map(value => value.trim()).filter(Boolean);
+  const directProgrammeLink = sentences.some(sentence => {
+    const normalizedSentence = normalizeDecorResearchText(sentence);
+    const hasProgramme = names.some(name => normalizedSentence.includes(name));
+    const hasDesignLink = /(?:set|studio|stage|scenic|production|art direction|lighting|decor|دکور|صحنه|استودیو|طراحی تولید|طراحی صحنه)/i.test(sentence);
+    return hasProgramme && hasDesignLink;
+  });
+  if (!directProgrammeLink) return false;
+
+  // Require concrete details from at least two independent design dimensions.
+  // This keeps broad reviews with a single generic design sentence in review.
+  const detailCategories = [
+    /\b(?:wall|walls|tunnel|tunnels|room|rooms|hall|corridor|level|platform|architecture|floor plan|layout|stage zone|set piece)\b|دیوار|تونل|اتاق|سالن|راهرو|طبقه|سکو|معماری|چیدمان/i,
+    /\b(?:lighting|spotlight|backlight|LED|video wall|projection|screen wall|camera layout|lighting rig|lighting scheme)\b|نورپردازی|نور موضعی|ال ای دی|نمایشگر|پروژکشن|چیدمان دوربین/i,
+    /\b(?:wood|timber|metal|steel|glass|acrylic|fabric|concrete|stone|material|finish|surface)\b|چوب|فلز|فولاد|شیشه|پلکسی|پارچه|بتن|سنگ|متریال|مصالح/i,
+    /\b(?:round table|podium|audience seating|desk|control room|stage arrangement|seating arrangement|backdrop|set dressing|props)\b|میز گرد|سکو|جایگاه تماشاگر|میز|اتاق کنترل|چیدمان صحنه|پس زمینه|لوازم صحنه/i,
+    /\b(?:fabricat|built|constructed|installation|modular|moving set|kinetic|mechanical stage|custom-built)\w*\b|ساخت|اجرا|نصب|ماژولار|متحرک|مکانیکی/i,
+  ];
+  const detailCount = detailCategories.filter(pattern => pattern.test(body)).length;
+  let sourceHost = '';
+  try { sourceHost = new URL(String(item.url || '')).hostname.toLowerCase().replace(/^www\./, ''); } catch {}
+  const trustedPublisher = [
+    'newscaststudio.com', 'setdesign.tv', 'jackmorton.com', 'scottfleary.com', 'scenapro.com',
+    'tvscenery.com', 'cjenm.com', 'jtbc.co.kr', 'mbc.co.kr', 'tvs.com.tr', 'setheasterdesign.com', 'michaelgilldesigns.com', 'studiozier.com',
+    'netflix.com', 'mk.co.kr', 'variety.com', 'hollywoodreporter.com', 'deadline.com',
+    'thewrap.com', 'bbc.co.uk', 'bbc.com', 'itv.com', 'channel4.com', 'nbc.com',
+    'cbs.com', 'abc.com', 'peacocktv.com', 'sbs.co.kr', 'kbs.co.kr', 'tvn.cjenm.com', 'koreaherald.com',
+  ].some(domain => sourceHost === domain || sourceHost.endsWith('.' + domain));
+  const namedProductionEvidence = /(?:production designer|set designer|scenic designer|art director|designed by|design studio|production company|طراح صحنه|طراح تولید|شرکت طراحی|گروه طراحی)/i.test(body);
+  // Trusted broadcasters, specialist studios and established trade/news outlets
+  // may pass with two concrete design dimensions. A general-interest site needs
+  // at least three dimensions plus an attributable designer/studio/production credit.
+  return detailCount >= 2 && (trustedPublisher || (detailCount >= 3 && namedProductionEvidence));
 }
 
 async function translateDecorFields(fields: Record<string, string>) {
@@ -2585,15 +2616,17 @@ if (mode === 'decorTextOnly') {
         .map((value: unknown) => String(value || '').trim()).filter(Boolean);
       const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource({
         title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
-        pageTitle: entry.pageTitle, pageText: entry.pageText,
+        url: entry.url, pageTitle: entry.pageTitle, pageText: entry.pageText,
       }, programmeNames));
       const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry));
       const translationFields: Record<string, string> = {};
       const translationRestorers: Record<string, (value: string) => string> = {};
       relevantInspected.forEach((entry, index) => {
-        if (index >= 4 || !entry.url || !entry.pageText.trim()) return;
+        if (index >= 3 || !entry.url || !entry.pageText.trim()) return;
         const key = 'api_source_' + index;
-        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText.slice(0, 4500)].filter(Boolean).join('\n'), decorTitle);
+        // Keep Google GTX below its shared-IP rate limit: translate the source's
+        // most relevant excerpt, not 4 x 4,500-character full-page payloads.
+        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText.slice(0, 2200)].filter(Boolean).join('\n'), decorTitle);
         translationFields[key] = protectedText.text;
         translationRestorers[key] = protectedText.restore;
       });
@@ -2701,12 +2734,42 @@ if (mode === 'decorTextOnly') {
       if (mode === 'decorOnly') {
         const imageQuery = [decorTitle, decorSearchContext.manualSearchQuery, ...(decorSearchContext.searchTerms || [])].filter(Boolean).join(' ').slice(0, 1000);
         const providerImages = await searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider);
-        info.decorImages = providerImages.items
+        const imageNames = [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])]
+          .map((value: unknown) => String(value || '').trim()).filter(Boolean))].slice(0, 5);
+        const imageCandidates = providerImages.items
           .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
-          .slice(0, 20)
-          .map((item: any) => ({
-            url: item.url,
-            sourceUrl: item.sourceUrl || item.url,
+          .slice(0, 20);
+        const inspectedImages = await Promise.all(imageCandidates.map(async (item: any, index: number) => {
+          const imageUrl = String(item.url || '');
+          const sourceUrl = String(item.sourceUrl || '').trim();
+          let sourcePage: { title?: string; description?: string; text?: string; blocked?: boolean } = {};
+          let sourceIsPage = false;
+          try {
+            const parsedSource = new URL(sourceUrl);
+            sourceIsPage = parsedSource.protocol === 'https:' &&
+              !isPrivateOrReservedHost(parsedSource.hostname) &&
+              !/\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(parsedSource.pathname);
+            if (sourceIsPage && index < 8) sourcePage = await scrapeGenericPage(parsedSource);
+          } catch { sourceIsPage = false; }
+
+          const sourceMatched = sourceIsPage && !!sourcePage.text && isProgrammeSpecificDecorSource({
+            title: sourcePage.title || item.description,
+            url: sourceUrl,
+            pageTitle: sourcePage.title,
+            snippet: item.description,
+            pageText: sourcePage.text,
+          }, imageNames);
+          const verificationStatus = sourceMatched ? 'source_matched'
+            : index >= 8 ? 'not_inspected'
+              : sourceIsPage && sourcePage.blocked ? 'source_unavailable' : 'needs_review';
+          const verificationReason = sourceMatched
+            ? 'صفحهٔ ناشر شامل نام کامل برنامه و جزئیات مشخص طراحی صحنه است؛ خود تصویر همچنان باید از نظر تطابق بصری و مجوز بازنشر بررسی شود.'
+            : verificationStatus === 'not_inspected'
+              ? 'برای رعایت سقف واکشی، صفحهٔ منبع در این نوبت خوانده نشد؛ تصویر فقط نامزد بررسی است.'
+              : 'تطابق مستقیم تصویر با دکور همین برنامه از صفحهٔ منبع اثبات نشد؛ تصویر فقط برای بررسی دستی نگه داشته شد.';
+          return {
+            url: imageUrl,
+            sourceUrl: sourceIsPage ? sourceUrl : sourceUrl || imageUrl,
             description: String(item.description || item.title || '').slice(0, 1200),
             licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' : 'unknown',
             license: item.license || '',
@@ -2714,7 +2777,11 @@ if (mode === 'decorTextOnly') {
             creator: item.creator || '',
             date: item.date || '',
             provider: item.provider || requestedImageProvider,
-          }));
+            verificationStatus,
+            verificationReason,
+          };
+        }));
+        info.decorImages = inspectedImages;
         info.decorSearchDiagnostics = {
           provider: requestedImageProvider,
           configured: providerImages.configured,
@@ -2722,7 +2789,11 @@ if (mode === 'decorTextOnly') {
           pagesRequested: providerImages.pagesRequested || 0,
           pagesFetched: providerImages.pagesFetched || 0,
           error: providerImages.error || '',
+          providerErrors: providerImages.providerErrors || [],
           resultCount: info.decorImages.length,
+          sourceMatchedCount: inspectedImages.filter((item: any) => item.verificationStatus === 'source_matched').length,
+          needsManualReviewCount: inspectedImages.filter((item: any) => item.verificationStatus !== 'source_matched').length,
+          sourcePagesInspected: Math.min(imageCandidates.length, 8),
         };
         if (info.decorImages.length) {
           info.decorImage = info.decorImages[0].url;

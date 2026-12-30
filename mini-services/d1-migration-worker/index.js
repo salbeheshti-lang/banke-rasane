@@ -1,6 +1,6 @@
 const TABLES = [
   'users','shows','custom_genres','genre_files','user_suggestions','activity_log',
-  'show_revisions','social_bot_credentials','social_official_publishers','app_migrations','seeded_shows'
+  'show_revisions','social_bot_credentials','social_official_publishers','social_publish_permissions','app_migrations','seeded_shows'
 ];
 const CHUNK_SIZE = 25;
 const MAX_CHUNKS_PER_INVOCATION = 10;

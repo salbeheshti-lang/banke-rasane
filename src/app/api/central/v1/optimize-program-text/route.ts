@@ -13,6 +13,7 @@ export const dynamic = 'force-dynamic';
 const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const MAX_DESCRIPTION_CHARS = 24000;
 const MAX_SUMMARY_CHARS = 12000;
+const FACT_PRESERVATION_FAILURE_CODE = 'AI_FACT_PRESERVATION_FAILED';
 
 function cleanText(value: unknown, limit: number): string {
   return typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -224,24 +225,46 @@ export async function POST(request: Request) {
       }
       if (!raw.trim()) throw new Error('AI_EMPTY_RESPONSE');
       const parsed = parseJson(raw);
-      const descriptionFa = fixZwnj(cleanText(parsed.descriptionFa, MAX_DESCRIPTION_CHARS));
-      const summary = fixZwnj(cleanText(parsed.summary, MAX_SUMMARY_CHARS));
-      if ((rawDescription && !descriptionFa) || (rawSummary && !summary) ||
-          (!rawDescription && descriptionFa) || (!rawSummary && summary)) {
-        throw new Error('AI_OUTPUT_FIELD_MISMATCH');
+      const candidateDescription = fixZwnj(cleanText(parsed.descriptionFa, MAX_DESCRIPTION_CHARS));
+      const candidateSummary = fixZwnj(cleanText(parsed.summary, MAX_SUMMARY_CHARS));
+      // Empty source fields stay empty; the model must not create a new field.
+      let descriptionFa = rawDescription ? candidateDescription : '';
+      let summary = rawSummary ? candidateSummary : '';
+      const warnings = Array.isArray(parsed.warnings)
+        ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
+      const preservationFallbacks: string[] = [];
+
+      // Validate each field independently. If a rewrite drops any protected name
+      // or number, preserve that field verbatim and still return the safe result.
+      if (rawDescription && (!candidateDescription || !preservedFacts(rawDescription, candidateDescription, protectedTerms))) {
+        descriptionFa = rawDescription;
+        preservationFallbacks.push('دربارهٔ برنامه');
+      }
+      if (rawSummary && (!candidateSummary || !preservedFacts(rawSummary, candidateSummary, protectedTerms))) {
+        summary = rawSummary;
+        preservationFallbacks.push('خلاصه محتوایی');
+      }
+      if (normalized(descriptionFa) && normalized(descriptionFa) === normalized(summary) &&
+          normalized(rawDescription) !== normalized(rawSummary)) {
+        descriptionFa = rawDescription;
+        summary = rawSummary;
+        preservationFallbacks.push('جلوگیری از ادغام دو فیلد');
       }
       const combinedOriginal = rawDescription + '\n' + rawSummary;
       const combinedOptimized = descriptionFa + '\n' + summary;
-      if (!preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
-        throw new Error('AI_FACT_PRESERVATION_FAILED');
+      const factPreservationFailed = combinedOriginal.trim() && !preservedFacts(combinedOriginal, combinedOptimized, protectedTerms);
+      if (factPreservationFailed) {
+        descriptionFa = rawDescription;
+        summary = rawSummary;
+        preservationFallbacks.push('کنترل نهایی حفظ اطلاعات');
       }
-      if (normalized(descriptionFa) && normalized(descriptionFa) === normalized(summary)) {
-        throw new Error('AI_FIELDS_NOT_INDEPENDENT');
-      }
-      const changes = Array.isArray(parsed.changes)
+
+      const changes = preservationFallbacks.length ? [] : Array.isArray(parsed.changes)
         ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
-      const warnings = Array.isArray(parsed.warnings)
-        ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
+      if (preservationFallbacks.length) {
+        warnings.push(FACT_PRESERVATION_FAILURE_CODE + ': برای جلوگیری از حذف نام‌ها، اعداد یا اطلاعات موجود، این بخش‌ها بدون بازنویسی حفظ شدند: ' +
+          [...new Set(preservationFallbacks)].join('، ') + '.');
+      }
       warnings.unshift('این خروجی فقط ویرایش متن‌های واردشده است و پیش از ذخیره باید توسط شما بازبینی شود.');
 
       try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, actualModel, 'program-text-optimization', 'success'); }
@@ -255,7 +278,7 @@ export async function POST(request: Request) {
         summary,
         changes,
         warnings,
-        fallbackUsed: failures.length > 0,
+        fallbackUsed: failures.length > 0 || preservationFallbacks.length > 0,
         providerAttempts: failures,
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     } catch (error) {

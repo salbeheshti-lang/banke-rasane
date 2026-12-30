@@ -82,6 +82,9 @@ assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must
 assert.ok(discovery.indexOf('const rawManualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the manager query must be normalized and title-scoped before broad Commons discovery');
 assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl'>('tavily')") && !page.includes("['web', 'وب آزاد · Bing و منابع عمومی']"), 'the image search UI must remove the unreliable free web/Bing engine and default to Tavily Images');
 assert.ok(route.includes(": 'tavily';") && route.includes("if (mode === 'decorOnly') {") && !route.includes("requestedImageProvider !== 'web'"), 'the central image-search API must default to a supported image provider and never route decorOnly requests to the free web engine');
+assert.ok(route.includes('const sourceMatched = sourceIsPage') && route.includes('verificationStatus') && route.includes('sourceMatchedCount') && route.includes('sourcePagesInspected'), 'image candidates must carry source-page verification status and remain reviewable when their source cannot be confirmed.');
+assert.ok(route.includes('providerErrors: providerImages.providerErrors || []') && page.includes('const providerError = String(diagnostics.error || providerErrors[0] || \'\')'), 'image provider HTTP failures must reach the UI instead of being silently reported as zero search results.');
+assert.ok(page.includes('صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری') && page.includes('verificationReason'), 'the gallery must distinguish a matched source page from a visually approved décor photograph.');
 assert.ok(discovery.includes('Math.ceil(aliasTokens.length * 0.6)') && discovery.includes('aliasTokens.length <= 3'), 'programme matching must require all short title aliases or a strong majority of longer titles');
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
 assert.ok(discovery.includes('api.openverse.org/v1/images/'), 'Openverse provides a supplementary openly licensed image index');
@@ -342,7 +345,8 @@ assert.match(specialistRoute, /for \(const provider of \['tavily', 'serper', 'fi
 assert.match(specialistRoute, /await searchDecorResearchSources\(db, queries, provider\)/, 'each specialist provider must be queried independently before moving to the next provider');
 assert.match(specialistRoute, /SOURCES\.find\(entry => url\.hostname === entry\.domain \|\| url\.hostname\.endsWith\('\.' \+ entry\.domain\)\)/, 'specialist evidence must be restricted to the configured publisher allowlist');
 assert.match(specialistRoute, /for \(const \{ source, candidate \} of candidates\.slice\(0, 12\)\)/, 'specialist publisher candidates must be inspected sequentially with a bounded limit');
-assert.match(specialistRoute, /matchesProgramIdentity\(identity, titleVariants\)/, 'a specialist page must match the entered programme identity before acceptance');
+assert.match(specialistRoute, /matchesProgramIdentity\(text, titleVariants\)/, 'a specialist page must match the entered programme identity in publisher body text before acceptance');
+assert.ok(specialistRoute.includes('const concreteDetail =') && specialistRoute.includes('!directProgrammeDesign || !concreteDetail'), 'specialist pages need a concrete set-design fact, not only generic design vocabulary');
 assert.match(specialistRoute, /return NextResponse\.json\(\{\s*found: true/, 'specialist search must stop and return immediately on its first relevant page');
 assert.match(specialistRoute, /extractEvidenceFields\(text \+ ' ' \+ candidate\.snippet\)/, 'specialist field suggestions must be grounded in inspected page evidence');
 assert.match(specialistRoute, /\['spaceType'/, 'specialist search extracts explicit execution-space evidence');

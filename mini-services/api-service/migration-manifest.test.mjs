@@ -7,6 +7,9 @@ const db = new Database(':memory:');
 try {
   db.exec(readFileSync(new URL('../../migrations/0001_initial.sql', import.meta.url), 'utf8'));
   db.prepare("INSERT INTO users (id, username, password_hash, role) VALUES (1, 'manifest-user', 'do-not-return-this-hash', 'manager')").run();
+  db.prepare("INSERT INTO users (id, username, password_hash, role) VALUES (2, 'legacy-publisher', 'unused', 'admin')").run();
+  db.prepare('INSERT INTO social_official_publishers (user_id, designated_by, created_at) VALUES (2, 1, 100)').run();
+  db.exec(readFileSync(new URL('../../migrations/0027_social_publish_permissions.sql', import.meta.url), 'utf8'));
   db.prepare("INSERT INTO shows (num, name, category) VALUES (1001, 'نمونه', 'آزمایشی')").run();
   db.prepare("INSERT INTO genre_files (genre_id, file_name, mime_type, data, size) VALUES ('g1', 'logo.png', 'image/png', ?, 4)").run(Buffer.from([0, 1, 2, 255]));
   db.prepare("INSERT INTO sessions (token, user_id, created, expires) VALUES ('session-secret', 1, 1, 9999999999)").run();
@@ -20,8 +23,10 @@ try {
   const second = buildMigrationManifest(db, { generatedAt: '2026-12-10T00:00:00.000Z' });
   assert.equal(first.manifestSha256, second.manifestSha256, 'same database state must produce the same digest');
   assert.equal(first.tables.find((table) => table.name === 'shows').rowCount, 1);
-  assert.equal(first.tables.find((table) => table.name === 'users').rowCount, 1);
+  assert.equal(first.tables.find((table) => table.name === 'users').rowCount, 2, 'legacy publisher fixture account is part of the migration manifest');
   assert.equal(first.tables.find((table) => table.name === 'genre_files').rowCount, 1);
+  assert.equal(first.tables.find((table) => table.name === 'social_publish_permissions').rowCount, 1, 'legacy official-publisher grants must migrate into the unified permission table');
+  assert.deepEqual(db.prepare("SELECT user_id, destination FROM social_publish_permissions").all(), [{ user_id: 2, destination: 'official' }], 'existing official grants must be preserved as explicit official-channel permissions');
   assert.equal(first.tables.some((table) => table.name === 'sessions'), false, 'live sessions must not be part of a cutover');
   assert.equal(first.tables.some((table) => /rate_limits|rate_buckets/.test(table.name)), false, 'transient rate-limit state must reset after cutover');
   const serialized = JSON.stringify(first);

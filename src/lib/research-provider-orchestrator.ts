@@ -103,6 +103,18 @@ function isTavilyFallbackWorthy(code: string): boolean {
   return status === 402 || status >= 500;
 }
 
+async function serperHttpFailure(response: Response, prefix: 'SERPER_HTTP_' | 'SERPER_IMAGE_HTTP_'): Promise<Error> {
+  const detail = (await response.text().catch(() => '')).slice(0, 1200);
+  const category = /invalid.{0,30}(?:api.?key|key)|(?:api.?key|key).{0,30}invalid|unauthori[sz]ed|authentication/i.test(detail)
+    ? 'AUTH_REJECTED'
+    : /credit|quota|billing|rate.?limit|limit exceeded/i.test(detail)
+      ? 'QUOTA_OR_BILLING'
+      : /ip address|blocked|forbidden|permission|access denied|account restricted/i.test(detail)
+        ? 'ACCESS_RESTRICTED' : 'UNKNOWN';
+  console.warn('[serper] provider rejected request', { status: response.status, category, responseLength: detail.length });
+  return new Error(prefix + response.status + '_' + category);
+}
+
 async function callSerper(apiKey: string, query: string, page = 1): Promise<ResearchSearchItem[]> {
   const response = await fetch('https://google.serper.dev/search', {
     method: 'POST',
@@ -110,7 +122,7 @@ async function callSerper(apiKey: string, query: string, page = 1): Promise<Rese
     body: JSON.stringify({ q: query, num: 10, page: Math.max(1, Math.min(2, page)) }),
     signal: AbortSignal.timeout(10000), cache: 'no-store',
   });
-  if (!response.ok) throw new Error('SERPER_HTTP_' + response.status);
+  if (!response.ok) throw await serperHttpFailure(response, 'SERPER_HTTP_');
   const payload = await response.json() as any;
   if (payload?.error) throw new Error('SERPER_RESPONSE_ERROR');
   return (Array.isArray(payload?.organic) ? payload.organic : []).flatMap((item: any) => {
@@ -128,7 +140,7 @@ async function callSerperImages(apiKey: string, query: string, page = 1): Promis
     body: JSON.stringify({ q: query, num: 10, page: Math.max(1, Math.min(2, page)) }),
     signal: AbortSignal.timeout(12000), cache: 'no-store',
   });
-  if (!response.ok) throw new Error('SERPER_IMAGE_HTTP_' + response.status);
+  if (!response.ok) throw await serperHttpFailure(response, 'SERPER_IMAGE_HTTP_');
   const payload = await response.json() as any;
   if (payload?.error) throw new Error('SERPER_IMAGE_RESPONSE_ERROR');
   return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
@@ -254,7 +266,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
       fallbackUsed = items.length > 0;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const code = message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
+      const code = message.match(/SERPER_HTTP_\d+(?:_[A-Z0-9_]+)?/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
       providerErrors.push(code);
       console.warn('[research-search] Serper fallback unavailable', code);
     }
@@ -294,7 +306,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   const decorKey = readKey(env, ['TAVILY_DECOR_API_KEY']);
   const dedicatedDecorImageKey = readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY']);
   const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;
-  const serperConfigured = Boolean(readKey(env, ['SERPER_API_KEY']));
+  const serperConfigured = Boolean(readKey(env, ['SERPER_DECOR_API_KEY', 'SERPER_DECOR_IMAGE_API_KEY', 'SERPER_IMAGE_API_KEY', 'SERPER_API_KEY']));
   const readOne = async (apiKey: string): Promise<TavilyUsageScope> => {
     if (!apiKey) return { configured: false, ok: false };
     try {
@@ -416,7 +428,7 @@ export async function searchDecorImagesWithTavily(
   db: ResearchDatabase | undefined,
   query: string,
   selectedProvider: 'serper' | 'tavily' | 'firecrawl' = 'tavily',
-): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string; provider?: string; fallbackUsed?: boolean; pagesRequested?: number; pagesFetched?: number }> {
+): Promise<{ items: DecorImageSearchItem[]; configured: boolean; cached: boolean; error?: string; provider?: string; providerErrors?: string[]; fallbackUsed?: boolean; pagesRequested?: number; pagesFetched?: number; resultWindow?: number }> {
   const clean = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
   if (!clean) return { items: [], configured: false, cached: false };
   if (db) await ensureResearchTables(db);
@@ -426,9 +438,9 @@ export async function searchDecorImagesWithTavily(
   const isFirecrawl = selectedProvider === 'firecrawl';
   const apiKey = isTavily
     ? readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])
-    : isFirecrawl ? readKey(env, ['FIRECRAWL_API_KEY']) : readKey(env, ['SERPER_API_KEY']);
+    : isFirecrawl ? readKey(env, ['FIRECRAWL_API_KEY']) : readKey(env, ['SERPER_DECOR_IMAGE_API_KEY', 'SERPER_IMAGE_API_KEY', 'SERPER_API_KEY']);
   const usageKey = isTavily ? 'tavily_decor_images' : isFirecrawl ? 'firecrawl_decor_images' : 'serper_images';
-  const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v3::' + clean);
+  const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v4::' + clean);
   const cached = db
     ? await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null
     : null;
@@ -450,6 +462,7 @@ export async function searchDecorImagesWithTavily(
   try {
     let items: DecorImageSearchItem[] = [];
     let pagesFetched = 0;
+    const providerErrors: string[] = [];
     if (isTavily) {
       // Tavily exposes a ranked result set rather than page-number pagination;
       // max_results=20 returns the first two conventional 10-result pages in one call.
@@ -464,9 +477,19 @@ export async function searchDecorImagesWithTavily(
         if (result.status === 'fulfilled') {
           pagesFetched += 1;
           items.push(...result.value);
+        } else {
+          const message = result.reason instanceof Error ? result.reason.message : String(result.reason || 'SERPER_IMAGE_REQUEST_FAILED');
+          providerErrors.push(message.match(/SERPER_IMAGE_[A-Z0-9_]+/)?.[0] || 'SERPER_IMAGE_REQUEST_FAILED');
         }
       }
       items = [...new Map(items.map(item => [item.url, item])).values()];
+      if (!items.length && providerErrors.length) {
+        return {
+          items: [], configured: true, cached: false,
+          error: providerErrors[0], providerErrors, provider: 'serper-images',
+          fallbackUsed: false, pagesRequested: 2, pagesFetched: 0, resultWindow: 20,
+        };
+      }
     }
     items = items.slice(0, 20);
     const result = {
@@ -475,9 +498,10 @@ export async function searchDecorImagesWithTavily(
       cached: false,
       provider: isTavily ? 'tavily-images' : isFirecrawl ? 'firecrawl-images' : 'serper-images',
       fallbackUsed: false,
-      pagesRequested: isFirecrawl ? 1 : 2,
+      pagesRequested: isFirecrawl || isTavily ? 1 : 2,
       pagesFetched,
       resultWindow: 20,
+      ...(providerErrors.length ? { providerErrors, error: providerErrors[0] } : {}),
     };
     if (db) {
       await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
@@ -490,7 +514,7 @@ export async function searchDecorImagesWithTavily(
       ? message.match(/TAVILY_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_IMAGE_TIMEOUT' : 'TAVILY_IMAGE_REQUEST_FAILED')
       : isFirecrawl
         ? message.match(/FIRECRAWL_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_IMAGE_TIMEOUT' : 'FIRECRAWL_IMAGE_REQUEST_FAILED')
-        : message.match(/SERPER_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGE_TIMEOUT' : 'SERPER_IMAGE_REQUEST_FAILED');
+        : message.match(/SERPER_IMAGE_HTTP_\d+(?:_[A-Z0-9_]+)?/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGE_TIMEOUT' : 'SERPER_IMAGE_REQUEST_FAILED');
     console.warn('[decor-images] selected provider unavailable', selectedProvider, code);
     return { items: [], configured: true, cached: false, error: code, provider: selectedProvider + '-images', fallbackUsed: false };
   }
@@ -719,7 +743,7 @@ export async function searchDecorResearchSources(
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const env = getResearchEnv();
-  const cacheVersion = selectedProvider === 'firecrawl' ? 'v10' : 'v9';
+  const cacheVersion = selectedProvider === 'firecrawl' ? 'v10' : selectedProvider === 'serper' ? 'v10' : 'v9';
   const cacheKey = await hashQuery('decor-text-exact-two-pages-' + cacheVersion + '-' + selectedProvider + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
@@ -775,7 +799,7 @@ export async function searchDecorResearchSources(
   }
 
   const isSerper = selectedProvider === 'serper';
-  const serperKey = isSerper ? readKey(env, ['SERPER_API_KEY']) : '';
+  const serperKey = isSerper ? readKey(env, ['SERPER_DECOR_API_KEY', 'SERPER_API_KEY']) : '';
   const tavilyKey = !isSerper ? readKey(env, ['TAVILY_DECOR_API_KEY']) : '';
   const configuredProviders = [serperKey ? 'serper-decor-web' : '', tavilyKey ? 'tavily-decor' : ''].filter(Boolean);
   const quotaBlocked: string[] = [];
@@ -795,7 +819,7 @@ export async function searchDecorResearchSources(
         if (outcome.status === 'rejected') {
           const error = outcome.reason;
           const message = error instanceof Error ? error.message : String(error);
-          providerErrors.push(message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
+          providerErrors.push(message.match(/SERPER_HTTP_\d+(?:_[A-Z0-9_]+)?/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED'));
           continue;
         }
         pagesFetched += 1;

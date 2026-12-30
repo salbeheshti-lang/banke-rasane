@@ -143,6 +143,10 @@ export async function POST(request: Request) {
     'اگر منابع با هم تعارض دارند، ادعا را قطعی نکن و تعارض را در warnings توضیح بده. تفاوت فصل‌ها یا دوره‌های تولید را در صورت وجود حفظ کن.',
     'decorSummary باید خلاصه‌ای مستقل و فشرده (حداکثر حدود ۶۰۰ نویسه) از ویژگی‌های مستند دکور باشد.',
     'decorDescription باید توضیحی منسجم و جزئی‌تر باشد؛ فقط موضوعاتی را پوشش بده که منابع پشتیبانی می‌کنند، مانند فضای اجرا، چیدمان، عناصر صحنه، نورپردازی، رنگ و مصالح.',
+    'خلاصه را در ۲ تا ۴ جمله مستقل و توضیحات کامل را در چند بند منظم بنویس؛ خلاصه نباید رونویسی یا تکرار توضیحات کامل باشد.' ,
+    'از صفت‌های مبهم و تبلیغاتی مانند لوکس، خیره‌کننده، مدرن یا باشکوه استفاده نکن مگر اینکه منبع معتبر آن را با ویژگی مشخص و قابل مشاهده توضیح داده باشد.' ,
+    'برای هر ویژگی، مشخص کن دقیقاً کدام بخش منبع آن را پشتیبانی می‌کند؛ اگر جزئیات فنی در منبع نیست، صریحاً بگو اطلاعات کافی درباره آن بخش منتشر نشده و جای خالی را با حدس پر نکن.' ,
+    'دکور ثابت برنامه را از تغییرات یک فصل، یک قسمت، لوکیشن واقعی یا دکور برنامه‌ای دیگر جدا نگه دار؛ ادغام این موارد ممنوع است.' ,
     'اگر شواهد مستقیم درباره دکور برنامه کافی نیست، هر دو متن را خالی برگردان و در warnings صریحاً کمبود شواهد را اعلام کن؛ از منابع عمومی متن اختصاصی نساز.',
     'نام برنامه، اشخاص، شبکه، سال، مکان و اعداد موجود در منابع را تغییر نده. متن فعلی نیز باید از نظر واقعیت حفظ شود: همه عددها و نام‌های خاص موجود در existingText را در یکی از دو خروجی نگه دار؛ آن‌ها را حذف، تبدیل یا جابه‌جا نکن. اگر امکان بازنویسی امن نیست، متن فعلی را عیناً حفظ کن و فقط ویرایش زبانی انجام بده. متن فارسی طبیعی، بی‌طرف و بدون لحن تبلیغاتی باشد.',
     'فقط URL منابعی را در usedSourceUrls برگردان که واقعاً در ساخت متن استفاده کرده‌ای و دقیقاً از ورودی کپی شده‌اند.',
@@ -249,39 +253,75 @@ export async function POST(request: Request) {
       }
       if (!raw.trim()) throw new Error('AI_EMPTY_RESPONSE');
       const parsed = parseJson(raw);
-      const descriptionFa = fixZwnj(cleanText(parsed.decorDescription, MAX_DESCRIPTION_CHARS));
-      const summary = fixZwnj(cleanText(parsed.decorSummary, MAX_SUMMARY_CHARS));
-      if ((!rawDescription && !rawSummary && !descriptionFa && !summary) ||
-          (rawDescription && !descriptionFa) || (rawSummary && !summary)) {
-        throw new Error('AI_OUTPUT_FIELD_MISMATCH');
+      const candidateDescription = fixZwnj(cleanText(parsed.decorDescription, MAX_DESCRIPTION_CHARS));
+      const candidateSummary = fixZwnj(cleanText(parsed.decorSummary, MAX_SUMMARY_CHARS));
+      let descriptionFa = candidateDescription;
+      let summary = candidateSummary;
+      const warnings = Array.isArray(parsed.warnings)
+        ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
+      const preservationFallbacks: string[] = [];
+
+      // Keep the two décor fields independent. If the model drops a source fact,
+      // restore only that field to its original text instead of failing the
+      // complete optimization request with HTTP 503.
+      if (rawDescription && (!candidateDescription || !preservedFacts(rawDescription, candidateDescription, protectedTerms))) {
+        descriptionFa = rawDescription;
+        preservationFallbacks.push('توضیحات کامل دکور');
       }
-      const combinedOriginal = rawDescription + '\n' + rawSummary;
-      const combinedOptimized = descriptionFa + '\n' + summary;
-      if (combinedOriginal.trim() && !preservedFacts(combinedOriginal, combinedOptimized, protectedTerms)) {
-        throw new Error('AI_FACT_PRESERVATION_FAILED');
+      if (rawSummary && (!candidateSummary || !preservedFacts(rawSummary, candidateSummary, protectedTerms))) {
+        summary = rawSummary;
+        preservationFallbacks.push('خلاصه دکور');
       }
-      // Existing text may contain legitimate numbers that the new sources do not repeat.
-      // It may be preserved, but any new numeric claim must still be backed by a source or programme context.
+      if (!rawDescription && candidateDescription && !sources.length) descriptionFa = '';
+      if (!rawSummary && candidateSummary && !sources.length) summary = '';
+
+      // Existing numbers may remain; newly introduced numbers must be supported
+      // by the supplied publisher excerpts. Reject a risky field, not the request.
       const evidenceText = sources.map((source: any) => source.title + '\n' + source.excerpt).join('\n') +
         '\n' + [context.programmeName, context.network, context.productionYear, rawDescription, rawSummary].filter(Boolean).join(' ');
       const evidenceNumbers = new Set(numericTokens(evidenceText));
-      if (numericTokens(combinedOptimized).some(token => !evidenceNumbers.has(token))) {
-        throw new Error('AI_UNSUPPORTED_NUMERIC_FACT');
+      if (numericTokens(descriptionFa).some(token => !evidenceNumbers.has(token))) {
+        descriptionFa = rawDescription;
+        preservationFallbacks.push('توضیحات کامل دکور (عدد بدون پشتوانه)');
       }
-      if (normalized(descriptionFa) && normalized(descriptionFa) === normalized(summary)) {
-        throw new Error('AI_FIELDS_NOT_INDEPENDENT');
+      if (numericTokens(summary).some(token => !evidenceNumbers.has(token))) {
+        summary = rawSummary;
+        preservationFallbacks.push('خلاصه دکور (عدد بدون پشتوانه)');
       }
-      const changes = Array.isArray(parsed.changes)
-        ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
-      const warnings = Array.isArray(parsed.warnings)
-        ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
-      warnings.unshift('این متن فقط بر پایه منابع پذیرفته‌شده پیشنهاد شده است؛ پیش از ثبت، متن و لینک منابع را بازبینی کنید.');
+      if (normalized(descriptionFa) && normalized(descriptionFa) === normalized(summary) &&
+          normalized(rawDescription) !== normalized(rawSummary)) {
+        descriptionFa = rawDescription;
+        summary = rawSummary;
+        preservationFallbacks.push('جلوگیری از ادغام دو فیلد');
+      }
 
       const allowedSourceUrls = new Set(sources.map((source: any) => source.url));
-      const usedSourceUrls = Array.isArray(parsed.usedSourceUrls)
+      let usedSourceUrls = Array.isArray(parsed.usedSourceUrls)
         ? parsed.usedSourceUrls.map(value => cleanText(value, 1200)).filter(url => allowedSourceUrls.has(url)).slice(0, MAX_SOURCE_COUNT)
         : [];
-      if ((descriptionFa || summary) && !usedSourceUrls.length) throw new Error('AI_SOURCE_ATTRIBUTION_FAILED');
+      if ((descriptionFa !== rawDescription || summary !== rawSummary) && !usedSourceUrls.length) {
+        descriptionFa = rawDescription;
+        summary = rawSummary;
+        preservationFallbacks.push('عدم انتساب روشن به منبع');
+        warnings.push('مدل منبع مشخصی را برای متن جدید معرفی نکرد؛ متن‌های قبلی حفظ شدند.');
+        usedSourceUrls = [];
+      }
+      const combinedOriginal = rawDescription + '\n' + rawSummary;
+      const combinedOptimized = descriptionFa + '\n' + summary;
+      const factPreservationFailed = combinedOriginal.trim() && !preservedFacts(combinedOriginal, combinedOptimized, protectedTerms);
+      if (factPreservationFailed) {
+        descriptionFa = rawDescription;
+        summary = rawSummary;
+        preservationFallbacks.push('کنترل نهایی حفظ اطلاعات');
+        warnings.push('AI_FACT_PRESERVATION_FAILED: کنترل نهایی، متن اصلی را برای جلوگیری از حذف اطلاعات بازیابی کرد.');
+      }
+      if (preservationFallbacks.length) {
+        warnings.push('برای جلوگیری از حذف یا تغییر واقعیت‌های موجود، این بخش‌ها بدون بازنویسی حفظ شدند: ' +
+          [...new Set(preservationFallbacks)].join('، ') + '.');
+      }
+      const changes = preservationFallbacks.length ? [] : Array.isArray(parsed.changes)
+        ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
+      warnings.unshift('این متن فقط بر پایه منابع پذیرفته‌شده پیشنهاد شده است؛ پیش از ثبت، متن و لینک منابع را بازبینی کنید.');
 
       try { await recordCentralAiAttempt(db, actor, provider === 'workers-ai' ? 'cloudflare-workers-ai' : provider, actualModel, 'decor-text-optimization', 'success'); }
       catch (telemetryError) { console.warn('[decor-text-optimization] success telemetry failed', telemetryError instanceof Error ? telemetryError.message : 'unknown'); }
@@ -295,7 +335,7 @@ export async function POST(request: Request) {
         usedSourceUrls,
         changes,
         warnings,
-        fallbackUsed: failures.length > 0,
+        fallbackUsed: failures.length > 0 || preservationFallbacks.length > 0,
         providerAttempts: failures,
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     } catch (error) {

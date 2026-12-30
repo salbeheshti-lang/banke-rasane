@@ -5560,7 +5560,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [programAnalysisNotice, setProgramAnalysisNotice] = useState('');
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
-  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }> } | null>(null);
+  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; verificationStatus?: string; verificationReason?: string }> } | null>(null);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -6269,6 +6269,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
           creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
           date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+          details: typeof item.verificationReason === 'string' ? item.verificationReason.slice(0, 500) : '',
+          label: item.verificationStatus === 'source_matched' ? 'صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری' : 'نیازمند بررسی دستی',
+          verificationStatus: typeof item.verificationStatus === 'string' ? item.verificationStatus : 'needs_review',
         }));
       if (validDecorCandidates.length) setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validDecorCandidates });
       if (validDecorCandidates.length && !imageFailure) {
@@ -6337,8 +6340,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const info = payload.info || {};
       const rawSuggestions = Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [];
       const untranslatedFields: Record<string, string> = {};
-      rawSuggestions.slice(0, 4).forEach((item: any, index: number) => {
-        untranslatedFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
+      rawSuggestions.slice(0, 3).forEach((item: any, index: number) => {
+        untranslatedFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 2200);
       });
       const browserTranslations = await translateFieldsToPersianInBrowser(untranslatedFields, [
         title, String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || []),
@@ -6361,7 +6364,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextReviewCandidates(reviewCandidates);
       setDecorTextSearchProgramme(suggestions.length ? title : '');
       const providerLabel = decorTextProvider.toUpperCase();
-      setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
+      const providerErrors = Array.isArray(diagnostics.providerErrors) ? diagnostics.providerErrors.map((value: unknown) => String(value)).slice(0, 3) : [];
+      setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (providerErrors.length ? 'خطای سرویس: ' + providerErrors.join('، ') + '. ' : '') + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
       if (!suggestions.length) showToast('منبع متنِ قابل‌تطبیق پیدا نشد؛ نامزدهای نیازمند بررسی در پایین نمایش داده می‌شوند.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'جست‌وجوی متن دکور ناموفق بود.';
@@ -6420,24 +6424,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن دکور ناموفق بود.');
-      let decorDescription = String(result.decorDescription || '').trim();
-      let decorSummary = String(result.decorSummary || '').trim();
-      const decorOutputTranslations = await translateFieldsToPersianInBrowser({
-        decorDescription, decorSummary,
-      }, [String(form.name || ''), String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || [])]);
-      decorDescription = decorOutputTranslations.translations.decorDescription || decorDescription;
-      decorSummary = decorOutputTranslations.translations.decorSummary || decorSummary;
+      // The optimizer already returns Persian and validates protected facts.
+      // Do not run a second translation pass that could alter names, numbers or citations.
+      const decorDescription = String(result.decorDescription || '').trim();
+      const decorSummary = String(result.decorSummary || '').trim();
       const usedSourceUrls = Array.isArray(result.usedSourceUrls)
         ? result.usedSourceUrls.filter((url: unknown) => acceptedSources.some(item => item.url === url))
         : [];
-      if ((decorDescription || decorSummary) && !usedSourceUrls.length) {
-        throw new Error('مدل منبع قابل استنادی برای متن پیشنهادی برنگرداند؛ متن اصلی حفظ شد.');
-      }
       setDecorTextOptimizationPreview({
         model: String(result.model || '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
         originalDecorDescription, originalDecorSummary, decorDescription, decorSummary, usedSourceUrls,
         changes: Array.isArray(result.changes) ? result.changes.filter((item: unknown) => typeof item === 'string').slice(0, 8) : [],
-        warnings: Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string').slice(0, 8) : [],
+        warnings: [...(Array.isArray(result.warnings) ? result.warnings.filter((item: unknown) => typeof item === 'string').slice(0, 8) : []), ...((decorDescription === originalDecorDescription && decorSummary === originalDecorSummary && !usedSourceUrls.length) ? ['متن اصلی برای حفظ اطلاعات موجود نگه داشته شد؛ خروجی جدیدی با انتساب منبع تولید نشد.'] : [])],
       });
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'بهینه‌سازی متن دکور انجام نشد.');
@@ -6544,8 +6542,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
 
       const rawUniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
       const automaticTranslationFields: Record<string, string> = {};
-      rawUniqueSources.slice(0, 4).forEach((item: any, index: number) => {
-        automaticTranslationFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 3600);
+      rawUniqueSources.slice(0, 3).forEach((item: any, index: number) => {
+        automaticTranslationFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 2200);
       });
       const automaticTranslations = await translateFieldsToPersianInBrowser(automaticTranslationFields, [
         title, String(researchForm.source || ''), ...(researchForm.keyCredits?.hosts || []), ...(researchForm.keyCredits?.cast || []),
@@ -6568,8 +6566,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextSearchProgramme(uniqueSources.length ? title : '');
 
       if (uniqueSources.length) {
-        const sourceBlocks = uniqueSources.slice(0, 4).map((item: any) => {
-          const excerpt = String(item.excerpt || item.originalExcerpt || '').trim().slice(0, 4500);
+        const sourceBlocks = uniqueSources.slice(0, 3).map((item: any) => {
+          const excerpt = String(item.excerpt || item.originalExcerpt || '').trim().slice(0, 2200);
           return [String(item.title || '').trim(), excerpt, 'منبع: ' + String(item.url || '')].filter(Boolean).join('\n');
         }).filter(Boolean);
         const summary = sourceBlocks[0]?.slice(0, 900) || '';
@@ -6692,13 +6690,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (await confirmSessionExpiry(response)) return;
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result.error) throw new Error(result.error || 'بهینه‌سازی متن ناموفق بود.');
-      let nextDescription = String(result.descriptionFa || '').trim();
-      let nextSummary = String(result.summary || '').trim();
-      const programmeOutputTranslations = await translateFieldsToPersianInBrowser({
-        descriptionFa: nextDescription, summary: nextSummary,
-      }, [String(form.name || ''), String(form.source || ''), ...(form.keyCredits?.hosts || []), ...(form.keyCredits?.cast || [])]);
-      nextDescription = programmeOutputTranslations.translations.descriptionFa || nextDescription;
-      nextSummary = programmeOutputTranslations.translations.summary || nextSummary;
+      // Do not translate model output a second time: exact names, dates and
+      // protected facts have already been checked by the server-side optimizer.
+      const nextDescription = String(result.descriptionFa || '').trim();
+      const nextSummary = String(result.summary || '').trim();
       if ((originalDescription && !nextDescription) || (originalSummary && !nextSummary)) {
         throw new Error('مدل برای یکی از فیلدهای دارای متن، خروجی معتبر نداد؛ متن اصلی حفظ شد.');
       }
@@ -8179,7 +8174,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
   onMetadata?: (info: Record<string, string>) => void;
   onMoveToProgramGallery?: (imageReference: string) => boolean;
   onMoveToDecorGallery?: (imageReference: string) => boolean;
-  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }>;
+  discoveredCandidates?: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; verificationStatus?: string; verificationReason?: string }>;
   allowInternalArchiveApproval?: boolean;
 }) {
   const [urlInput, setUrlInput] = useState('');
@@ -8191,8 +8186,8 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
   const [importingUrl, setImportingUrl] = useState(false);
   const [movingImageReference, setMovingImageReference] = useState('');
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
-  type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string };
-  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
+  type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; verificationStatus?: string };
+  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: item.verificationStatus === 'source_matched' ? 'صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری' : 'نیازمند بررسی دستی', details: item.verificationReason, verificationStatus: item.verificationStatus })).slice(0, 24) : []);
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const autoReviewedCandidates = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -8214,7 +8209,9 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
           discovered: true,
           licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
           status: 'pending',
-          label: 'نیازمند بررسی',
+          label: item.verificationStatus === 'source_matched' ? 'صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری' : 'نیازمند بررسی دستی',
+          details: item.verificationReason,
+          verificationStatus: item.verificationStatus,
         }));
       return [...previous, ...incoming].slice(0, 24);
     });
@@ -8267,19 +8264,27 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
           licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
           creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
           date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+          details: typeof item.verificationReason === 'string' ? item.verificationReason.slice(0, 500) : '',
+          verificationStatus: typeof item.verificationStatus === 'string' ? item.verificationStatus : 'needs_review',
           discovered: true,
           status: 'pending',
-          label: 'نیازمند بررسی',
+          label: item.verificationStatus === 'source_matched' ? 'صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری' : 'نیازمند بررسی دستی',
         }));
       if (!valid.length) {
-        showToast('برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
+        const diagnostics = info.decorSearchDiagnostics || {};
+        const providerErrors = Array.isArray(diagnostics.providerErrors) ? diagnostics.providerErrors : [];
+        const providerError = String(diagnostics.error || providerErrors[0] || '');
+        showToast(providerError
+          ? 'سرویس ' + decorImageProvider.toUpperCase() + ' درخواست تصویر را نپذیرفت (' + providerError + '). کلید یا دسترسی سرویس را بررسی کنید.'
+          : 'برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
         return;
       }
       setPendingCandidates((previous) => {
         const known = new Set(previous.map((item) => item.url));
         return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 24);
       });
-      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ پس از بررسی و تأیید وارد گالری می‌شوند.');
+      const imageProviderErrors = Array.isArray(info.decorSearchDiagnostics?.providerErrors) ? info.decorSearchDiagnostics.providerErrors : [];
+      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ پس از بررسی و تأیید وارد گالری می‌شوند.' + (imageProviderErrors.length ? ' هشدار سرویس: ' + String(imageProviderErrors[0]) : ''));
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
     } finally {
@@ -10212,6 +10217,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
 
   // Server-backed metadata only. Bot tokens never enter browser state.
   const [botConfigs, setBotConfigs] = useState<SocialBotConfig[]>([]);
+  const [canPublishPersonal, setCanPublishPersonal] = useState(false);
   const [canPublishOfficial, setCanPublishOfficial] = useState(false);
   const [destination, setDestination] = useState<'personal' | 'official'>('personal');
   const [sending, setSending] = useState(false);
@@ -10220,15 +10226,14 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
   const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
-  // Never let an un-designated admin/viewer fall through to the organisation bot
-  // when they have no personal bot. The central API independently enforces this rule.
-  const effectiveDestination = canPublishOfficial
-    ? (!hasPersonalBot && hasPrimaryBot
-      ? 'official'
-      : !hasPrimaryBot && hasPersonalBot
-        ? 'personal'
-        : destination)
-    : 'personal';
+  // Destination availability is server-issued and checked again by the API.
+  // Owners can use both destinations; other users need an explicit owner grant.
+  const effectiveDestination = canPublishPersonal && canPublishOfficial
+    ? (destination === 'official' && hasPrimaryBot ? 'official'
+      : destination === 'personal' && hasPersonalBot ? 'personal'
+        : hasPersonalBot ? 'personal' : hasPrimaryBot ? 'official' : destination)
+    : canPublishOfficial ? 'official' : 'personal';
+  const canPublishSelectedDestination = effectiveDestination === 'official' ? canPublishOfficial : canPublishPersonal;
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
 
   useEffect(() => {
@@ -10257,6 +10262,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
             ...personal.filter((item: any) => !item.isPrimary),
             ...primary.map((item: any) => ({ platform: item.platform, chatId: item.chatId, isPrimary: true })),
           ]);
+          setCanPublishPersonal(data.canPublishPersonal === true);
           setCanPublishOfficial(data.canPublishOfficial === true);
         }
       } catch {
@@ -10444,6 +10450,10 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // the read-only caption/media from the database.
   const handleDirectSend = async () => {
     if (!selectedPlatformId) return;
+    if (!canPublishSelectedDestination) {
+      setSendResult({ ok: false, msg: 'مالک سامانه هنوز مجوز انتشار در این مقصد را برای حساب شما فعال نکرده است.' });
+      return;
+    }
     if (shows.length === 1 && !directProgramImageUrl && !window.confirm(
       'این برنامه عکس ندارد؛ بهتر است قبل از انتشار عکس برنامه را ویرایش کنید. آیا با کاور جایگزین و درج نام برنامه ادامه می‌دهید؟'
     )) return;
@@ -10796,20 +10806,30 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     {botConfig ? '⚙ تنظیمات ربات' : '＋ پیکربندی ربات'}
                   </button>
                 </div>
-                {canPublishOfficial && (
+                {(canPublishPersonal || canPublishOfficial) && (
                   <div className="flex gap-2 mt-3">
-                    <button onClick={() => setDestination('personal')} disabled={!hasPersonalBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>
-                    <button onClick={() => setDestination('official')} disabled={!hasPrimaryBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>
+                    {canPublishPersonal && <button onClick={() => setDestination('personal')} disabled={!hasPersonalBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>}
+                    {canPublishOfficial && <button onClick={() => setDestination('official')} disabled={!hasPrimaryBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>}
                   </div>
                 )}
                 <button
                   onClick={handleDirectSend}
-                  disabled={!botConfig || sending || postTextOverLimit}
+                  disabled={!botConfig || !canPublishSelectedDestination || sending}
                   className="btn-enter-premium w-full mt-3"
-                  style={{ opacity: botConfig && !sending && !postTextOverLimit ? 1 : 0.5, cursor: botConfig && !sending && !postTextOverLimit ? 'pointer' : 'not-allowed' }}
+                  style={{ opacity: botConfig && canPublishSelectedDestination && !sending ? 1 : 0.5, cursor: botConfig && canPublishSelectedDestination && !sending ? 'pointer' : 'not-allowed' }}
                 >
                   {sending ? '⏳ در حال ارسال...' : `📡 ارسال مستقیم به ${selectedPlatform}`}
                 </button>
+                {postTextOverLimit && (
+                  <div className="mt-2 text-xs" style={{ color: '#fbbf24' }}>
+                    متن از سقف کپشن رسانه‌ای بلندتر است؛ هنگام ارسال در انتهای جمله کوتاه می‌شود و به‌صورت یک پیام واحد باقی می‌ماند.
+                  </div>
+                )}
+                {!canPublishPersonal && !canPublishOfficial && (
+                  <div className="mt-2 text-xs" style={{ color: '#fca5a5' }}>
+                    هنوز مجوز انتشار شخصی یا رسمی برای حساب شما ثبت نشده است.
+                  </div>
+                )}
                 {sendResult && (
                   <div
                     className="mt-2 text-xs font-medium px-3 py-2 rounded-lg"
@@ -10872,8 +10892,10 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [showToken, setShowToken] = useState(false);
   const [isPrimary, setIsPrimary] = useState(false);
   const [hasSavedConfig, setHasSavedConfig] = useState(false);
-  const [eligibleAdmins, setEligibleAdmins] = useState<any[]>([]);
+  const [eligibleUsers, setEligibleUsers] = useState<any[]>([]);
   const [publisherIds, setPublisherIds] = useState<number[]>([]);
+  const [personalPublisherIds, setPersonalPublisherIds] = useState<number[]>([]);
+  const [permissionsReady, setPermissionsReady] = useState(false);
   const [foundChats, setFoundChats] = useState<Array<{id:string;title:string;type:string}>>([]);
   const [publishPublicUrl, setPublishPublicUrl] = useState('');
   const [publishSignatureText, setPublishSignatureText] = useState('بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی');
@@ -10891,8 +10913,11 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
         setChatId(saved?.chatId || '');
         setIsPrimary(!!saved?.isPrimary);
         setHasSavedConfig(!!saved);
-        setEligibleAdmins(Array.isArray(data.eligibleAdmins) ? data.eligibleAdmins : []);
-        setPublisherIds(Array.isArray(data.officialPublishers) ? data.officialPublishers.map((item: any) => Number(item.id)) : []);
+        setEligibleUsers(Array.isArray(data.eligibleUsers) ? data.eligibleUsers : []);
+        const grants = Array.isArray(data.publisherPermissions) ? data.publisherPermissions : [];
+        setPublisherIds(grants.filter((item: any) => Array.isArray(item.destinations) && item.destinations.includes('official')).map((item: any) => Number(item.userId)));
+        setPersonalPublisherIds(grants.filter((item: any) => Array.isArray(item.destinations) && item.destinations.includes('personal')).map((item: any) => Number(item.userId)));
+        if (currentUser.isSuperAdmin === true) setPermissionsReady(true);
       }).catch(() => {});
     return () => { cancelled = true; };
   }, [platform]);
@@ -10968,16 +10993,24 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   };
 
   const handleSavePublishers = async () => {
+    if (!permissionsReady || !currentUser.isSuperAdmin) return;
     setTesting(true);
     try {
-      const response = await fetch(getApiFeatureUrl('api/social-bot/official-publishers', 'api/central/v1/social-bot/official-publishers'), {
+      const permissions = eligibleUsers.map((person) => ({
+        userId: Number(person.id),
+        destinations: [
+          ...(personalPublisherIds.includes(Number(person.id)) ? ['personal'] : []),
+          ...(publisherIds.includes(Number(person.id)) ? ['official'] : []),
+        ],
+      }));
+      const response = await fetch(getApiFeatureUrl('api/social-bot/permissions', 'api/central/v1/social-bot/permissions'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ userIds: publisherIds }),
+        body: JSON.stringify({ permissions }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'ذخیره فهرست مجازان ناموفق بود');
-      setTestResult({ ok: true, msg: 'فهرست ادمین‌های مجاز کانال رسمی ذخیره شد.' });
+      if (!response.ok) throw new Error(data.error || 'ذخیره مجوزهای انتشار ناموفق بود');
+      setTestResult({ ok: true, msg: 'مجوزهای انتشار شخصی و رسمی کاربران ذخیره شد.' });
       window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
     } catch (error: any) {
       setTestResult({ ok: false, msg: error?.message || 'خطای شبکه' });
@@ -10994,7 +11027,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
       const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.role === 'manager' && isPrimary }),
+        body: JSON.stringify({ platform, token, chatId, isPrimary: currentUser.isSuperAdmin === true && isPrimary }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'ذخیره تنظیمات ناموفق بود');
@@ -11148,24 +11181,38 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             )}
           </div>
 
-          {currentUser.role === 'manager' && (
+          {currentUser.isSuperAdmin === true && (
             <>
               <label className="flex items-center gap-2 text-sm" style={{ color: '#f0fdf4' }}>
                 <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
                 تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم
               </label>
-              <div className="rounded-xl p-3 space-y-2" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
-                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>ادمین‌های مجاز انتشار در کانال رسمی</div>
-                {eligibleAdmins.length === 0 ? (
-                  <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>ادمین فعالی برای تعیین دسترسی وجود ندارد.</div>
-                ) : eligibleAdmins.map((admin) => (
-                  <label key={admin.id} className="flex items-center gap-2 text-xs" style={{ color: '#f0fdf4' }}>
-                    <input type="checkbox" checked={publisherIds.includes(Number(admin.id))} onChange={(e) => setPublisherIds((current) => e.target.checked ? [...current, Number(admin.id)] : current.filter((id) => id !== Number(admin.id)))} />
-                    {admin.name || admin.username} (@{admin.username})
-                  </label>
+              <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
+                <div>
+                  <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>مدیریت مجوز انتشار کاربران</div>
+                  <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.65)' }}>برای هر حساب، اجازهٔ انتشار در کانال شخصی و کانال رسمی سازمان مستقل است. برداشتن تیک، مجوز را لغو می‌کند.</p>
+                </div>
+                {eligibleUsers.length === 0 ? (
+                  <div className="text-xs" style={{ color: 'rgba(244,255,255,0.65)' }}>کاربر فعال دیگری برای تعیین دسترسی وجود ندارد.</div>
+                ) : eligibleUsers.map((person) => (
+                  <div key={person.id} className="rounded-lg p-2 space-y-2" style={{ background: 'rgba(255,255,255,0.035)' }}>
+                    <div className="text-xs font-bold" style={{ color: '#f0fdf4' }}>
+                      {person.name || person.username} (@{person.username}) · {person.role === 'viewer' ? 'بیننده' : person.role === 'admin' ? 'ادمین' : person.role === 'manager' ? 'مدیر' : 'کاربر'}
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-2">
+                      <label className="flex items-center gap-2 text-xs" style={{ color: '#f0fdf4' }}>
+                        <input type="checkbox" checked={personalPublisherIds.includes(Number(person.id))} onChange={(e) => setPersonalPublisherIds((current) => e.target.checked ? [...current, Number(person.id)] : current.filter((id) => id !== Number(person.id)))} />
+                        انتشار در کانال شخصی
+                      </label>
+                      <label className="flex items-center gap-2 text-xs" style={{ color: '#f0fdf4' }}>
+                        <input type="checkbox" checked={publisherIds.includes(Number(person.id))} onChange={(e) => setPublisherIds((current) => e.target.checked ? [...current, Number(person.id)] : current.filter((id) => id !== Number(person.id)))} />
+                        انتشار در کانال رسمی سازمان
+                      </label>
+                    </div>
+                  </div>
                 ))}
-                <button type="button" onClick={handleSavePublishers} disabled={testing} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.18)', color: '#54D9C0', border: '1px solid rgba(13,124,74,0.3)' }}>
-                  ذخیره مجوزهای انتشار رسمی
+                <button type="button" onClick={handleSavePublishers} disabled={testing || !permissionsReady} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.18)', color: '#54D9C0', border: '1px solid rgba(13,124,74,0.3)' }}>
+                  ذخیره مجوزهای انتشار
                 </button>
               </div>
               <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.2)' }}>
