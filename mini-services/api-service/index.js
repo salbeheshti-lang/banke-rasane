@@ -281,6 +281,13 @@ db.exec(`
     designated_by INTEGER NOT NULL,
     created_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS social_publish_permissions (
+    user_id INTEGER NOT NULL,
+    destination TEXT NOT NULL CHECK(destination IN ('personal','official')),
+    designated_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(user_id, destination)
+  );
   CREATE TABLE IF NOT EXISTS social_publish_rate_limits (
     user_id INTEGER PRIMARY KEY,
     window_start INTEGER NOT NULL DEFAULT 0,
