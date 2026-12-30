@@ -2609,9 +2609,11 @@ if (mode === 'decorTextOnly') {
       const translationFields: Record<string, string> = {};
       const translationRestorers: Record<string, (value: string) => string> = {};
       relevantInspected.forEach((entry, index) => {
-        if (index >= 4 || !entry.url || !entry.pageText.trim()) return;
+        if (index >= 3 || !entry.url || !entry.pageText.trim()) return;
         const key = 'api_source_' + index;
-        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText.slice(0, 4500)].filter(Boolean).join('\n'), decorTitle);
+        // Keep Google GTX below its shared-IP rate limit: translate the source's
+        // most relevant excerpt, not 4 x 4,500-character full-page payloads.
+        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText.slice(0, 2200)].filter(Boolean).join('\n'), decorTitle);
         translationFields[key] = protectedText.text;
         translationRestorers[key] = protectedText.restore;
       });
