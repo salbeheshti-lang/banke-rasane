@@ -11152,7 +11152,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             </div>
           )}
           <div>
-            <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>{currentUser.isSuperAdmin === true ? 'توکن ربات (شخصی یا رسمی)' : 'توکن ربات شخصی شما'}</label>
+            <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>توکن ربات شخصی شما</label>
             <div className="flex gap-2">
               <input
                 type={showToken ? 'text' : 'password'}
