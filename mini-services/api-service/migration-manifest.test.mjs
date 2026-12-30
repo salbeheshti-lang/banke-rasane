@@ -23,7 +23,7 @@ try {
   const second = buildMigrationManifest(db, { generatedAt: '2026-12-10T00:00:00.000Z' });
   assert.equal(first.manifestSha256, second.manifestSha256, 'same database state must produce the same digest');
   assert.equal(first.tables.find((table) => table.name === 'shows').rowCount, 1);
-  assert.equal(first.tables.find((table) => table.name === 'users').rowCount, 1);
+  assert.equal(first.tables.find((table) => table.name === 'users').rowCount, 2, 'legacy publisher fixture account is part of the migration manifest');
   assert.equal(first.tables.find((table) => table.name === 'genre_files').rowCount, 1);
   assert.equal(first.tables.find((table) => table.name === 'social_publish_permissions').rowCount, 1, 'legacy official-publisher grants must migrate into the unified permission table');
   assert.deepEqual(db.prepare("SELECT user_id, destination FROM social_publish_permissions").all(), [{ user_id: 2, destination: 'official' }], 'existing official grants must be preserved as explicit official-channel permissions');
