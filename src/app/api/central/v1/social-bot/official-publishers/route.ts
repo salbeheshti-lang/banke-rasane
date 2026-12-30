@@ -45,14 +45,20 @@ export async function PUT(request: Request) {
   const statements: Statement[] = [
     batchDb.prepare("DELETE FROM social_publish_permissions WHERE destination = 'official'"),
     batchDb.prepare('DELETE FROM social_official_publishers'),
-    ...ids.flatMap(id => [
-      batchDb.prepare("INSERT INTO social_publish_permissions (user_id, destination, designated_by, created_at) VALUES (?, 'official', ?, ?)").bind(id, actor.id, now),
-      batchDb.prepare('INSERT INTO social_official_publishers (user_id, designated_by, created_at) VALUES (?, ?, ?)').bind(id, actor.id, now),
-    ]),
-    batchDb.prepare(
-      "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'designate_official_publishers', 'social_bot', 'official', ?, ?)",
-    ).bind(actor.id, actor.username, 'userIds=' + ids.join(','), now),
   ];
+  if (ids.length) {
+    const values = ids.map(() => '(?, \'official\', ?, ?)').join(', ');
+    statements.push(batchDb.prepare(
+      'INSERT INTO social_publish_permissions (user_id, destination, designated_by, created_at) VALUES ' + values,
+    ).bind(...ids.flatMap(id => [id, actor.id, now])));
+    const legacyValues = ids.map(() => '(?, ?, ?)').join(', ');
+    statements.push(batchDb.prepare(
+      'INSERT INTO social_official_publishers (user_id, designated_by, created_at) VALUES ' + legacyValues,
+    ).bind(...ids.flatMap(id => [id, actor.id, now])));
+  }
+  statements.push(batchDb.prepare(
+    "INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'designate_official_publishers', 'social_bot', 'official', ?, ?)",
+  ).bind(actor.id, actor.username, 'userIds=' + ids.length, now));
   await batchDb.batch(statements);
   return NextResponse.json({ success: true, userIds: ids }, { headers: { 'Cache-Control': 'no-store, private' } });
 }
