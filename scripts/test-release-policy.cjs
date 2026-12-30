@@ -343,4 +343,24 @@ assert(centralPublish.includes("fetchDirectImageOnEdge(value, 6000)") &&
   centralPublish.includes("parse_mode: 'HTML'") && centralPublish.includes('linkedCaption.markdown') && centralPublish.includes("platform === 'telegram' ? linkedCaption.html : linkedCaption.markdown"),
   'social publication must bound stale artwork resolution and send a clickable platform-native link in photo, video and text captions (Telegram HTML; Bale Markdown)');
 assert(centralPublish.includes("platform === 'telegram' ? { supports_streaming: true } : {}"), 'Bale media albums must not receive the Telegram-only supports_streaming option');
+const decorTextOptimizer = read('src/app/api/central/v1/optimize-decor-text/route.ts');
+const socialConfigPost = socialConfig.slice(socialConfig.indexOf('export async function POST'));
+assert(socialConfigPost.includes('if (!token)') && socialConfigPost.includes('decryptSocialToken(existing.token_ciphertext') &&
+  socialConfigPost.includes('socialTokenFingerprint(token)'), 'saved personal bot credentials may be safely reused server-side when changing channel details or promoting the owner bot to official; tokens remain hidden from the browser');
+assert(centralPublish.includes('const bodyBudget = Math.max(180, captionLimit - signatureLength - 8)') &&
+  centralPublish.includes('buildSocialPostForRow(row, bodyBudget)') &&
+  centralPublish.includes('پس از کوتاه‌سازی ایمن') &&
+  !centralPublish.includes('متن کوتاه یا چندپیامی ارسال نشد'),
+  'single-programme photo captions must be shortened before sending to the 1,024-character platform limit rather than rejected at 1,096 characters');
+assert(page.includes('(!token && !hasSavedConfig)') &&
+  page.includes('توکن مالک یا ربات رسمی سازمان از شما درخواست نمی‌شود') &&
+  page.includes('برای استفاده از توکن ذخیره‌شده خالی بگذارید'),
+  'a viewer can use only their own personal bot, and a previously saved credential can be reused without exposing or re-entering the token');
+assert(decorTextOptimizer.includes('همان استاندارد ویرایشی مسیر بهینه‌سازی توضیحات برنامه را اجرا کن') &&
+  decorTextOptimizer.includes('متن کامل و چندبندیِ منسجم و جزئی‌تر باقی بماند'),
+  'decor full-text optimization must follow the programme-description editor standard without collapsing the full text into a short summary');
+assert(page.includes('setSignatureSettingsReady(true);') &&
+  page.includes('setPublishPublicUrl(window.location.origin);'),
+  'the publish-signature settings save action must not remain disabled after a recoverable settings-read failure');
+
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
