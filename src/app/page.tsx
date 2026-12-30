@@ -10897,6 +10897,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [eligibleUsers, setEligibleUsers] = useState<any[]>([]);
   const [publisherIds, setPublisherIds] = useState<number[]>([]);
   const [personalPublisherIds, setPersonalPublisherIds] = useState<number[]>([]);
+  const [permissionsReady, setPermissionsReady] = useState(false);
   const [foundChats, setFoundChats] = useState<Array<{id:string;title:string;type:string}>>([]);
   const [publishPublicUrl, setPublishPublicUrl] = useState('');
   const [publishSignatureText, setPublishSignatureText] = useState('بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی');
@@ -10906,6 +10907,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
 
   useEffect(() => {
     let cancelled = false;
+    if (currentUser.isSuperAdmin === true) setPermissionsReady(false);
     fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
@@ -10918,6 +10920,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
         const grants = Array.isArray(data.publisherPermissions) ? data.publisherPermissions : [];
         setPublisherIds(grants.filter((item: any) => Array.isArray(item.destinations) && item.destinations.includes('official')).map((item: any) => Number(item.userId)));
         setPersonalPublisherIds(grants.filter((item: any) => Array.isArray(item.destinations) && item.destinations.includes('personal')).map((item: any) => Number(item.userId)));
+        if (currentUser.isSuperAdmin === true) setPermissionsReady(true);
       }).catch(() => {});
     return () => { cancelled = true; };
   }, [platform]);
@@ -10993,6 +10996,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   };
 
   const handleSavePublishers = async () => {
+    if (!permissionsReady || !currentUser.isSuperAdmin) return;
     setTesting(true);
     try {
       const permissions = eligibleUsers.map((person) => ({
@@ -11210,7 +11214,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
                     </div>
                   </div>
                 ))}
-                <button type="button" onClick={handleSavePublishers} disabled={testing} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.18)', color: '#54D9C0', border: '1px solid rgba(13,124,74,0.3)' }}>
+                <button type="button" onClick={handleSavePublishers} disabled={testing || !permissionsReady} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.18)', color: '#54D9C0', border: '1px solid rgba(13,124,74,0.3)' }}>
                   ذخیره مجوزهای انتشار
                 </button>
               </div>
