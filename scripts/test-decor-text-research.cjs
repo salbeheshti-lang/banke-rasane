@@ -11,6 +11,9 @@ const providers = read('src/lib/research-provider-orchestrator.ts');
 const specialist = read('src/app/api/central/v1/decor-specialist-research/route.ts');
 
 assert.ok(research.includes('const exactTitleQuery = \'"\' + titleQuery + \'"\''), 'Every décor text query must preserve the complete programme title as a quoted phrase.');
+assert.ok(research.includes('function isProgrammeSpecificDecorTextSource') && research.includes('const titleEvidence = normalizeDecorResearchText') && research.includes('return designEvidence;'), 'text-only décor research restores the previously working exact programme-name plus explicit design-evidence threshold.');
+assert.ok(research.includes('isProgrammeSpecificDecorTextSource({') && research.includes('isProgrammeSpecificDecorSource({'), 'text search may be more permissive while image source verification retains its stricter independent validator.');
+assert.ok(!research.includes('detailCount >= 2') && !research.includes('namedProductionEvidence'), 'the over-restrictive multi-dimension and designer-credit gates remain removed from text acceptance.');
 assert.ok(research.includes('const titleEvidence = normalizeDecorResearchText') && research.includes('const bodyEvidence = normalizeDecorResearchText') && research.includes('return designEvidence;'), 'programme-specific sources are accepted with exact title/alias matching plus explicit décor evidence, without the over-strict multi-detail threshold.');
 assert.ok(!research.includes('detailCount >= 2') && !research.includes('namedProductionEvidence'), 'the over-restrictive multi-dimension and designer-credit gates remain removed.');
 assert.ok(specialist.includes('const identity = pageTitle +') && specialist.includes('matchesProgramIdentity(identity, titleVariants)') && specialist.includes('set design|production design|set decoration'), 'specialist research restores the previously working programme-aware match and décor-context check.');
