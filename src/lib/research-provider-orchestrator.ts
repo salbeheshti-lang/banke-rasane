@@ -103,6 +103,18 @@ function isTavilyFallbackWorthy(code: string): boolean {
   return status === 402 || status >= 500;
 }
 
+async function serperHttpFailure(response: Response, prefix: 'SERPER_HTTP_' | 'SERPER_IMAGE_HTTP_'): Promise<Error> {
+  const detail = (await response.text().catch(() => '')).slice(0, 1200);
+  const category = /invalid.{0,30}(?:api.?key|key)|(?:api.?key|key).{0,30}invalid|unauthori[sz]ed|authentication/i.test(detail)
+    ? 'AUTH_REJECTED'
+    : /credit|quota|billing|rate.?limit|limit exceeded/i.test(detail)
+      ? 'QUOTA_OR_BILLING'
+      : /ip address|blocked|forbidden|permission|access denied|account restricted/i.test(detail)
+        ? 'ACCESS_RESTRICTED' : 'UNKNOWN';
+  console.warn('[serper] provider rejected request', { status: response.status, category, responseLength: detail.length });
+  return new Error(prefix + response.status + '_' + category);
+}
+
 async function callSerper(apiKey: string, query: string, page = 1): Promise<ResearchSearchItem[]> {
   const response = await fetch('https://google.serper.dev/search', {
     method: 'POST',
@@ -110,7 +122,7 @@ async function callSerper(apiKey: string, query: string, page = 1): Promise<Rese
     body: JSON.stringify({ q: query, num: 10, page: Math.max(1, Math.min(2, page)) }),
     signal: AbortSignal.timeout(10000), cache: 'no-store',
   });
-  if (!response.ok) throw new Error('SERPER_HTTP_' + response.status);
+  if (!response.ok) throw await serperHttpFailure(response, 'SERPER_HTTP_');
   const payload = await response.json() as any;
   if (payload?.error) throw new Error('SERPER_RESPONSE_ERROR');
   return (Array.isArray(payload?.organic) ? payload.organic : []).flatMap((item: any) => {
@@ -128,7 +140,7 @@ async function callSerperImages(apiKey: string, query: string, page = 1): Promis
     body: JSON.stringify({ q: query, num: 10, page: Math.max(1, Math.min(2, page)) }),
     signal: AbortSignal.timeout(12000), cache: 'no-store',
   });
-  if (!response.ok) throw new Error('SERPER_IMAGE_HTTP_' + response.status);
+  if (!response.ok) throw await serperHttpFailure(response, 'SERPER_IMAGE_HTTP_');
   const payload = await response.json() as any;
   if (payload?.error) throw new Error('SERPER_IMAGE_RESPONSE_ERROR');
   return (Array.isArray(payload?.images) ? payload.images : []).flatMap((item: any) => {
@@ -460,13 +472,24 @@ export async function searchDecorImagesWithTavily(
       pagesFetched = items.length ? 1 : 0;
     } else {
       const pages = await Promise.allSettled([1, 2].map(page => callSerperImages(apiKey, clean, page)));
+      const providerErrors: string[] = [];
       for (const result of pages) {
         if (result.status === 'fulfilled') {
           pagesFetched += 1;
           items.push(...result.value);
+        } else {
+          const message = result.reason instanceof Error ? result.reason.message : String(result.reason || 'SERPER_IMAGE_REQUEST_FAILED');
+          providerErrors.push(message.match(/SERPER_IMAGE_[A-Z0-9_]+/)?.[0] || 'SERPER_IMAGE_REQUEST_FAILED');
         }
       }
       items = [...new Map(items.map(item => [item.url, item])).values()];
+      if (!items.length && providerErrors.length) {
+        return {
+          items: [], configured: true, cached: false,
+          error: providerErrors[0], providerErrors, provider: 'serper-images',
+          fallbackUsed: false, pagesRequested: 2, pagesFetched: 0, resultWindow: 20,
+        };
+      }
     }
     items = items.slice(0, 20);
     const result = {
