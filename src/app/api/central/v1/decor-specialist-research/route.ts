@@ -190,10 +190,11 @@ export async function POST(request: NextRequest) {
       const text = cleanText(html).slice(0, 45000);
       // Specialist domains still need direct evidence in the publisher body:
       // a title/snippet match alone must never promote a generic project page.
-      if (!matchesProgramIdentity(text, titleVariants)) continue;
-      const designContext = /(set design|production design|set decoration|studio set|stage design|scenography|art direction|lighting design|دکور|طراحی صحنه|طراحی تولید)/i.test(text);
+      const directProgrammeDesign = text.split(/(?<=[.!?؟])\\s+/).some(sentence =>
+        matchesProgramIdentity(sentence, titleVariants) &&
+        /(set design|production design|set decoration|studio set|stage design|scenography|art direction|lighting design|دکور|طراحی صحنه|طراحی تولید)/i.test(sentence));
       const concreteDetail = /(LED wall|video wall|round table|podium|audience seating|hidden wall|tunnel|control room|floor plan|camera layout|lighting rig|backdrop|wood|metal|glass|fabrication|set build|built for|constructed for|میز گرد|دیوار|تونل|اتاق کنترل|چیدمان|نورپردازی|متریال|ساخت صحنه)/i.test(text);
-      if (!designContext || !concreteDetail) continue;
+      if (!matchesProgramIdentity(text, titleVariants) || !directProgrammeDesign || !concreteDetail) continue;
       const images = extractImages(html, finalUrl.href, pageTitle);
       const excerpt = text.slice(0, 45000);
       const fields = extractEvidenceFields(text + ' ' + candidate.snippet);
