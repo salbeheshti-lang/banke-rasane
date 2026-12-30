@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase } from '@/lib/central-d1';
-import { encryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
+import { decryptSocialToken, encryptSocialToken, getSocialEncryptionKey, socialTokenFingerprint } from '@/lib/central-social-crypto';
 import { ensureSocialPublishPermissions } from '@/lib/social-publish-permissions';
 
 export const runtime = 'nodejs';
@@ -99,10 +99,10 @@ export async function POST(request: Request) {
     return fail('فقط پلتفرم، توکن، شناسه کانال و وضعیت ربات اصلی پذیرفته می‌شود', 400);
   }
   const platform = String(input.platform || '');
-  const token = String(input.token || '').trim();
+  let token = String(input.token || '').trim();
   const chatId = String(input.chatId || '').trim();
   const requestPrimary = input.isPrimary === true;
-  if (!['telegram', 'bale'].includes(platform) || !validToken(token) || !chatId || chatId.length > 200) {
+  if (!['telegram', 'bale'].includes(platform) || (token && !validToken(token)) || !chatId || chatId.length > 200) {
     return fail('پلتفرم، توکن یا شناسه مقصد معتبر نیست', 400);
   }
   if (requestPrimary && !user.isSuperAdmin) return fail('فقط مالک اصلی سامانه می‌تواند ربات اصلی سازمان را تعیین کند', 403);
@@ -113,6 +113,22 @@ export async function POST(request: Request) {
     .first<{ count: number }>();
   if (Number(legacy?.count || 0) > 0) {
     return fail('توکن‌های قدیمی هنوز با کلید اصلی تطبیق داده نشده‌اند؛ تا بازیابی کلید قبلی، تغییر تنظیمات مسدود است', 503);
+  }
+
+  // Reuse a caller's existing encrypted credential when they only change
+  // their channel ID or the owner designates that same bot as the official one.
+  // The token is decrypted and verified only server-side; it is never sent to the browser.
+  if (!token) {
+    const existing = await db.prepare(
+      'SELECT token_ciphertext, token_iv, token_auth_tag, token_fingerprint FROM social_bot_credentials WHERE user_id = ? AND platform = ? LIMIT 1',
+    ).bind(user.id, platform).first<{ token_ciphertext: string; token_iv: string; token_auth_tag: string; token_fingerprint: string }>();
+    if (!existing) return fail('برای ثبت نخستین ربات، توکن شخصی همان حساب را وارد کنید', 400);
+    try {
+      token = await decryptSocialToken(existing.token_ciphertext, existing.token_iv, existing.token_auth_tag, key);
+      if (!token || await socialTokenFingerprint(token) !== String(existing.token_fingerprint || '')) throw new Error('stored_token_fingerprint_mismatch');
+    } catch {
+      return fail('بازیابی امن توکن ذخیره‌شده ناموفق بود؛ برای ادامه توکن همان ربات را دوباره وارد کنید', 500);
+    }
   }
 
   const fingerprint = await socialTokenFingerprint(token);

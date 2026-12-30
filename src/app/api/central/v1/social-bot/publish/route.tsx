@@ -29,6 +29,16 @@ function fail(error: string, status: number, retryAfter?: number) {
   if (retryAfter) headers.set('Retry-After', String(retryAfter));
   return NextResponse.json({ error }, { status, headers });
 }
+function buildSocialPostForRow(row: any, limit: number = TELEGRAM_MESSAGE_LIMIT): string {
+  return buildProgramPostText({
+    name: row.name, category: row.category, source: row.source, releaseYear: row.release_year, socialPost: row.socialPost, country: row.country,
+    style: row.style, size: row.size, viewers: row.viewers, effects: row.effects, layout: row.layout,
+    lighting: row.lighting, elements: row.elements, materials: row.materials, colors: row.colors,
+    format: row.format, summary: row.summary, descriptionFa: row.descriptionFa, operationalCapacity: row.operational_capacity,
+    imdb: row.imdb, wikipedia: row.wikipedia, youtube: row.youtube,
+    tags: Array.isArray(row.tags) ? row.tags : (() => { try { return JSON.parse(row.tags || '[]'); } catch { return []; } })(),
+  }, limit).text;
+}
 function toDataUrl(bytes: Uint8Array, mime: string) {
   let binary = '';
   const chunk = 0x8000;
@@ -423,15 +433,8 @@ export async function POST(request: Request) {
   const rows = await db.prepare(`SELECT num, name, category, country, source, release_year, size, viewers, style, effects, layout, elements, materials, colors, lighting, summary, descriptionFa, format, operational_capacity, socialPost, imdb, wikipedia, youtube, tags, videos, program_images, images, decor_included, image_key, cover_image FROM shows WHERE num IN (${placeholders}) ORDER BY num`)
     .bind(...showNums).all<any>();
   if (!rows.results || rows.results.length !== showNums.length) return fail('یکی از برنامه‌های انتخاب‌شده دیگر در آرشیو وجود ندارد', 404);
-  const posts = rows.results.map((row: any) => buildProgramPostText({
-    name: row.name, category: row.category, source: row.source, releaseYear: row.release_year, socialPost: row.socialPost, country: row.country,
-    style: row.style, size: row.size, viewers: row.viewers, effects: row.effects, layout: row.layout,
-    lighting: row.lighting, elements: row.elements, materials: row.materials, colors: row.colors,
-    format: row.format, summary: row.summary, descriptionFa: row.descriptionFa, operationalCapacity: row.operational_capacity,
-    imdb: row.imdb, wikipedia: row.wikipedia, youtube: row.youtube,
-    tags: Array.isArray(row.tags) ? row.tags : (() => { try { return JSON.parse(row.tags || '[]'); } catch { return []; } })(),
-  }).text);
-  const rawCaption = posts.join('\n\n').trim();
+  const posts = rows.results.map((row: any) => buildSocialPostForRow(row));
+  let rawCaption = posts.join('\n\n').trim();
   if (!rawCaption) return fail('برای برنامه‌های انتخاب‌شده متن آماده انتشار در آرشیو وجود ندارد', 400);
   const signatureRow = await db.prepare("SELECT setting_json FROM app_settings WHERE setting_key = 'social_publishing' LIMIT 1")
     .first<{ setting_json: string }>();
@@ -448,14 +451,21 @@ export async function POST(request: Request) {
       publicUrl = configured.toString();
     }
   } catch { /* the current Main Worker origin is the safe initial public URL */ }
-  const linkedCaption = buildSocialPublishCaption(rawCaption, {
-    publicUrl,
-    signatureText: typeof signatureSettings.signatureText === 'string' ? signatureSettings.signatureText : undefined,
-    signatureLinkLabel: typeof signatureSettings.signatureLinkLabel === 'string' ? signatureSettings.signatureLinkLabel : undefined,
-  });
+  const hasImage = rows.results.length === 1;
+  const captionLimit = hasImage ? SOCIAL_MEDIA_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
+  const signatureText = typeof signatureSettings.signatureText === 'string' ? signatureSettings.signatureText : 'بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی';
+  const signatureLinkLabel = typeof signatureSettings.signatureLinkLabel === 'string' ? signatureSettings.signatureLinkLabel : 'مشاهدهٔ بانک رسانه';
+  let linkedCaption = buildSocialPublishCaption(rawCaption, { publicUrl, signatureText, signatureLinkLabel });
+  // Photo captions are shortened before sending so the platform's 1,024-character
+  // limit is respected without rejecting a complete programme post.
+  if (hasImage && linkedCaption.text.length > captionLimit) {
+    const signatureLength = [signatureText.trim(), signatureLinkLabel.trim()].filter(Boolean).join(' — ').length;
+    const bodyBudget = Math.max(180, captionLimit - signatureLength - 8);
+    rawCaption = rows.results.map((row: any) => buildSocialPostForRow(row, bodyBudget)).join('\n\n').trim();
+    linkedCaption = buildSocialPublishCaption(rawCaption, { publicUrl, signatureText, signatureLinkLabel });
+  }
   const caption = platform === 'telegram' ? linkedCaption.html : linkedCaption.markdown;
   const captionPlainText = linkedCaption.text;
-  const hasImage = rows.results.length === 1;
   if (requestedCoverImage) {
     if (rows.results.length !== 1) return fail('انتخاب تصویر پوستر فقط برای انتشار یک برنامه در هر نوبت مجاز است', 400);
     const parseStoredImages = (value: unknown): string[] => {
@@ -482,8 +492,7 @@ export async function POST(request: Request) {
     if (!match) return fail('ویدئوی انتخاب‌شده باید از ویرایشگر ویدئوی برندشدهٔ نسخه مرکزی صادر شده باشد', 400);
     videoId = match[1];
   }
-  const captionLimit = hasImage ? SOCIAL_MEDIA_CAPTION_LIMIT : TELEGRAM_MESSAGE_LIMIT;
-  if (captionPlainText.length > captionLimit) return fail('متن کامل برنامه ' + captionPlainText.length + ' نویسه است و از سقف یک پست (' + captionLimit + ') بیشتر است؛ متن کوتاه یا چندپیامی ارسال نشد', 400);
+  if (captionPlainText.length > captionLimit) return fail('پس از کوتاه‌سازی ایمن، متن هنوز از سقف ' + captionLimit + ' نویسه بیشتر است؛ انتشار انجام نشد تا متن ناقص ارسال نشود', 400);
 
   const audit = await db.prepare('INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(user.id, user.username, 'publish_social_post_attempt', destination, showNums.join(','), 'platform=' + platform + '; destination=' + credential.chat_id + '; status=attempt', now).run() as { meta?: { last_row_id?: number } };
