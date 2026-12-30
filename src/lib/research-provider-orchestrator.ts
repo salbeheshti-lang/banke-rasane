@@ -440,7 +440,7 @@ export async function searchDecorImagesWithTavily(
     ? readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])
     : isFirecrawl ? readKey(env, ['FIRECRAWL_API_KEY']) : readKey(env, ['SERPER_API_KEY']);
   const usageKey = isTavily ? 'tavily_decor_images' : isFirecrawl ? 'firecrawl_decor_images' : 'serper_images';
-  const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v3::' + clean);
+  const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v4::' + clean);
   const cached = db
     ? await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null
     : null;
@@ -742,7 +742,7 @@ export async function searchDecorResearchSources(
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const env = getResearchEnv();
-  const cacheVersion = selectedProvider === 'firecrawl' ? 'v10' : 'v9';
+  const cacheVersion = selectedProvider === 'firecrawl' ? 'v10' : selectedProvider === 'serper' ? 'v10' : 'v9';
   const cacheKey = await hashQuery('decor-text-exact-two-pages-' + cacheVersion + '-' + selectedProvider + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
