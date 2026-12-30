@@ -5560,7 +5560,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [programAnalysisNotice, setProgramAnalysisNotice] = useState('');
 
   const [assistantSourceInfo, setAssistantSourceInfo] = useState<Record<string, unknown> | null>(null);
-  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string }> } | null>(null);
+  const [discoveredDecorCandidates, setDiscoveredDecorCandidates] = useState<{ scope: string; items: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; verificationStatus?: string; verificationReason?: string }> } | null>(null);
   const [selectedProgramProposalFields, setSelectedProgramProposalFields] = useState<string[]>([]);
 
 
@@ -6269,6 +6269,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
           creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
           date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+          details: typeof item.verificationReason === 'string' ? item.verificationReason.slice(0, 500) : '',
+          label: item.verificationStatus === 'source_matched' ? 'صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری' : 'نیازمند بررسی دستی',
+          verificationStatus: typeof item.verificationStatus === 'string' ? item.verificationStatus : 'needs_review',
         }));
       if (validDecorCandidates.length) setDiscoveredDecorCandidates({ scope: String(editingShow?.num ?? 'new') + ':' + String(updated.name || form.name || ''), items: validDecorCandidates });
       if (validDecorCandidates.length && !imageFailure) {
@@ -8191,8 +8194,8 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
   const [importingUrl, setImportingUrl] = useState(false);
   const [movingImageReference, setMovingImageReference] = useState('');
   const [failedUrls, setFailedUrls] = useState<Set<number>>(new Set());
-  type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string };
-  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: 'نیازمند بررسی' })).slice(0, 24) : []);
+  type PendingDecorCandidate = { url: string; mediaRef?: string; sourceUrl?: string; sourceDescription?: string; discovered?: boolean; licenseStatus?: 'reusable' | 'unknown'; license?: string; licenseUrl?: string; creator?: string; date?: string; status?: string; label?: string; details?: string; verificationStatus?: string };
+  const [pendingCandidates, setPendingCandidates] = useState<PendingDecorCandidate[]>(() => imageKind === 'decor' ? discoveredCandidates.map((item) => ({ ...item, sourceDescription: item.description, discovered: true, licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const, status: 'pending', label: item.verificationStatus === 'source_matched' ? 'صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری' : 'نیازمند بررسی دستی', details: item.verificationReason, verificationStatus: item.verificationStatus })).slice(0, 24) : []);
   const [checkingCandidate, setCheckingCandidate] = useState('');
   const autoReviewedCandidates = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -8214,7 +8217,9 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
           discovered: true,
           licenseStatus: item.licenseStatus === 'reusable' ? 'reusable' as const : 'unknown' as const,
           status: 'pending',
-          label: 'نیازمند بررسی',
+          label: item.verificationStatus === 'source_matched' ? 'صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری' : 'نیازمند بررسی دستی',
+          details: item.verificationReason,
+          verificationStatus: item.verificationStatus,
         }));
       return [...previous, ...incoming].slice(0, 24);
     });
@@ -8267,9 +8272,11 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
           licenseUrl: typeof item.licenseUrl === 'string' ? item.licenseUrl.slice(0, 1000) : '',
           creator: typeof item.creator === 'string' ? item.creator.slice(0, 400) : '',
           date: typeof item.date === 'string' ? item.date.slice(0, 120) : '',
+          details: typeof item.verificationReason === 'string' ? item.verificationReason.slice(0, 500) : '',
+          verificationStatus: typeof item.verificationStatus === 'string' ? item.verificationStatus : 'needs_review',
           discovered: true,
           status: 'pending',
-          label: 'نیازمند بررسی',
+          label: item.verificationStatus === 'source_matched' ? 'صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری' : 'نیازمند بررسی دستی',
         }));
       if (!valid.length) {
         showToast('برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
