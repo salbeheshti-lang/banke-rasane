@@ -266,7 +266,7 @@ export async function searchResearchSources(db: ResearchDatabase, query: string)
       fallbackUsed = items.length > 0;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const code = message.match(/SERPER_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
+      const code = message.match(/SERPER_HTTP_\d+(?:_[A-Z0-9_]+)?/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_TIMEOUT' : 'SERPER_REQUEST_FAILED');
       providerErrors.push(code);
       console.warn('[research-search] Serper fallback unavailable', code);
     }
@@ -514,7 +514,7 @@ export async function searchDecorImagesWithTavily(
       ? message.match(/TAVILY_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'TAVILY_IMAGE_TIMEOUT' : 'TAVILY_IMAGE_REQUEST_FAILED')
       : isFirecrawl
         ? message.match(/FIRECRAWL_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'FIRECRAWL_IMAGE_TIMEOUT' : 'FIRECRAWL_IMAGE_REQUEST_FAILED')
-        : message.match(/SERPER_IMAGE_HTTP_\d+/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGE_TIMEOUT' : 'SERPER_IMAGE_REQUEST_FAILED');
+        : message.match(/SERPER_IMAGE_HTTP_\d+(?:_[A-Z0-9_]+)?/)?.[0] || (error instanceof Error && error.name === 'TimeoutError' ? 'SERPER_IMAGE_TIMEOUT' : 'SERPER_IMAGE_REQUEST_FAILED');
     console.warn('[decor-images] selected provider unavailable', selectedProvider, code);
     return { items: [], configured: true, cached: false, error: code, provider: selectedProvider + '-images', fallbackUsed: false };
   }
