@@ -15,7 +15,18 @@ export async function ensureSocialPublishPermissions(db: any): Promise<void> {
     PRIMARY KEY (user_id, destination)
   )`).run();
 
-  await db.prepare(`CREATE TABLE IF NOT EXISTS social_official_bot_credentials (\n    platform TEXT PRIMARY KEY CHECK(platform IN ('telegram', 'bale')),\n    chat_id TEXT NOT NULL,\n    token_ciphertext TEXT NOT NULL,\n    token_iv TEXT NOT NULL,\n    token_auth_tag TEXT NOT NULL,\n    token_fingerprint TEXT NOT NULL,\n    updated_by INTEGER NOT NULL,\n    updated_at INTEGER NOT NULL\n  )`).run();\n\n  const marker = await db.prepare(
+  await db.prepare(`CREATE TABLE IF NOT EXISTS social_official_bot_credentials (
+    platform TEXT PRIMARY KEY CHECK(platform IN ('telegram', 'bale')),
+    chat_id TEXT NOT NULL,
+    token_ciphertext TEXT NOT NULL,
+    token_iv TEXT NOT NULL,
+    token_auth_tag TEXT NOT NULL,
+    token_fingerprint TEXT NOT NULL,
+    updated_by INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`).run();
+
+  const marker = await db.prepare(
     "SELECT setting_key FROM app_settings WHERE setting_key = 'social_publish_permissions_migrated_v1' LIMIT 1",
   ).first() as { setting_key: string } | null;
   if (marker) return;
