@@ -8283,7 +8283,8 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         const known = new Set(previous.map((item) => item.url));
         return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 24);
       });
-      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ پس از بررسی و تأیید وارد گالری می‌شوند.');
+      const imageProviderErrors = Array.isArray(info.decorSearchDiagnostics?.providerErrors) ? info.decorSearchDiagnostics.providerErrors : [];
+      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ پس از بررسی و تأیید وارد گالری می‌شوند.' + (imageProviderErrors.length ? ' هشدار سرویس: ' + String(imageProviderErrors[0]) : ''));
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
     } finally {
