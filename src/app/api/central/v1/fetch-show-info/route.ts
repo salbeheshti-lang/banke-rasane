@@ -2614,11 +2614,36 @@ if (mode === 'decorTextOnly') {
       }));
       const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
         .map((value: unknown) => String(value || '').trim()).filter(Boolean);
+      // Search snippets and titles sometimes drop punctuation or the leading
+      // article in English titles (e.g. "The Devil's Plan" vs "Devils Plan").
+      // Generate narrow exact-name variants, not loose token overlap.
+      const programmeIdentityVariants = [...new Set(programmeNames.flatMap(name => {
+        const normalized = normalizeDecorResearchText(name);
+        return [
+          normalized,
+          normalized.replace(/^the\s+/, ''),
+          normalized.replace(/\b(\p{L}+)\s+s\b/gu, '$1s'),
+        ];
+      }))].filter(name => name.length >= 5);
+      const programmeIdentityNames = [...new Set([...programmeNames, ...programmeIdentityVariants])];
+      const mentionsProgramme = (entry: any) => {
+        const item = entry?.item || entry || {};
+        const evidence = normalizeDecorResearchText([
+          item.title, item.snippet, item.url, entry?.pageTitle, entry?.pageText,
+        ].map(value => String(value || '')).join(' ').slice(0, 16000));
+        return programmeIdentityVariants.some(name => evidence.includes(name));
+      };
       const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource({
         title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
         url: entry.url, pageTitle: entry.pageTitle, pageText: entry.pageText,
-      }, programmeNames));
-      const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry));
+      }, programmeIdentityNames));
+      // Keep uncertain candidates for human review only when the target
+      // programme is actually mentioned. Unrelated shows, theatre programmes
+      // and generic video categories should not inflate the manual-review queue.
+      const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry) && mentionsProgramme(entry));
+      const uninspectedCandidates = rawCandidates.slice(inspected.length).filter(mentionsProgramme);
+      const irrelevantInspectedCount = inspected.length - relevantInspected.length - rejectedInspected.length;
+      const irrelevantUninspectedCount = rawCandidates.length - inspected.length - uninspectedCandidates.length;
       const translationFields: Record<string, string> = {};
       const translationRestorers: Record<string, (value: string) => string> = {};
       relevantInspected.forEach((entry, index) => {
@@ -2644,7 +2669,7 @@ if (mode === 'decorTextOnly') {
             : 'نتیجه از سرویس جست‌وجو دریافت شد، اما شواهد کافی برای ارتباط هم‌زمان با همین برنامهٔ تلویزیونی و طراحی دکور/صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
           status: entry.status === 'not_inspected' ? 'not_inspected' : 'needs_relevance_review',
         })),
-        ...rawCandidates.slice(inspected.length).map(item => ({
+        ...uninspectedCandidates.map(item => ({
           title: String(item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
           url: String(item.url || ''),
           snippet: String(item.snippet || '').slice(0, 1800),
@@ -2701,7 +2726,7 @@ if (mode === 'decorTextOnly') {
           rawCandidates: rawCandidates.length,
           inspectedCandidates: inspected.filter(entry => entry.status !== 'not_inspected').length,
           notInspectedCandidates: inspected.filter(entry => entry.status === 'not_inspected').length + Math.max(0, rawCandidates.length - inspected.length),
-          rejectedIrrelevantCandidates: rejectedInspected.length,
+          rejectedIrrelevantCandidates: irrelevantInspectedCount + irrelevantUninspectedCount,
           fullTextPages: relevantInspected.filter(item => item.status === 'full_text').length,
           needsReview: reviewCandidates.length,
           configured: providerSearch?.configuredProviders || [],

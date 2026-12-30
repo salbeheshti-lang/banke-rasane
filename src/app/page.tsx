@@ -10937,7 +10937,10 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
         setSignatureSettingsReady(true);
       })
       .catch(() => {
-        if (!cancelled) setPublishPublicUrl(window.location.origin);
+        if (!cancelled) {
+          setPublishPublicUrl(window.location.origin);
+          setSignatureSettingsReady(true);
+        }
       });
     return () => { cancelled = true; };
   }, [currentUser.role]);
@@ -11020,7 +11023,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   };
 
   const handleSave = async () => {
-    if (!token || !chatId || testing) return;
+    if ((!token && !hasSavedConfig) || !chatId || testing) return;
     setTesting(true);
     setTestResult(null);
     try {
@@ -11110,14 +11113,19 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
           </div>
 
           {/* Bot token */}
+          {currentUser.isSuperAdmin !== true && (
+            <div className="rounded-lg px-3 py-2 text-xs" style={{ background: 'rgba(13,124,74,0.12)', color: '#a7f3d0' }}>
+              این بخش فقط برای ربات و کانال شخصی خود شماست. توکن مالک یا ربات رسمی سازمان از شما درخواست نمی‌شود و برایتان نمایش داده نخواهد شد. اگر مجوز انتشار شخصی دارید، توکن ربات خودتان را وارد کنید.
+            </div>
+          )}
           <div>
-            <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>توکن ربات (Bot Token)</label>
+            <label className="text-sm font-bold mb-2 block" style={{ color: '#f0fdf4' }}>{currentUser.isSuperAdmin === true ? 'توکن ربات (شخصی یا رسمی)' : 'توکن ربات شخصی شما'}</label>
             <div className="flex gap-2">
               <input
                 type={showToken ? 'text' : 'password'}
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
-                placeholder="123456789:ABCdefGhIjKlMnOpQrStUvWxYz"
+                placeholder={hasSavedConfig ? "برای استفاده از توکن ذخیره‌شده خالی بگذارید" : "123456789:ABCdefGhIjKlMnOpQrStUvWxYz"}
                 dir="ltr"
                 style={{
                   flex: 1,
@@ -11289,9 +11297,9 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
           <div className="flex gap-3 pt-2">
             <button
               onClick={handleSave}
-              disabled={!token || !chatId || testing}
+              disabled={(!token && !hasSavedConfig) || !chatId || testing}
               className="btn-enter-premium flex-1"
-              style={{ opacity: token && chatId ? 1 : 0.5, cursor: token && chatId ? 'pointer' : 'not-allowed' }}
+              style={{ opacity: (token || hasSavedConfig) && chatId ? 1 : 0.5, cursor: (token || hasSavedConfig) && chatId ? 'pointer' : 'not-allowed' }}
             >
               ✓ ذخیره تنظیمات
             </button>
