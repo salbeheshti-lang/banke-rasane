@@ -37,7 +37,7 @@ export async function GET(request: Request) {
   // explicitly granted official-channel publishing permission.
   const primaryResult = canPublishOfficial
     ? await db.prepare(
-        'SELECT platform, chat_id, user_id, updated_at FROM social_bot_credentials WHERE is_primary = 1 ORDER BY platform',
+        'SELECT platform, chat_id, updated_by AS user_id, updated_at FROM social_official_bot_credentials ORDER BY platform',
       ).all<{ platform: string; chat_id: string; user_id: number; updated_at: number }>()
     : { results: [] as Array<{ platform: string; chat_id: string; user_id: number; updated_at: number }> };
 
@@ -95,13 +95,58 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch { return fail('درخواست نامعتبر است', 400); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('درخواست نامعتبر است', 400);
   const input = body as Record<string, unknown>;
-  if (Object.keys(input).some(key => !['platform', 'token', 'chatId', 'isPrimary'].includes(key))) {
+  if (Object.keys(input).some(key => !['platform', 'token', 'chatId', 'isPrimary', 'destination'].includes(key))) {
     return fail('فقط پلتفرم، توکن، شناسه کانال و وضعیت ربات اصلی پذیرفته می‌شود', 400);
   }
   const platform = String(input.platform || '');
   let token = String(input.token || '').trim();
   const chatId = String(input.chatId || '').trim();
   const requestPrimary = input.isPrimary === true;
+  const destination = input.destination === 'official' ? 'official' : 'personal';
+
+  // Official organisation credentials are stored independently from the owner's
+  // personal bot. Only the original owner can create or replace this credential.
+  if (destination === 'official') {
+    if (!user.isSuperAdmin) return fail('فقط مالک اصلی سامانه می‌تواند توکن ربات رسمی سازمان را ثبت کند', 403);
+    if (!['telegram', 'bale'].includes(platform) || !validToken(token) || !chatId || chatId.length > 200) {
+      return fail('توکن رسمی یا شناسه کانال معتبر نیست', 400);
+    }
+    const key = await getSocialEncryptionKey();
+    if (!key) return fail('کلید رمزگذاری پایدار توکن‌های انتشار روی Worker تنظیم نشده است', 503);
+    const legacy = await db.prepare("SELECT COUNT(*) AS count FROM social_bot_credentials WHERE token_fingerprint = ''")
+      .first<{ count: number }>();
+    if (Number(legacy?.count || 0) > 0) return fail('توکن‌های قدیمی هنوز با کلید اصلی تطبیق داده نشده‌اند؛ تا بازیابی کلید قبلی، تغییر تنظیمات مسدود است', 503);
+    try {
+      const base = apiBase(platform);
+      const me = await platformJson(base + '/bot' + token + '/getMe');
+      if (!me.ok || !me.result?.id) return fail('توکن ربات رسمی معتبر نیست', 400);
+      const chat = await platformJson(base + '/bot' + token + '/getChat?chat_id=' + encodeURIComponent(chatId));
+      if (!chat.ok || chat.result?.type !== 'channel') return fail('کانال رسمی پیدا نشد یا ربات به آن دسترسی ندارد', 400);
+      const member = await platformJson(base + '/bot' + token + '/getChatMember?chat_id=' + encodeURIComponent(chatId) + '&user_id=' + encodeURIComponent(String(me.result.id)));
+      if (!member.ok || !['administrator', 'creator'].includes(member.result?.status) || member.result?.can_post_messages === false) {
+        return fail('ربات رسمی باید در کانال مقصد مدیر و دارای مجوز انتشار باشد', 400);
+      }
+      const fingerprint = await socialTokenFingerprint(token);
+      const duplicate = await db.prepare('SELECT user_id FROM social_bot_credentials WHERE token_fingerprint = ? LIMIT 1')
+        .bind(fingerprint).first();
+      if (duplicate) return fail('برای ربات رسمی از توکنی استفاده کنید که به‌عنوان ربات شخصی ثبت نشده باشد', 409);
+      const encrypted = await encryptSocialToken(token, key);
+      const now = Math.floor(Date.now() / 1000);
+      await db.prepare(`INSERT INTO social_official_bot_credentials
+        (platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint, updated_by, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(platform) DO UPDATE SET chat_id=excluded.chat_id, token_ciphertext=excluded.token_ciphertext,
+        token_iv=excluded.token_iv, token_auth_tag=excluded.token_auth_tag, token_fingerprint=excluded.token_fingerprint,
+        updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
+        .bind(platform, String(chat.result.id || chatId), encrypted.ciphertext, encrypted.iv, encrypted.authTag, fingerprint, user.id, now).run();
+      await db.prepare("INSERT INTO activity_log (user_id, username, action, target_type, target_id, details, created_at) VALUES (?, ?, 'save_official_social_bot', 'social_bot', ?, ?, ?)")
+        .bind(user.id, user.username, platform, 'destination=' + String(chat.result.id || chatId), now).run();
+      return NextResponse.json({ success: true, platform, chatId: String(chat.result.id || chatId), destination: 'official', tokenStoredEncrypted: true },
+        { headers: { 'Cache-Control': 'no-store, private' } });
+    } catch {
+      return fail('بررسی دسترسی ربات رسمی یا ذخیره امن تنظیمات ناموفق بود', 502);
+    }
+  }
   if (!['telegram', 'bale'].includes(platform) || (token && !validToken(token)) || !chatId || chatId.length > 200) {
     return fail('پلتفرم، توکن یا شناسه مقصد معتبر نیست', 400);
   }
@@ -204,6 +249,9 @@ export async function DELETE(request: Request) {
   const platform = new URL(request.url).searchParams.get('platform') || '';
   if (!['telegram', 'bale'].includes(platform)) return fail('پلتفرم نامعتبر است', 400);
 
+  if (user.isSuperAdmin) {
+    await db.prepare('DELETE FROM social_official_bot_credentials WHERE platform = ?').bind(platform).run();
+  }
   const existing = await db.prepare(
     'SELECT is_primary FROM social_bot_credentials WHERE user_id = ? AND platform = ?',
   ).bind(user.id, platform).first<{ is_primary: number }>();
