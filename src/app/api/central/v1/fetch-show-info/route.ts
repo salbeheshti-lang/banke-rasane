@@ -162,6 +162,25 @@ function isProgrammeSpecificDecorSource(
   return detailCount >= 2 && (trustedPublisher || (detailCount >= 3 && namedProductionEvidence));
 }
 
+/** More permissive text-only evidence gate restored from the previously working flow.
+ * Image-source verification deliberately continues to use the stricter validator above.
+ */
+function isProgrammeSpecificDecorTextSource(
+  item: { title?: string; snippet?: string; url?: string; pageTitle?: string; pageText?: string },
+  programmeNames: string[],
+): boolean {
+  const titleEvidence = normalizeDecorResearchText([item.title, item.pageTitle].map(value => String(value || '')).join(' '));
+  const bodyEvidence = normalizeDecorResearchText([item.snippet, item.pageText].map(value => String(value || '')).join(' ').slice(0, 24000));
+  const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(name => name.length >= 4))];
+  const identityMatch = normalizedNames.some(identity => titleEvidence.includes(identity) || bodyEvidence.includes(identity));
+  if (!identityMatch) return false;
+  const rawEvidence = [item.title, item.pageTitle, item.snippet, item.pageText].map(value => String(value || '')).join(' ').slice(0, 24000);
+  const employmentListing = /\\b(?:jobs?\\s+(?:for|in)|careers?\\s+(?:at|in)|vacanc(?:y|ies)|job\\s+description|apply\\s+now|salary\\s+range|hiring\\s+now|open\\s+positions?)\\b/i.test(rawEvidence);
+  if (employmentListing) return false;
+  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|lighting scheme|set architecture|interior design|طراحی تولید|طراح تولید|دکوراتور صحنه|طراحی صحنه|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence) || /(?:expand(?:s|ed|ing)?|enlarg(?:e|es|ed|ing)|build(?:s|ing)?|construct(?:s|ed|ing)?|renovat(?:e|es|ed|ing))[^.!?]{0,120}\bset\b|\bset\b[^.!?]{0,120}(?:expand(?:s|ed|ing)?|enlarg(?:e|es|ed|ing)|build(?:s|ing)?|construct(?:s|ed|ing)?|renovat(?:e|es|ed|ing))/i.test(rawEvidence);
+  return designEvidence;
+}
+
 async function translateDecorFields(fields: Record<string, string>) {
   // Match the explicit "ترجمه به فارسی" action: free Google GTX only.
   // Avoid M2M100 chunk fan-out; the same Worker subrequest budget serves image discovery.
@@ -2633,7 +2652,7 @@ if (mode === 'decorTextOnly') {
         ].map(value => String(value || '')).join(' ').slice(0, 16000));
         return programmeIdentityVariants.some(name => evidence.includes(name));
       };
-      const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorSource({
+      const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorTextSource({
         title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
         url: entry.url, pageTitle: entry.pageTitle, pageText: entry.pageText,
       }, programmeIdentityNames));
