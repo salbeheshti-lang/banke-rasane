@@ -10233,25 +10233,50 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
 
   useEffect(() => {
     let cancelled = false;
-    const loadSocialConfig = async () => {
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const loadSocialConfig = async (attempt = 0) => {
       try {
-        const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders(), cache: 'no-store' });
-        if (!response.ok) return;
+        // Use the shared session-recovery path: a stale bearer token must not
+        // silently leave the direct-send button disabled after the UI restores
+        // the cached owner session.
+        const response = await fetchWithSessionRecovery(
+          getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'),
+          { headers: authHeaders(), cache: 'no-store' },
+        );
+        if (!response.ok) {
+          if (!cancelled && attempt < 2 && response.status >= 500) {
+            retryTimer = setTimeout(() => { void loadSocialConfig(attempt + 1); }, 1200 * (attempt + 1));
+          }
+          return;
+        }
         const data = await response.json();
         if (!cancelled) {
           const personal = Array.isArray(data.personal) ? data.personal : [];
           const primary = Array.isArray(data.primary) ? data.primary : [];
-          setBotConfigs([...personal.filter((item: any) => !item.isPrimary), ...primary.map((item: any) => ({ platform: item.platform, chatId: item.chatId, isPrimary: true }))]);
+          setBotConfigs([
+            ...personal.filter((item: any) => !item.isPrimary),
+            ...primary.map((item: any) => ({ platform: item.platform, chatId: item.chatId, isPrimary: true })),
+          ]);
           setCanPublishOfficial(data.canPublishOfficial === true);
         }
-      } catch { /* user can configure a bot later */ }
+      } catch {
+        if (!cancelled && attempt < 2) {
+          retryTimer = setTimeout(() => { void loadSocialConfig(attempt + 1); }, 1200 * (attempt + 1));
+        }
+      }
     };
-    void loadSocialConfig();
     const refresh = () => { void loadSocialConfig(); };
+    void loadSocialConfig();
     window.addEventListener('bankresaneh:social-config-updated', refresh);
+    window.addEventListener('focus', refresh);
+    const onVisibilityChange = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
       window.removeEventListener('bankresaneh:social-config-updated', refresh);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
 
