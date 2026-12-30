@@ -149,11 +149,11 @@ function isProgrammeSpecificDecorSource(
   let sourceHost = '';
   try { sourceHost = new URL(String(item.url || '')).hostname.toLowerCase().replace(/^www\./, ''); } catch {}
   const trustedPublisher = [
-    'newscaststudio.com', 'setdesign.tv', 'jackmorton.com', 'scottfleary.com',
-    'tvs.com.tr', 'setheasterdesign.com', 'michaelgilldesigns.com', 'studiozier.com',
+    'newscaststudio.com', 'setdesign.tv', 'jackmorton.com', 'scottfleary.com', 'scenapro.com',
+    'tvscenery.com', 'cjenm.com', 'jtbc.co.kr', 'mbc.co.kr', 'tvs.com.tr', 'setheasterdesign.com', 'michaelgilldesigns.com', 'studiozier.com',
     'netflix.com', 'mk.co.kr', 'variety.com', 'hollywoodreporter.com', 'deadline.com',
     'thewrap.com', 'bbc.co.uk', 'bbc.com', 'itv.com', 'channel4.com', 'nbc.com',
-    'cbs.com', 'abc.com', 'peacocktv.com', 'sbs.co.kr', 'kbs.co.kr', 'koreaherald.com',
+    'cbs.com', 'abc.com', 'peacocktv.com', 'sbs.co.kr', 'kbs.co.kr', 'tvn.cjenm.com', 'koreaherald.com',
   ].some(domain => sourceHost === domain || sourceHost.endsWith('.' + domain));
   const namedProductionEvidence = /(?:production designer|set designer|scenic designer|art director|designed by|design studio|production company|طراح صحنه|طراح تولید|شرکت طراحی|گروه طراحی)/i.test(body);
   // Trusted broadcasters, specialist studios and established trade/news outlets
