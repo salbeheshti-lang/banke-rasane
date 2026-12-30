@@ -10226,12 +10226,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
   const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
-  // Destination availability is server-issued and checked again by the API.
-  // Owners can use both destinations; other users need an explicit owner grant.
+  // Keep the user's destination choice independent from whether its bot is configured.
+  // A granted official destination must remain selectable so the owner can open
+  // its setup flow; the publish action itself stays disabled until a bot exists.
   const effectiveDestination = canPublishPersonal && canPublishOfficial
-    ? (destination === 'official' && hasPrimaryBot ? 'official'
-      : destination === 'personal' && hasPersonalBot ? 'personal'
-        : hasPersonalBot ? 'personal' : hasPrimaryBot ? 'official' : destination)
+    ? destination
     : canPublishOfficial ? 'official' : 'personal';
   const canPublishSelectedDestination = effectiveDestination === 'official' ? canPublishOfficial : canPublishPersonal;
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
@@ -10809,7 +10808,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                 {(canPublishPersonal || canPublishOfficial) && (
                   <div className="flex gap-2 mt-3">
                     {canPublishPersonal && <button onClick={() => setDestination('personal')} disabled={!hasPersonalBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'personal' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال شخصی</button>}
-                    {canPublishOfficial && <button onClick={() => setDestination('official')} disabled={!hasPrimaryBot} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>}
+                    {canPublishOfficial && <button onClick={() => setDestination('official')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>}
                   </div>
                 )}
                 <button
