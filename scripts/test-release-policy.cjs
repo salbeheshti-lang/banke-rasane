@@ -145,7 +145,7 @@ assert(page.includes('const effectiveDestination = canPublishPersonal && canPubl
   page.includes('canPublishSelectedDestination') && page.includes('disabled={!botConfig || !canPublishSelectedDestination || sending}') &&
   page.includes("getApiFeatureUrl('api/social-bot/permissions'"), 'the UI must show only granted destinations, allow the owner to manage each user and not block server-shortened long captions');
 assert(centralPublish.includes('hasSocialPublishPermission') && centralPublish.includes('if (!permitted)') &&
-  centralPublish.includes('اجازه انتشار در کانال شخصی'), 'the central publishing API must independently require an explicit destination grant for non-owners');
+  centralPublish.includes('مجوز انتشار در کانال شخصی'), 'the central publishing API must independently require an explicit destination grant for non-owners');
 const socialPermissionsRoute = read('src/app/api/central/v1/social-bot/permissions/route.ts');
 const socialPermissionHelper = read('src/lib/social-publish-permissions.ts');
 assert(socialPermissionsRoute.includes('if (!actor.isSuperAdmin)') && socialPermissionsRoute.includes("destination !== 'personal' && destination !== 'official'") &&
