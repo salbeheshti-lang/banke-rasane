@@ -154,6 +154,9 @@ assert(socialPermissionsRoute.includes('if (!actor.isSuperAdmin)') && socialPerm
 assert(socialConfig.includes('if (requestPrimary && !user.isSuperAdmin)') && socialConfig.includes('existing.is_primary === 1 && !user.isSuperAdmin'),
   'only the original owner may designate or remove the official organization bot');
 assert(page.includes('currentUser.isSuperAdmin === true && (') && page.includes('تعیین به‌عنوان توکن اصلی سازمان برای این پلتفرم') && page.includes('مدیریت مجوز انتشار کاربران'), 'the official organization-token switch and per-user permission editor must be visible to the original owner rather than all manager-role accounts');
+const migrationManifest = read('mini-services/api-service/migration-manifest.mjs');
+const d1MigrationWorker = read('mini-services/d1-migration-worker/index.js');
+assert(migrationManifest.includes("['social_publish_permissions', ['user_id', 'destination']]") && d1MigrationWorker.includes("'social_publish_permissions'") && api.includes('CREATE TABLE IF NOT EXISTS social_publish_permissions'), 'personal and official publishing grants must be included in the future VPS schema and data migration manifest');
 
 // Social publishing security regression checks for immutable-owner destination grants.
 // Social publishing must be a narrow ID-only proxy. The API owns role checks,
