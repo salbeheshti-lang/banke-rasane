@@ -251,8 +251,8 @@ export async function POST(request: Request) {
       const parsed = parseJson(raw);
       const candidateDescription = fixZwnj(cleanText(parsed.decorDescription, MAX_DESCRIPTION_CHARS));
       const candidateSummary = fixZwnj(cleanText(parsed.decorSummary, MAX_SUMMARY_CHARS));
-      let descriptionFa = rawDescription ? candidateDescription : candidateDescription;
-      let summary = rawSummary ? candidateSummary : candidateSummary;
+      let descriptionFa = candidateDescription;
+      let summary = candidateSummary;
       const warnings = Array.isArray(parsed.warnings)
         ? parsed.warnings.map(value => cleanText(value, 260)).filter(Boolean).slice(0, 8) : [];
       const preservationFallbacks: string[] = [];
@@ -291,7 +291,7 @@ export async function POST(request: Request) {
         preservationFallbacks.push('جلوگیری از ادغام دو فیلد');
       }
 
-      const changes = Array.isArray(parsed.changes)
+      const changes = preservationFallbacks.length ? [] : Array.isArray(parsed.changes)
         ? parsed.changes.map(value => cleanText(value, 220)).filter(Boolean).slice(0, 8) : [];
       if (preservationFallbacks.length) {
         warnings.push('برای جلوگیری از حذف یا تغییر واقعیت‌های موجود، این بخش‌ها بدون بازنویسی حفظ شدند: ' +
