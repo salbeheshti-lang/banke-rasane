@@ -390,11 +390,11 @@ export async function POST(request: Request) {
 
   let credential: any = null;
   if (destination === 'official') {
-    credential = await db.prepare('SELECT * FROM social_bot_credentials WHERE platform = ? AND is_primary = 1').bind(platform).first();
+    credential = await db.prepare('SELECT platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint FROM social_official_bot_credentials WHERE platform = ?').bind(platform).first();
   } else {
     credential = await db.prepare('SELECT * FROM social_bot_credentials WHERE user_id = ? AND platform = ? AND is_primary = 0').bind(user.id, platform).first();
     if (credential) {
-      const official = await db.prepare('SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1').bind(platform).first<{ chat_id: string }>();
+      const official = await db.prepare('SELECT chat_id FROM social_official_bot_credentials WHERE platform = ?').bind(platform).first<{ chat_id: string }>();
       if (official && String(official.chat_id) === String(credential.chat_id)) return fail('کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است', 403);
     }
   }
