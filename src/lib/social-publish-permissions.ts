@@ -2,20 +2,11 @@ import type { CentralUser } from '@/lib/central-d1';
 
 type PermissionDestination = 'personal' | 'official';
 
-type SocialPermissionDb = {
-  prepare: (sql: string) => {
-    bind: (...values: unknown[]) => any;
-    first: <T = unknown>() => Promise<T | null>;
-    run: () => Promise<unknown>;
-  };
-  batch: (statements: any[]) => Promise<unknown>;
-};
-
 /**
  * Additive, idempotent runtime schema guard. The one-time marker preserves
  * existing official-publisher assignments without re-importing revoked grants.
  */
-export async function ensureSocialPublishPermissions(db: SocialPermissionDb): Promise<void> {
+export async function ensureSocialPublishPermissions(db: any): Promise<void> {
   await db.prepare(`CREATE TABLE IF NOT EXISTS social_publish_permissions (
     user_id INTEGER NOT NULL,
     destination TEXT NOT NULL CHECK(destination IN ('personal', 'official')),
@@ -39,7 +30,7 @@ export async function ensureSocialPublishPermissions(db: SocialPermissionDb): Pr
 }
 
 export async function hasSocialPublishPermission(
-  db: SocialPermissionDb,
+  db: any,
   user: Pick<CentralUser, 'id' | 'isSuperAdmin'>,
   destination: PermissionDestination,
 ): Promise<boolean> {
