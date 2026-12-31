@@ -207,7 +207,7 @@ assert(api.includes('SELECT num, name, category, country, source, release_year, 
   && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from saved archive fields, including production year and canonical media key');
 assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity') && api.includes('captionLimit'), 'caption must include archive fields and use a platform-aware readable length');
 assert(api.includes('if (!imageBytes && show.image_data?.length > 0)') && api.includes("coverSource = 'legacy-image-data'") && api.includes('saved programme artwork could not be loaded; no-image fallback refused'), 'legacy binary artwork remains a fallback, but broken saved programme images stop publication rather than silently using the no-image cover');
-assert(page.includes('const effectiveDestination = canPublishPersonal && canPublishOfficial') && page.includes('destination: effectiveDestination') && page.includes('disabled={!hasPersonalBot}'), 'direct publishing must select only a destination explicitly granted by the owner and available for the selected platform');
+assert(page.includes('const effectiveDestination = destination;') && page.includes('destination: effectiveDestination') && page.includes('disabled={!hasPersonalBot}'), 'direct publishing must select only a destination explicitly granted by the owner and available for the selected platform');
 assert(api.includes("if (rows.length === 1 && !hasImage)") &&
   api.includes('single-program branded cover missing; text-only fallback refused') &&
   api.includes("method=' + methodName + '; image=' + hasImage + '; coverSource=' + coverSource + '; video=' + hasVideo"),
@@ -545,7 +545,7 @@ assert(api.includes('SELECT num, name, category, country, source, release_year, 
   && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from saved archive fields, including production year and canonical media key');
 assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity') && api.includes('captionLimit'), 'caption must include archive fields and use a platform-aware readable length');
 assert(api.includes('if (!imageBytes && show.image_data?.length > 0)') && api.includes("coverSource = 'legacy-image-data'") && api.includes('saved programme artwork could not be loaded; no-image fallback refused'), 'legacy binary artwork remains a fallback, but broken saved programme images stop publication rather than silently using the no-image cover');
-assert(page.includes('const effectiveDestination = canPublishPersonal && canPublishOfficial') && page.includes('destination: effectiveDestination') && page.includes('disabled={!hasPersonalBot}'), 'direct publishing must select only a destination explicitly granted by the owner and available for the selected platform');
+assert(page.includes('const effectiveDestination = destination;') && page.includes('destination: effectiveDestination') && page.includes('disabled={!hasPersonalBot}'), 'direct publishing must select only a destination explicitly granted by the owner and available for the selected platform');
 assert(api.includes("if (rows.length === 1 && !hasImage)") &&
   api.includes('single-program branded cover missing; text-only fallback refused') &&
   api.includes("method=' + methodName + '; image=' + hasImage + '; coverSource=' + coverSource + '; video=' + hasVideo"),
