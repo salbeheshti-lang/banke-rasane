@@ -7726,13 +7726,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {decorTextSuggestions.map((item, index) => {
                 const compact = index >= 4;
                 const expanded = expandedDecorReviewUrl === item.url;
+                const canReview = canManageCapacity || canApproveInternalDecor;
                 const expandedText = String(decorCandidatePreviews[item.url] || item.excerpt || '');
                 return (
                   <div key={item.url + '-' + index} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.18)' }}>
                     {compact ? (
                       <button type="button" onClick={() => {
                         setExpandedDecorReviewUrl(expanded ? '' : item.url);
-                        if (!expanded) void loadDecorCandidateText({ title: String(item.title || item.url), url: item.url, snippet: String(item.excerpt || '') });
+                        if (!expanded && canReview) void loadDecorCandidateText({ title: String(item.title || item.url), url: item.url, snippet: String(item.excerpt || '') });
                       }} className="w-full text-right text-xs font-bold underline leading-6" style={{ color: '#7dd3fc' }}>
                         {item.translatedTitle || item.title || item.url} {decorCandidateLoadingUrl === item.url ? '…' : expanded ? '−' : '+'}
                       </button>
@@ -7746,8 +7747,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                           <span className="text-[10px]" style={{ color: item.translationStatus === 'translated' || decorCandidatePreviews[item.url] ? '#86efac' : '#fcd34d' }}>{item.translationStatus === 'translated' || decorCandidatePreviews[item.url] ? 'ترجمه‌شده با Google' : 'متن اصلی / نیازمند بازبینی ترجمه'}</span>
                           {item.seasonLabel ? <span className="text-[10px]" style={{ color: '#c4b5fd' }}>{item.seasonLabel}</span> : null}
                           <a href={item.url} target="_blank" rel="noreferrer" className="text-[10px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
-                          <button type="button" onClick={() => appendDecorSuggestionToField({ ...item, excerpt: expandedText }, 'decorSummary')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>افزودن به خلاصه</button>
-                          <button type="button" onClick={() => appendDecorSuggestionToField({ ...item, excerpt: expandedText }, 'decorDescription')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(56,169,177,0.18)', color: '#a5f3fc' }}>افزودن به توضیحات</button>
+                          {canReview ? (
+                            <>
+                              <button type="button" onClick={() => appendDecorSuggestionToField({ ...item, excerpt: expandedText }, 'decorSummary')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>افزودن به خلاصه</button>
+                              <button type="button" onClick={() => appendDecorSuggestionToField({ ...item, excerpt: expandedText }, 'decorDescription')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(56,169,177,0.18)', color: '#a5f3fc' }}>افزودن به توضیحات</button>
+                            </>
+                          ) : null}
                         </div>
                       </>
                     ) : null}
@@ -7773,7 +7778,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   <div key={item.url + '-' + index} className="rounded-lg p-2 space-y-2" style={{ background: 'rgba(120,80,0,0.12)' }}>
                     <button type="button" onClick={() => {
                       setExpandedDecorReviewUrl(expanded ? '' : item.url);
-                      if (!expanded) void loadDecorCandidateText(item);
+                      if (!expanded && (canManageCapacity || canApproveInternalDecor)) void loadDecorCandidateText(item);
                     }} className="w-full text-right text-xs font-bold underline leading-6" style={{ color: '#fde68a' }}>
                       {item.translatedTitle || item.title || item.url} {decorCandidateLoadingUrl === item.url ? '…' : expanded ? '−' : '+'}
                     </button>
