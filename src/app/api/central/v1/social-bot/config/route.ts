@@ -30,7 +30,9 @@ export async function GET(request: Request) {
         'SELECT destination FROM social_publish_permissions WHERE user_id = ?',
       ).bind(user.id).all<{ destination: string }>();
   const destinations = new Set((grantResult.results || []).map(row => row.destination));
-  const canPublishPersonal = user.isSuperAdmin || destinations.has('personal');
+  // Personal publishing is always scoped to the caller's own credential in POST;
+  // users do not need an owner-issued grant to publish to their own channel.
+  const canPublishPersonal = true;
   const canPublishOfficial = user.isSuperAdmin || destinations.has('official');
 
   // Organisation channel metadata is returned only to the owner or a user
@@ -45,7 +47,7 @@ export async function GET(request: Request) {
   let publisherPermissions: Array<{ userId: number; destinations: string[] }> = [];
   if (user.isSuperAdmin) {
     const [eligible, grants] = await Promise.all([
-      db.prepare("SELECT id, username, name, role FROM users WHERE is_active = 1 AND is_super_admin = 0 ORDER BY id")
+      db.prepare("SELECT id, username, name, role FROM users WHERE is_active = 1 AND is_super_admin = 0 AND role = 'admin' ORDER BY id")
         .all<{ id: number; username: string; name: string; role: string }>(),
       db.prepare('SELECT user_id, destination FROM social_publish_permissions ORDER BY user_id, destination')
         .all<{ user_id: number; destination: string }>(),
