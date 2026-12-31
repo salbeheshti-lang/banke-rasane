@@ -160,7 +160,7 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
             '## Isolated Worker Preview preflight\n- Preview Base secret names only: ' + ([...names].sort().join(', ') || '(none)') +
             '\n- Missing: ' + (missing.join(', ') || '(none)') +
-            '\n- Secret values were not read or displayed.\n');
+            '\n- B2_KEY_ID and B2_APPLICATION_KEY must be the preview-only keys scoped to bankresaneh-media-compression-preview.\n- Preview URLs are public by default; the application login protects preview data.\n- Secret values were not read or displayed.\n');
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'ready=' + (missing.length ? 'false' : 'true') + '\n');
           NODE
       - name: Verify exact organization branding and required UI features in the build
