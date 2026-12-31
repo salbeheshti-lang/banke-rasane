@@ -6113,7 +6113,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       }
       const splitCredits = (value: unknown): string[] => Array.isArray(value)
         ? value.map((item) => String(item || '').trim()).filter(Boolean)
-        : typeof value === 'string' ? value.split(/\\s*,\\s*|\\s*;\\s*|\\s*\\|\\s*/).map((item) => item.trim()).filter(Boolean) : [];
+        : typeof value === 'string' ? value.split(/\s*,\s*|\s*;\s*|\s*\\|\s*/).map((item) => item.trim()).filter(Boolean) : [];
       const currentCredits = updated.keyCredits || { cast: [], directors: [], hosts: [] };
       const programmeIdentity = String(info.format || researchFacts.tvmazeType || researchFacts.tvmazeGenres || info.imdbGenres || info.genres || '');
       const presenterLedFormat = /talk|reality|competition|game.?show|contest|تاک.?شو|رئالیتی|مسابقه|مصاحبه|گفت.?وگو/i.test(programmeIdentity);
@@ -6575,10 +6575,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             title, String(researchForm.source || ''), ...(researchForm.keyCredits?.hosts || []), ...(researchForm.keyCredits?.cast || []), ...titleMarkers,
           ])
         : { translations: {}, failed: [] };
-      const translatedTitleSegments = String(translatedDecorTitles.translations.combinedDecorTitles || '').split(/ZXQTITLESEP\\d+ZXQ/);
+      const translatedTitleSegments = String(translatedDecorTitles.translations.combinedDecorTitles || '').split(/ZXQTITLESEP\d+ZXQ/);
       const translatedTitleByKey: Record<string, string> = {};
       titleRows.forEach((item, index) => {
-        const translatedTitle = String(translatedTitleSegments[index] || '').replace(/^[\\s|,;:]+|[\\s|,;:]+$/g, '').trim();
+        const translatedTitle = String(translatedTitleSegments[index] || '').replace(/^[\s|,;:]+|[\s|,;:]+$/g, '').trim();
         translatedTitleByKey[item.key] = translatedTitle || item.title;
       });
       const reviewsWithPersianTitles = uniqueReviews.map((item: any, index: number) => ({
