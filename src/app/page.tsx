@@ -5519,6 +5519,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; provider?: string; seasonLabel?: string }>>([]);
   const [decorTextSearchProgramme, setDecorTextSearchProgramme] = useState('');
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; domain?: string; snippet: string; reason: string; status?: string; decision?: 'approved_for_recheck' | 'rejected' }>>([]);
+  const [expandedDecorReviewUrl, setExpandedDecorReviewUrl] = useState('');
   const [decorTextOptimizationLoading, setDecorTextOptimizationLoading] = useState(false);
   const [decorTextOptimizationPreview, setDecorTextOptimizationPreview] = useState<{
     model: string; originalDecorDescription: string; originalDecorSummary: string;
@@ -6561,8 +6562,21 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         };
       });
       const uniqueReviews = [...new Map(collectedReviews.filter(item => item?.url).map(item => [item.url, item])).values()].slice(0, 72);
+      const reviewTitleFields: Record<string, string> = {};
+      uniqueReviews.forEach((item: any, index: number) => {
+        const candidateTitle = String(item.title || item.url || '').trim();
+        if (candidateTitle) reviewTitleFields['review_title_' + index] = candidateTitle.slice(0, 500);
+      });
+      const translatedReviewTitles = await translateFieldsToPersianInBrowser(reviewTitleFields, [
+        title, String(researchForm.source || ''), ...(researchForm.keyCredits?.hosts || []), ...(researchForm.keyCredits?.cast || []),
+      ]);
+      const reviewsWithPersianTitles = uniqueReviews.map((item: any, index: number) => ({
+        ...item,
+        translatedTitle: String(translatedReviewTitles.translations['review_title_' + index] || '').trim() || String(item.title || item.url || ''),
+      }));
       setDecorTextSuggestions(uniqueSources);
-      setDecorTextReviewCandidates(uniqueReviews);
+      setDecorTextReviewCandidates(reviewsWithPersianTitles);
+      setExpandedDecorReviewUrl('');
       setDecorTextSearchProgramme(uniqueSources.length ? title : '');
 
       if (uniqueSources.length) {
@@ -7671,36 +7685,75 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                   </div>
                 </div>
               ) : null}
-              {decorTextSuggestions.map((item, index) => (
-                <div key={item.url + '-' + index} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.18)' }}>
-                  <a href={item.url} target="_blank" rel="noreferrer" className="text-xs font-bold underline break-all" style={{ color: '#7dd3fc' }}>{item.title || item.url}</a>
-                  <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: 'rgba(244,255,255,0.82)' }}>{String(item.excerpt || '').slice(0, 1800)}</p>
-                  <div className="flex flex-wrap gap-2 items-center">
-                    <span className="text-[10px]" style={{ color: item.translationStatus === 'translated' ? '#86efac' : '#fcd34d' }}>{item.translationStatus === 'translated' ? 'ترجمه‌شده با Google' : 'متن اصلی / نیازمند بازبینی ترجمه'}</span>
-                    {item.seasonLabel ? <span className="text-[10px]" style={{ color: '#c4b5fd' }}>{item.seasonLabel}</span> : null}
-                    <button type="button" onClick={() => appendDecorSuggestionToField(item, 'decorSummary')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>افزودن به خلاصه</button>
-                    <button type="button" onClick={() => appendDecorSuggestionToField(item, 'decorDescription')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(56,169,177,0.18)', color: '#a5f3fc' }}>افزودن به توضیحات</button>
+              {decorTextSuggestions.map((item, index) => {
+                const compact = index >= 4;
+                const expanded = expandedDecorReviewUrl === item.url;
+                return (
+                  <div key={item.url + '-' + index} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.18)' }}>
+                    {compact ? (
+                      <button type="button" onClick={() => setExpandedDecorReviewUrl(expanded ? '' : item.url)} className="w-full text-right text-xs font-bold underline leading-6" style={{ color: '#7dd3fc' }}>
+                        {item.title || item.url} {expanded ? '−' : '+'}
+                      </button>
+                    ) : (
+                      <a href={item.url} target="_blank" rel="noreferrer" className="text-xs font-bold underline break-all" style={{ color: '#7dd3fc' }}>{item.title || item.url}</a>
+                    )}
+                    {(!compact || expanded) ? (
+                      <>
+                        <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: 'rgba(244,255,255,0.82)' }}>{String(item.excerpt || '').slice(0, 1800)}</p>
+                        <div className="flex flex-wrap gap-2 items-center">
+                          <span className="text-[10px]" style={{ color: item.translationStatus === 'translated' ? '#86efac' : '#fcd34d' }}>{item.translationStatus === 'translated' ? 'ترجمه‌شده با Google' : 'متن اصلی / نیازمند بازبینی ترجمه'}</span>
+                          {item.seasonLabel ? <span className="text-[10px]" style={{ color: '#c4b5fd' }}>{item.seasonLabel}</span> : null}
+                          <a href={item.url} target="_blank" rel="noreferrer" className="text-[10px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
+                          <button type="button" onClick={() => appendDecorSuggestionToField(item, 'decorSummary')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>افزودن به خلاصه</button>
+                          <button type="button" onClick={() => appendDecorSuggestionToField(item, 'decorDescription')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(56,169,177,0.18)', color: '#a5f3fc' }}>افزودن به توضیحات</button>
+                        </div>
+                      </>
+                    ) : null}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : null}
           {decorTextReviewCandidates.length ? (
             <div className="space-y-2">
               <div className="text-xs font-bold" style={{ color: '#fcd34d' }}>نامزدهای نیازمند بررسی دستی</div>
-              {decorTextReviewCandidates.map((item, index) => (
-                <div key={item.url + '-' + index} className="rounded-lg p-2" style={{ background: 'rgba(120,80,0,0.12)' }}>
-                  <a href={item.url} target="_blank" rel="noreferrer" className="text-xs underline break-all" style={{ color: '#fde68a' }}>{item.title || item.url}</a>
-                  <p className="text-[11px] leading-5" style={{ color: '#fef3c7' }}>{item.reason || item.snippet || 'نیازمند بررسی مدیر'}</p>
-                  {(canManageCapacity || canApproveInternalDecor) ? (
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button type="button" disabled={item.decision === 'approved_for_recheck'} onClick={() => reviewDecorSourceCandidate(item, 'approved_for_recheck')} className="rounded-lg px-2 py-1 text-[11px] disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید برای بررسی مجدد</button>
-                      <button type="button" disabled={item.decision === 'rejected'} onClick={() => reviewDecorSourceCandidate(item, 'rejected')} className="rounded-lg px-2 py-1 text-[11px] disabled:opacity-50" style={{ background: 'rgba(239,68,68,0.14)', color: '#fecaca' }}>رد منبع</button>
-                      {item.decision ? <span className="text-[10px]" style={{ color: item.decision === 'approved_for_recheck' ? '#86efac' : '#fca5a5' }}>{item.decision === 'approved_for_recheck' ? 'تأیید شده برای بررسی مجدد' : 'رد شده'}</span> : null}
-                    </div>
-                  ) : null}
-                </div>
-              ))}
+              {decorTextReviewCandidates.map((item, index) => {
+                const expanded = expandedDecorReviewUrl === item.url;
+                const candidateText = String(item.snippet || item.reason || '').trim();
+                const canReview = canManageCapacity || canApproveInternalDecor;
+                const candidateSuggestion = {
+                  title: String(item.translatedTitle || item.title || item.url),
+                  url: item.url,
+                  excerpt: candidateText,
+                  sourceType: 'manual-review',
+                };
+                return (
+                  <div key={item.url + '-' + index} className="rounded-lg p-2 space-y-2" style={{ background: 'rgba(120,80,0,0.12)' }}>
+                    <button type="button" onClick={() => setExpandedDecorReviewUrl(expanded ? '' : item.url)} className="w-full text-right text-xs font-bold underline leading-6" style={{ color: '#fde68a' }}>
+                      {item.translatedTitle || item.title || item.url} {expanded ? '−' : '+'}
+                    </button>
+                    {expanded ? (
+                      <>
+                        <p className="text-[11px] leading-6 whitespace-pre-wrap" style={{ color: '#fef3c7' }}>{candidateText || 'متن قابل‌استخراج از نتیجه در پاسخ موتور جست‌وجو موجود نیست؛ منبع اصلی را باز کنید.'}</p>
+                        <a href={item.url} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#fde68a' }}>بازکردن متن کامل در وب‌سایت ناشر</a>
+                        {canReview ? (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button type="button" disabled={!candidateText} onClick={() => appendDecorSuggestionToField(candidateSuggestion, 'decorSummary')} className="rounded-lg px-2 py-1 text-[11px] disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>افزودن متن به خلاصه دکور</button>
+                            <button type="button" disabled={!candidateText} onClick={() => appendDecorSuggestionToField(candidateSuggestion, 'decorDescription')} className="rounded-lg px-2 py-1 text-[11px] disabled:opacity-50" style={{ background: 'rgba(56,169,177,0.18)', color: '#a5f3fc' }}>افزودن متن به توضیحات دکور</button>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
+                    {canReview ? (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button type="button" disabled={item.decision === 'approved_for_recheck'} onClick={() => reviewDecorSourceCandidate(item, 'approved_for_recheck')} className="rounded-lg px-2 py-1 text-[11px] disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>تأیید برای بررسی مجدد</button>
+                        <button type="button" disabled={item.decision === 'rejected'} onClick={() => reviewDecorSourceCandidate(item, 'rejected')} className="rounded-lg px-2 py-1 text-[11px] disabled:opacity-50" style={{ background: 'rgba(239,68,68,0.14)', color: '#fecaca' }}>رد منبع</button>
+                        {item.decision ? <span className="text-[10px]" style={{ color: item.decision === 'approved_for_recheck' ? '#86efac' : '#fca5a5' }}>{item.decision === 'approved_for_recheck' ? 'تأیید شده برای بررسی مجدد' : 'رد شده'}</span> : null}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           ) : null}
         </div>
