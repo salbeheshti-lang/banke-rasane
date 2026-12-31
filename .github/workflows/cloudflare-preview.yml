@@ -158,10 +158,10 @@ jobs:
           console.log('Preview Base secret names only:', [...names].sort().join(', ') || '(none)');
           console.log('Missing required names:', missing.join(', ') || '(none)');
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-            '## Isolated Worker Preview preflight\\n- Preview Base secret names only: ' + ([...names].sort().join(', ') || '(none)') +
-            '\\n- Missing: ' + (missing.join(', ') || '(none)') +
-            '\\n- Secret values were not read or displayed.\\n');
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'ready=' + (missing.length ? 'false' : 'true') + '\\n');
+            '## Isolated Worker Preview preflight\n- Preview Base secret names only: ' + ([...names].sort().join(', ') || '(none)') +
+            '\n- Missing: ' + (missing.join(', ') || '(none)') +
+            '\n- Secret values were not read or displayed.\n');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'ready=' + (missing.length ? 'false' : 'true') + '\n');
           NODE
       - name: Verify exact organization branding and required UI features in the build
         run: node scripts/test-preview-branding.cjs
@@ -192,11 +192,11 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const raw = fs.readFileSync('/tmp/bankresaneh-pr385-preview.json', 'utf8');
-          const urls = raw.match(/https:\\/\\/[A-Za-z0-9.-]+\\.workers\\.dev(?:\\/[^\\s"'<>]*)?/g) || [];
+          const urls = raw.match(/https:\/\/[A-Za-z0-9.-]+\.workers\.dev(?:\/[^\s"'<>]*)?/g) || [];
           const url = urls.map(value => value.replace(/[),]+$/, '')).find(value => value.includes('workers.dev'));
           if (!url) throw new Error('Wrangler did not return a Worker Preview URL.');
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'url=' + url + '\\n');
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '## Isolated Worker Preview deployed\\n- URL: ' + url + '\\n- Preview uses bankresaneh-main-preview D1 and bankresaneh-media-compression-preview B2.\\n');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'url=' + url + '\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '## Isolated Worker Preview deployed\n- URL: ' + url + '\n- Preview uses bankresaneh-main-preview D1 and bankresaneh-media-compression-preview B2.\n');
           console.log('Isolated Worker Preview URL:', url);
           NODE
         env:
