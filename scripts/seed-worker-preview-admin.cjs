@@ -61,7 +61,7 @@ if (count > 0) {
     wrangler(['preview', 'secret', 'bulk', secretFile, '--name', previewName, '--config', 'wrangler.jsonc']);
   }
   console.log('Isolated preview manager already exists; preserving its password and auth pepper.');
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'seeded=false\\n');
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'seeded=false\n');
   process.exit(0);
 }
 
