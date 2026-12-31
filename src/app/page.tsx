@@ -6569,6 +6569,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         const candidateTitle = String(item.title || item.url || '').trim();
         if (candidateTitle) reviewTitleFields['review_title_' + index] = candidateTitle.slice(0, 500);
       });
+      uniqueSources.slice(4).forEach((item: any, index: number) => {
+        const candidateTitle = String(item.title || item.url || '').trim();
+        if (candidateTitle) reviewTitleFields['source_title_' + index] = candidateTitle.slice(0, 500);
+      });
       const translatedReviewTitles = await translateFieldsToPersianInBrowser(reviewTitleFields, [
         title, String(researchForm.source || ''), ...(researchForm.keyCredits?.hosts || []), ...(researchForm.keyCredits?.cast || []),
       ]);
@@ -6576,7 +6580,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         ...item,
         translatedTitle: String(translatedReviewTitles.translations['review_title_' + index] || '').trim() || String(item.title || item.url || ''),
       }));
-      setDecorTextSuggestions(uniqueSources);
+      const sourcesWithPersianTitles = uniqueSources.map((item: any, index: number) => ({
+        ...item,
+        ...(index >= 4 ? { translatedTitle: String(translatedReviewTitles.translations['source_title_' + (index - 4)] || '').trim() || String(item.title || item.url || '') } : {}),
+      }));
+      setDecorTextSuggestions(sourcesWithPersianTitles);
       setDecorTextReviewCandidates(reviewsWithPersianTitles);
       setExpandedDecorReviewUrl('');
       setDecorTextSearchProgramme(uniqueSources.length ? title : '');
@@ -7718,24 +7726,28 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {decorTextSuggestions.map((item, index) => {
                 const compact = index >= 4;
                 const expanded = expandedDecorReviewUrl === item.url;
+                const expandedText = String(decorCandidatePreviews[item.url] || item.excerpt || '');
                 return (
                   <div key={item.url + '-' + index} className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(0,0,0,0.16)', border: '1px solid rgba(56,169,177,0.18)' }}>
                     {compact ? (
-                      <button type="button" onClick={() => setExpandedDecorReviewUrl(expanded ? '' : item.url)} className="w-full text-right text-xs font-bold underline leading-6" style={{ color: '#7dd3fc' }}>
-                        {item.title || item.url} {expanded ? '−' : '+'}
+                      <button type="button" onClick={() => {
+                        setExpandedDecorReviewUrl(expanded ? '' : item.url);
+                        if (!expanded) void loadDecorCandidateText({ title: String(item.title || item.url), url: item.url, snippet: String(item.excerpt || '') });
+                      }} className="w-full text-right text-xs font-bold underline leading-6" style={{ color: '#7dd3fc' }}>
+                        {item.translatedTitle || item.title || item.url} {decorCandidateLoadingUrl === item.url ? '…' : expanded ? '−' : '+'}
                       </button>
                     ) : (
                       <a href={item.url} target="_blank" rel="noreferrer" className="text-xs font-bold underline break-all" style={{ color: '#7dd3fc' }}>{item.title || item.url}</a>
                     )}
                     {(!compact || expanded) ? (
                       <>
-                        <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: 'rgba(244,255,255,0.82)' }}>{String(item.excerpt || '').slice(0, 1800)}</p>
+                        <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: 'rgba(244,255,255,0.82)' }}>{compact && decorCandidateLoadingUrl === item.url ? 'در حال دریافت متن کامل ناشر و ترجمه…' : expandedText.slice(0, compact ? 12000 : 1800)}</p>
                         <div className="flex flex-wrap gap-2 items-center">
-                          <span className="text-[10px]" style={{ color: item.translationStatus === 'translated' ? '#86efac' : '#fcd34d' }}>{item.translationStatus === 'translated' ? 'ترجمه‌شده با Google' : 'متن اصلی / نیازمند بازبینی ترجمه'}</span>
+                          <span className="text-[10px]" style={{ color: item.translationStatus === 'translated' || decorCandidatePreviews[item.url] ? '#86efac' : '#fcd34d' }}>{item.translationStatus === 'translated' || decorCandidatePreviews[item.url] ? 'ترجمه‌شده با Google' : 'متن اصلی / نیازمند بازبینی ترجمه'}</span>
                           {item.seasonLabel ? <span className="text-[10px]" style={{ color: '#c4b5fd' }}>{item.seasonLabel}</span> : null}
                           <a href={item.url} target="_blank" rel="noreferrer" className="text-[10px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
-                          <button type="button" onClick={() => appendDecorSuggestionToField(item, 'decorSummary')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>افزودن به خلاصه</button>
-                          <button type="button" onClick={() => appendDecorSuggestionToField(item, 'decorDescription')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(56,169,177,0.18)', color: '#a5f3fc' }}>افزودن به توضیحات</button>
+                          <button type="button" onClick={() => appendDecorSuggestionToField({ ...item, excerpt: expandedText }, 'decorSummary')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>افزودن به خلاصه</button>
+                          <button type="button" onClick={() => appendDecorSuggestionToField({ ...item, excerpt: expandedText }, 'decorDescription')} className="rounded-lg px-2 py-1 text-[11px]" style={{ background: 'rgba(56,169,177,0.18)', color: '#a5f3fc' }}>افزودن به توضیحات</button>
                         </div>
                       </>
                     ) : null}
