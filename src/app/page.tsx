@@ -6564,25 +6564,30 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         };
       });
       const uniqueReviews = [...new Map(collectedReviews.filter(item => item?.url).map(item => [item.url, item])).values()].slice(0, 72);
-      const reviewTitleFields: Record<string, string> = {};
-      uniqueReviews.forEach((item: any, index: number) => {
-        const candidateTitle = String(item.title || item.url || '').trim();
-        if (candidateTitle) reviewTitleFields['review_title_' + index] = candidateTitle.slice(0, 500);
+      const titleRows = [
+        ...uniqueReviews.map((item: any, index: number) => ({ key: 'review_' + index, title: String(item.title || item.url || '').trim().slice(0, 500) })),
+        ...uniqueSources.slice(4).map((item: any, index: number) => ({ key: 'source_' + index, title: String(item.title || item.url || '').trim().slice(0, 500) })),
+      ].filter(item => item.title);
+      const titleMarkers = titleRows.map((_, index) => 'ZXQTITLESEP' + index + 'ZXQ');
+      const combinedDecorTitles = titleRows.map((item, index) => item.title + ' ' + titleMarkers[index]).join(' | ');
+      const translatedDecorTitles = titleRows.length
+        ? await translateFieldsToPersianInBrowser({ combinedDecorTitles }, [
+            title, String(researchForm.source || ''), ...(researchForm.keyCredits?.hosts || []), ...(researchForm.keyCredits?.cast || []), ...titleMarkers,
+          ])
+        : { translations: {}, failed: [] };
+      const translatedTitleSegments = String(translatedDecorTitles.translations.combinedDecorTitles || '').split(/ZXQTITLESEP\\d+ZXQ/);
+      const translatedTitleByKey: Record<string, string> = {};
+      titleRows.forEach((item, index) => {
+        const translatedTitle = String(translatedTitleSegments[index] || '').replace(/^[\\s|,;:]+|[\\s|,;:]+$/g, '').trim();
+        translatedTitleByKey[item.key] = translatedTitle || item.title;
       });
-      uniqueSources.slice(4).forEach((item: any, index: number) => {
-        const candidateTitle = String(item.title || item.url || '').trim();
-        if (candidateTitle) reviewTitleFields['source_title_' + index] = candidateTitle.slice(0, 500);
-      });
-      const translatedReviewTitles = await translateFieldsToPersianInBrowser(reviewTitleFields, [
-        title, String(researchForm.source || ''), ...(researchForm.keyCredits?.hosts || []), ...(researchForm.keyCredits?.cast || []),
-      ]);
       const reviewsWithPersianTitles = uniqueReviews.map((item: any, index: number) => ({
         ...item,
-        translatedTitle: String(translatedReviewTitles.translations['review_title_' + index] || '').trim() || String(item.title || item.url || ''),
+        translatedTitle: translatedTitleByKey['review_' + index] || String(item.title || item.url || ''),
       }));
       const sourcesWithPersianTitles = uniqueSources.map((item: any, index: number) => ({
         ...item,
-        ...(index >= 4 ? { translatedTitle: String(translatedReviewTitles.translations['source_title_' + (index - 4)] || '').trim() || String(item.title || item.url || '') } : {}),
+        ...(index >= 4 ? { translatedTitle: translatedTitleByKey['source_' + (index - 4)] || String(item.title || item.url || '') } : {}),
       }));
       setDecorTextSuggestions(sourcesWithPersianTitles);
       setDecorTextReviewCandidates(reviewsWithPersianTitles);
