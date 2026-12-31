@@ -10990,6 +10990,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   const [personalPublisherIds, setPersonalPublisherIds] = useState<number[]>([]);
   const [permissionsReady, setPermissionsReady] = useState(false);
   const [canDesignatePrimary, setCanDesignatePrimary] = useState(false);
+  const [settingsLocked, setSettingsLocked] = useState(false);
   const [foundChats, setFoundChats] = useState<Array<{id:string;title:string;type:string}>>([]);
   const [publishPublicUrl, setPublishPublicUrl] = useState('');
   const [publishSignatureText, setPublishSignatureText] = useState('بانک رسانه | آرشیو تخصصی برنامه‌های تلویزیونی');
@@ -11008,6 +11009,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
         setIsPrimary(!!saved?.isPrimary);
         setHasSavedConfig(!!saved);
         setCanDesignatePrimary(data.canDesignatePrimary === true);
+        setSettingsLocked(data.settingsLocked === true);
         const official = Array.isArray(data.primary) ? data.primary.find((item: any) => item.platform === platform) : null;
         setOfficialChatId(official?.chatId || '');
         setHasOfficialConfig(!!official);
@@ -11042,6 +11044,27 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
       });
     return () => { cancelled = true; };
   }, [currentUser.role]);
+
+  const handleToggleSocialBotSettingsLock = async () => {
+    if (!canDesignatePrimary || testing) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ lockSettings: !settingsLocked }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'تغییر قفل تنظیمات ربات ناموفق بود');
+      setSettingsLocked(data.settingsLocked === true);
+      setTestResult({ ok: true, msg: data.settingsLocked ? 'تغییر تنظیمات ربات‌ها برای سایر حساب‌ها قفل شد؛ انتشار با تنظیمات موجود ادامه دارد.' : 'قفل تغییر تنظیمات ربات‌ها برداشته شد.' });
+    } catch (error: any) {
+      setTestResult({ ok: false, msg: error?.message || 'خطای شبکه در تغییر قفل تنظیمات' });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const handleSaveSignatureSettings = async () => {
     if (savingSignatureSettings) return;
@@ -11121,7 +11144,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   };
 
   const handleSave = async () => {
-    if ((!token && !hasSavedConfig) || !chatId || testing) return;
+    if ((!token && !hasSavedConfig) || !chatId || testing || (settingsLocked && !canDesignatePrimary)) return;
     setTesting(true);
     setTestResult(null);
     try {
@@ -11170,6 +11193,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   };
 
   const handleClear = async () => {
+    if (settingsLocked && !canDesignatePrimary) return;
     setTesting(true);
     try {
       const response = await fetch(getApiFeatureUrl('api/social-bot/config?platform=' + platform, 'api/central/v1/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
@@ -11248,6 +11272,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
                 type={showToken ? 'text' : 'password'}
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
+                disabled={settingsLocked && !canDesignatePrimary}
                 placeholder={hasSavedConfig ? "برای استفاده از توکن ذخیره‌شده خالی بگذارید" : "123456789:ABCdefGhIjKlMnOpQrStUvWxYz"}
                 dir="ltr"
                 style={{
@@ -11279,6 +11304,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
               type="text"
               value={chatId}
               onChange={(e) => setChatId(e.target.value)}
+              disabled={settingsLocked && !canDesignatePrimary}
               placeholder="@channelusername یا -1001234567890"
               dir="ltr"
               style={{
@@ -11296,7 +11322,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             <p className="text-xs mt-1" style={{ color: 'rgba(244, 255, 255, 0.7)' }}>
               برای کانال خصوصی هم نیازی به یوزرنیم نیست؛ با دکمهٔ شناسایی، Chat ID کانال‌هایی که ربات از آن‌ها به‌روزرسانی دریافت کرده پیدا می‌شود.
             </p>
-            <button type="button" onClick={handleDiscoverChats} disabled={!token || testing} className="w-full mt-3 rounded-xl px-4 py-3 text-sm font-bold" style={{ background: 'rgba(13,124,74,0.2)', color: '#a7f3d0', border: '1px solid rgba(13,124,74,0.35)', opacity: !token || testing ? 0.55 : 1 }}>
+            <button type="button" onClick={handleDiscoverChats} disabled={!token || testing || (settingsLocked && !canDesignatePrimary)} className="w-full mt-3 rounded-xl px-4 py-3 text-sm font-bold" style={{ background: 'rgba(13,124,74,0.2)', color: '#a7f3d0', border: '1px solid rgba(13,124,74,0.35)', opacity: !token || testing ? 0.55 : 1 }}>
               {testing ? 'در حال بررسی…' : '⌕ شناسایی کانال‌های متصل به ربات'}
             </button>
             {foundChats.length > 0 && (
@@ -11312,6 +11338,22 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             )}
           </div>
 
+          {settingsLocked && !canDesignatePrimary && (
+            <div className="rounded-xl px-3 py-3 text-xs" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)', color: '#fde68a' }}>
+              مدیر تغییر تنظیمات ربات‌ها را قفل کرده است. انتشار با ربات و مقصد ذخیره‌شده همچنان فعال می‌ماند.
+            </div>
+          )}
+          {canDesignatePrimary && (
+            <section className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.25)' }}>
+              <div>
+                <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>قفل تغییر تنظیمات ربات‌ها</div>
+                <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.65)' }}>با فعال‌کردن این کلید، حساب‌های دیگر نمی‌توانند توکن یا شناسهٔ مقصد ربات‌های خود را تغییر یا حذف کنند؛ انتشار با تنظیمات ذخیره‌شده متوقف نمی‌شود.</p>
+              </div>
+              <button type="button" onClick={handleToggleSocialBotSettingsLock} disabled={testing} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: settingsLocked ? 'rgba(239,68,68,0.16)' : 'rgba(16,185,129,0.16)', color: settingsLocked ? '#fecaca' : '#a7f3d0', border: settingsLocked ? '1px solid rgba(239,68,68,0.4)' : '1px solid rgba(16,185,129,0.4)' }}>
+                {settingsLocked ? '🔒 قفل فعال است — برای بازکردن کلیک کن' : '🔓 قفل تغییر تنظیمات خاموش است — فعال‌سازی'}
+              </button>
+            </section>
+          )}
           {canDesignatePrimary && (
             <section className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.25)' }}>
               <div>
@@ -11437,7 +11479,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
           <div className="flex gap-3 pt-2">
             <button
               onClick={handleSave}
-              disabled={(!token && !hasSavedConfig) || !chatId || testing}
+              disabled={(!token && !hasSavedConfig) || !chatId || testing || (settingsLocked && !canDesignatePrimary)}
               className="btn-enter-premium flex-1"
               style={{ opacity: (token || hasSavedConfig) && chatId ? 1 : 0.5, cursor: (token || hasSavedConfig) && chatId ? 'pointer' : 'not-allowed' }}
             >
