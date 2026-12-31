@@ -10337,9 +10337,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   // Keep the user's destination choice manual whenever both grants are available.
   // A granted official destination remains selectable even before its bot is configured;
   // the send action stays disabled until that destination has a validated bot.
-  const effectiveDestination = canPublishPersonal && canPublishOfficial
-    ? destination
-    : canPublishOfficial ? 'official' : 'personal';
+  const effectiveDestination = destination;
   const canPublishSelectedDestination = effectiveDestination === 'official' ? canPublishOfficial : canPublishPersonal;
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
 
