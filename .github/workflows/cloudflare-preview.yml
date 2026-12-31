@@ -124,20 +124,45 @@ jobs:
         env:
           DATABASE_URL: file:./db/custom.db
 
-      - name: Inspect Worker Preview Base secret names (read-only)
-        if: github.event_name == 'pull_request'
+      - name: Check isolated Worker Preview Base secrets (names only)
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385
+        id: preview-base
         continue-on-error: true
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
         run: |
           set -uo pipefail
           if ! bunx wrangler preview base-config secret list --config wrangler.jsonc --json > /tmp/preview-base-secrets.json 2>/tmp/preview-base-secrets.err; then
-            echo "Preview Base secret inventory is not configured or unavailable; no deployment was attempted." >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Preview Base secrets are not configured or unavailable; deployment safely skipped." >> "$GITHUB_STEP_SUMMARY"
             cat /tmp/preview-base-secrets.err
             exit 0
           fi
-          node -e "const x=JSON.parse(require('fs').readFileSync('/tmp/preview-base-secrets.json','utf8'));const names=(Array.isArray(x)?x:[]).map(v=>v.name).filter(Boolean);console.log('Preview Base secret names only:',names.join(', ')||'(none)');require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Worker Preview Base secret inventory\\n- Names only: '+(names.join(', ')||'(none)')+'\\n- Secret values were not read or displayed.\\n');"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const data = JSON.parse(fs.readFileSync('/tmp/preview-base-secrets.json', 'utf8'));
+          const names = new Set();
+          const collect = value => {
+            if (Array.isArray(value)) value.forEach(collect);
+            else if (value && typeof value === 'object') {
+              if (typeof value.name === 'string') names.add(value.name);
+              Object.values(value).forEach(collect);
+            }
+          };
+          collect(data);
+          const required = ['B2_KEY_ID','B2_APPLICATION_KEY','FIRECRAWL_API_KEY','SERPER_API_KEY','TAVILY_API_KEY','TAVILY_DECOR_API_KEY','TAVILY_SEARCH_API_KEY'];
+          const missing = required.filter(name => !names.has(name));
+          if (!process.env.PREVIEW_ADMIN_PASSWORD) missing.push('GitHub Secret PREVIEW_ADMIN_PASSWORD');
+          console.log('Preview Base secret names only:', [...names].sort().join(', ') || '(none)');
+          console.log('Missing required names:', missing.join(', ') || '(none)');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            '## Isolated Worker Preview preflight\\n- Preview Base secret names only: ' + ([...names].sort().join(', ') || '(none)') +
+            '\\n- Missing: ' + (missing.join(', ') || '(none)') +
+            '\\n- Secret values were not read or displayed.\\n');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'ready=' + (missing.length ? 'false' : 'true') + '\\n');
+          NODE
       - name: Verify exact organization branding and required UI features in the build
         run: node scripts/test-preview-branding.cjs
 
@@ -150,6 +175,58 @@ jobs:
 
       - name: Verify real browser PDF output and cross-feature contracts
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
+
+      - name: Apply isolated PR Preview D1 migrations
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
+        run: bunx wrangler d1 migrations apply bankresaneh-main-preview --remote --yes --config wrangler.preview-migrations.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Deploy isolated Worker Preview for PR 385
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
+        id: preview-deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          bunx wrangler preview --name bankresaneh-pr385 --json --config wrangler.jsonc > /tmp/bankresaneh-pr385-preview.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const raw = fs.readFileSync('/tmp/bankresaneh-pr385-preview.json', 'utf8');
+          const urls = raw.match(/https:\\/\\/[A-Za-z0-9.-]+\\.workers\\.dev(?:\\/[^\\s"'<>]*)?/g) || [];
+          const url = urls.map(value => value.replace(/[),]+$/, '')).find(value => value.includes('workers.dev'));
+          if (!url) throw new Error('Wrangler did not return a Worker Preview URL.');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'url=' + url + '\\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '## Isolated Worker Preview deployed\\n- URL: ' + url + '\\n- Preview uses bankresaneh-main-preview D1 and bankresaneh-media-compression-preview B2.\\n');
+          console.log('Isolated Worker Preview URL:', url);
+          NODE
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Seed preview-only manager account and encryption keys
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
+        run: node scripts/seed-worker-preview-admin.cjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+
+      - name: Verify isolated Preview D1 and Worker health
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
+        shell: bash
+        env:
+          WORKER_URL: ${{ steps.preview-deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/api/central/health" -o /tmp/bankresaneh-pr385-health.json
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-pr385-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1'||h.database!=='bankresaneh-main-preview')throw Error('Isolated Preview D1 health check failed: '+JSON.stringify(h));console.log('Isolated Preview Worker and D1 are healthy; no Main data was copied.');"
+
+      - name: Verify isolated Preview in a real Chromium browser
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
+        run: node scripts/test-live-preview-browser.cjs
+        env:
+          WORKER_URL: ${{ steps.preview-deploy.outputs.url }}
+          PREVIEW_ADMIN_USERNAME: admin
+          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+
 
       - name: Apply D1 migrations to the selected environment
         if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true'
