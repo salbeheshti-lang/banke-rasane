@@ -1,3 +1,4 @@
+/* eslint @typescript-eslint/no-require-imports: off */
 'use strict';
 
 const { execFileSync } = require('node:child_process');
