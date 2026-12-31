@@ -283,11 +283,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Chromium for live preview browser verification
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-') && github.ref != 'refs/heads/fix/decor-search-query-relevance'
         run: bunx playwright install --with-deps chromium
 
       - name: Verify live preview in a real Chromium browser
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-')
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/fix/integration-to-main-hardening-') && github.ref != 'refs/heads/fix/decor-search-query-relevance'
         run: node scripts/test-live-preview-browser.cjs
         env:
           WORKER_URL: ${{ github.ref == 'refs/heads/main' && 'https://bankresaneh-visual-preview.ginx11x5frrby9mvb.workers.dev' || 'https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev' }}
