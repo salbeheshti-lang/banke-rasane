@@ -178,7 +178,7 @@ jobs:
 
       - name: Apply isolated PR Preview D1 migrations
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
-        run: bunx wrangler d1 migrations apply bankresaneh-main-preview --remote --yes --config wrangler.preview-migrations.jsonc
+        run: bunx wrangler d1 migrations apply bankresaneh-main-preview --remote --force --config wrangler.preview-migrations.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
