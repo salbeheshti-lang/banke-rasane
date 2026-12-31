@@ -350,6 +350,11 @@ assert(centralPublish.includes("fetchDirectImageOnEdge(value, 6000)") &&
 assert(centralPublish.includes("platform === 'telegram' ? { supports_streaming: true } : {}"), 'Bale media albums must not receive the Telegram-only supports_streaming option');
 const decorTextOptimizer = read('src/app/api/central/v1/optimize-decor-text/route.ts');
 const socialConfigPost = socialConfig.slice(socialConfig.indexOf('export async function POST'));
+assert(socialConfig.includes('readSocialBotSettingsLocked') && socialConfig.includes('writeSocialBotSettingsLocked') && socialConfig.includes('settingsLocked'), 'social bot configuration lock state must be stored and returned by the central API');
+assert(socialConfigPost.includes('input.lockSettings') && socialConfigPost.includes('!user.isSuperAdmin') && socialConfigPost.includes('settingsLocked && !user.isSuperAdmin') && socialConfigPost.includes('return fail(\'تغییر تنظیمات ربات‌ها توسط مدیر قفل شده است\', 423)'), 'only the manager can change the lock, and a locked configuration rejects other accounts at the API boundary');
+assert(socialConfig.includes('if (settingsLocked && !user.isSuperAdmin) return fail(\'تغییر تنظیمات ربات‌ها توسط مدیر قفل شده است\', 423)'), 'locked configuration cannot be removed by another account');
+assert(page.includes('handleToggleSocialBotSettingsLock') && page.includes('قفل تغییر تنظیمات ربات‌ها') && page.includes('disabled={settingsLocked && !canDesignatePrimary}'), 'the manager receives a lock toggle and other users cannot edit or clear bot settings while the lock is active');
+
 assert(socialConfigPost.includes('if (!token)') && socialConfigPost.includes('decryptSocialToken(existing.token_ciphertext') &&
   socialConfigPost.includes('socialTokenFingerprint(token)'), 'saved personal bot credentials may be safely reused server-side when changing personal channel details; tokens remain hidden from the browser');
 assert(socialConfigPost.includes("input.destination === 'official'") && socialConfigPost.includes('social_official_bot_credentials') && socialConfigPost.includes("destination: 'official'"), 'the owner must save an independent encrypted official bot token and channel, separate from personal credentials');
