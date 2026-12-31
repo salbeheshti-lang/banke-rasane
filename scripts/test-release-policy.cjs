@@ -30,6 +30,7 @@ const cloudflareWorkflow = read('.github/workflows/cloudflare-preview.yml');
 const mainDeployWorkflow = read('.github/workflows/deploy-main-cloudflare.yml');
 const previewMigrationsConfig = read('wrangler.preview-migrations.jsonc');
 const previewAdminSeed = read('scripts/seed-worker-preview-admin.cjs');
+const previewSmoke = read('scripts/test-pr385-worker-preview.cjs');
 assert(api.includes("user.role === 'manager') return new Set(Object.keys(ALL_PERMISSIONS))"));
 assert(api.includes("admin.role === 'admin' && target.role === 'manager'"));
 assert(api.includes("admin.role === 'manager' || isSuperAdmin(admin)"));
@@ -45,7 +46,9 @@ assert(mainDeployWorkflow.includes('wrangler rollback --name bankresaneh-visual-
 assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.includes('BANKRESANEH_DB'), 'QA Worker must bind directly to central QA D1');
 assert(wranglerConfig.includes('"previews"') && wranglerConfig.includes('bankresaneh-main-preview') && wranglerConfig.includes('bankresaneh-media-compression-preview') && previewMigrationsConfig.includes('bankresaneh-main-preview') && previewMigrationsConfig.includes('1af0d4c2-8011-4daf-81f4-6906a6f60f78'), 'PR Worker Previews must use the dedicated empty preview D1 and isolated B2 trial bucket under the existing Worker, not Main or a new QA Worker');
 assert(cloudflareWorkflow.includes('wrangler preview --name bankresaneh-pr385') && cloudflareWorkflow.includes('steps.preview-base.outputs.ready') && cloudflareWorkflow.includes('wrangler d1 migrations apply bankresaneh-main-preview'), 'the PR preview may deploy only after Preview Base secrets are verified and migrations target the isolated preview database');
-assert(previewAdminSeed.includes('BANKRESANEH_AUTH_PEPPER') && previewAdminSeed.includes('BANKRESANEH_SOCIAL_ENCRYPTION_KEY') && previewAdminSeed.includes('scrypt-peppered$32768$8$1
+assert(previewAdminSeed.includes('BANKRESANEH_AUTH_PEPPER') && previewAdminSeed.includes('BANKRESANEH_SOCIAL_ENCRYPTION_KEY') && previewAdminSeed.includes('scrypt-peppered') && previewAdminSeed.includes('32768') && previewAdminSeed.includes('bankresaneh-main-preview') && !previewAdminSeed.includes('bankresaneh-central'), 'the isolated preview must seed only a preview manager and generate preview-only auth/encryption keys without copying Main users or data');
+assert(previewSmoke.includes('/api/central/v1/social-bot/config') && previewSmoke.includes('lockSettings: true') && previewSmoke.includes('lockSettings: false') && previewSmoke.includes('/api/central/v1/decor-source-preview') && !previewSmoke.includes('/api/central/v1/social-bot/publish'), 'Preview smoke tests must verify manager lock and Firecrawl extraction without sending a real Bale post');
+assert(!wranglerConfig.includes('"ai"') || !wranglerConfig.includes('"binding": "AI"'), 'the isolated PR Preview must not bind Workers AI or consume the shared daily neuron quota');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
 assert(centralUsersApi.includes("if (Number(target.is_super_admin || 0) === 1) return jsonError('حساب مالک سامانه ثابت و غیرقابل تغییر از بخش مدیریت کاربران است', 403)"), 'the system owner account must be immutable for all user-admin updates, including manager actors');
