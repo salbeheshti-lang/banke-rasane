@@ -5518,7 +5518,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextStatus, setDecorTextStatus] = useState('');
   const [decorTextSuggestions, setDecorTextSuggestions] = useState<Array<{ title: string; url: string; excerpt: string; originalExcerpt?: string; translationStatus?: string; sourceType?: string; provider?: string; seasonLabel?: string }>>([]);
   const [decorTextSearchProgramme, setDecorTextSearchProgramme] = useState('');
-  const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; url: string; domain?: string; snippet: string; reason: string; status?: string; decision?: 'approved_for_recheck' | 'rejected' }>>([]);
+  const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; translatedTitle?: string; url: string; domain?: string; snippet: string; reason: string; status?: string; decision?: 'approved_for_recheck' | 'rejected' }>>([]);
   const [expandedDecorReviewUrl, setExpandedDecorReviewUrl] = useState('');
   const [decorTextOptimizationLoading, setDecorTextOptimizationLoading] = useState(false);
   const [decorTextOptimizationPreview, setDecorTextOptimizationPreview] = useState<{
