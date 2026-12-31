@@ -9,6 +9,7 @@ const optimizer = read('src/app/api/central/v1/optimize-decor-text/route.ts');
 const page = read('src/app/page.tsx');
 const providers = read('src/lib/research-provider-orchestrator.ts');
 const specialist = read('src/app/api/central/v1/decor-specialist-research/route.ts');
+const sourcePreview = read('src/app/api/central/v1/decor-source-preview/route.ts');
 
 assert.ok(research.includes('const exactTitleQuery = \'"\' + titleQuery + \'"\''), 'Every décor text query must preserve the complete programme title as a quoted phrase.');
 assert.ok(research.includes('function isProgrammeSpecificDecorTextSource') && research.includes('const titleEvidence = normalizeDecorResearchText') && research.includes('return designEvidence;'), 'text-only décor research restores the previously working exact programme-name plus explicit design-evidence threshold.');
@@ -32,6 +33,12 @@ assert.ok(optimizer.includes('decor-text-optimization'), 'Décor text optimizati
 assert.ok(!optimizer.includes('@cf/qwen/'), 'The source-text optimizer must not replace the dedicated Qwen décor-analysis model.');
 
 assert.ok(page.includes("getCentralApiUrl('optimize-decor-text')"), 'The UI must call the dedicated décor text optimizer.');
+assert.ok(page.includes('const compact = index >= 4'), 'The first four accepted décor sources must keep their current full-card presentation; later accepted suggestions are compact.');
+assert.ok(page.includes('translatedTitle') && page.includes('reviewTitleFields') && page.includes('translateFieldsToPersianInBrowser(reviewTitleFields'), 'Manual-review candidate titles must be translated to Persian automatically.');
+assert.ok(page.includes("getCentralApiUrl('decor-source-preview')") && page.includes('loadDecorCandidateText'), 'Opening a review candidate title must fetch its publisher text on demand.');
+assert.ok(page.includes('افزودن متن به خلاصه دکور') && page.includes('افزودن متن به توضیحات دکور'), 'Managers/admins can explicitly choose whether reviewed candidate text goes into the décor summary or detailed description.');
+assert.ok(sourcePreview.includes("https://api.firecrawl.dev/v2/scrape") && sourcePreview.includes("user.role !== 'manager'") && sourcePreview.includes("hasCentralPermission(user, 'edit_shows')"), 'The source-preview endpoint must fetch publisher text through Firecrawl and enforce manager/admin edit permission.');
+
 assert.ok(page.includes('بهینه‌سازی متن دکور با منابع') && page.includes('تأیید و اعمال متن'), 'The UI must provide a reviewable optimization preview and explicit apply action.');
 assert.ok(page.includes('decorTextSuggestions.filter'), 'Only accepted search results may be sent to the optimizer.');
 assert.ok(providers.includes('selectedProvider') && providers.includes('searchDecorResearchSources'), 'Text search providers remain selected/independent rather than being merged with Qwen analysis.');
