@@ -20,6 +20,8 @@ export async function GET(request: Request) {
   if (!user) return fail('Unauthorized', 401);
 
   await ensureSocialPublishPermissions(db);
+  // Remove the historical uniqueness constraint: one bot may serve personal and official destinations.
+  await db.prepare('DROP INDEX IF EXISTS idx_social_token_fingerprint').run();
   const personalResult = await db.prepare(
     'SELECT platform, chat_id, is_primary, updated_at FROM social_bot_credentials WHERE user_id = ? ORDER BY platform',
   ).bind(user.id).all<{ platform: string; chat_id: string; is_primary: number; updated_at: number }>();
@@ -179,11 +181,8 @@ export async function POST(request: Request) {
   }
 
   const fingerprint = await socialTokenFingerprint(token);
-  const duplicate = await db.prepare(
-    'SELECT user_id, platform FROM social_bot_credentials WHERE token_fingerprint = ? AND NOT (user_id = ? AND platform = ?) LIMIT 1',
-  ).bind(fingerprint, user.id, platform).first<{ user_id: number; platform: string }>();
-  if (duplicate) return fail('این توکن قبلاً به حساب دیگری اختصاص یافته است', 403);
-
+  // A bot token is a reusable credential, not an exclusive account resource.
+  // Destination authorization is enforced independently by the destination chat ID and grants.
   try {
     const base = apiBase(platform);
     const me = await platformJson(base + '/bot' + token + '/getMe');
