@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - 'fix/integration-to-main-hardening-*'
+      - 'fix/decor-search-query-relevance'
   pull_request:
     branches:
       - main
@@ -125,7 +126,7 @@ jobs:
           DATABASE_URL: file:./db/custom.db
 
       - name: Verify existing QA Worker configuration and secret names (names only)
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385
+        if: github.ref == 'refs/heads/fix/decor-search-query-relevance'
         id: qa-config
         shell: bash
         env:
@@ -173,7 +174,7 @@ jobs:
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
 
       - name: Apply pending migrations to existing QA D1 only
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.qa-config.outcome == 'success'
+        if: github.ref == 'refs/heads/fix/decor-search-query-relevance' && steps.qa-config.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -182,7 +183,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Deploy PR 385 code to the existing QA Worker (no new Worker)
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.qa-config.outcome == 'success'
+        if: github.ref == 'refs/heads/fix/decor-search-query-relevance' && steps.qa-config.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -191,7 +192,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Verify QA Worker, QA D1, PWA manifest and first-visit UI
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.qa-config.outcome == 'success'
+        if: github.ref == 'refs/heads/fix/decor-search-query-relevance' && steps.qa-config.outcome == 'success'
         shell: bash
         env:
           WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
