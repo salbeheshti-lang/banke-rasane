@@ -10168,6 +10168,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
 }) {
   const { t, lang } = useLang();
   useEscapeKey(onClose);
+  const canEditPostSettings = currentUser.isSuperAdmin === true || currentUser.role === 'admin' || currentUser.role === 'manager';
   const [selectedPlatform, setSelectedPlatform] = useState<string>('');
   const [selectedCoverImageReference, setSelectedCoverImageReference] = useState('');
   const [coverOrientation, setCoverOrientation] = useState<'landscape' | 'portrait'>('landscape');
@@ -10678,7 +10679,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     style={{ width: '100%', maxHeight: '420px', aspectRatio: '16/9', objectFit: 'cover', display: 'block', background: '#000' }} />
                 </div>
               )}
-              {shows.length === 1 && programCoverOptions.length > 1 && (
+              {canEditPostSettings && shows.length === 1 && programCoverOptions.length > 1 && (
                 <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(153,246,228,0.18)' }}>
                   <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>انتخاب کاور اصلی از گالری دکور یا تصاویر معرفی برنامه</div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -10696,7 +10697,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                   <div className="text-[11px] mt-2" style={{ color: 'rgba(244,255,255,0.62)' }}>تصویر انتخابی با همان قاب طلایی و دو نشان رسمی روی پوستر قرار می‌گیرد.</div>
                 </div>
               )}
-              {usesCentralApi() && (
+              {usesCentralApi() && canEditPostSettings && (
               <div className="rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(153,246,228,0.18)' }}>
                 <div className="text-xs font-bold mb-2" style={{ color: '#99f6e4' }}>قالب تصویر انتشار</div>
                 <div className="flex gap-2">
