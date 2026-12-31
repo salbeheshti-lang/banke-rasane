@@ -124,45 +124,41 @@ jobs:
         env:
           DATABASE_URL: file:./db/custom.db
 
-      - name: Check isolated Worker Preview Base secrets (names only)
+      - name: Verify existing QA Worker configuration and secret names (names only)
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 385
-        id: preview-base
-        continue-on-error: true
+        id: qa-config
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+          CLOUDFLARE_ACCOUNT_ID: 128caa74c4d03e4cf84cd0d2b3f07bbf
         run: |
-          set -uo pipefail
-          if ! bunx wrangler preview base-config secret list --config wrangler.jsonc --json > /tmp/preview-base-secrets.json 2>/tmp/preview-base-secrets.err; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Preview Base secrets are not configured or unavailable; deployment safely skipped." >> "$GITHUB_STEP_SUMMARY"
-            cat /tmp/preview-base-secrets.err
-            exit 0
-          fi
+          set -euo pipefail
           node <<'NODE'
           const fs = require('node:fs');
-          const data = JSON.parse(fs.readFileSync('/tmp/preview-base-secrets.json', 'utf8'));
-          const names = new Set();
-          const collect = value => {
-            if (Array.isArray(value)) value.forEach(collect);
-            else if (value && typeof value === 'object') {
-              if (typeof value.name === 'string') names.add(value.name);
-              Object.values(value).forEach(collect);
-            }
-          };
-          collect(data);
-          const required = ['B2_KEY_ID','B2_APPLICATION_KEY','FIRECRAWL_API_KEY','SERPER_API_KEY','TAVILY_API_KEY','TAVILY_DECOR_API_KEY','TAVILY_SEARCH_API_KEY'];
-          const missing = required.filter(name => !names.has(name));
-          if (!process.env.PREVIEW_ADMIN_PASSWORD) missing.push('GitHub Secret PREVIEW_ADMIN_PASSWORD');
-          console.log('Preview Base secret names only:', [...names].sort().join(', ') || '(none)');
-          console.log('Missing required names:', missing.join(', ') || '(none)');
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-            '## Isolated Worker Preview preflight\n- Preview Base secret names only: ' + ([...names].sort().join(', ') || '(none)') +
-            '\n- Missing: ' + (missing.join(', ') || '(none)') +
-            '\n- B2_KEY_ID and B2_APPLICATION_KEY must be the preview-only keys scoped to bankresaneh-media-compression-preview.\n- Preview URLs are public by default; the application login protects preview data.\n- Secret values were not read or displayed.\n');
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'ready=' + (missing.length ? 'false' : 'true') + '\n');
+          const config = JSON.parse(fs.readFileSync('wrangler.jsonc', 'utf8'));
+          const qa = config.env?.qa;
+          const d1 = qa?.d1_databases?.find(item => item.binding === 'BANKRESANEH_DB');
+          const vars = qa?.vars || {};
+          if (qa?.name !== 'bankresaneh-visual-preview-qa') throw new Error('QA Worker name mismatch; refusing deployment.');
+          if (d1?.database_name !== 'bankresaneh-central-qa' || d1?.database_id !== 'aba67e74-fc32-4d6c-b24e-d63df652d733') throw new Error('QA D1 binding mismatch; refusing deployment.');
+          if (vars.B2_BUCKET !== 'bankresaneh-media-test' || vars.B2_REGION !== 'us-east-005') throw new Error('QA B2 binding mismatch; refusing deployment.');
+          if (config.name !== 'bankresaneh-visual-preview') throw new Error('Base Worker config unexpected.');
+          console.log('QA-only deployment target verified: existing QA Worker, QA D1 and QA B2 bucket.');
           NODE
+          response="$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/bankresaneh-visual-preview-qa/secrets")"
+          node -e "
+            const data = JSON.parse(process.argv[1]);
+            if (!data.success) throw new Error('Cloudflare could not list QA Worker secret names.');
+            const names = new Set((data.result || []).map(item => item.name));
+            const required = ['B2_KEY_ID','B2_APPLICATION_KEY','BANKRESANEH_AUTH_PEPPER','BANKRESANEH_SOCIAL_ENCRYPTION_KEY','BANKRESANEH_AI_ENCRYPTION_KEY','FIRECRAWL_API_KEY','SERPER_API_KEY','TAVILY_API_KEY','TAVILY_DECOR_API_KEY','TAVILY_DECOR_IMAGE_API_KEY','TAVILY_SEARCH_API_KEY','DEEPSEEK_API_KEY'];
+            const missing = required.filter(name => !names.has(name));
+            console.log('QA Worker secret names:', [...names].sort().join(', '));
+            if (missing.length) throw new Error('Missing QA Worker secrets: ' + missing.join(', '));
+          " "$response"
+          echo "QA Worker secret names verified; values were not read or displayed." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify exact organization branding and required UI features in the build
         run: node scripts/test-preview-branding.cjs
 
@@ -176,62 +172,42 @@ jobs:
       - name: Verify real browser PDF output and cross-feature contracts
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
 
-      - name: Apply isolated PR Preview D1 migrations
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
-        run: bunx wrangler d1 migrations apply bankresaneh-main-preview --remote --force --config wrangler.preview-migrations.jsonc
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-
-      - name: Deploy isolated Worker Preview for PR 385
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
-        id: preview-deploy
+      - name: Apply pending migrations to existing QA D1 only
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.qa-config.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
-          bunx wrangler preview --name bankresaneh-pr385 --json --config wrangler.jsonc > /tmp/bankresaneh-pr385-preview.json
-          node <<'NODE'
-          const fs = require('node:fs');
-          const raw = fs.readFileSync('/tmp/bankresaneh-pr385-preview.json', 'utf8');
-          const urls = raw.match(/https:\/\/[A-Za-z0-9.-]+\.workers\.dev(?:\/[^\s"'<>]*)?/g) || [];
-          const url = urls.map(value => value.replace(/[),]+$/, '')).find(value => value.includes('workers.dev'));
-          if (!url) throw new Error('Wrangler did not return a Worker Preview URL.');
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'url=' + url + '\n');
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '## Isolated Worker Preview deployed\n- URL: ' + url + '\n- Preview uses bankresaneh-main-preview D1 and bankresaneh-media-compression-preview B2.\n');
-          console.log('Isolated Worker Preview URL:', url);
-          NODE
+          bunx wrangler d1 migrations apply bankresaneh-central-qa --remote --env qa --config wrangler.jsonc --force
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
-      - name: Seed preview-only manager account and encryption keys
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
-        run: node scripts/seed-worker-preview-admin.cjs
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
-
-      - name: Verify isolated Preview D1 and Worker health
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
+      - name: Deploy PR 385 code to the existing QA Worker (no new Worker)
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.qa-config.outcome == 'success'
         shell: bash
-        env:
-          WORKER_URL: ${{ steps.preview-deploy.outputs.url }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/api/central/health" -o /tmp/bankresaneh-pr385-health.json
-          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-pr385-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1'||h.database!=='bankresaneh-main-preview')throw Error('Isolated Preview D1 health check failed: '+JSON.stringify(h));console.log('Isolated Preview Worker and D1 are healthy; no Main data was copied.');"
-
-      - name: Smoke test isolated Preview manager auth, bot lock, and Firecrawl article fetch
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
-        run: node scripts/test-pr385-worker-preview.cjs
+          bunx wrangler deploy --env qa --config wrangler.jsonc
         env:
-          WORKER_URL: ${{ steps.preview-deploy.outputs.url }}
-          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
-      - name: Verify isolated Preview first-visit UI in a real Chromium browser
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.preview-base.outputs.ready == 'true'
-        run: node scripts/test-live-preview-browser.cjs
+      - name: Verify QA Worker, QA D1, PWA manifest and first-visit UI
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 385 && steps.qa-config.outcome == 'success'
+        shell: bash
         env:
-          WORKER_URL: ${{ steps.preview-deploy.outputs.url }}
-
+          WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
+          EXPECTED_D1_NAME: bankresaneh-central-qa
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/api/health" -o /tmp/bankresaneh-qa-health.json
+          curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/api/central/health" -o /tmp/bankresaneh-qa-central-health.json
+          curl --fail --silent --show-error --retry 3 --retry-all-errors "$WORKER_URL/manifest.webmanifest" -o /tmp/bankresaneh-qa-manifest.json
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-qa-health.json','utf8'));if(h.status!=='ok')throw Error('QA liveness failed: '+JSON.stringify(h));"
+          node -e "const h=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-qa-central-health.json','utf8'));if(h.status!=='ok'||h.provider!=='cloudflare-d1'||h.database!==process.env.EXPECTED_D1_NAME||h.showsCount<1200)throw Error('QA D1 health/parity check failed: '+JSON.stringify(h));console.log('QA D1 connected; shows:',h.showsCount,'users:',h.usersCount);"
+          node -e "const m=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-qa-manifest.json','utf8'));if(m.name!=='بانک رسانه'||m.display!=='standalone')throw Error('QA PWA manifest invalid');"
+          node scripts/test-live-preview-browser.cjs
+          echo "QA deployment verified on the existing QA URL. No Main Worker, Main D1, production B2 bucket or real Bale post was used." >> "$GITHUB_STEP_SUMMARY"
+        env:
+          WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
 
       - name: Apply D1 migrations to the selected environment
         if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true'
