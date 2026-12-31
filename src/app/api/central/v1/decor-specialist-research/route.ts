@@ -153,8 +153,17 @@ export async function POST(request: NextRequest) {
   const titleVariants = await resolveImdbTitleAliases(String(body?.imdbUrl || ''), showName);
   const failures: string[] = [];
   const allowedDomainQuery = SOURCES.map(source => 'site:' + source.domain).join(' OR ');
-  const queries = titleVariants.slice(0, 3).map(variant =>
-    '"' + variant.replace(/["<>]/g, ' ').slice(0, 180) + '" ("set design" OR "production design" OR studio OR television) (' + allowedDomainQuery + ')'
+  // Keep the complete programme title in every query, and explicitly ask for
+  // design details rather than broad mentions of the programme name.
+  const queryTerms = [
+    '"set design" OR "set design details" OR "studio set"',
+    '"production design" OR "set decoration" OR scenography',
+    '"stage design" OR "studio design" OR "behind the scenes"',
+  ];
+  const queries = titleVariants.slice(0, 1).flatMap(variant =>
+    queryTerms.map(terms =>
+      '"' + variant.replace(/["<>]/g, ' ').slice(0, 180) + '" (' + terms + ') (' + allowedDomainQuery + ')'
+    )
   );
   for (const provider of ['tavily', 'serper', 'firecrawl'] as const) {
     let candidates: Array<{ source: typeof SOURCES[number]; candidate: Candidate }> = [];
@@ -190,11 +199,13 @@ export async function POST(request: NextRequest) {
       const text = cleanText(html).slice(0, 45000);
       // Specialist domains still need direct evidence in the publisher body:
       // a title/snippet match alone must never promote a generic project page.
-      const directProgrammeDesign = text.split(/(?<=[.!?؟])\\s+/).some(sentence =>
-        matchesProgramIdentity(sentence, titleVariants) &&
-        /(set design|production design|set decoration|studio set|stage design|scenography|art direction|lighting design|دکور|طراحی صحنه|طراحی تولید)/i.test(sentence));
-      const concreteDetail = /(LED wall|video wall|round table|podium|audience seating|hidden wall|tunnel|control room|floor plan|camera layout|lighting rig|backdrop|wood|metal|glass|fabrication|set build|built for|constructed for|میز گرد|دیوار|تونل|اتاق کنترل|چیدمان|نورپردازی|متریال|ساخت صحنه)/i.test(text);
-      if (!matchesProgramIdentity(text, titleVariants) || !directProgrammeDesign || !concreteDetail) continue;
+      // The programme identity may appear in the page title/intro while the
+      // design explanation appears in a separate paragraph. Do not require both
+      // signals in one sentence; that was unnecessarily rejecting useful articles.
+      const hasProgramIdentity = matchesProgramIdentity(pageTitle + ' ' + text.slice(0, 12000), titleVariants);
+      const hasDesignContext = /(set design|production design|set decoration|studio set|stage design|scenography|art direction|lighting design|set details|design details|دکور|طراحی صحنه|طراحی تولید)/i.test(text);
+      const hasConcreteDetail = /(LED wall|video wall|round table|podium|audience seating|hidden wall|tunnel|control room|floor plan|camera layout|lighting rig|backdrop|wood|metal|glass|fabrication|set build|built for|constructed for|میز گرد|دیوار|تونل|اتاق کنترل|چیدمان|نورپردازی|متریال|ساخت صحنه)/i.test(text);
+      if (!hasProgramIdentity || !hasDesignContext || !hasConcreteDetail) continue;
       const images = extractImages(html, finalUrl.href, pageTitle);
       const excerpt = text.slice(0, 45000);
       const fields = extractEvidenceFields(text + ' ' + candidate.snippet);
