@@ -191,6 +191,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
+      - name: Install Chromium for QA first-visit browser verification
+        if: github.ref == 'refs/heads/fix/decor-search-query-relevance'
+        run: bunx playwright install --with-deps chromium
+
       - name: Verify QA Worker, QA D1, PWA manifest and first-visit UI
         if: github.ref == 'refs/heads/fix/decor-search-query-relevance' && steps.qa-config.outcome == 'success'
         shell: bash
