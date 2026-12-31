@@ -141,7 +141,10 @@ assert(page.includes('reader.readAsDataURL(preparedFile)') &&
   'the quick profile modal must keep local/offline avatar saving available while using B2 in central mode');
 
 // Personal and official publishing are separate owner-controlled grants.
-assert(page.includes('const effectiveDestination = canPublishPersonal && canPublishOfficial') &&
+assert(page.includes("const canEditPostSettings = currentUser.isSuperAdmin === true || currentUser.role === 'admin' || currentUser.role === 'manager'") &&
+  page.includes('{canEditPostSettings && shows.length === 1 && programCoverOptions.length > 1 && (') &&
+  page.includes('{usesCentralApi() && canEditPostSettings && (') &&
+  page.includes('const effectiveDestination = canPublishPersonal && canPublishOfficial') &&
   page.includes('canPublishSelectedDestination') && page.includes('disabled={!botConfig || !canPublishSelectedDestination || sending}') &&
   page.includes("getApiFeatureUrl('api/social-bot/permissions'"), 'the UI must show only granted destinations, allow the owner to manage each user and not block server-shortened long captions');
 assert(centralPublish.includes('hasSocialPublishPermission') && centralPublish.includes('if (!permitted)') &&
@@ -149,7 +152,8 @@ assert(centralPublish.includes('hasSocialPublishPermission') && centralPublish.i
 const socialPermissionsRoute = read('src/app/api/central/v1/social-bot/permissions/route.ts');
 const socialPermissionHelper = read('src/lib/social-publish-permissions.ts');
 assert(socialPermissionsRoute.includes('if (!actor.isSuperAdmin)') && socialPermissionsRoute.includes("destination !== 'personal' && destination !== 'official'") &&
-  socialPermissionHelper.includes('if (user.isSuperAdmin) return true') && socialPermissionHelper.includes('social_publish_permissions_migrated_v1'),
+  socialPermissionsRoute.includes("role = 'admin'") && socialPermissionHelper.includes("account.role !== 'admin'") &&
+  socialPermissionHelper.includes('if (destination === \'personal\') return true') && socialPermissionHelper.includes('social_publish_permissions_migrated_v1'),
   'only the original owner may grant or revoke personal/official publishing and existing official grants migrate once');
 assert(socialConfig.includes('if (requestPrimary && !user.isSuperAdmin)') && socialConfig.includes('existing.is_primary === 1 && !user.isSuperAdmin'),
   'only the original owner may designate or remove the official organization bot');

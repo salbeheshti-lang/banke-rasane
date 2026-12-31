@@ -46,6 +46,11 @@ export async function hasSocialPublishPermission(
   destination: PermissionDestination,
 ): Promise<boolean> {
   if (user.isSuperAdmin) return true;
+  // A personal destination always resolves to this user's own credential in
+  // the publishing route; no one can grant access to another person's channel.
+  if (destination === 'personal') return true;
+  const account = await db.prepare('SELECT role, is_active FROM users WHERE id = ? LIMIT 1').bind(user.id).first() as { role?: string; is_active?: number } | null;
+  if (!account || Number(account.is_active) !== 1 || account.role !== 'admin') return false;
   await ensureSocialPublishPermissions(db);
   const grant = await db.prepare(
     'SELECT 1 AS allowed FROM social_publish_permissions WHERE user_id = ? AND destination = ? LIMIT 1',
