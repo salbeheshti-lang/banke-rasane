@@ -34,8 +34,8 @@ assert.ok(!optimizer.includes('@cf/qwen/'), 'The source-text optimizer must not 
 
 assert.ok(page.includes("getCentralApiUrl('optimize-decor-text')"), 'The UI must call the dedicated décor text optimizer.');
 assert.ok(page.includes('const compact = index >= 4'), 'The first four accepted décor sources must keep their current full-card presentation; later accepted suggestions are compact.');
-assert.ok(page.includes('translatedTitle') && page.includes('reviewTitleFields') && page.includes('translateFieldsToPersianInBrowser(reviewTitleFields'), 'Manual-review candidate titles must be translated to Persian automatically.');
-assert.ok(page.includes("uniqueSources.slice(4)") && page.includes("'source_title_' + index") && page.includes("translatedReviewTitles.translations['source_title_'"), 'Accepted décor suggestions after the first four must also have Persian-translated titles.');
+assert.ok(page.includes('translatedTitle') && page.includes('titleRows') && page.includes('titleMarkers') && page.includes('translateFieldsToPersianInBrowser({ combinedDecorTitles }'), 'Manual-review candidate titles must be translated to Persian automatically in a bounded batch.');
+assert.ok(page.includes('uniqueSources.slice(4)') && page.includes("translatedTitleByKey['source_' + (index - 4)]") && page.includes("translatedTitleByKey['review_' + index]"), 'Accepted décor suggestions after the first four and manual-review candidates must have Persian-translated titles.');
 assert.ok(page.includes('decorCandidatePreviews[item.url]') && page.includes("loadDecorCandidateText({ title: String(item.title || item.url)"), 'Opening a compact accepted suggestion must fetch and display the publisher text on demand.');
 assert.ok(page.includes('!expanded && canReview') && page.includes('canReview ? ('), 'Only managers and authorized admins may fetch full candidate text or insert it into décor fields.');
 
