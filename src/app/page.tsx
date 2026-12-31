@@ -10334,9 +10334,8 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [organizationLogoPreviewUrl] = useState(CLIENT_BRANDING.logoWhitePath);
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
-  // Keep the user's destination choice manual whenever both grants are available.
-  // A granted official destination remains selectable even before its bot is configured;
-  // the send action stays disabled until that destination has a validated bot.
+  // Always honor the explicit destination choice: never auto-select official or silently fall back to personal.
+  // The send action stays disabled until the selected destination has both a grant and a validated bot.
   const effectiveDestination = destination;
   const canPublishSelectedDestination = effectiveDestination === 'official' ? canPublishOfficial : canPublishPersonal;
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
