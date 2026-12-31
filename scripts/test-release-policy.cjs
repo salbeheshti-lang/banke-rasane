@@ -146,6 +146,7 @@ assert(page.includes("const canEditPostSettings = currentUser.isSuperAdmin === t
   page.includes('{usesCentralApi() && canEditPostSettings && (') &&
   page.includes('const effectiveDestination = canPublishPersonal && canPublishOfficial') &&
   page.includes('canPublishSelectedDestination') && page.includes('disabled={!botConfig || !canPublishSelectedDestination || sending}') &&
+  page.includes('hasPersonalBot ? \'personal\' : hasPrimaryBot ? \'official\' : destination'),
   page.includes("getApiFeatureUrl('api/social-bot/permissions'"), 'the UI must show only granted destinations, allow the owner to manage each user and not block server-shortened long captions');
 assert(centralPublish.includes('hasSocialPublishPermission') && centralPublish.includes('if (!permitted)') &&
   centralPublish.includes('مجوز انتشار در کانال شخصی'), 'the central publishing API must independently require an explicit destination grant for non-owners');
