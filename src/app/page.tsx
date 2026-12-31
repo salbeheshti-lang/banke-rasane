@@ -5520,6 +5520,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextSearchProgramme, setDecorTextSearchProgramme] = useState('');
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; translatedTitle?: string; url: string; domain?: string; snippet: string; reason: string; status?: string; decision?: 'approved_for_recheck' | 'rejected' }>>([]);
   const [expandedDecorReviewUrl, setExpandedDecorReviewUrl] = useState('');
+  const [decorCandidatePreviews, setDecorCandidatePreviews] = useState<Record<string, string>>({});
+  const [decorCandidateLoadingUrl, setDecorCandidateLoadingUrl] = useState('');
   const [decorTextOptimizationLoading, setDecorTextOptimizationLoading] = useState(false);
   const [decorTextOptimizationPreview, setDecorTextOptimizationPreview] = useState<{
     model: string; originalDecorDescription: string; originalDecorSummary: string;
@@ -7197,6 +7199,34 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.' + (existingFieldSkipped ? ' فیلدهایی که پس از تحلیل تکمیل شده بودند دست‌نخورده ماندند.' : ''));
   };
 
+  const loadDecorCandidateText = async (candidate: { title: string; url: string; snippet?: string; reason?: string }) => {
+    if (decorCandidatePreviews[candidate.url] || decorCandidateLoadingUrl === candidate.url) return;
+    setDecorCandidateLoadingUrl(candidate.url);
+    try {
+      const response = await fetchWithSessionRecovery(getCentralApiUrl('decor-source-preview'), {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ title: candidate.title, url: candidate.url }),
+        signal: AbortSignal.timeout(55000),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.error) throw new Error(payload.error || 'دریافت متن منبع ناموفق بود.');
+      const sourceText = String(payload.text || '').trim();
+      if (!sourceText) throw new Error('متن قابل‌استخراج از ناشر دریافت نشد.');
+      const translated = await translateFieldsToPersianInBrowser({ candidateText: sourceText.slice(0, 12000) }, [
+        String(form.name || ''), String(candidate.title || ''),
+      ]);
+      const persianText = String(translated.translations.candidateText || '').trim();
+      setDecorCandidatePreviews(current => ({ ...current, [candidate.url]: persianText || sourceText }));
+      showToast(persianText ? 'متن منبع دریافت و به فارسی ترجمه شد؛ برای افزودن، مقصد را خودت انتخاب کن.' : 'متن منبع دریافت شد؛ ترجمه در دسترس نبود و متن اصلی حفظ شد.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'دریافت متن منبع ناموفق بود.');
+    } finally {
+      setDecorCandidateLoadingUrl('');
+    }
+  };
+
   const reviewDecorSourceCandidate = async (
     candidate: { title: string; url: string; domain?: string; reason: string },
     decision: 'approved_for_recheck' | 'rejected',
@@ -7719,7 +7749,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               <div className="text-xs font-bold" style={{ color: '#fcd34d' }}>نامزدهای نیازمند بررسی دستی</div>
               {decorTextReviewCandidates.map((item, index) => {
                 const expanded = expandedDecorReviewUrl === item.url;
-                const candidateText = String(item.snippet || item.reason || '').trim();
+                const candidateText = String(decorCandidatePreviews[item.url] || item.snippet || item.reason || '').trim();
                 const canReview = canManageCapacity || canApproveInternalDecor;
                 const candidateSuggestion = {
                   title: String(item.translatedTitle || item.title || item.url),
@@ -7729,12 +7759,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 };
                 return (
                   <div key={item.url + '-' + index} className="rounded-lg p-2 space-y-2" style={{ background: 'rgba(120,80,0,0.12)' }}>
-                    <button type="button" onClick={() => setExpandedDecorReviewUrl(expanded ? '' : item.url)} className="w-full text-right text-xs font-bold underline leading-6" style={{ color: '#fde68a' }}>
-                      {item.translatedTitle || item.title || item.url} {expanded ? '−' : '+'}
+                    <button type="button" onClick={() => {
+                      setExpandedDecorReviewUrl(expanded ? '' : item.url);
+                      if (!expanded) void loadDecorCandidateText(item);
+                    }} className="w-full text-right text-xs font-bold underline leading-6" style={{ color: '#fde68a' }}>
+                      {item.translatedTitle || item.title || item.url} {decorCandidateLoadingUrl === item.url ? '…' : expanded ? '−' : '+'}
                     </button>
                     {expanded ? (
                       <>
-                        <p className="text-[11px] leading-6 whitespace-pre-wrap" style={{ color: '#fef3c7' }}>{candidateText || 'متن قابل‌استخراج از نتیجه در پاسخ موتور جست‌وجو موجود نیست؛ منبع اصلی را باز کنید.'}</p>
+                        <p className="text-[11px] leading-6 whitespace-pre-wrap" style={{ color: '#fef3c7' }}>{decorCandidateLoadingUrl === item.url ? 'در حال دریافت متن صفحهٔ ناشر و ترجمه…' : candidateText || 'متن قابل‌استخراج از نتیجه در پاسخ موتور جست‌وجو موجود نیست؛ منبع اصلی را باز کنید.'}</p>
                         <a href={item.url} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#fde68a' }}>بازکردن متن کامل در وب‌سایت ناشر</a>
                         {canReview ? (
                           <div className="flex flex-wrap items-center gap-2 pt-1">
