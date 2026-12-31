@@ -13,6 +13,22 @@ function fail(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
 }
 
+async function readSocialBotSettingsLocked(db: any): Promise<boolean> {
+  const row = await db.prepare(
+    "SELECT setting_json FROM app_settings WHERE setting_key = 'social_bot_config_locked' LIMIT 1",
+  ).first() as { setting_json?: string } | null;
+  try { return JSON.parse(String(row?.setting_json || '{}')).locked === true; } catch { return false; }
+}
+
+async function writeSocialBotSettingsLocked(db: any, locked: boolean, userId: number): Promise<void> {
+  const now = Math.floor(Date.now() / 1000);
+  await db.prepare(`INSERT INTO app_settings (setting_key, setting_json, updated_by, updated_at)
+    VALUES ('social_bot_config_locked', ?, ?, ?)
+    ON CONFLICT(setting_key) DO UPDATE SET setting_json=excluded.setting_json,
+    updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
+    .bind(JSON.stringify({ locked }), userId, now).run();
+}
+
 export async function GET(request: Request) {
   const db = await getCentralDatabase();
   if (!db) return fail('Central D1 database is not configured', 503);
@@ -20,6 +36,7 @@ export async function GET(request: Request) {
   if (!user) return fail('Unauthorized', 401);
 
   await ensureSocialPublishPermissions(db);
+  const settingsLocked = await readSocialBotSettingsLocked(db);
   // Remove the historical uniqueness constraint: one bot may serve personal and official destinations.
   await db.prepare('DROP INDEX IF EXISTS idx_social_token_fingerprint').run();
   const personalResult = await db.prepare(
@@ -75,6 +92,7 @@ export async function GET(request: Request) {
     canManagePublishPermissions: user.isSuperAdmin,
     canPublishPersonal,
     canPublishOfficial,
+    settingsLocked,
     ...(user.isSuperAdmin ? { eligibleUsers, publisherPermissions } : {}),
   }, { headers: { 'Cache-Control': 'no-store, private' } });
 }
@@ -100,9 +118,17 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch { return fail('درخواست نامعتبر است', 400); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('درخواست نامعتبر است', 400);
   const input = body as Record<string, unknown>;
-  if (Object.keys(input).some(key => !['platform', 'token', 'chatId', 'isPrimary', 'destination'].includes(key))) {
-    return fail('فقط پلتفرم، توکن، شناسه کانال و وضعیت ربات اصلی پذیرفته می‌شود', 400);
+  if (Object.keys(input).some(key => !['platform', 'token', 'chatId', 'isPrimary', 'destination', 'lockSettings'].includes(key))) {
+    return fail('فقط پلتفرم، توکن، شناسه کانال، وضعیت ربات اصلی یا قفل تنظیمات پذیرفته می‌شود', 400);
   }
+  if (Object.prototype.hasOwnProperty.call(input, 'lockSettings')) {
+    if (Object.keys(input).length !== 1 || typeof input.lockSettings !== 'boolean') return fail('درخواست قفل تنظیمات نامعتبر است', 400);
+    if (!user.isSuperAdmin) return fail('فقط مدیر می‌تواند قفل تغییر تنظیمات ربات را تغییر دهد', 403);
+    await writeSocialBotSettingsLocked(db, input.lockSettings, user.id);
+    return NextResponse.json({ success: true, settingsLocked: input.lockSettings }, { headers: { 'Cache-Control': 'no-store, private' } });
+  }
+  const settingsLocked = await readSocialBotSettingsLocked(db);
+  if (settingsLocked && !user.isSuperAdmin) return fail('تغییر تنظیمات ربات‌ها توسط مدیر قفل شده است', 423);
   const platform = String(input.platform || '');
   let token = String(input.token || '').trim();
   const chatId = String(input.chatId || '').trim();
@@ -255,6 +281,8 @@ export async function DELETE(request: Request) {
   if (!db) return fail('Central D1 database is not configured', 503);
   const user = await authenticateCentralRequest(request);
   if (!user) return fail('Unauthorized', 401);
+  const settingsLocked = await readSocialBotSettingsLocked(db);
+  if (settingsLocked && !user.isSuperAdmin) return fail('تغییر تنظیمات ربات‌ها توسط مدیر قفل شده است', 423);
   const platform = new URL(request.url).searchParams.get('platform') || '';
   if (!['telegram', 'bale'].includes(platform)) return fail('پلتفرم نامعتبر است', 400);
 
