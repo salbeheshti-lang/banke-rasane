@@ -153,9 +153,11 @@ assert(page.includes("const canEditPostSettings = currentUser.isSuperAdmin === t
   page.includes('{canEditPostSettings && shows.length === 1 && programCoverOptions.length > 1 && (') &&
   page.includes('{usesCentralApi() && canEditPostSettings && (') &&
   page.includes('const effectiveDestination = destination;') &&
-  page.includes('canPublishSelectedDestination') && page.includes('disabled={!botConfig || !canPublishSelectedDestination || sending}') &&
-  !page.includes('canPublishOfficial ? \'official\' : \'personal\''),
-  page.includes("getApiFeatureUrl('api/social-bot/permissions'"), 'the UI must show only granted destinations, allow the owner to manage each user and not block server-shortened long captions');
+  page.includes('canPublishSelectedDestination') &&
+  page.includes('disabled={!botConfig || !canPublishSelectedDestination || sending}') &&
+  !page.includes('canPublishOfficial ? \'official\' : \'personal\'') &&
+  page.includes("getApiFeatureUrl('api/social-bot/permissions'"),
+  'the UI must show only granted destinations, require a manual destination choice, allow the owner to manage each user and not block server-shortened long captions');
 assert(centralPublish.includes('hasSocialPublishPermission') && centralPublish.includes('if (!permitted)') &&
   centralPublish.includes('مجوز انتشار در کانال شخصی'), 'the central publishing API must independently require an explicit destination grant for non-owners');
 const socialPermissionsRoute = read('src/app/api/central/v1/social-bot/permissions/route.ts');
@@ -491,9 +493,11 @@ assert(page.includes("const canEditPostSettings = currentUser.isSuperAdmin === t
   page.includes('{canEditPostSettings && shows.length === 1 && programCoverOptions.length > 1 && (') &&
   page.includes('{usesCentralApi() && canEditPostSettings && (') &&
   page.includes('const effectiveDestination = destination;') &&
-  page.includes('canPublishSelectedDestination') && page.includes('disabled={!botConfig || !canPublishSelectedDestination || sending}') &&
-  !page.includes('canPublishOfficial ? \'official\' : \'personal\''),
-  page.includes("getApiFeatureUrl('api/social-bot/permissions'"), 'the UI must show only granted destinations, allow the owner to manage each user and not block server-shortened long captions');
+  page.includes('canPublishSelectedDestination') &&
+  page.includes('disabled={!botConfig || !canPublishSelectedDestination || sending}') &&
+  !page.includes('canPublishOfficial ? \'official\' : \'personal\'') &&
+  page.includes("getApiFeatureUrl('api/social-bot/permissions'"),
+  'the UI must show only granted destinations, require a manual destination choice, allow the owner to manage each user and not block server-shortened long captions');
 assert(centralPublish.includes('hasSocialPublishPermission') && centralPublish.includes('if (!permitted)') &&
   centralPublish.includes('مجوز انتشار در کانال شخصی'), 'the central publishing API must independently require an explicit destination grant for non-owners');
 const socialPermissionsRoute = read('src/app/api/central/v1/social-bot/permissions/route.ts');
