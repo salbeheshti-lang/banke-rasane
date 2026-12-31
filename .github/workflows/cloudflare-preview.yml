@@ -206,8 +206,7 @@ jobs:
           node -e "const m=JSON.parse(require('fs').readFileSync('/tmp/bankresaneh-qa-manifest.json','utf8'));if(m.name!=='بانک رسانه'||m.display!=='standalone')throw Error('QA PWA manifest invalid');"
           node scripts/test-live-preview-browser.cjs
           echo "QA deployment verified on the existing QA URL. No Main Worker, Main D1, production B2 bucket or real Bale post was used." >> "$GITHUB_STEP_SUMMARY"
-        env:
-          WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
+
 
       - name: Apply D1 migrations to the selected environment
         if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_main == true && inputs.confirm_main_d1_backup == true && inputs.confirm_main_media_copy == true && steps.main-storage.outputs.ready == 'true'
