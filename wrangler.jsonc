@@ -79,9 +79,6 @@
         "database_id": "1af0d4c2-8011-4daf-81f4-6906a6f60f78"
       }
     ],
-    "ai": {
-      "binding": "AI"
-    },
     "vars": {
       "BANKRESANEH_DB_NAME": "bankresaneh-main-preview",
       "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
