@@ -35,6 +35,10 @@ assert.ok(!optimizer.includes('@cf/qwen/'), 'The source-text optimizer must not 
 assert.ok(page.includes("getCentralApiUrl('optimize-decor-text')"), 'The UI must call the dedicated décor text optimizer.');
 assert.ok(page.includes('const compact = index >= 4'), 'The first four accepted décor sources must keep their current full-card presentation; later accepted suggestions are compact.');
 assert.ok(page.includes('translatedTitle') && page.includes('reviewTitleFields') && page.includes('translateFieldsToPersianInBrowser(reviewTitleFields'), 'Manual-review candidate titles must be translated to Persian automatically.');
+assert.ok(page.includes("uniqueSources.slice(4)") && page.includes("'source_title_' + index") && page.includes("translatedReviewTitles.translations['source_title_'"), 'Accepted décor suggestions after the first four must also have Persian-translated titles.');
+assert.ok(page.includes('decorCandidatePreviews[item.url]') && page.includes("loadDecorCandidateText({ title: String(item.title || item.url)"), 'Opening a compact accepted suggestion must fetch and display the publisher text on demand.');
+assert.ok(page.includes('!expanded && canReview') && page.includes('canReview ? ('), 'Only managers and authorized admins may fetch full candidate text or insert it into décor fields.');
+
 assert.ok(page.includes("getCentralApiUrl('decor-source-preview')") && page.includes('loadDecorCandidateText'), 'Opening a review candidate title must fetch its publisher text on demand.');
 assert.ok(page.includes('افزودن متن به خلاصه دکور') && page.includes('افزودن متن به توضیحات دکور'), 'Managers/admins can explicitly choose whether reviewed candidate text goes into the décor summary or detailed description.');
 assert.ok(sourcePreview.includes("https://api.firecrawl.dev/v2/scrape") && sourcePreview.includes("user.role !== 'manager'") && sourcePreview.includes("hasCentralPermission(user, 'edit_shows')"), 'The source-preview endpoint must fetch publisher text through Firecrawl and enforce manager/admin edit permission.');
