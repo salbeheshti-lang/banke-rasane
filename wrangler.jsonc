@@ -55,6 +55,7 @@
         "enabled": true
       },
       "vars": {
+        "BANKRESANEH_ALLOWED_API_ORIGINS": "",
         "BANKRESANEH_DB_NAME": "bankresaneh-central-qa",
         "B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
         "B2_BUCKET": "bankresaneh-media-test",
