@@ -51,8 +51,17 @@ if (count > 0) {
   if (!names.has('BANKRESANEH_AUTH_PEPPER')) {
     throw new Error('Preview manager exists but its preview-only auth pepper is missing; refusing to rotate keys and invalidate stored credentials.');
   }
-  console.log('Isolated preview manager already exists; preserving its password and encryption keys.');
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'seeded=false\n');
+  const missingKeys = {};
+  if (!names.has('BANKRESANEH_SOCIAL_ENCRYPTION_KEY')) missingKeys.BANKRESANEH_SOCIAL_ENCRYPTION_KEY = randomBytes(32).toString('hex');
+  if (!names.has('BANKRESANEH_AI_ENCRYPTION_KEY')) missingKeys.BANKRESANEH_AI_ENCRYPTION_KEY = randomBytes(32).toString('hex');
+  for (const secret of Object.values(missingKeys)) console.log('::add-mask::' + secret);
+  if (Object.keys(missingKeys).length) {
+    const secretFile = '/tmp/bankresaneh-pr385-missing-secrets.json';
+    fs.writeFileSync(secretFile, JSON.stringify(missingKeys), { mode: 0o600 });
+    wrangler(['preview', 'secret', 'bulk', secretFile, '--name', previewName, '--config', 'wrangler.jsonc']);
+  }
+  console.log('Isolated preview manager already exists; preserving its password and auth pepper.');
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'seeded=false\\n');
   process.exit(0);
 }
 
