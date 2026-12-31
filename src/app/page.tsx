@@ -7223,7 +7223,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const sourceText = String(payload.text || '').trim();
       if (!sourceText) throw new Error('متن قابل‌استخراج از ناشر دریافت نشد.');
       const translated = await translateFieldsToPersianInBrowser({ candidateText: sourceText.slice(0, 12000) }, [
-        String(form.name || ''), String(candidate.title || ''),
+        String(candidate.title || ''),
       ]);
       const persianText = String(translated.translations.candidateText || '').trim();
       setDecorCandidatePreviews(current => ({ ...current, [candidate.url]: persianText || sourceText }));
