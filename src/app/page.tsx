@@ -11488,6 +11488,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             {hasSavedConfig && (
               <button
                 onClick={handleClear}
+                disabled={testing || (settingsLocked && !canDesignatePrimary)}
                 className="px-4 py-2 rounded-xl text-sm font-medium"
                 style={{ background: 'rgba(220,38,38,0.12)', color: '#dc2626', border: '1px solid rgba(220,38,38,0.3)' }}
               >
