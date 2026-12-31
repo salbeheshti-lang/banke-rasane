@@ -10329,16 +10329,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [organizationLogoPreviewUrl] = useState(CLIENT_BRANDING.logoWhitePath);
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
-  const hasPrimaryBot = botConfigs.some((item) => item.platform === selectedPlatformId && item.isPrimary);
-  // Keep the user's destination choice independent from whether its bot is configured.
-  // A granted official destination must remain selectable so the owner can open
-  // its setup flow; the publish action itself stays disabled until a bot exists.
-  // If the account is allowed to publish to both destinations but has only
-  // configured the official bot, select that configured destination by default.
-  // This prevents a valid official token from leaving direct-send disabled while
-  // the UI silently points at an unconfigured personal bot.
+  // Keep the user's destination choice manual whenever both grants are available.
+  // A granted official destination remains selectable even before its bot is configured;
+  // the send action stays disabled until that destination has a validated bot.
   const effectiveDestination = canPublishPersonal && canPublishOfficial
-    ? (destination === 'official' ? 'official' : hasPersonalBot ? 'personal' : hasPrimaryBot ? 'official' : destination)
+    ? destination
     : canPublishOfficial ? 'official' : 'personal';
   const canPublishSelectedDestination = effectiveDestination === 'official' ? canPublishOfficial : canPublishPersonal;
   const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
