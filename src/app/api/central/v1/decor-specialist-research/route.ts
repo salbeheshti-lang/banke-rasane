@@ -15,6 +15,13 @@ const SOURCES = [
   { name: 'SetDesign.tv', domain: 'setdesign.tv' },
   { name: 'Creative Set Construction', domain: 'creativesetconstruction.co.uk' },
   { name: 'Magic Inc', domain: 'magicinc.com' },
+  // Editorial/interior-design sources can document a programme's real filming
+  // location and visual treatment even when they are not specialist set vendors.
+  { name: 'My Bespoke Room', domain: 'mybespokeroom.com' },
+  { name: 'House Beautiful', domain: 'housebeautiful.com' },
+  { name: 'The Telegraph', domain: 'telegraph.co.uk' },
+  { name: 'Architectural Digest', domain: 'architecturaldigest.com' },
+  { name: 'Bizibot', domain: 'bizibot.com' },
 ] as const;
 
 type Candidate = { title: string; url: string; snippet: string };
@@ -202,17 +209,23 @@ export async function POST(request: NextRequest) {
       // The programme identity may appear in the page title/intro while the
       // design explanation appears in a separate paragraph. Do not require both
       // signals in one sentence; that was unnecessarily rejecting useful articles.
-      const hasProgramIdentity = matchesProgramIdentity(pageTitle + ' ' + text.slice(0, 12000), titleVariants);
-      const hasDesignContext = /(set design|production design|set decoration|studio set|stage design|scenography|art direction|lighting design|set details|design details|دکور|طراحی صحنه|طراحی تولید)/i.test(text);
-      const hasConcreteDetail = /(LED wall|video wall|round table|podium|audience seating|hidden wall|tunnel|control room|floor plan|camera layout|lighting rig|backdrop|wood|metal|glass|fabrication|set build|built for|constructed for|میز گرد|دیوار|تونل|اتاق کنترل|چیدمان|نورپردازی|متریال|ساخت صحنه)/i.test(text);
-      if (!hasProgramIdentity || !hasDesignContext || !hasConcreteDetail) continue;
+      const evidenceText = pageTitle + ' ' + text + ' ' + candidate.snippet;
+      const hasProgramIdentity = matchesProgramIdentity(evidenceText, titleVariants);
+      const hasDesignContext = /(set design|production design|set decoration|studio set|stage design|scenography|art direction|lighting design|set details|design details|interior design|castle|filming location|دکور|طراحی صحنه|طراحی تولید|محل فیلمبرداری|قلعه)/i.test(evidenceText);
+      const hasConcreteDetail = /(LED wall|video wall|round table|podium|audience seating|hidden wall|tunnel|control room|floor plan|camera layout|lighting rig|backdrop|oak|stone fireplace|tartan|velvet|leather|jewel tones|wood|metal|glass|fabrication|set build|built for|constructed for|میز گرد|دیوار|تونل|اتاق کنترل|چیدمان|نورپردازی|متریال|ساخت صحنه|چوب بلوط|شومینه|مخمل|چرم)/i.test(evidenceText);
+      // Keep programme-specific pages for human review when either design
+      // context or concrete visual detail is present. Do not demand all signals
+      // in the same page section/sentence; useful location-led coverage was
+      // previously discarded by this over-strict conjunction.
+      if (!hasProgramIdentity || (!hasDesignContext && !hasConcreteDetail)) continue;
+      const reviewRequired = !hasDesignContext || !hasConcreteDetail;
       const images = extractImages(html, finalUrl.href, pageTitle);
       const excerpt = text.slice(0, 45000);
       const fields = extractEvidenceFields(text + ' ' + candidate.snippet);
       return NextResponse.json({
-        found: true, source: source.name, domain: source.domain, title: pageTitle || candidate.title,
+        found: true, reviewRequired, evidence: { hasProgramIdentity, hasDesignContext, hasConcreteDetail }, source: source.name, domain: source.domain, title: pageTitle || candidate.title,
         url: finalUrl.href, excerpt, fields, images, provider,
-        note: 'جست‌وجو در نخستین منبع تخصصی دارای صفحهٔ مرتبط متوقف شد. فیلدهای ساختاری فقط با عبارت‌های صریح صفحه پر شده‌اند؛ سایر موارد خالی باقی مانده‌اند. تصاویر نامزد پژوهشی‌اند و مجوز بازنشر آن‌ها تأیید نشده است.',
+        note: 'جست‌وجو در نخستین منبع تخصصی دارای صفحهٔ مرتبط متوقف شد. فیلدهای ساختاری فقط با عبارت‌های صریح صفحه پر شده‌اند؛ سایر موارد خالی باقی مانده‌اند. اگر شواهد دکور ناقص باشد، نتیجه برای بررسی انسانی نگه داشته می‌شود و نباید بدون تأیید به‌عنوان واقعیت ثبت شود. تصاویر نامزد پژوهشی‌اند و مجوز بازنشر آن‌ها تأیید نشده است.',
       }, { headers: { 'Cache-Control': 'no-store, private' } });
     }
   }
