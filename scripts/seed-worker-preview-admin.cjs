@@ -39,7 +39,15 @@ if (count === null || !Number.isFinite(count)) throw new Error('Could not verify
 
 if (count > 0) {
   const existing = JSON.parse(wrangler(['preview', 'secret', 'list', '--name', previewName, '--json', '--config', 'wrangler.jsonc']));
-  const names = new Set((Array.isArray(existing) ? existing : []).map(item => item?.name).filter(Boolean));
+  const names = new Set();
+  const collectNames = value => {
+    if (Array.isArray(value)) value.forEach(collectNames);
+    else if (value && typeof value === 'object') {
+      if (typeof value.name === 'string') names.add(value.name);
+      Object.values(value).forEach(collectNames);
+    }
+  };
+  collectNames(existing);
   if (!names.has('BANKRESANEH_AUTH_PEPPER')) {
     throw new Error('Preview manager exists but its preview-only auth pepper is missing; refusing to rotate keys and invalidate stored credentials.');
   }
