@@ -387,7 +387,6 @@ assert(page.includes('setSignatureSettingsReady(true);') &&
   'the publish-signature settings save action must not remain disabled after a recoverable settings-read failure');
 
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
-) && previewAdminSeed.includes('bankresaneh-main-preview') && !previewAdminSeed.includes('bankresaneh-central'), 'the isolated preview must seed only a preview manager and generate preview-only auth/encryption keys without copying Main users or data');
 
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
