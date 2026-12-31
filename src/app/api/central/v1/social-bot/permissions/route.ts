@@ -49,9 +49,9 @@ export async function PUT(request: Request) {
   if (seen.size) {
     const placeholders = [...seen].map(() => '?').join(',');
     const active = await db.prepare(
-      `SELECT id FROM users WHERE is_active = 1 AND is_super_admin = 0 AND id IN (${placeholders})`,
+      `SELECT id FROM users WHERE is_active = 1 AND is_super_admin = 0 AND role = 'admin' AND id IN (${placeholders})`,
     ).bind(...seen).all<{ id: number }>();
-    if ((active.results || []).length !== seen.size) return fail('فقط حساب‌های فعال غیرمالک قابل تعیین مجوز هستند', 400);
+    if ((active.results || []).length !== seen.size) return fail('فقط حساب‌های فعال ادمین قابل دریافت مجوز انتشار کانال سازمانی هستند', 400);
   }
 
   const now = Math.floor(Date.now() / 1000);
