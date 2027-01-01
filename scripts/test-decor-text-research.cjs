@@ -67,7 +67,17 @@ assert.ok(page.includes('!expanded && canReview') && page.includes('canReview ? 
 
 assert.ok(page.includes("getCentralApiUrl('decor-source-preview')") && page.includes('loadDecorCandidateText'), 'Opening a review candidate title must fetch its publisher text on demand.');
 assert.ok(page.includes('افزودن متن به خلاصه دکور') && page.includes('افزودن متن به توضیحات دکور'), 'Managers/admins can explicitly choose whether reviewed candidate text goes into the décor summary or detailed description.');
-assert.ok(sourcePreview.includes("https://api.firecrawl.dev/v2/scrape") && sourcePreview.includes("user.role !== 'manager'") && sourcePreview.includes("hasCentralPermission(user, 'edit_shows')"), 'The source-preview endpoint must fetch publisher text through Firecrawl and enforce manager/admin edit permission.');
+assert.ok(sourcePreview.includes("import { extractPublisherArticleText } from '@/lib/publisher-content-extractor'") &&
+  sourcePreview.includes("await fetch(url.href") &&
+  sourcePreview.includes("redirect: 'follow'") &&
+  sourcePreview.includes('samePublisherHost') &&
+  sourcePreview.includes("contentType.includes('text/html')") &&
+  sourcePreview.includes("source: 'publisher-direct'") &&
+  sourcePreview.includes("user.role !== 'manager'") &&
+  sourcePreview.includes("hasCentralPermission(user, 'edit_shows')") &&
+  !sourcePreview.includes('api.firecrawl.dev') &&
+  !sourcePreview.includes('FIRECRAWL_API_KEY'),
+  'The source-preview endpoint must fetch and extract publisher HTML directly, validate redirects/content type, enforce manager/admin edit permission, and remain independent of Firecrawl.');
 
 assert.ok(page.includes('بهینه‌سازی متن دکور با منابع') && page.includes('تأیید و اعمال متن'), 'The UI must provide a reviewable optimization preview and explicit apply action.');
 assert.ok(page.includes('decorTextSuggestions.filter'), 'Only accepted search results may be sent to the optimizer.');
