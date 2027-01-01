@@ -1,7 +1,7 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 type ResearchDatabase = { prepare: (sql: string) => any };
-export type ResearchSearchItem = { title: string; url: string; snippet: string; provider: string; lane?: number; content?: string };
+export type ResearchSearchItem = { title: string; url: string; snippet: string; provider: string; lane?: number; content?: string; staleCache?: boolean; cachedAt?: number };
 export type ResearchSearchResult = {
   items: ResearchSearchItem[];
   provider: string;
@@ -13,6 +13,7 @@ export type ResearchSearchResult = {
   pagesRequested?: number;
   pagesFetched?: number;
   resultWindow?: number;
+  staleCache?: boolean;
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
@@ -149,6 +150,107 @@ async function callSerperImages(apiKey: string, query: string, page = 1): Promis
     const sourceUrl = String(item?.link || '').trim();
     return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
   });
+}
+
+function normalizeCachedProgrammeName(value: string): string {
+  return String(value || '').normalize('NFKC').toLocaleLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[^\\p{L}\\p{N}]+/gu, ' ')
+    .replace(/\\s+/g, ' ').trim().replace(/^the\\s+/, '');
+}
+
+/**
+ * Reuse only previously extracted Firecrawl content from NewscastStudio when
+ * the selected Firecrawl account is temporarily out of credits. The result is
+ * explicitly marked stale and remains a manual-review candidate; it is never
+ * silently presented as a fresh search or auto-accepted.
+ */
+async function readCachedFirecrawlNewscastStudioItems(
+  db: ResearchDatabase | undefined,
+  programmeNames: string[],
+): Promise<ResearchSearchItem[]> {
+  if (!db) return [];
+  const identities = programmeNames.map(normalizeCachedProgrammeName).filter(value => value.length >= 4);
+  if (!identities.length) return [];
+  try {
+    const result = await db.prepare(`SELECT response_json, expires_at, created_at
+      FROM research_provider_cache
+      WHERE instr(response_json, 'newscaststudio.com') > 0
+      ORDER BY created_at DESC LIMIT 40`).all();
+    const rows = Array.isArray(result?.results) ? result.results : [];
+    const output: ResearchSearchItem[] = [];
+    const seen = new Set<string>();
+    const now = Math.floor(Date.now() / 1000);
+    for (const row of rows) {
+      let payload: any;
+      try { payload = JSON.parse(String(row.response_json || '')); } catch { continue; }
+      const items = Array.isArray(payload?.items) ? payload.items : [];
+      for (const item of items) {
+        if (String(item?.provider || '').toLowerCase() !== 'firecrawl') continue;
+        const url = String(item?.url || '').trim();
+        let parsed: URL;
+        try { parsed = new URL(url); } catch { continue; }
+        if (parsed.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(parsed.hostname)) continue;
+        const evidence = normalizeCachedProgrammeName([
+          item.title, item.snippet, item.content, url,
+        ].map(value => String(value || '')).join(' '));
+        if (!identities.some(identity => evidence.includes(identity))) continue;
+        if (!/\\bsetstudio\\b|\\bset\\s+design\\b|\\bproduction\\s+design\\b|\\bstudio\\s+set\\b/i.test(
+          String(item.title || '') + ' ' + String(item.snippet || '').slice(0, 2500) + ' ' + url
+        )) continue;
+        const key = parsed.href.replace(/\\/$/, '');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        output.push({
+          title: String(item.title || 'NewscastStudio — نتیجهٔ ذخیره‌شده').slice(0, 300),
+          url: parsed.href,
+          snippet: String(item.snippet || item.content || '').slice(0, 12000),
+          content: String(item.content || '').slice(0, 12000),
+          provider: 'firecrawl',
+          staleCache: Number(row.expires_at || 0) <= now,
+          cachedAt: Number(row.created_at || 0),
+        });
+      }
+    }
+    return output.slice(0, 12);
+  } catch (error) {
+    console.warn('[decor-firecrawl] stale publisher cache unavailable', error instanceof Error ? error.message : 'unknown');
+    return [];
+  }
+}
+
+/** Extract exact NewscastStudio gallery image URLs from an older Firecrawl extraction. */
+export async function searchStaleNewscastStudioGalleryImages(
+  db: ResearchDatabase | undefined,
+  programmeNames: string[],
+): Promise<DecorImageSearchItem[]> {
+  const cached = await readCachedFirecrawlNewscastStudioItems(db, programmeNames);
+  const images: DecorImageSearchItem[] = [];
+  const seen = new Set<string>();
+  for (const item of cached) {
+    let source: URL;
+    try { source = new URL(item.url); } catch { continue; }
+    if (!/^\\/setstudio\\//i.test(source.pathname)) continue;
+    const markdown = item.snippet + '\\n' + String(item.content || '');
+    for (const match of markdown.matchAll(/!\\[[^\\]]*\\]\\((https:\\/\\/[^)\\s]+)\\)/g)) {
+      const imageUrl = String(match[1] || '').trim();
+      try {
+        const parsed = new URL(imageUrl);
+        if (parsed.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(parsed.hostname)) continue;
+        if (!/^\\/wp-content\\/gallery\\//i.test(parsed.pathname) || seen.has(parsed.href)) continue;
+        seen.add(parsed.href);
+        images.push({
+          url: parsed.href,
+          sourceUrl: source.href,
+          description: item.title + ' — تصویر استخراج‌شده از کش قبلی؛ نیازمند بازبینی بصری',
+          provider: 'newscaststudio-stale-cache',
+          staleCache: true,
+          cachedAt: item.cachedAt,
+        });
+      } catch { /* ignore malformed cached image URL */ }
+    }
+  }
+  return images.slice(0, 8);
 }
 
 async function callFirecrawlDecorText(query: string, apiKey = ''): Promise<ResearchSearchItem[]> {
@@ -398,7 +500,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   };
 }
 
-export type DecorImageSearchItem = { url: string; sourceUrl: string; description: string; provider: string };
+export type DecorImageSearchItem = { url: string; sourceUrl: string; description: string; provider: string; staleCache?: boolean; cachedAt?: number };
 
 async function callTavilyDecorImages(apiKey: string, query: string): Promise<DecorImageSearchItem[]> {
   const response = await fetch('https://api.tavily.com/search', {
