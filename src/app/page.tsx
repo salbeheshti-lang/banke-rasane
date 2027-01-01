@@ -8537,23 +8537,17 @@ function normalizeGalleryReference(value: string): string {
 }
 
 function DecorCandidatePreviewImage({ url, mediaRef }: { url: string; mediaRef?: string }) {
-  const [src, setSrc] = useState('');
-  const [failed, setFailed] = useState(false);
+  const key = url + '|' + String(mediaRef || '');
+  const [loaded, setLoaded] = useState<{ key: string; src: string } | null>(null);
+  const [failedKey, setFailedKey] = useState('');
+  const directSrc = mediaRef ? resolveMediaReference(mediaRef) : !usesCentralApi() ? url : '';
+  const src = directSrc || (loaded?.key === key ? loaded.src : '');
+  const failed = failedKey === key;
 
   useEffect(() => {
+    if (mediaRef || !usesCentralApi()) return;
     let active = true;
     let ownedObjectUrl = '';
-    setSrc('');
-    setFailed(false);
-
-    if (mediaRef) {
-      setSrc(resolveMediaReference(mediaRef));
-      return () => { active = false; };
-    }
-    if (!usesCentralApi()) {
-      setSrc(url);
-      return () => { active = false; };
-    }
 
     fetchWithSessionRecovery(getCentralApiUrl('decor-image-preview'), {
       method: 'POST',
@@ -8568,27 +8562,27 @@ function DecorCandidatePreviewImage({ url, mediaRef }: { url: string; mediaRef?:
       const nextUrl = URL.createObjectURL(blob);
       if (active) {
         ownedObjectUrl = nextUrl;
-        setSrc(nextUrl);
+        setLoaded({ key, src: nextUrl });
       } else {
         URL.revokeObjectURL(nextUrl);
       }
     }).catch(() => {
       // Keep a browser-direct fallback for sources that allow hotlinking.
-      if (active) setSrc(url);
+      if (active) setLoaded({ key, src: url });
     });
 
     return () => {
       active = false;
       if (ownedObjectUrl) URL.revokeObjectURL(ownedObjectUrl);
     };
-  }, [url, mediaRef]);
+  }, [url, mediaRef, key]);
 
   return (
     <div className="w-20 h-16 rounded-lg shrink-0 overflow-hidden flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.08)' }}>
       {src && !failed ? (
         <img src={src} alt="پیش‌نمایش نامزد دکور" className="w-full h-full object-cover"
           referrerPolicy="no-referrer"
-          onError={() => setFailed(true)} />
+          onError={() => setFailedKey(key)} />
       ) : (
         <span className="px-1 text-center text-[9px] leading-4" style={{ color: 'rgba(244,255,255,0.55)' }}>
           {failed ? 'تصویر در دسترس نیست' : 'در حال دریافت…'}
