@@ -5849,7 +5849,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       for (const [field, value] of Object.entries(proposedFields)) {
         if (!String((researchForm as any)[field] || '').trim()) (specialistForm as any)[field] = value;
       }
-      const specialistSummary = translatedDecorDescription.split(/(?<=[.!؟؛])\\s+/).slice(0, 2).join(' ').trim().slice(0, 900);
+      const specialistSummary = translatedDecorDescription.split(/(?<=[.!؟؛])\s+/).slice(0, 2).join(' ').trim().slice(0, 900);
       if (!String(researchForm.decorDescription || '').trim() && translatedDecorDescription) specialistForm.decorDescription = translatedDecorDescription;
       if (!String(researchForm.decorSummary || '').trim() && specialistSummary) specialistForm.decorSummary = specialistSummary;
       const priorSources = Array.isArray(researchForm.decorSources) ? researchForm.decorSources : [];
