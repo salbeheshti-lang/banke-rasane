@@ -149,9 +149,13 @@ assert.ok(decorResearchRoute.includes("requestBody?.clientTranslates === true") 
 
 const sourcePreviewRoute = read('src/app/api/central/v1/decor-source-preview/route.ts');
 assert.ok(sourcePreviewRoute.includes("body?.cachedAt ? 6500 : 1800") &&
-  sourcePreviewRoute.includes("body?.cachedAt ? 'stale_cached_extraction' : 'search_excerpt'") &&
-  sourcePreviewRoute.includes("reason: 'FIRECRAWL_NOT_CONFIGURED'"),
-  'a previous Firecrawl extraction must be distinguished from a fresh search snippet and shown only with stale provenance.');
+  sourcePreviewRoute.includes("previewKind: cached ? 'stale_cached_extraction' : 'search_excerpt'") &&
+  sourcePreviewRoute.includes("reason,") &&
+  sourcePreviewRoute.includes("PUBLISHER_FETCH_FAILED") &&
+  sourcePreviewRoute.includes('استخراج قبلی است و تازه نیست') &&
+  !sourcePreviewRoute.includes('FIRECRAWL_NOT_CONFIGURED') &&
+  !sourcePreviewRoute.includes('api.firecrawl.dev'),
+  'previous publisher excerpts must be distinguished from fresh search snippets, labeled stale, and returned by a Firecrawl-independent direct-fetch fallback.');
 assert.ok(page.includes("'stale_cached_extraction'") &&
   page.includes('استخراج ذخیره‌شدهٔ قبلی؛ تازه نیست و فقط برای بررسی است') &&
   page.includes('fallbackTranslation'),
