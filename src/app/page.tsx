@@ -6374,6 +6374,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           mode: 'decorTextOnly',
+          clientTranslates: true,
           isDecor: true,
           showName: title,
           decorTextProvider,
@@ -6456,6 +6457,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         body: JSON.stringify({
           mode: 'decorTextOnly',
           directPublisherOnly: true,
+          clientTranslates: true,
           isDecor: true,
           showName: title,
           decorSearchContext: { titleAliases: [title] },
@@ -6618,6 +6620,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             headers: { 'Content-Type': 'application/json', ...authHeaders() },
             body: JSON.stringify({
               mode: 'decorTextOnly',
+              clientTranslates: true,
               isDecor: true,
               showName: title,
               decorTextProvider: provider,
