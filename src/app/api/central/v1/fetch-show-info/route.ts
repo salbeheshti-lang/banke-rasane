@@ -170,8 +170,13 @@ function cleanDecorPublisherText(value: unknown): string {
     .replace(/Advertisement\s+Games Explore Games[\s\S]{0,2200}?(?:See All New TV|See All TV Shows?)/gi, ' ')
     .replace(/ZXQKEEPTERM|\[\[object Object\]\]|\bobject Object\b/gi, ' ')
     .replace(/&nbsp;|&#160;/gi, ' ')
-    .replace(/\r/g, '\n');
-  const lines = raw.split(/\n+/).map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    .replace(/\r/g, '\n')
+    // Publisher extraction often flattens HTML paragraphs into one line.
+    // Restore sentence boundaries before filtering navigation and ranking evidence.
+    .replace(/([.!?؟;])\s+(?=[\p{L}\p{N}])/gu, '$1\n')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{2,}/g, '\n');
+  const lines = raw.split(/\n+/).map(line => line.trim()).filter(Boolean);
   const boilerplate = /^(?:advertisement|sponsored content|skip to (?:main )?content|main menu|menu|navigation|home|search|sign in|log in|subscribe|newsletter|privacy policy|terms of use|cookie policy|all rights reserved|games explore games|movies explore movies|tv shows explore tv|see all new|explore more|related articles|you may also like|share this article|follow us|back to top)\b/i;
   const seen = new Set<string>();
   const cleaned = lines.filter(line => {
@@ -201,33 +206,49 @@ function isProgrammeSpecificDecorTextSource(
   programmeNames: string[],
 ): boolean {
   const titleEvidence = normalizeDecorResearchText([item.title, item.pageTitle].map(value => String(value || '')).join(' '));
-  const bodyText = cleanDecorPublisherText([item.snippet, item.pageText].filter(Boolean).join('\n'));
-  const bodyEvidence = normalizeDecorResearchText(bodyText.slice(0, 12000));
+  const rawBodyText = [item.snippet, item.pageText].filter(Boolean).join('\n').slice(0, 30000);
+  const bodyText = cleanDecorPublisherText(rawBodyText);
+  const bodyEvidence = normalizeDecorResearchText(rawBodyText);
   const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(name => name.length >= 4))];
-  const identityMatch = normalizedNames.some(identity => titleEvidence.includes(identity) || bodyEvidence.includes(identity));
-  if (!identityMatch) return false;
+  const identityInTitle = normalizedNames.some(identity => titleEvidence.includes(identity));
+  const identityInBody = normalizedNames.some(identity => bodyEvidence.includes(identity));
+  if (!identityInTitle && !identityInBody) return false;
 
   let host = '';
   try { host = new URL(String(item.url || '')).hostname.toLowerCase().replace(/^www\./, ''); } catch {}
-  // These page classes are identity/biography/review metadata, not evidence of
-  // a programme's physical set. Keep them available as manual-review leads only.
+  // Credits, biographies and academic profiles are not evidence about the
+  // physical set, even when they mention the programme or its staff.
   if (/(?:^|\.)metacritic\.com$|(?:^|\.)scad\.edu$/.test(host)) return false;
-  const pageTitle = titleEvidence;
-  if (/\b(?:credits?|cast|crew|awards?|reviews?|recaps?|episode guide|ratings?|faculty|professor|staff directory|curriculum|degree program|student portfolio|biography|resume|cv)\b/i.test(pageTitle)) return false;
+  if (/\b(?:credits?|cast|crew|awards?|reviews?|recaps?|episode guide|ratings?|faculty|professor|staff directory|curriculum|degree program|student portfolio|biography|resume|cv)\b/i.test(titleEvidence)) return false;
 
-  const rawEvidence = [item.title, item.pageTitle, item.snippet, bodyText].map(value => String(value || '')).join(' ').slice(0, 18000);
+  const rawEvidence = [item.title, item.pageTitle, item.snippet, rawBodyText].map(value => String(value || '')).join(' ').slice(0, 30000);
   if (/\b(?:job description|apply now|salary range|hiring now|open positions?|careers? at|faculty profile|meet our faculty|academic program)\b/i.test(rawEvidence)) return false;
 
-  const directTitleEvidence = /\b(?:broadcast|television|tv)\s+(?:set|studio)\s+design\b|\b(?:set|studio|stage)\s+(?:design|decoration|decor|tour|gallery|reveal)\b|\bproduction design(?:er)?\b|\bscenic design(?:er)?\b/i.test(titleEvidence);
-  const directBodyEvidence = /\b(?:set|studio|stage|soundstage|scenic|production)\b[^.!?\n]{0,100}\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged)\b|\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged)\b[^.!?\n]{0,100}\b(?:set|studio|stage|soundstage|scenic|production)\b|(?:expand(?:s|ed|ing)?|enlarg(?:e|es|ed|ing)|build(?:s|ing)?|construct(?:s|ed|ing)?|renovat(?:e|es|ed|ing))[^.!?]{0,120}\bset\b|\bset\b[^.!?]{0,120}(?:expand(?:s|ed|ing)?|enlarg(?:e|es|ed|ing)|build(?:s|ing)?|construct(?:s|ed|ing)?|renovat(?:e|es|ed|ing))/i.test(rawEvidence);
-  const namedProductionCredit = /\b(?:designed by|design by|production designer|set designer|scenic designer|art director|fabricated by|built by|طراح صحنه|طراح تولید|ساخته شده توسط)\b/i.test(rawEvidence);
+  // A title-level match is strong only when the programme identity and the
+  // set-design phrase are both in that same title. A generic design headline
+  // cannot borrow a programme mention from an unrelated paragraph.
+  const directTitleEvidence = identityInTitle &&
+    /\b(?:broadcast|television|tv)\s+(?:set|studio)\s+design\b|\b(?:set|studio|stage)\s+(?:design|decoration|decor|tour|gallery|reveal)\b|\bproduction design(?:er)?\b|\bscenic design(?:er)?\b/i.test(titleEvidence);
+
+  // For body evidence, the programme name and a physical-set design statement
+  // must occur in the same sentence. This prevents unrelated credits/biographies
+  // elsewhere on the page from validating a generic set-design mention.
+  const sentences = bodyText.split(/\n+/).map(value => value.trim()).filter(Boolean);
+  const designSentence = /\b(?:set|studio|stage|soundstage|scenic|production)\b[^.!?؟;]{0,100}\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged|features?|includes?|unveiled|redesigned|built|constructed|renovated)\b|\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged|features?|includes?|unveiled|redesigned|built|constructed|renovated)\b[^.!?؟;]{0,100}\b(?:set|studio|stage|soundstage|scenic|production)\b/i;
+  const directBodyEvidence = sentences.some(sentence => {
+    const normalizedSentence = normalizeDecorResearchText(sentence);
+    return normalizedNames.some(identity => normalizedSentence.includes(identity)) && designSentence.test(sentence);
+  });
+  const designSentences = sentences.filter(sentence => designSentence.test(sentence) || /\b(?:set|studio|stage|soundstage|scenic|backdrop)\b/i.test(sentence));
+  const designEvidenceText = designSentences.join('\n');
+  const namedProductionCredit = /\b(?:designed by|design by|production designer|set designer|scenic designer|art director|fabricated by|built by)\b|طراح صحنه|طراح تولید|ساخته شده توسط/i.test(designEvidenceText);
   const concreteDesignDetails = [
     /\b(?:LED|video|screen|display)\s+(?:wall|panel|surface)s?\b/i,
     /\b(?:stage|studio|set)\s+(?:layout|dimensions|platform|audience seating)\b/i,
     /\b(?:lighting rig|lighting scheme|camera positions?|scenic elements?|set pieces?|backdrop)\b/i,
     /\b(?:fabricat(?:ed|ion)|constructed|built|installed)\b/i,
     /(?:دیوار|پنل|نمایشگر)\s*(?:LED|تصویری)|(?:چیدمان|ابعاد|سکو|جایگاه تماشاگر)|(?:نورپردازی|سازه|اجزای صحنه|ساخت دکور)/i,
-  ].filter(pattern => pattern.test(rawEvidence)).length;
+  ].filter(pattern => pattern.test(designEvidenceText)).length;
   return directTitleEvidence || (directBodyEvidence && (namedProductionCredit || concreteDesignDetails >= 2));
 }
 
@@ -2706,7 +2727,7 @@ if (mode === 'decorTextOnly') {
       };
       const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorTextSource({
         title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
-        url: entry.url, pageTitle: entry.pageTitle, pageText: cleanDecorPublisherText(entry.pageText),
+        url: entry.url, pageTitle: entry.pageTitle, pageText: entry.pageText,
       }, programmeIdentityNames)).sort((a, b) => {
         const score = (entry: any) => {
           const title = normalizeDecorResearchText([entry.pageTitle, entry.item?.title].join(' '));
