@@ -170,7 +170,7 @@ export async function searchNewscastStudioDecorText(
       try {
         const rssResponse = await fetchImpl(rssUrl, {
           headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/xml, text/xml', 'Accept-Language': 'en-US,en;q=0.9' },
-          signal: AbortSignal.timeout(4500),
+          signal: AbortSignal.timeout(3000),
         });
         if (rssResponse.ok) {
           const xml = (await rssResponse.text()).slice(0, 1_500_000);
@@ -207,7 +207,7 @@ export async function searchNewscastStudioDecorText(
       try {
         const pageResponse = await fetchImpl(page.url.href, {
           headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
-          signal: AbortSignal.timeout(3000),
+          signal: AbortSignal.timeout(4500),
         });
         if (!pageResponse.ok) {
           return { page, title: page.title, text: '', status: 'page_unavailable' as const };
