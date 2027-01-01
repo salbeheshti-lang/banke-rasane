@@ -8536,8 +8536,8 @@ function normalizeGalleryReference(value: string): string {
   }
 }
 
-function DecorCandidatePreviewImage({ url, mediaRef }: { url: string; mediaRef?: string }) {
-  const key = url + '|' + String(mediaRef || '');
+function DecorCandidatePreviewImage({ url, mediaRef, sourceUrl }: { url: string; mediaRef?: string; sourceUrl?: string }) {
+  const key = url + '|' + String(mediaRef || '') + '|' + String(sourceUrl || '');
   const [loaded, setLoaded] = useState<{ key: string; src: string } | null>(null);
   const [failedKey, setFailedKey] = useState('');
   const directSrc = mediaRef ? resolveMediaReference(mediaRef) : !usesCentralApi() ? url : '';
@@ -8553,7 +8553,7 @@ function DecorCandidatePreviewImage({ url, mediaRef }: { url: string; mediaRef?:
       method: 'POST',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, sourceUrl: sourceUrl || '' }),
       signal: AbortSignal.timeout(20000),
     }).then(async response => {
       if (!response.ok) throw new Error('IMAGE_PREVIEW_FAILED');
@@ -8575,7 +8575,7 @@ function DecorCandidatePreviewImage({ url, mediaRef }: { url: string; mediaRef?:
       active = false;
       if (ownedObjectUrl) URL.revokeObjectURL(ownedObjectUrl);
     };
-  }, [url, mediaRef, key]);
+  }, [url, mediaRef, sourceUrl, key]);
 
   return (
     <div className="w-20 h-16 rounded-lg shrink-0 overflow-hidden flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.08)' }}>
@@ -9386,7 +9386,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {pendingCandidates.map((candidate) => (
               <div key={candidate.url} className="rounded-lg p-2 flex gap-3 items-center" style={{ background: 'rgba(0,0,0,0.18)' }}>
-                <DecorCandidatePreviewImage url={candidate.url} mediaRef={candidate.mediaRef} />
+                <DecorCandidatePreviewImage url={candidate.url} mediaRef={candidate.mediaRef} sourceUrl={candidate.sourceUrl} />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
                   {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
