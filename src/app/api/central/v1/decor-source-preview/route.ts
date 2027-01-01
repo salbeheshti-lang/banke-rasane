@@ -1,17 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
+import { getCentralDatabase, authenticateCentralRequest, hasCentralPermission } from '@/lib/central-d1';
+import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 
 export const runtime = 'nodejs';
-
-function getFirecrawlKey(): string {
-  try {
-    const env = getCloudflareContext().env as Record<string, unknown>;
-    const value = env.FIRECRAWL_API_KEY;
-    if (typeof value === 'string' && value.trim()) return value.trim();
-  } catch { /* local runtime fallback */ }
-  return String(process.env.FIRECRAWL_API_KEY || '').trim();
-}
 
 function validatePublicHttpsUrl(raw: string): URL | null {
   try {
@@ -23,6 +14,23 @@ function validatePublicHttpsUrl(raw: string): URL | null {
         /^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)) return null;
     return url;
   } catch { return null; }
+}
+
+function fallbackExcerpt(body: any, reason: string, status = 0) {
+  const cached = Number(body?.cachedAt || 0) > 0;
+  return NextResponse.json({
+    sourceUnavailable: true,
+    source: String(body?.url || ''),
+    title: String(body?.title || '').slice(0, 300),
+    reason,
+    previewText: String(body?.snippet || '').trim().slice(0, cached ? 6500 : 1800),
+    previewKind: cached ? 'stale_cached_extraction' : 'search_excerpt',
+    message: status
+      ? 'صفحهٔ اصلی ناشر از سمت سرور قابل دریافت نبود (HTTP ' + status + '). فقط گزیدهٔ همان سرویس جست‌وجو برای بازبینی نمایش داده می‌شود؛ هیچ وابستگی‌ای به Firecrawl وجود ندارد.'
+      : cached
+        ? 'صفحهٔ اصلی ناشر در دسترس نبود؛ متن زیر از استخراج قبلی است و تازه نیست. فقط برای بررسی دستی از آن استفاده کنید.'
+        : 'صفحهٔ اصلی ناشر از سمت سرور قابل دریافت نبود؛ فقط گزیدهٔ سرویس جست‌وجو نمایش داده می‌شود. مسیر دریافت متن مستقل از Firecrawl است.',
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -39,61 +47,49 @@ export async function POST(request: NextRequest) {
   const url = validatePublicHttpsUrl(String(body?.url || '').trim());
   if (!url) return NextResponse.json({ error: 'نشانی منبع معتبر و عمومی نیست.' }, { status: 400 });
 
-  const apiKey = getFirecrawlKey();
-  if (!apiKey) {
-    return NextResponse.json({
-      sourceUnavailable: true,
-      source: url.href,
-      title: String(body?.title || '').slice(0, 300),
-      reason: 'FIRECRAWL_NOT_CONFIGURED',
-      previewText: String(body?.snippet || '').trim().slice(0, body?.cachedAt ? 6500 : 1800),
-      previewKind: body?.cachedAt ? 'stale_cached_extraction' : 'search_excerpt',
-      message: body?.cachedAt
-        ? 'کلید Firecrawl در این محیط تنظیم نشده است؛ متن زیر از استخراج قبلی ذخیره شده و تازه نیست. فقط برای بررسی دستی از آن استفاده کنید.'
-        : 'کلید Firecrawl تنظیم نشده است؛ فقط گزیدهٔ موتور جست‌وجو نمایش داده می‌شود، نه متن کامل مقاله.',
-    });
-  }
-
   try {
-    const response = await fetch('https://api.firecrawl.dev/v2/scrape', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ url: url.href, formats: ['markdown'], onlyMainContent: true }),
-      signal: AbortSignal.timeout(45000),
+    const response = await fetch(url.href, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(12000),
       cache: 'no-store',
+      redirect: 'follow',
     });
-    const payload: any = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const providerMessage = String(payload?.error || payload?.message || 'واکشی متن ناشر ناموفق بود.');
-      if (response.status === 402) {
-        return NextResponse.json({
-          sourceUnavailable: true,
-          source: url.href,
-          title: String(body?.title || '').slice(0, 300),
-          reason: 'FIRECRAWL_HTTP_402',
-          previewText: String(body?.snippet || '').trim().slice(0, body?.cachedAt ? 6500 : 1800),
-          previewKind: body?.cachedAt ? 'stale_cached_extraction' : 'search_excerpt',
-          message: body?.cachedAt
-            ? 'اعتبار Firecrawl کافی نیست؛ متن زیر از استخراج قبلی ذخیره شده و تازه نیست. آن را فقط برای بررسی دستی ببینید و برای نسخهٔ به‌روز، منبع اصلی را باز کنید.'
-            : 'اعتبار Firecrawl کافی نیست؛ فقط گزیده‌ای که موتور جست‌وجو قبلاً برگردانده نمایش داده می‌شود، نه متن کامل مقاله. برای متن کامل، منبع اصلی را باز کنید.',
-        });
-      }
-      return NextResponse.json({ error: providerMessage }, { status: 502 });
+    if (!response.ok) return fallbackExcerpt({ ...body, url: url.href }, 'PUBLISHER_HTTP_' + response.status, response.status);
+
+    const finalUrl = validatePublicHttpsUrl(response.url || url.href);
+    if (!finalUrl || !(finalUrl.hostname === url.hostname || finalUrl.hostname.endsWith('.' + url.hostname))) {
+      return fallbackExcerpt({ ...body, url: url.href }, 'PUBLISHER_REDIRECT_REJECTED');
     }
-    const data = payload?.data || payload;
-    const markdown = String(data?.markdown || data?.content || '').trim().slice(0, 16000);
-    if (!markdown) return NextResponse.json({ error: 'ناشر متن قابل‌استخراجی ارائه نکرد؛ منبع اصلی را در وب‌سایت ناشر باز کنید.' }, { status: 422 });
+    const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
+      return fallbackExcerpt({ ...body, url: finalUrl.href }, 'PUBLISHER_CONTENT_TYPE_UNSUPPORTED');
+    }
+
+    const html = (await response.text()).slice(0, 2_000_000);
+    const titleMatch = html.match(/<meta[^>]+(?:property|name)=["'](?:og:title|twitter:title)["'][^>]+content=["']([^"']+)["']/i)
+      || html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const title = String(titleMatch?.[1] || body?.title || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const text = extractPublisherArticleText(html).trim().slice(0, 16000);
+    if (text.length < 120) return fallbackExcerpt({ ...body, url: finalUrl.href, title }, 'PUBLISHER_TEXT_INSUFFICIENT');
+
     return NextResponse.json({
-      title: String(data?.metadata?.title || body?.title || '').slice(0, 300),
-      url: url.href,
-      text: markdown,
-      source: 'firecrawl',
-    });
+      title,
+      url: finalUrl.href,
+      text,
+      source: 'publisher-direct',
+      provider: 'direct-publisher-fetch',
+    }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
-    return NextResponse.json({
-      error: error instanceof Error && error.name === 'TimeoutError'
-        ? 'واکشی متن ناشر بیش از زمان مجاز طول کشید.'
-        : 'ارتباط با سرویس واکشی متن برقرار نشد.',
-    }, { status: 502 });
+    const timeout = error instanceof Error && error.name === 'TimeoutError';
+    console.warn('[decor-source-preview] direct publisher fetch failed', {
+      hostname: url.hostname,
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
+    return fallbackExcerpt({ ...body, url: url.href }, timeout ? 'PUBLISHER_TIMEOUT' : 'PUBLISHER_FETCH_FAILED');
   }
 }
