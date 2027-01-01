@@ -20,7 +20,7 @@ type PublisherPage = {
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const IMAGE_EXT = /\.(?:jpe?g|png|webp|avif|gif)(?:$|\?)/i;
 const DESIGN_CONTEXT = /\b(?:studio|stage|set|decor|decoration|interior|broadcast|newsroom|television|production design|lighting|anchor desk|control room|scenic|behind the scenes)\b|استودیو|دکور|صحنه|تلویزیون|پخش|طراحی/i;
-const IMAGE_EXCLUSIONS = /\b(?:logo|icon|avatar|sprite|tracking|pixel|author|profile|social|newsletter|advertisement)\b|لوگو/i;
+const IMAGE_EXCLUSIONS = /\b(?:logo|icon|avatar|sprite|tracking|pixel|author|profile|social|newsletter|advertisement|lazy_placeholder|placeholder|transparent|blank)\b|لوگو/i;
 
 function decodeHtml(value: string): string {
   return value
@@ -109,7 +109,7 @@ export function extractNewscastStudioGalleryImages(html: string, pageUrl: URL, p
 
   for (const match of content.matchAll(/<(?:img|source)\b[^>]*>/gi)) {
     const tag = match[0];
-    const srcset = getAttr(tag, 'srcset').split(',').map(value => value.trim()).filter(Boolean);
+    const srcset = (getAttr(tag, 'data-srcset') || getAttr(tag, 'srcset')).split(',').map(value => value.trim()).filter(Boolean);
     const largestSrc = srcset.length ? srcset[srcset.length - 1].split(/\s+/)[0] : '';
     const raw = getAttr(tag, 'data-original') || getAttr(tag, 'data-large_image') ||
       getAttr(tag, 'data-lazy-src') || getAttr(tag, 'data-src') || largestSrc || getAttr(tag, 'src');
@@ -322,7 +322,13 @@ export async function searchNewscastStudioDecorImages(
 
     for (const item of inspected) {
       if (!item) continue;
-      const pageImages = [...(item.detail?.images || []), ...item.page.cardImages];
+      const galleryTitle = [item.detail?.title, item.page.title].filter(Boolean).join(' ');
+      const isExactProgrammeGallery = /^\/setstudio\/[^/]+\/?$/i.test(item.page.url.pathname) &&
+        exactProgrammeMatch(galleryTitle, titles) && /set design gallery/i.test(galleryTitle);
+      // Do not import photographs from articles that merely mention this programme.
+      const pageImages = isExactProgrammeGallery
+        ? [...(item.detail?.images || []), ...item.page.cardImages]
+        : [];
       for (const image of pageImages) {
         if (output.length >= 8) break;
         if (seenImages.has(image.url)) continue;
