@@ -41,7 +41,8 @@ const galleryHtml = `<html><head>
   <p>The set is located on the Warner Brothers Studios lot in Burbank, California.</p>
   <p>Set Design: Consortium Studios / Anton Goss. Fabrication: Goodnight &amp; Co. Display Technology: Unilumin.</p>
   <p>The studio uses large LED video display panels and a layered stage arrangement.</p>
-  <img src="/wp-content/plugins/a3-lazy-load/assets/images/lazy_placeholder.gif" data-src="/wp-content/gallery/ellen-season-12/ncs_ellen_01.JPG" alt="Ellen studio set full view">\n  <img src="/wp-content/plugins/a3-lazy-load/assets/images/lazy_placeholder.gif" alt="placeholder only">
+  <img src="/wp-content/plugins/a3-lazy-load/assets/images/lazy_placeholder.gif" data-src="/wp-content/gallery/ellen-season-12/ncs_ellen_01.JPG" alt="Ellen studio set full view">
+  <img src="/wp-content/plugins/a3-lazy-load/assets/images/lazy_placeholder.gif" alt="placeholder only">
 </article></main></body></html>`;
 const calls = [];
 const fakeFetch = async (url, init = {}) => {
