@@ -4,6 +4,7 @@ import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
 import { storeNewscastStudioDirectGalleryImages } from '@/lib/research-provider-orchestrator';
 import { searchNewscastStudioDecorText } from '@/lib/newscaststudio-decor-text-search';
+import { fetchPublisherPage } from '@/lib/publisher-browser-fetch';
 
 export const runtime = 'nodejs';
 
@@ -194,7 +195,7 @@ export async function POST(request: NextRequest) {
     const errors: string[] = [];
     for (const endpoint of endpoints) {
       try {
-        const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(7000), cache: 'no-store', redirect: 'follow' });
+        const response = await fetchPublisherPage(endpoint, { headers, signal: AbortSignal.timeout(7000), cache: 'no-store', redirect: 'follow' });
         if (!response.ok) { errors.push('HTTP_' + response.status); continue; }
         const finalUrl = new URL(response.url || endpoint);
         if (finalUrl.protocol !== 'https:' || !(finalUrl.hostname === source.domain || finalUrl.hostname.endsWith('.' + source.domain))) {
@@ -278,7 +279,7 @@ export async function POST(request: NextRequest) {
     .slice(0, 18);
 
   const inspected = await Promise.allSettled(preliminary.map(async item => {
-    const page = await fetch(item.candidate.url, {
+    const page = await fetchPublisherPage(item.candidate.url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36', Accept: 'text/html,application/xhtml+xml' },
       signal: AbortSignal.timeout(9000), cache: 'no-store', redirect: 'follow',
     });
