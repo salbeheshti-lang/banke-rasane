@@ -5967,11 +5967,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
         let restored = translated.trim();
         for (const item of replacements) {
-          const tokenIndex = item.token.match(/\\d+/)?.[0] || '0';
-          const flexibleToken = new RegExp('Z\\\\s*X\\\\s*Q\\\\s*K\\\\s*E\\\\s*E\\\\s*P\\\\s*T\\\\s*E\\\\s*R\\\\s*M\\\\s*' + tokenIndex + '\\\\s*Z\\\\s*X\\\\s*Q', 'gi');
+          const tokenIndex = item.token.match(/\d+/)?.[0] || '0';
+          const flexibleToken = new RegExp('ZXQ\\s*KEEPTERM\\s*' + tokenIndex + '\\s*ZXQ', 'gi');
           restored = restored.replace(flexibleToken, item.value).replace(new RegExp(item.token, 'gi'), item.value);
         }
-        restored = restored.replace(/Z\\s*X\\s*Q\\s*KEEP\\s*TERM\\s*\\d+\\s*Z\\s*X\\s*Q/gi, '').trim();
+        restored = restored.replace(/ZXQ\s*KEEPTERM\s*\d+\s*ZXQ/gi, '').trim();
         translations[key] = fixZwnj(normalizePersianDisplay(restored));
       } catch (error) {
         console.warn('[auto-persian-translation] field translation failed', key, error instanceof Error ? error.message : 'unknown');
