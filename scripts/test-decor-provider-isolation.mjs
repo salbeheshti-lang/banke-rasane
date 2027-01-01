@@ -34,7 +34,13 @@ assert.match(page, /mode: 'decorResearch',[\s\r\n]+decorTextProvider,/,
 assert.doesNotMatch(page, /const providers = \['tavily', 'serper', 'firecrawl'\]/,
   'no dormant automatic research handler may fan out to every paid provider');
 
-assert.doesNotMatch(specialist, /searchDecorResearchSources|FIRECRAWL_API_KEY|TAVILY_API_KEY|SERPER_API_KEY/,
-  'the automatic specialist lane must remain independent of all paid search APIs');
+assert.match(specialist, /Promise\.allSettled\(\(\['tavily', 'serper', 'firecrawl'\] as const\)/,
+  'the automatic specialist search must execute Tavily, Serper and Firecrawl as independent provider jobs');
+assert.match(specialist, /searchDecorResearchSources\(db, providerQueries, provider\)/,
+  'each provider job must call the shared Main provider orchestrator with its own provider selector and key');
+assert.match(specialist, /searchNewscastStudioDecorText\(titleVariants\)/,
+  'the key-free NewscastStudio direct publisher lane must run independently beside the three paid providers');
+assert.doesNotMatch(specialist, /FIRECRAWL_API_KEY|TAVILY_API_KEY|SERPER_API_KEY/,
+  'provider credentials remain encapsulated in the shared Main orchestrator and are never read in route code');
 
 console.log('Décor provider isolation and image preview contracts passed.');
