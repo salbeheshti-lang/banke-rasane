@@ -7,6 +7,18 @@ import sharp from 'sharp';
 import { chromium } from '@playwright/test';
 
 const root = process.cwd();
+const settingsUi = await readFile(path.join(root, 'src/app/page.tsx'), 'utf8');
+assert.ok(
+  settingsUi.includes('JPEG، GIF ثابت و AVIF ثابت') &&
+    settingsUi.includes('تصاویر متحرک') &&
+    settingsUi.includes('ابعاد دقیق تصویر اولیه'),
+  'manager-facing media settings must describe the real static-image WebP path, animation passthrough, and exact dimension preservation.',
+);
+assert.ok(
+  !settingsUi.includes('فقط PNG ثابت با DEFLATE بدون افت کیفیت فشرده می‌شود'),
+  'the manager settings must not claim that only PNG is optimized after the static-image format expansion.',
+);
+
 const bundlePath = path.join(tmpdir(), 'bankresaneh-media-optimizer-browser.mjs');
 const build = spawnSync(process.env.BUN_BINARY || 'bun', [
   'build',

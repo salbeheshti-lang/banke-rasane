@@ -42,7 +42,7 @@ function getSocialBotConfigUrl(query = ''): string {
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
 
 // Prepare external images through the same-origin central endpoint so browser-side
-// lossless PNG optimization can run before the permanent B2 upload.
+// image optimization can run before the permanent B2 upload.
 async function requestImportedImage(url: string, attribution?: Record<string, unknown>): Promise<Response> {
   const endpoint = usesCentralApi() ? getCentralApiUrl('media/import-image') : '/api/import-image';
   if (!usesCentralApi()) {
@@ -13043,7 +13043,7 @@ function SettingsModal({
 }
 
 
-// --- Tab: Manager-controlled lossless image optimization ---
+// --- Tab: Manager-controlled media optimization ---
 function SettingsMediaOptimizationTab({ showToast }: { showToast: (msg: string) => void }) {
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -13074,8 +13074,8 @@ function SettingsMediaOptimizationTab({ showToast }: { showToast: (msg: string) 
       <div className="rounded-2xl p-4" style={{ background: 'rgba(0,0,0,.18)', border: '1px solid rgba(110,231,183,.22)' }}>
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h3 className="font-bold" style={{ color: '#f0fdf4' }}>کاهش حجم بدون افت کیفیت و تغییر ابعاد</h3>
-            <p className="mt-1 text-xs leading-6" style={{ color: 'rgba(240,253,244,.72)' }}>در حالت روشن، فقط PNG ثابت با فشرده‌سازی بدون افت کیفیت و در صورت کاهش واقعی حجم بازفشرده می‌شود؛ سایر تصاویر یا فایل‌هایی که کوچک‌تر نمی‌شوند، بدون تغییر ذخیره می‌شوند.</p>
+            <h3 className="font-bold" style={{ color: '#f0fdf4' }}>کاهش حجم با حفظ ابعاد و کنترل کیفیت</h3>
+            <p className="mt-1 text-xs leading-6" style={{ color: 'rgba(240,253,244,.72)' }}>در حالت روشن، PNG ثابت ابتدا بدون افت کیفیت بهینه می‌شود؛ اگر کاهش حجم کافی نباشد، تصاویر ثابت قابل‌تبدیل (مانند JPEG و AVIF و GIF ثابت) در صورت پشتیبانی مرورگر به WebP تبدیل می‌شوند. عرض و ارتفاع دقیقاً حفظ می‌شود و خروجی فقط وقتی جایگزین می‌شود که کوچک‌تر و از نظر کیفیت معتبر باشد. تصاویر متحرک و فایل‌های دارای جهت‌گیری EXIF غیرپیش‌فرض بدون تغییر باقی می‌مانند.</p>
           </div>
           <label className="flex items-center gap-2 shrink-0 text-sm" style={{ color: '#d1fae5' }}>
             <input type="checkbox" checked={enabled} disabled={loading || saving} onChange={event => void save(event.target.checked)} style={{ width: 20, height: 20, accentColor: '#10b981' }} />
@@ -13085,7 +13085,7 @@ function SettingsMediaOptimizationTab({ showToast }: { showToast: (msg: string) 
         <p className="mt-3 text-xs leading-6" style={{ color: '#fcdba5' }}>این گزینه فقط بر بارگذاری‌های بعدی اثر دارد؛ فایل‌های فعلی تغییر نمی‌کنند و خاموش‌کردن آن نسخهٔ اصلی فایل‌های قبلاً فشرده‌شده را بازنمی‌گرداند.</p>
       </div>
       <div className="rounded-xl p-3 text-xs leading-6" style={{ background: 'rgba(0,0,0,.12)', color: 'rgba(240,253,244,.75)' }}>
-        در این نسخه فقط PNG ثابت با DEFLATE بدون افت کیفیت فشرده می‌شود؛ JPEG، WebP و تصاویر متحرک فعلاً بدون تغییر باقی می‌مانند. اگر PNG کوچک‌تر نشود یا اعتبارسنجی شکست بخورد، نسخه اصلی بارگذاری می‌شود. ویدئوها با H.264 و کنترل ابعاد، مدت، فریم‌ها، صدا و SSIM پردازش می‌شوند؛ سقف فعلی ورودی ویدئو ۲۰۰ مگابایت است. کلیپ اجتماعی برندشده دوباره فشرده نمی‌شود. این قابلیت فعلاً آزمایشی است و همه مسیرهای ورود رسانه را پوشش نمی‌دهد.
+        PNG ثابت ابتدا با DEFLATE بدون افت کیفیت بهینه می‌شود؛ JPEG، GIF ثابت و AVIF ثابت و نیز PNGهایی که با روش lossless کوچک‌تر نمی‌شوند، در صورت پشتیبانی مرورگر به WebP تبدیل می‌شوند. WebP موجود دوباره با روش lossy فشرده نمی‌شود و GIF/APNG/WebP/AVIF متحرک دست‌نخورده می‌مانند. همهٔ خروجی‌های تبدیل‌شده باید ابعاد دقیق تصویر اولیه را حفظ کنند و کیفیت بصری آن‌ها بررسی می‌شود؛ اگر تبدیل ممکن نباشد یا خروجی کوچک‌تر و معتبر نباشد، فایل معتبر اصلی ذخیره می‌شود. ویدئوها با H.264 و کنترل ابعاد، مدت، فریم‌ها، صدا و SSIM پردازش می‌شوند؛ سقف فعلی ورودی ویدئو ۲۰۰ مگابایت است. کلیپ اجتماعی برندشده دوباره فشرده نمی‌شود. این قابلیت فعلاً آزمایشی است و همه مسیرهای ورود رسانه را پوشش نمی‌دهد.
       </div>
       {loading && <p className="text-xs" style={{ color: '#a7f3d0' }}>در حال دریافت وضعیت…</p>}
       {!!error && <p role="alert" className="text-xs" style={{ color: '#fecaca' }}>{error}</p>}
