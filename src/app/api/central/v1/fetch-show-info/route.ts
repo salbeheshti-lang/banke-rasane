@@ -2631,7 +2631,9 @@ if (mode === 'decorTextOnly') {
       const apiDecorQueries = [...new Set([
         baseDecorQuery,
         [exactTitleQuery, '("studio set" OR "studio interior" OR "stage design" OR "lighting design" OR "set tour")'].join(' '),
-        [exactTitleQuery, contextualTerms, manualTextQuery || selectedTextKeywords.slice(0, 2).join(' '), 'television production design'].filter(Boolean).join(' '),
+        [exactTitleQuery, contextualTerms, manualTextQuery || selectedTextKeywords.slice(0, 2).join(' '),
+          '("set design" OR "broadcast set" OR "production design")',
+          '(site:newscaststudio.com OR site:setdesign.tv OR site:jackmorton.com OR site:scottfleary.com OR site:consortiumstudios.com OR site:goodnightandco.com)'].filter(Boolean).join(' '),
       ].map(value => String(value || '').replace(/\\s+/g, ' ').trim()).filter(Boolean))].slice(0, 3).map(value => value.slice(0, 1000));
       const apiDecorQuery = apiDecorQueries.join(' || ').slice(0, 1200);
       // Independent API paths: the selected provider is called directly.
