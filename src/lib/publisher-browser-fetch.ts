@@ -10,6 +10,20 @@ const ALLOWED_PUBLISHER_HOSTS = new Set([
   'studioa.thetvroom.com',
   'tvtechnology.com',
   'www.tvtechnology.com',
+  'tvs.com.tr',
+  'www.tvs.com.tr',
+  'tvsworkhouse.com',
+  'www.tvsworkhouse.com',
+  'bdistudio.net',
+  'www.bdistudio.net',
+  'broadcastdesign.com',
+  'www.broadcastdesign.com',
+  'scenapro.com',
+  'www.scenapro.com',
+  'broadcastmgmt.com',
+  'www.broadcastmgmt.com',
+  'smode.io',
+  'www.smode.io',
 ]);
 
 /**
