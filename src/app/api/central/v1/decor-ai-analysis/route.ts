@@ -111,10 +111,10 @@ export async function POST(request: NextRequest) {
   const evidenceText = [
     sourceContext.existingDecorSummary, sourceContext.existingDecorDescription,
   ].filter(Boolean).join('\n').trim();
-  const directDesignEvidence = /\\b(?:set design|broadcast set design|studio set|stage design|scenic design|set decoration|set decorator|production designer for|designed the set|set features?|set includes?|set consists of|lighting design|LED wall|video wall|backdrop|audience risers|set pieces?|props|color palette|colour palette|seating arrangement|دکور صحنه|طراحی صحنه|طراحی دکور|طراحی تولید|چیدمان صحنه|نورپردازی صحنه|دیوار LED|نمایشگر تصویری|اجزای دکور|عناصر صحنه)/i.test(evidenceText);
-  const academicOrCreditsNoise = /\\b(?:faculty|professor|M\\.?F\\.?A|B\\.?F\\.?A|college|university|credits?|cast|crew|awards?|reviews?|curriculum|degree program|student portfolio)\\b/i.test(evidenceText);
+  const directDesignEvidence = /\b(?:set design|broadcast set design|studio set|stage design|scenic design|set decoration|set decorator|production designer for|designed the set|set features?|set includes?|set consists of|lighting design|LED wall|video wall|backdrop|audience risers|set pieces?|props|color palette|colour palette|seating arrangement|دکور صحنه|طراحی صحنه|طراحی دکور|طراحی تولید|چیدمان صحنه|نورپردازی صحنه|دیوار LED|نمایشگر تصویری|اجزای دکور|عناصر صحنه)/i.test(evidenceText);
+  const academicOrCreditsNoise = /\b(?:faculty|professor|M\.?F\.?A|B\.?F\.?A|college|university|credits?|cast|crew|awards?|reviews?|curriculum|degree program|student portfolio)\b/i.test(evidenceText);
   const hasUsableDecorEvidence = directDesignEvidence && (!academicOrCreditsNoise ||
-    /\\b(?:set|stage|studio)\\b[^.!?\\n]{0,100}\\b(?:designed|built|fabricated|features?|includes?|contains?|lighting|screen|seating|backdrop)\\b/i.test(evidenceText));
+    /\b(?:set|stage|studio)\b[^.!?\n]{0,100}\b(?:designed|built|fabricated|features?|includes?|contains?|lighting|screen|seating|backdrop)\b/i.test(evidenceText));
   const emptyFields = FIELDS.filter(field => !safeText(current[field], 5000));
   if (!evidenceText || !hasUsableDecorEvidence) return NextResponse.json({
     analysisAvailable: false, provider: 'cloudflare-workers-ai-qwen', model: MODEL,
