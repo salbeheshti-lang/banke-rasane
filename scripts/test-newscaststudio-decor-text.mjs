@@ -12,6 +12,10 @@ assert.match(fetchShowInfoSource, /isReviewableDecorCandidate/, 'manual review c
 assert.match(pageSource, /includeDirectPublisher: false/, 'all three provider UI lanes are independent');
 assert.match(pageSource, /flexibleToken/, 'browser translation tolerates whitespace inserted into placeholders');
 assert.match(previewSource, /FIRECRAWL_HTTP_402/, 'Firecrawl 402 is exposed as a non-fatal source fallback');
+assert.match(previewSource, /previewText: String\(body\?\.snippet \|\| ''\)/, 'Firecrawl 402 preserves the search-engine excerpt as a limited preview');
+assert.match(previewSource, /previewKind: 'search_excerpt'/, 'the fallback preview is explicitly identified as a search excerpt, not full article text');
+assert.match(pageSource, /decorCandidatePreviewKinds/, 'the UI tracks the provenance of candidate previews');
+assert.match(pageSource, /گزیدهٔ موتور جست‌وجو؛ متن کامل دریافت نشده/, 'the UI never labels a search excerpt as translated full text');
 
 const programme = 'The Ellen DeGeneres Show';
 const galleryUrl = 'https://www.newscaststudio.com/setstudio/the-ellen-degeneres-show/';
