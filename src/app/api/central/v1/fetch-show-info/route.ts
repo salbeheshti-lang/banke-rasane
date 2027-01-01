@@ -2760,7 +2760,7 @@ if (mode === 'decorTextOnly') {
       };
       const publisherEvidenceTitle = (entry: any) => {
         const fetchedTitle = String(entry?.pageTitle || '').trim();
-        const challengeTitle = /^(?:(?:a2a|re?captcha)(?:\\s*[-|:]\\s*.*)?|access denied|just a moment|security check|checking your browser|verify you are human|attention required)$/i.test(fetchedTitle);
+        const challengeTitle = /^(?:(?:a2a|re?captcha)(?:\s*[-|:]\s*.*)?|access denied|just a moment|security check|checking your browser|verify you are human|attention required)$/i.test(fetchedTitle);
         return challengeTitle ? String(entry?.item?.title || fetchedTitle).trim() : (fetchedTitle || String(entry?.item?.title || '').trim());
       };
       const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorTextSource({
