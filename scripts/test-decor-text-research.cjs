@@ -122,6 +122,7 @@ assert.ok(providers.includes('readCachedNewscastStudioItems') &&
   providers.includes('selectedProvider: \'firecrawl\' | \'serper\' | \'tavily\'') &&
   providers.includes('provider: staleCache ? \'firecrawl-stale-cache\' : \'firecrawl-decor\'') &&
   providers.includes('staleCache: true') &&
+  providers.includes('if (!result.staleCache)') &&
   providers.includes('readCachedNewscastStudioItems(db, [programmeTitle], selectedProvider)') &&
   providers.includes('searchStaleNewscastStudioGalleryImages'),
   'each text provider may reuse only its own exact-programme NewscastStudio cache, clearly marked stale and review-only; no cross-provider fallback is allowed.');
