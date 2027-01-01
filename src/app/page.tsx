@@ -5967,8 +5967,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
         let restored = translated.trim();
         for (const item of replacements) {
-          restored = restored.replace(new RegExp(item.token, 'gi'), item.value);
+          const tokenIndex = item.token.match(/\\d+/)?.[0] || '0';
+          const flexibleToken = new RegExp('Z\\\\s*X\\\\s*Q\\\\s*K\\\\s*E\\\\s*E\\\\s*P\\\\s*T\\\\s*E\\\\s*R\\\\s*M\\\\s*' + tokenIndex + '\\\\s*Z\\\\s*X\\\\s*Q', 'gi');
+          restored = restored.replace(flexibleToken, item.value).replace(new RegExp(item.token, 'gi'), item.value);
         }
+        restored = restored.replace(/Z\\s*X\\s*Q\\s*KEEP\\s*TERM\\s*\\d+\\s*Z\\s*X\\s*Q/gi, '').trim();
         translations[key] = fixZwnj(normalizePersianDisplay(restored));
       } catch (error) {
         console.warn('[auto-persian-translation] field translation failed', key, error instanceof Error ? error.message : 'unknown');
@@ -6617,7 +6620,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               isDecor: true,
               showName: title,
               decorTextProvider: provider,
-              includeDirectPublisher: provider === 'tavily',
+              includeDirectPublisher: false,
               decorSearchContext: {
                 titleAliases: [title],
                 category: String(researchForm.category || ''),
@@ -7408,6 +7411,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.error) throw new Error(payload.error || 'دریافت متن منبع ناموفق بود.');
+      if (payload.sourceUnavailable === true) {
+        showToast(String(payload.message || 'استخراج متن در دسترس نیست؛ پیوند اصلی ناشر را باز کنید.'));
+        return;
+      }
       const sourceText = String(payload.text || '').trim();
       if (!sourceText) throw new Error('متن قابل‌استخراج از ناشر دریافت نشد.');
       const translated = await translateFieldsToPersianInBrowser({ candidateText: sourceText.slice(0, 12000) }, [
