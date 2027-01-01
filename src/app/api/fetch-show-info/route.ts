@@ -4,6 +4,7 @@ import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
+import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -563,37 +564,7 @@ function buildDecorSearchContext(info: Record<string, any>, base: Record<string,
  * Key-free direct NewscastStudio search, independent of the three selectable image providers.
  */
 async function fetchNewscastStudioDecorImages(titleVariants: string[]): Promise<DecorImageCandidate[]> {
-  const titles=[...new Set(titleVariants.map(v=>cleanQuery(String(v||''))).filter(v=>v.length>=3))];
-  const primary=titles[0]||'';if(!primary)return [];
-  const endpoint='https://www.newscaststudio.com/?s='+encodeURIComponent(primary);
-  const output:DecorImageCandidate[]=[];const seen=new Set<string>();
-  const getAttr=(tag:string,name:string)=>{const p=new RegExp('\\b'+name+'\\s*=\\s*("[^"]*"|\\x27[^\\x27]*\\x27|[^\\s>]+)','i');const m=tag.match(p);const raw=m?.[1]||'';return decodeHtml(raw.replace(/^["']|["']$/g,''));};
-  const cleanText=(v:string)=>decodeHtml(v.replace(/<script\b[\s\S]*?<\/script>/gi,' ').replace(/<style\b[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()).slice(0,1400);
-  const exactMatch=(v:string)=>{const n=normalizeTitle(v);return titles.some(t=>{const x=normalizeTitle(t);return x.length>=3&&(' '+n+' ').includes(' '+x+' ');});};
-  try{
-    const response=await fetchRetry(endpoint,{headers:{'User-Agent':BROWSER_UA,'Accept':'text/html,application/xhtml+xml','Accept-Language':'en-US,en;q=0.9'},signal:AbortSignal.timeout(7000)},0);
-    if(!response?.ok){console.info('[fetch-show-info] newscaststudio_images',{query:primary,results:0,status:response?.status||'unavailable'});return output;}
-    const html=(await response.text()).slice(0,1800000);
-    const anchors=[...html.matchAll(/<a\b([^>]*)>([\s\S]{0,18000}?)<\/a>/gi)].slice(0,320);
-    let inspected=0;
-    for(const match of anchors){
-      if(output.length>=8)break;
-      const tag='<a '+match[1]+'>';const block=match[2];const href=getAttr(tag,'href');if(!href)continue;
-      let pageUrl:URL;try{pageUrl=new URL(href,endpoint);if(pageUrl.protocol!=='https:'||!/(^|\.)newscaststudio\.com$/i.test(pageUrl.hostname)||isPrivateOrReservedHost(pageUrl.hostname)||/\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(pageUrl.pathname))continue;}catch{continue;}
-      const anchorText=cleanText(getAttr(tag,'aria-label')+' '+getAttr(tag,'title')+' '+block);
-      const imgs=[...block.matchAll(/<(?:img|source)\b[^>]*>/gi)].slice(0,5);const alt=imgs.map(x=>getAttr(x[0],'alt')).join(' ');
-      const evidence=anchorText+' '+alt;
-      if(!exactMatch(evidence))continue;
-      let hasDecorContext=/\b(?:studio|stage|set|decor|decoration|interior|broadcast|newsroom|television|production design|lighting|anchor desk|control room|scenic|behind the scenes)\b|استودیو|دکور|صحنه|تلویزیون|پخش|طراحی/i.test(evidence);
-      const imageUrls:string[]=[];
-      for(const item of imgs){const t=item[0];const raw=getAttr(t,'data-src')||getAttr(t,'data-lazy-src')||getAttr(t,'data-original')||getAttr(t,'data-large_image')||getAttr(t,'src')||getAttr(t,'srcset').split(',').pop()?.trim().split(/\s+/)[0]||'';if(!raw||/^data:/i.test(raw))continue;try{const u=new URL(raw,pageUrl);if(u.protocol==='https:'&&!isPrivateOrReservedHost(u.hostname))imageUrls.push(u.href);}catch{}}
-      let pageTitle=anchorText;let description='';
-      if((!imageUrls.length||!hasDecorContext)&&inspected<8){inspected++;const page=await scrapeGenericPage(pageUrl);const pageEvidence=[page.title,page.description,page.text].filter(Boolean).join(' ');const pageHasDecorContext=/\b(?:studio|stage|set|decor|broadcast|newsroom|television|production design|lighting|scenic|anchor desk|control room)\b|استودیو|دکور|صحنه|تلویزیون|پخش|طراحی/i.test(pageEvidence);if(!page.blocked&&pageHasDecorContext){hasDecorContext=true;if(!imageUrls.length&&page.image)imageUrls.push(page.image);pageTitle=page.title||pageTitle;description=page.description||'';}}
-      if(!hasDecorContext)continue;
-      for(const raw of imageUrls){if(output.length>=8)break;let u:URL;try{u=new URL(raw);}catch{continue;}if(/\b(?:poster|key[ -]?art|title[ -]?card|logo|cover[ -]?art|avatar|icon|sprite|tracking)\b|پوستر|لوگو/i.test(evidence+' '+u.pathname)||seen.has(u.href))continue;seen.add(u.href);output.push({url:u.href,sourceUrl:pageUrl.href,description:['NewscastStudio',pageTitle,description,alt].filter(Boolean).join(' — ').slice(0,1200),licenseStatus:'unknown',license:'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',provider:'newscaststudio-direct'});}
-    }
-  }catch(error){console.warn('[fetch-show-info] newscaststudio_images_failed',{query:primary,error:error instanceof Error?error.message.slice(0,120):'UPSTREAM_FAILED'});}
-  console.info('[fetch-show-info] newscaststudio_images',{query:primary,results:output.length});return output;
+  return searchNewscastStudioDecorImages(titleVariants);
 }
 
 async function fetchDirectSpecialistDecorSources(
