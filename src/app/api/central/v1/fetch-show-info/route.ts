@@ -2944,7 +2944,6 @@ if (mode === 'decorTextOnly') {
               : 'نتیجه از سرویس جست‌وجو دریافت شد، اما شواهد کافی برای ارتباط هم‌زمان با همین برنامهٔ تلویزیونی و طراحی دکور/صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
           status: entry.status === 'not_inspected' || entry.status === 'stale_cache' ? entry.status : 'needs_relevance_review',
           provider: String(entry.item.provider || decorTextProvider),
-          cachedAt: Number((entry.item as any).cachedAt || 0),
         })),
         ...uninspectedCandidates.map(item => ({
           title: String(item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
