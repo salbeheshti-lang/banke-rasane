@@ -6337,9 +6337,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const autoDecorEligibilityText = [updated.category || '', updated.format || ''].join(' ');
       const skipAutomaticDecorResearch = updated.isFilm === true || /فیلم|سریال|مستند|film|series|documentary/i.test(autoDecorEligibilityText);
       if (!skipAutomaticDecorResearch && String(updated.name || '').trim()) {
+        // The three direct specialist publishers are part of automatic import.
+        // Tavily, Serper and Firecrawl remain in their existing independent,
+        // user-invoked décor research controls and are not run by this button.
         await handleSpecialistDecorResearch(updated, { silent: true });
-        const researchedForm = await handleAutomaticDecorResearch(updated);
-        await handleIndependentQwenDecorAnalysis(researchedForm);
+        await handleIndependentQwenDecorAnalysis(updated);
       }
 
       if (imageFailure) {
