@@ -50,7 +50,7 @@ The Main, historical QA and compression-preview Workers each have the expected g
 ## VPS track
 
 - Active preparation branch: `feat/vps-first-release-architecture-2026-12-29`.
-- At the time of this supplement it is a documentation-only branch, 11 commits ahead and 19 behind Main; its unique changes are release/VPS planning and D1 dependency/data audit documents.
+- It remains a documentation-only branch. Before this audit supplement it was 11 commits ahead and 19 behind Main; after this supplement it is 12 commits ahead and 19 behind Main. Its unique changes are release/VPS planning and D1 dependency/data audit documents.
 - Older plan branch: `docs/vps-full-migration-plan-2026-12-23`; retained for historical reference only.
 - Neither VPS branch is merged into Main. No VPS was purchased/provisioned and no DNS/API cutover was performed.
 - Current release remains Main Worker + Main D1 + existing private B2. VPS/PostgreSQL migration remains a later, separately gated phase; B2 remains the initial object store after that migration unless separately approved.
