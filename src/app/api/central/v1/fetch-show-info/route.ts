@@ -1126,6 +1126,16 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
     }
   }
 
+  rssItems.sort((a, b) => {
+    const score = (item: typeof rssItems[number]) => {
+      const title = normalizeDecorResearchText(item.title);
+      let host = '';
+      try { host = new URL(item.url).hostname.toLowerCase(); } catch {}
+      return (/(?:broadcast|television|tv)\\s+(?:set|studio)\\s+design|(?:set|studio|stage)\\s+(?:design|gallery|tour|reveal)|production design/.test(title) ? 100 : 0)
+        + (/newscaststudio|setdesign\\.tv|scottfleary|jackmorton|consortiumstudios|goodnight/.test(host) ? 25 : 0);
+    };
+    return score(b) - score(a);
+  });
   console.info('[fetch-show-info] decor_provider_search_results', {
     providers: result.diagnostics.providerAttempts,
     acceptedCandidates: rssItems.length,
