@@ -2758,12 +2758,17 @@ if (mode === 'decorTextOnly') {
         ].map(value => String(value || '')).join(' ').slice(0, 16000));
         return programmeIdentityVariants.some(name => evidence.includes(name));
       };
+      const publisherEvidenceTitle = (entry: any) => {
+        const fetchedTitle = String(entry?.pageTitle || '').trim();
+        const challengeTitle = /^(?:a2a|captcha|access denied|just a moment|security check|checking your browser)$/i.test(fetchedTitle);
+        return challengeTitle ? String(entry?.item?.title || fetchedTitle).trim() : (fetchedTitle || String(entry?.item?.title || '').trim());
+      };
       const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorTextSource({
-        title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
-        url: entry.url, pageTitle: entry.pageTitle, pageText: entry.pageText,
+        title: entry.item.title || publisherEvidenceTitle(entry), snippet: entry.item.snippet,
+        url: entry.url, pageTitle: publisherEvidenceTitle(entry), pageText: entry.pageText,
       }, programmeIdentityNames)).sort((a, b) => {
         const score = (entry: any) => {
-          const title = normalizeDecorResearchText([entry.pageTitle, entry.item?.title].join(' '));
+          const title = normalizeDecorResearchText([publisherEvidenceTitle(entry), entry.item?.title].join(' '));
           let host = '';
           try { host = new URL(String(entry.url || '')).hostname.toLowerCase(); } catch {}
           return (/(?:broadcast|television|tv)\s+(?:set|studio)\s+design|(?:set|studio|stage)\s+(?:design|gallery|tour|reveal)|production design/.test(title) ? 100 : 0)
@@ -2786,7 +2791,7 @@ if (mode === 'decorTextOnly') {
         const key = 'api_source_' + index;
         // Keep Google GTX below its shared-IP rate limit: translate the source's
         // most relevant excerpt, not 4 x 4,500-character full-page payloads.
-        const protectedText = protectProgrammeTitle([entry.pageTitle, cleanDecorPublisherText(entry.pageText).slice(0, 2200)].filter(Boolean).join('\n'), decorTitle);
+        const protectedText = protectProgrammeTitle([publisherEvidenceTitle(entry), cleanDecorPublisherText(entry.pageText).slice(0, 2200)].filter(Boolean).join('\n'), decorTitle);
         translationFields[key] = protectedText.text;
         translationRestorers[key] = protectedText.restore;
       });
@@ -2796,7 +2801,7 @@ if (mode === 'decorTextOnly') {
       const apiSources: any[] = [];
       const reviewCandidates: any[] = [
         ...rejectedInspected.map(entry => ({
-          title: String(entry.pageTitle || entry.item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
+          title: String(entry.item.title || publisherEvidenceTitle(entry) || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
           url: String(entry.url || entry.item.url || ''),
           snippet: cleanDecorPublisherText(entry.pageText || entry.item.snippet || '').slice(0, 1800),
           reason: entry.status === 'not_inspected'
@@ -2816,7 +2821,7 @@ if (mode === 'decorTextOnly') {
         if (!entry.url) return;
         const key = 'api_source_' + index;
         const cleanedPageText = cleanDecorPublisherText(entry.pageText);
-        const original = [entry.pageTitle || entry.item.title || 'منبع دکور', cleanedPageText].filter(Boolean).join('\n').trim();
+        const original = [publisherEvidenceTitle(entry) || entry.item.title || 'منبع دکور', cleanedPageText].filter(Boolean).join('\n').trim();
         const translated = String(translationResult.translations[key] || '').trim();
         const restored = translationRestorers[key] ? translationRestorers[key](translated || original) : (translated || original);
         const persianCount = (restored.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
@@ -2827,7 +2832,7 @@ if (mode === 'decorTextOnly') {
         const excerpt = (parts.length > 1 ? parts.slice(1).join('\n') : displayText).slice(0, 5000);
         const sourceProvider = String(entry.item.provider || (decorTextProvider === 'serper' ? 'serper' : decorTextProvider === 'firecrawl' ? 'firecrawl' : 'tavily'));
         apiSources.push({
-          title: String(parts.length > 1 ? parts[0] : entry.pageTitle || entry.item.title || 'منبع دکور').slice(0, 300),
+          title: String(parts.length > 1 ? parts[0] : publisherEvidenceTitle(entry) || entry.item.title || 'منبع دکور').slice(0, 300),
           url: entry.url,
           excerpt,
           originalExcerpt: cleanDecorPublisherText(entry.pageText || entry.item.snippet || '').slice(0, 2200),
@@ -2837,13 +2842,13 @@ if (mode === 'decorTextOnly') {
           sourceType: sourceProvider === 'serper' ? 'serper-decor-web' : sourceProvider === 'firecrawl' ? 'firecrawl-decor-web' : 'tavily-decor-text',
           decorImages: entry.images.map((image: any) => ({
             url: image.url, sourceUrl: entry.url,
-            description: [entry.pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
+            description: [publisherEvidenceTitle(entry), image.alt].filter(Boolean).join(' — ').slice(0, 1200),
             licenseStatus: 'unknown', license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
           })),
           seasonLabel: '',
         });
         if (entry.status !== 'full_text') reviewCandidates.push({
-          title: String(entry.pageTitle || entry.item.title || 'منبع دکور').slice(0, 300),
+          title: String(entry.item.title || publisherEvidenceTitle(entry) || 'منبع دکور').slice(0, 300),
           url: entry.url, snippet: String(entry.pageText || '').slice(0, 1800),
           reason: entry.status === 'provider_excerpt'
             ? 'متن کامل صفحه از ناشر دریافت نشد؛ متن خام سرویس جست‌وجو برای بررسی نگه داشته شد.'
