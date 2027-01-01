@@ -84,7 +84,10 @@ export async function POST(request: NextRequest) {
       cache: 'no-store',
       redirect: 'follow',
     });
-    if (!response.ok) return NextResponse.json({ error: 'سرور تصویر درخواست را نپذیرفت (HTTP ' + response.status + ').' }, { status: 502 });
+    if (!response.ok) {
+      console.warn('[decor-image-preview] upstream_http_error', { hostname: sourceUrl.hostname, status: response.status });
+      return NextResponse.json({ error: 'سرور تصویر درخواست را نپذیرفت (HTTP ' + response.status + ').' }, { status: 502 });
+    }
 
     const finalUrl = validatePublicHttpsUrl(response.url || sourceUrl.href);
     if (!finalUrl) return NextResponse.json({ error: 'مسیر تغییرمسیر تصویر معتبر نیست.' }, { status: 502 });
@@ -99,6 +102,7 @@ export async function POST(request: NextRequest) {
     if (!bytes.byteLength) return NextResponse.json({ error: 'فایل تصویر خالی است.' }, { status: 422 });
     const contentType = ALLOWED_IMAGE_TYPES.has(declaredContentType) ? declaredContentType : sniffImageType(bytes);
     if (!contentType) return NextResponse.json({ error: 'نشانی انتخاب‌شده فایل تصویری قابل‌نمایش ارائه نکرد.' }, { status: 415 });
+    console.info('[decor-image-preview] served', { hostname: finalUrl.hostname, contentType, bytes: bytes.byteLength });
     const body = new ArrayBuffer(bytes.byteLength);
     new Uint8Array(body).set(bytes);
     return new NextResponse(body, {
@@ -113,6 +117,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
+    console.warn('[decor-image-preview] fetch_failed', { hostname: sourceUrl.hostname, errorName: error instanceof Error ? error.name : 'UnknownError', reason: message === 'IMAGE_TOO_LARGE' ? 'IMAGE_TOO_LARGE' : 'UPSTREAM_FETCH_FAILED' });
     const timeout = error instanceof Error && error.name === 'TimeoutError';
     return NextResponse.json({
       error: message === 'IMAGE_TOO_LARGE'
