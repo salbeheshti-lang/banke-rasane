@@ -1,23 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
-import { searchDecorResearchSources } from '@/lib/research-provider-orchestrator';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 
 export const runtime = 'nodejs';
 
 const SOURCES = [
-  { name: 'NewscastStudio / SetStudio', domain: 'newscaststudio.com' },
-  { name: 'Jack Morton', domain: 'jackmorton.com' },
-  { name: 'Scott Fleary', domain: 'scottfleary.com' },
-  { name: 'Scena', domain: 'scenapro.com' },
-  { name: '53 Degrees Design', domain: '53degrees.ie' },
-  { name: 'Eye Catching Design', domain: 'eyecatchingdesign.co.uk' },
-  { name: 'Giordano Design', domain: 'giordanodesign.com' },
-  { name: 'SetDesign.tv', domain: 'setdesign.tv' },
-  { name: 'Creative Set Construction', domain: 'creativesetconstruction.co.uk' },
-  { name: 'Magic Inc', domain: 'magicinc.com' },
-  // Broad celebrity-home and general interior-design publishers are excluded
-  // from this specialist lane; they remain discoverable in general research.
+  { name: 'NewscastStudio / SetStudio', domain: 'newscaststudio.com', searchPath: '/' },
+  { name: 'The TV Room · Studio A', domain: 'studioa.thetvroom.com', searchPath: '/' },
+  { name: 'TV Technology', domain: 'tvtechnology.com', searchPath: '/search' },
 ] as const;
 
 type Candidate = { title: string; url: string; snippet: string };
@@ -161,54 +151,96 @@ export async function POST(request: NextRequest) {
   if (showName.length < 2) return NextResponse.json({ error: 'نام کامل برنامه در فرم وارد نشده است.' }, { status: 400 });
 
   const titleVariants = await resolveImdbTitleAliases(String(body?.imdbUrl || ''), showName);
-  const allowedDomainQuery = SOURCES.map(source => 'site:' + source.domain).join(' OR ');
-  // Keep the complete programme title in every query, and explicitly ask for
-  // design details rather than broad mentions of the programme name.
-  const queryTerms = [
-    '"set design" OR "set design details" OR "studio set"',
-    '"production design" OR "set decoration" OR scenography',
-    '"stage design" OR "studio design" OR "behind the scenes"',
-  ];
-  const queries = titleVariants.slice(0, 1).flatMap(variant =>
-    queryTerms.map(terms =>
-      '"' + variant.replace(/["<>]/g, ' ').slice(0, 180) + '" (' + terms + ') (' + allowedDomainQuery + ')'
-    )
-  );
-  const providerNames = ['tavily', 'serper', 'firecrawl'] as const;
-  const providerJobs = await Promise.allSettled(providerNames.map(async provider => ({
-    provider,
-    search: await searchDecorResearchSources(db, queries, provider),
-  })));
+  // Each specialist publisher is queried directly and independently. This
+  // lane deliberately does not call Tavily, Serper, Firecrawl or any metasearch API.
   const failures: string[] = [];
   const candidateMap = new Map<string, { source: typeof SOURCES[number]; candidate: Candidate; provider: string }>();
-  for (let index = 0; index < providerJobs.length; index += 1) {
-    const job = providerJobs[index];
-    const provider = providerNames[index];
+  const searchDirectSite = async (source: typeof SOURCES[number], title: string) => {
+    const encoded = encodeURIComponent(title);
+    const endpoints = source.domain === 'tvtechnology.com'
+      ? [
+          'https://www.tvtechnology.com/search?search=' + encoded,
+          'https://www.tvtechnology.com/search?q=' + encoded,
+        ]
+      : [
+          'https://' + source.domain + '/?s=' + encoded,
+          'https://' + source.domain + '/wp-json/wp/v2/search?search=' + encoded + '&per_page=20',
+        ];
+    const items: Candidate[] = [];
+    const seen = new Set<string>();
+    const add = (titleText: string, rawUrl: string, snippet: string) => {
+      try {
+        const url = new URL(rawUrl, 'https://' + source.domain + '/');
+        if (url.protocol !== 'https:' || !(url.hostname === source.domain || url.hostname.endsWith('.' + source.domain)) ||
+            /\\.(?:jpe?g|png|webp|gif|pdf)(?:$|\\?)/i.test(url.pathname)) return;
+        url.hash = '';
+        for (const key of [...url.searchParams.keys()]) if (/^(utm_|fbclid$|gclid$)/i.test(key)) url.searchParams.delete(key);
+        if (!matchesProgramIdentity([titleText, snippet, url.pathname].join(' '), titleVariants)) return;
+        if (seen.has(url.href)) return;
+        seen.add(url.href);
+        items.push({ title: cleanText(titleText).slice(0, 300), url: url.href, snippet: cleanText(snippet).slice(0, 1200) });
+      } catch { /* malformed publisher search result */ }
+    };
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (compatible; BankResanehResearch/1.0)',
+      Accept: 'text/html,application/xhtml+xml,application/json',
+      'Accept-Language': 'en-US,en;q=0.9',
+    };
+    const errors: string[] = [];
+    for (const endpoint of endpoints) {
+      try {
+        const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(7000), cache: 'no-store', redirect: 'follow' });
+        if (!response.ok) { errors.push('HTTP_' + response.status); continue; }
+        const finalUrl = new URL(response.url || endpoint);
+        if (finalUrl.protocol !== 'https:' || !(finalUrl.hostname === source.domain || finalUrl.hostname.endsWith('.' + source.domain))) {
+          errors.push('SEARCH_REDIRECT_OUTSIDE_SOURCE');
+          continue;
+        }
+        const raw = await response.text();
+        if (/application\\/json/i.test(response.headers.get('content-type') || '') || raw.trim().startsWith('[')) {
+          try {
+            const rows = JSON.parse(raw);
+            for (const row of Array.isArray(rows) ? rows : []) {
+              const titleText = typeof row?.title === 'string' ? row.title : String(row?.title?.rendered || '');
+              add(titleText, String(row?.url || row?.link || ''), String(row?.excerpt?.rendered || row?.description || ''));
+            }
+          } catch { errors.push('INVALID_SEARCH_JSON'); }
+        } else {
+          const html = raw.slice(0, 1_800_000);
+          for (const match of html.matchAll(/<a\\b([^>]*)>([\\s\\S]{0,9000}?)<\\/a>/gi)) {
+            const tag = '<a ' + match[1] + '>';
+            const href = tag.match(/\\bhref=[\"']([^\"']+)[\"']/i)?.[1] || '';
+            const anchorText = cleanText(match[2].replace(/<img\\b[^>]*>/gi, ' '));
+            if (href && anchorText) add(anchorText, href, anchorText);
+            if (items.length >= 24) break;
+          }
+        }
+        if (items.length) break;
+      } catch (error) {
+        errors.push(error instanceof Error ? error.name : 'SEARCH_FAILED');
+      }
+    }
+    return { items: items.slice(0, 20), errors };
+  };
+  const directJobs = await Promise.allSettled(SOURCES.map(async source => ({
+    source,
+    search: await searchDirectSite(source, titleVariants[0] || showName),
+  })));
+  for (let index = 0; index < directJobs.length; index += 1) {
+    const job = directJobs[index];
+    const source = SOURCES[index];
     if (job.status === 'rejected') {
       const error = job.reason;
-      failures.push(provider + ': ' + (error instanceof Error ? error.message.slice(0, 120) : 'SEARCH_FAILED'));
+      failures.push(source.name + ': ' + (error instanceof Error ? error.message.slice(0, 120) : 'SEARCH_FAILED'));
       continue;
     }
-    const search = job.value.search;
-    failures.push(provider + ': ' + (search.items.length ? search.items.length + ' نامزد' : (search.providerErrors || []).join(', ') || 'بدون نتیجه'));
+    const { search } = job.value;
+    failures.push(source.name + ': ' + (search.items.length ? search.items.length + ' نامزد' : search.errors.join(', ') || 'بدون نتیجه'));
     for (const item of search.items) {
-      try {
-        const url = new URL(item.url);
-        const source = SOURCES.find(entry => url.hostname === entry.domain || url.hostname.endsWith('.' + entry.domain));
-        if (!source || url.protocol !== 'https:') continue;
-        url.hash = '';
-        for (const key of [...url.searchParams.keys()]) {
-          if (/^(utm_|fbclid$|gclid$|ref$|source$)/i.test(key)) url.searchParams.delete(key);
-        }
-        const canonical = url.href.replace(/\/$/, '');
-        if (!candidateMap.has(canonical)) {
-          candidateMap.set(canonical, {
-            source,
-            candidate: { title: String(item.title || '').trim(), url: url.href, snippet: String(item.snippet || '').trim() },
-            provider,
-          });
-        }
-      } catch { /* malformed provider result */ }
+      const canonical = item.url.replace(/\\/$/, '');
+      if (!candidateMap.has(canonical)) {
+        candidateMap.set(canonical, { source, candidate: item, provider: 'direct-site-search' });
+      }
     }
   }
 
@@ -307,8 +339,8 @@ export async function POST(request: NextRequest) {
         source: row.source.name, title: row.title, url: row.url, provider: row.provider,
         reason: 'نام برنامه دیده شد، اما نشانهٔ کافی از طراحی صحنه در متن صفحه پیدا نشد؛ برای بررسی دستی نگه داشته شد.',
       })),
-      failures: failures.slice(0, providerNames.length),
-      note: 'هر سه موتور مستقل بررسی شدند و بهترین صفحه بر اساس تطبیق نام برنامه و شواهد طراحی صحنه انتخاب شد. منابع ناقصِ دارای تطبیق برنامه برای بازبینی دستی نگه داشته می‌شوند؛ هیچ فیلدی بدون شواهد صریح تکمیل نمی‌شود.',
+      failures: failures.slice(0, SOURCES.length),
+      note: 'هر سه وب‌سایت تخصصی به‌صورت مستقیم و مستقل بررسی شدند و بهترین صفحه بر اساس تطبیق نام برنامه و شواهد طراحی صحنه انتخاب شد. منابع ناقصِ دارای تطبیق برنامه برای بازبینی دستی نگه داشته می‌شوند؛ هیچ فیلدی بدون شواهد صریح تکمیل نمی‌شود.',
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   }
   return NextResponse.json({
@@ -320,7 +352,7 @@ export async function POST(request: NextRequest) {
     error: reviewRows.length
       ? 'منبع قطعی دکور پیدا نشد؛ اما صفحات مرتبط با نام برنامه برای بررسی دستی حفظ شدند.'
       : 'در منابع تخصصی صفحه‌ای با تطبیق نام برنامه و شواهد کافی طراحی صحنه پیدا نشد.',
-    failures: failures.slice(0, providerNames.length),
+    failures: failures.slice(0, SOURCES.length),
   }, { status: 200, headers: { 'Cache-Control': 'no-store, private' } });
 
   return NextResponse.json({
