@@ -5763,7 +5763,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         body: JSON.stringify({ showName, imdbUrl: researchForm.imdb || '' }),
         signal: AbortSignal.timeout(180000),
       });
-      if (await confirmSessionExpiry(response)) return;
+      if (await confirmSessionExpiry(response)) return { form: researchForm };
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'جست‌وجوی تخصصی دکور ناموفق بود.');
       if (!payload.found) {
