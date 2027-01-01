@@ -117,6 +117,7 @@ assert.ok(decorResearchRoute.includes("normalized.replace(/^the\\s+/, '')") &&
   decorResearchRoute.includes("normalized.replace(/\\b(\\p{L}+)\\s+s\\b/gu, '$1s')"),
   'programme identity matching may normalize a missing English article or apostrophe, but must not use loose partial-token overlap');
 
+assert.ok(providers.includes('const isGalleryPage = /^\\/setstudio\\//i.test(parsed.pathname)') && providers.includes('titleEvidence.includes(identity)'), 'cached gallery image candidates must name the exact programme in the gallery title, not merely mention it as another show\'s inspiration.');
 assert.ok(providers.includes('readCachedNewscastStudioItems') &&
   providers.includes('selectedProvider: \'firecrawl\' | \'serper\' | \'tavily\'') &&
   providers.includes('provider: staleCache ? \'firecrawl-stale-cache\' : \'firecrawl-decor\'') &&
