@@ -138,14 +138,15 @@ assert.ok(page.includes('const providers = [decorTextProvider] as const') &&
   page.includes('.sort((a, b) => decorSourceScore(b) - decorSourceScore(a))'),
   'web décor research must use only the explicitly selected provider and rank its accepted results by direct set-design relevance');
 assert.ok(decorResearchBlock.includes("searchDecorResearchSources(db, queries.slice(0, 3), provider)") &&
-  decorResearchBlock.includes('Promise.all([selectedProvider]') &&
-  decorResearchBlock.includes("selectedProvider: 'serper' | 'tavily' | 'firecrawl'") &&
+  decorResearchBlock.includes('Promise.all([selectedProvider].map(async provider =>') &&
+  decorResearchBlock.includes("selectedProvider: 'serper' | 'tavily' | 'firecrawl' = 'tavily'") &&
+  decorResearchBlock.includes('searchNewscastStudioDecorText(programmeNames)') &&
   !decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
-  !decorResearchBlock.includes('if (rssItems.length >= 8) break;') &&
+  !decorResearchBlock.includes("Promise.all(['tavily', 'serper', 'firecrawl']") &&
   !decorResearchBlock.includes('www.bing.com/search') &&
   !decorResearchBlock.includes('news.google.com/rss') &&
   !decorResearchBlock.includes('html.duckduckgo.com/html'),
-  'full décor research must call only the selected keyed provider, with no cross-provider fan-out or free Bing/Google/DuckDuckGo fallback');
+  'full décor research must call only the explicitly selected keyed provider while keeping the separate no-key NewscastStudio lane isolated; no paid-provider fan-out or free-web fallback is allowed');
 assert.ok(decorResearchBlock.includes("matchesTitle(candidate.title + ' ' + candidate.snippet)") &&
   decorResearchBlock.includes('isProgrammeSpecificDecorTextSource') &&
   decorResearchBlock.includes('rssItems.sort') &&
