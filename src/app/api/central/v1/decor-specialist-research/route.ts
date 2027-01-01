@@ -331,6 +331,13 @@ export async function POST(request: NextRequest) {
   const reviewRows = rows.filter(row => !row.accepted && row.hasProgramIdentity).sort((a, b) => b.score - a.score);
   if (acceptedRows.length) {
     const best = acceptedRows[0];
+    const allImages = acceptedRows.flatMap(row => row.images.map(image => ({
+      ...image,
+      sourceUrl: row.url,
+      source: row.source.name,
+    }))).filter((image, index, all) =>
+      all.findIndex(candidate => candidate.url === image.url) === index
+    ).slice(0, 8);
     return NextResponse.json({
       found: true,
       reviewRequired: !best.hasDesignContext || !best.hasConcreteDetail,
@@ -340,7 +347,7 @@ export async function POST(request: NextRequest) {
         hasConcreteDetail: best.hasConcreteDetail,
       },
       source: best.source.name, domain: best.source.domain, title: best.title,
-      url: best.url, excerpt: best.excerpt, fields: best.fields, images: best.images,
+      url: best.url, excerpt: best.excerpt, fields: best.fields, images: allImages,
       provider: best.provider,
       alternatives: acceptedRows.slice(1, 4).map(row => ({
         source: row.source.name, title: row.title, url: row.url, provider: row.provider,
@@ -366,9 +373,4 @@ export async function POST(request: NextRequest) {
     failures: failures.slice(0, SOURCES.length),
   }, { status: 200, headers: { 'Cache-Control': 'no-store, private' } });
 
-  return NextResponse.json({
-    found: false, source: null, fields: {}, images: [],
-    error: 'در هیچ‌یک از منابع تخصصی فهرست‌شده صفحه‌ای با تطبیق روشن نام برنامه و محتوای مرتبط با طراحی صحنه پیدا نشد.',
-    failures: failures.slice(0, SOURCES.length),
-  }, { status: 200, headers: { 'Cache-Control': 'no-store, private' } });
 }
