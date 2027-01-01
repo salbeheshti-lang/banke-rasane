@@ -89,7 +89,7 @@ assert.ok(research.includes("import { searchNewscastStudioDecorText } from '@/li
 assert.ok(research.includes('const directPublisher = await searchNewscastStudioDecorText(programmeNames)') &&
   research.includes('result.reviewCandidates.push(...directPublisher.reviewCandidates)'),
   'automatic combined décor research must also call the direct publisher lane and preserve blocked/weak results for review.');
-assert.ok(directTextSearch.includes('https://www.newscaststudio.com/?s=') &&
+assert.ok(directTextSearch.includes('https://www.newscaststudio.com/?s=') && directTextSearch.includes('/wp-json/wp/v2/search?search=') &&
   directTextSearch.includes("sourceType: 'newscaststudio-direct'") &&
   directTextSearch.includes('extractPublisherArticleText') &&
   directTextSearch.includes('page_unavailable') &&
