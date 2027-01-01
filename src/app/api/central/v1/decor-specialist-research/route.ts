@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
+import { storeNewscastStudioDirectGalleryImages } from '@/lib/research-provider-orchestrator';
 import { searchNewscastStudioDecorText } from '@/lib/newscaststudio-decor-text-search';
 
 export const runtime = 'nodejs';
@@ -373,6 +374,9 @@ export async function POST(request: NextRequest) {
     console.warn('[decor-specialist] NewscastStudio direct gallery unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
     return [];
   });
+  if (newscastGalleryImages.length) {
+    await storeNewscastStudioDirectGalleryImages(db, titleVariants, newscastGalleryImages);
+  }
   const allImages = [...rows.filter(row => row.hasProgramIdentity).flatMap(row => row.images.map(image => ({
       ...image,
       sourceUrl: row.url,
