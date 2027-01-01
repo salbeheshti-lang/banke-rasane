@@ -85,14 +85,11 @@ function protectProgrammeTitle(source: string, title: string) {
     restore: (value: string) => {
       let restored = String(value || '');
       for (const item of replacements) {
-        const index = item.token.match(/\\d+/)?.[0] || '0';
-        const flexibleToken = new RegExp(
-          'Z\\s*X\\s*Q\\s*K\\s*E\\s*E\\s*P\\s*T\\s*E\\s*R\\s*M\\s*' + index + '\\s*Z\\s*X\\s*Q',
-          'gi',
-        );
+        const index = item.token.match(/\d+/)?.[0] || '0';
+        const flexibleToken = new RegExp('ZXQ\\s*KEEPTERM\\s*' + index + '\\s*ZXQ', 'gi');
         restored = restored.replace(flexibleToken, item.value).split(item.token).join(item.value);
       }
-      return restored.replace(/Z\\s*X\\s*Q\\s*KEEP\\s*TERM\\s*\\d+\\s*Z\\s*X\\s*Q/gi, '').trim();
+      return restored.replace(/ZXQ\s*KEEPTERM\s*\d+\s*ZXQ/gi, '').trim();
     },
   };
 }
@@ -2896,7 +2893,7 @@ if (mode === 'decorTextOnly') {
         const item = entry?.item || entry || {};
         const evidence = [item.title, item.snippet, item.url, entry?.pageTitle, entry?.pageText]
           .map(value => String(value || '')).join(' ').slice(0, 12000);
-        return /\\b(?:broadcast\\s+set|set\\s+design|set\\s+decoration|set\\s+gallery|studio\\s+(?:set|design|gallery)|stage\\s+(?:design|gallery)|scenic\\s+design|production\\s+design|setstudio|set\\s+tour|studio\\s+tour)\\b|دکور|طراحی صحنه|طراحی تولید/i.test(evidence);
+        return /\b(?:broadcast\s+set|set\s+design|set\s+decoration|set\s+gallery|studio\s+(?:set|design|gallery)|stage\s+(?:design|gallery)|scenic\s+design|production\s+design|setstudio|set\s+tour|studio\s+tour)\b|دکور|طراحی صحنه|طراحی تولید/i.test(evidence);
       };
       const isReviewableDecorCandidate = (entry: any) => mentionsProgramme(entry) && hasDecorContext(entry);
       const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry) && isReviewableDecorCandidate(entry));
