@@ -80,6 +80,10 @@ assert.ok(providers.includes('SERPER_DECOR_API_KEY') && providers.includes('SERP
 assert.ok(page.includes('const providerErrors = Array.isArray(diagnostics.providerErrors)') && page.includes('خطای سرویس:'), 'Serper text provider failures must be visible instead of appearing as an ordinary zero-result search.');
 
 const decorResearchRoute = read('src/app/api/central/v1/fetch-show-info/route.ts');
+assert.ok(decorResearchRoute.includes('const publisherEvidenceTitle = (entry: any)') &&
+  decorResearchRoute.includes('re?captcha') &&
+  decorResearchRoute.includes('title: entry.item.title || publisherEvidenceTitle(entry)'),
+  'anti-bot interstitial page titles must not overwrite the original search-result title used to validate programme-specific décor evidence');
 assert.ok(decorResearchRoute.includes('programmeIdentityVariants') &&
   decorResearchRoute.includes('const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry) && mentionsProgramme(entry))') &&
   decorResearchRoute.includes('rawCandidates.slice(inspected.length).filter(mentionsProgramme)'),
