@@ -14,7 +14,12 @@ assert.match(main, /showDesktopUpdateNotification\('به‌روزرسانی جد
 assert.match(main, /showDesktopUpdateNotification\('به‌روزرسانی آمادهٔ نصب است'/);
 assert.match(main, /autoUpdater\.autoInstallOnAppQuit\s*=\s*false/);
 assert.match(main, /buttons:\s*\['نصب و راه‌اندازی مجدد',\s*'بعداً'\]/);
-assert.match(main, /if\s*\(response\s*===\s*0\)\s*autoUpdater\.quitAndInstall\(\)/);
+assert.match(main, /downloadedUpdateReady = true/);
+assert.match(main, /id:\s*'install-downloaded-update'/);
+assert.match(main, /getMenuItemById\('install-downloaded-update'\)/);
+assert.match(main, /if\s*\(response\s*===\s*0\)\s*installDownloadedUpdate\(\)/);
+assert.match(main, /ipcMain\.handle\('install-downloaded-update'/);
+assert.match(preload, /installDownloadedUpdate:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('install-downloaded-update'\)/);
 assert.match(main, /if\s*\(!app\.isPackaged\)\s*return\s*\{\s*ok:\s*false/);
 assert.match(main, /if\s*\(manualUpdateCheck\)\s*return\s*\{\s*ok:\s*true,\s*started:\s*false\s*\}/);
 assert.match(main, /await autoUpdater\.checkForUpdates\(\);\s*return\s*\{\s*ok:\s*true,\s*started:\s*true\s*\}/);
