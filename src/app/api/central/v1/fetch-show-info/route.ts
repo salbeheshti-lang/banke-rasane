@@ -971,7 +971,7 @@ function isLowTrustDecorSourceHost(hostname: string): boolean {
  * Independent web-first decor research. This is a temporary analysis payload:
  * it never writes to the programme record or the user's decor gallery.
  */
-async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, title: string): Promise<{
+async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, title: string, programmeAliases: string[] = []): Promise<{
   seasonCount: number | null;
   seasons: Array<{ number: number; premiereDate: string; endDate: string; label: string }>;
   strategy: 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified';
@@ -1072,18 +1072,20 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
     '"' + cleanTitle + '" filming location studio interior decor',
   ].slice(0, 5);
 
-  const tokens = normalizeTitle(cleanTitle).split(' ').filter(token => token.length > 1 && !['the', 'and', 'for', 'with', 'from', 'show', 'series', 'uk', 'us', 'tv', 'official'].includes(token));
+  const programmeNames = [...new Set([cleanTitle, ...programmeAliases].map(value => cleanQuery(String(value || ''))).filter(Boolean))].slice(0, 5);
+  const programmeIdentityVariants = [...new Set(programmeNames.flatMap(name => {
+    const normalized = normalizeDecorResearchText(name);
+    return [normalized, normalized.replace(/^the\s+/, ''), normalized.replace(/\b(\p{L}+)\s+s\b/gu, '$1s')];
+  }))].filter(name => name.length >= 5);
   const matchesTitle = (value: string) => {
-    const normalized = normalizeTitle(value);
-    if (!tokens.length) return false;
-    const matched = tokens.filter(token => normalized.includes(token)).length;
-    return matched >= (tokens.length <= 2 ? tokens.length : Math.max(2, Math.ceil(tokens.length * 0.6)));
+    const normalized = normalizeDecorResearchText(value);
+    return programmeIdentityVariants.some(identity => normalized.includes(identity));
   };
-  const decorContext = /\b(?:studio|stage|set design|set designer|production design|production designer|interior|interior design|filming location|filming studio|set build|scenography|art direction|television set|broadcast set|lighting design|decor|location|villa|castle|house|room|kitchen|ballroom|hall|library|architecture|set supplier)\b|دکور|طراحی صحنه|طراح صحنه|طراحی تولید|استودیو|لوکیشن|نورپردازی|ویلا|قلعه|خانه|اتاق|آشپزخانه|تالار|کتابخانه|معماری/i;
   const queries = [
     '"' + cleanTitle + '" production designer set design',
     '"' + cleanTitle + '" filming location studio interior decor',
-    '"' + cleanTitle + '" television set stage design behind the scenes',
+    ['"' + cleanTitle + '"', '(site:newscaststudio.com OR site:setdesign.tv OR site:jackmorton.com OR site:scottfleary.com OR site:consortiumstudios.com)',
+      '("set design" OR "broadcast set" OR "production design")'].join(' '),
     ...seasonSearchTerms,
   ].slice(0, 5);
 
