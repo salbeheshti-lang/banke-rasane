@@ -8608,7 +8608,9 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         const providerErrors = Array.isArray(diagnostics.providerErrors) ? diagnostics.providerErrors : [];
         const providerError = String(diagnostics.error || providerErrors[0] || '');
         showToast(providerError
-          ? 'سرویس ' + decorImageProvider.toUpperCase() + ' درخواست تصویر را نپذیرفت (' + providerError + '). کلید یا دسترسی سرویس را بررسی کنید.'
+          ? decorImageProvider === 'newscaststudio'
+            ? 'جست‌وجوی مستقیم NewscastStudio نتیجهٔ تازه نداد (' + providerError + '). این مسیر کلید نمی‌خواهد؛ دسترسی خروجی Worker ممکن است مسدود باشد یا صفحه نتیجه‌ای نداشته باشد.'
+            : 'سرویس ' + decorImageProvider.toUpperCase() + ' درخواست تصویر را نپذیرفت (' + providerError + '). کلید یا دسترسی سرویس را بررسی کنید.'
           : 'برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
         return;
       }
@@ -8617,7 +8619,10 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         return [...previous, ...valid.filter((item: any) => !known.has(item.url))].slice(0, 24);
       });
       const imageProviderErrors = Array.isArray(info.decorSearchDiagnostics?.providerErrors) ? info.decorSearchDiagnostics.providerErrors : [];
-      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ پس از بررسی و تأیید وارد گالری می‌شوند.' + (imageProviderErrors.length ? ' هشدار سرویس: ' + String(imageProviderErrors[0]) : ''));
+      const imageProviderWarning = imageProviderErrors.includes('NEWSCASTSTUDIO_DIRECT_BLOCKED_USING_CACHED_GALLERY')
+        ? 'جست‌وجوی زندهٔ NewscastStudio مسدود بود؛ این تصاویر از کش قبلی بازیابی شده‌اند و فقط برای بررسی دستی هستند.'
+        : imageProviderErrors.length ? 'هشدار سرویس: ' + String(imageProviderErrors[0]) : '';
+      showToast(valid.length.toLocaleString('fa-IR') + ' نامزد تصویر پیدا شد؛ پس از بررسی و تأیید وارد گالری می‌شوند.' + (imageProviderWarning ? ' ' + imageProviderWarning : ''));
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'جست‌وجوی تصاویر دکور ناموفق بود.');
     } finally {
