@@ -367,7 +367,7 @@ export async function POST(request: NextRequest) {
         reviewRequired: !row.hasDesignContext || !row.hasConcreteDetail, score: row.score,
       })),
       reviewCandidates: reviewRows.slice(0, 8).map(row => ({
-        source: row.source.name, title: row.title, url: row.url, provider: row.provider,
+        source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
         reason: 'نام برنامه دیده شد، اما نشانهٔ کافی از طراحی صحنه در متن صفحه پیدا نشد؛ برای بررسی دستی نگه داشته شد.',
       })),
       failures: failures.slice(0, SOURCES.length),
@@ -377,7 +377,7 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({
     found: false, source: null, fields: {}, images: allImages,
     reviewCandidates: reviewRows.slice(0, 12).map(row => ({
-      source: row.source.name, title: row.title, url: row.url, provider: row.provider,
+      source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
       reason: 'نام برنامه در صفحه پیدا شد، اما ارتباط دکور به‌اندازهٔ کافی روشن نیست؛ برای بررسی انسانی حفظ شد.',
     })),
     error: reviewRows.length
