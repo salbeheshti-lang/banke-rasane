@@ -8,6 +8,12 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Attach this installer to a GitHub Release (requires a version tag). Leave off for a build artifact only.'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -18,7 +24,7 @@ concurrency:
 
 jobs:
   build-windows:
-    if: vars.ENABLE_WINDOWS_BUILDS == 'true' && github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -316,9 +322,7 @@ jobs:
             throw "latest.yml does not reference the published installer name $canonicalName. Refusing to publish a broken updater manifest."
           }
           if (-not (Test-Path $canonicalPath)) { throw 'Canonical installer file is missing.' }
-          if ($manifest -notmatch '(?m)^\s+sha512:\s*\S+') { throw 'latest.yml is missing the installer SHA-512 checksum required by electron-updater.' }
-          Write-Host "✓ Installer and latest.yml match version $currentVersion, filename $canonicalName, and include SHA-512"
-          Get-ChildItem release
+          $shaMatch = [regex]::Match($manifest, '(?m)^\s+sha512:\s*([A-Za-z0-9+/=]+)\s*
 
       # ============================================================
       # INSTALLER SMOKE TEST — exercise the actual NSIS Setup.exe.
@@ -384,9 +388,220 @@ jobs:
             if (-not (Test-Path $required)) { throw "$currentVersion installed file missing: $required" }
           }
           $env:BANKRESANEH_VERIFY_VIDEO_EXPORT = '1'
+          $env:BANKRESANEH_EXPECT_CENTRAL_WORKER = '1'
           node scripts/smoke-electron.cjs "$installedExe"
-          if ($LASTEXITCODE -ne 0) { throw "$currentVersion application failed startup/API/DB/video smoke test after in-place upgrade." }
+          if ($LASTEXITCODE -ne 0) { throw "$currentVersion application failed startup/API/DB/video/Main Worker smoke test after in-place upgrade." }
           Remove-Item Env:BANKRESANEH_VERIFY_VIDEO_EXPORT -ErrorAction SilentlyContinue
+          Remove-Item Env:BANKRESANEH_EXPECT_CENTRAL_WORKER -ErrorAction SilentlyContinue
+          Write-Host "PASS: actual published 5.3.9 NSIS installation upgraded in place to $currentVersion; persistent DB and files survived; upgraded app starts."
+
+      # ============================================================
+      # FULL SMOKE TEST — run the actual BankResaneh.exe and verify:
+      # - Next.js UI responds (port 3000)
+      # - Local API responds (port 3002)
+      # - Database is seeded (showsCount > 0)
+      # - Search endpoint is protected (401 without auth)
+      # This is the REAL test — not just "can Node require('next')".
+      # ============================================================
+      
+      - name: Fresh install current installer and verify Main Worker plus D1
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installDir = Join-Path $env:RUNNER_TEMP 'BankResaneh-Fresh-Current'
+          $userDataDir = Join-Path $env:RUNNER_TEMP 'BankResaneh-Fresh-UserData'
+          $setup = (Resolve-Path 'release/BankResaneh-Setup.exe').Path
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+          if (Test-Path $userDataDir) { Remove-Item $userDataDir -Recurse -Force }
+          $log = Join-Path $env:RUNNER_TEMP 'bankresaneh-fresh-current-install.log'
+          $proc = Start-Process -FilePath $setup -ArgumentList @('/S', "/LOG=$log", "/D=$installDir") -PassThru
+          if (-not $proc.WaitForExit(600000)) { try { & taskkill.exe /PID $proc.Id /T /F | Out-Null } catch {}; throw 'Fresh current-version installation timed out.' }
+          if ($proc.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 100 }; throw "Fresh current-version installation failed: $($proc.ExitCode)" }
+          $installedExe = Join-Path $installDir 'BankResaneh.exe'
+          if (-not (Test-Path $installedExe)) { throw 'Fresh current-version BankResaneh.exe is missing.' }
+          $env:BANKRESANEH_EXPECT_CENTRAL_WORKER = '1'
+          $env:BANKRESANEH_VERIFY_VIDEO_EXPORT = '1'
+          $env:BANKRESANEH_SMOKE_USER_DATA_DIR = $userDataDir
+          node scripts/smoke-electron.cjs "$installedExe"
+          if ($LASTEXITCODE -ne 0) { throw 'Freshly installed current version failed Main Worker/D1/login/video smoke verification.' }
+          Remove-Item Env:BANKRESANEH_EXPECT_CENTRAL_WORKER -ErrorAction SilentlyContinue
+          Remove-Item Env:BANKRESANEH_VERIFY_VIDEO_EXPORT -ErrorAction SilentlyContinue
+          Remove-Item Env:BANKRESANEH_SMOKE_USER_DATA_DIR -ErrorAction SilentlyContinue
+          Write-Host 'PASS: fresh NSIS installation starts, defaults to Main Worker, and reads non-empty Main D1.'
+
+      - name: Full smoke test (Electron + API + DB)
+        shell: pwsh
+        run: |
+          Write-Host "=== Running full smoke test ==="
+          Write-Host "Starting BankResaneh.exe and waiting for Next.js + API + DB..."
+
+          # The smoke test script does everything:
+          # 1. Spawns release/win-unpacked/BankResaneh.exe
+          # 2. Waits for Next.js UI on port 3000
+          # 3. Waits for API on port 3002/api/health
+          # 4. Checks showsCount > 0 (database seeded)
+          # 5. Probes /api/shows/search for 401 (auth enforced)
+          # 6. Kills the process
+          $env:BANKRESANEH_VERIFY_VIDEO_EXPORT = '1'
+          node scripts/smoke-electron.cjs
+          if ($LASTEXITCODE -ne 0) {
+            throw "FATAL: Smoke test failed — the packaged app does not work correctly"
+          }
+          Remove-Item Env:BANKRESANEH_VERIFY_VIDEO_EXPORT -ErrorAction SilentlyContinue
+          Write-Host "=== Smoke test passed ==="
+
+      - name: Verify in-place installer upgrade preserves user data
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installDir = Join-Path $env:RUNNER_TEMP 'BankResaneh-Installer-Smoke'
+          $setup = (Resolve-Path 'release/BankResaneh-Setup.exe').Path
+          $userData = Join-Path $env:APPDATA 'banke-rasane'
+          if (-not (Test-Path $userData)) { throw "Expected user data directory was not created by installed-app smoke test: $userData" }
+
+          # Snapshot every persistent file after the first real app launch.
+          $before = @{}
+          Get-ChildItem $userData -File -Recurse | ForEach-Object {
+            $relative = $_.FullName.Substring($userData.Length).TrimStart('\\')
+            $before[$relative] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+          }
+          if (-not $before.ContainsKey('db\bankresaneh.sqlite')) {
+            throw 'The real user database was not created; cannot claim upgrade preservation was tested.'
+          }
+          Set-Content -LiteralPath (Join-Path $userData 'upgrade-preservation-sentinel.txt') -Value '5.3.9-to-5.4.0-upgrade-preservation' -NoNewline
+          $before['upgrade-preservation-sentinel.txt'] = (Get-FileHash (Join-Path $userData 'upgrade-preservation-sentinel.txt') -Algorithm SHA256).Hash
+
+          Write-Host "Re-running the actual NSIS installer over the existing installation: $installDir"
+          $log = Join-Path $env:RUNNER_TEMP 'bankresaneh-upgrade-installer.log'
+          $proc = Start-Process -FilePath $setup -ArgumentList @('/S', "/LOG=$log", "/D=$installDir") -PassThru
+          if (-not $proc.WaitForExit(600000)) { try { & taskkill.exe /PID $proc.Id /T /F | Out-Null } catch {}; throw 'In-place installer upgrade timed out.' }
+          if ($proc.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 100 }; throw "In-place installer upgrade failed: $($proc.ExitCode)" }
+
+          foreach ($relative in $before.Keys) {
+            $file = Join-Path $userData $relative
+            if (-not (Test-Path $file -PathType Leaf)) { throw "Upgrade deleted persistent user-data file: $relative" }
+            $afterHash = (Get-FileHash $file -Algorithm SHA256).Hash
+            if ($afterHash -ne $before[$relative]) { throw "Upgrade modified persistent user-data file: $relative" }
+          }
+          Write-Host "PASS: in-place NSIS upgrade preserved $($before.Count) user-data files byte-for-byte, including SQLite database and sentinel."
+
+          $installedExe = Join-Path $installDir 'BankResaneh.exe'
+          $env:BANKRESANEH_VERIFY_VIDEO_EXPORT = '1'
+          node scripts/smoke-electron.cjs "$installedExe"
+          if ($LASTEXITCODE -ne 0) { throw 'Application failed to start after in-place installer upgrade.' }
+          Remove-Item Env:BANKRESANEH_VERIFY_VIDEO_EXPORT -ErrorAction SilentlyContinue
+          Write-Host 'PASS: installed application starts after in-place upgrade.'
+
+      # ============================================================
+      # INSTALLER SMOKE TEST — install the actual NSIS Setup.exe
+      # and run the installed app. This catches extraction/install
+      # hangs that win-unpacked tests cannot detect.
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BankResaneh-Windows-Setup
+          path: |
+            release/BankResaneh-Setup.exe
+            release/latest.yml
+            release/*.blockmap
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Attach installer to GitHub Release
+        if: inputs.publish_release == true && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/BankResaneh-Setup.exe
+            release/latest.yml
+            release/*.blockmap
+          name: بانک رسانه ${{ github.ref_name }}
+          body: |
+            # بانک رسانه ${{ github.ref_name }}
+
+            ## نصب
+            ۱. فایل BankResaneh-Setup.exe را دانلود کنید.
+            ۲. روی آن دابل‌کلیک کنید و مراحل نصب را دنبال کنید.
+          draft: false
+          prerelease: false
+)
+          if (-not $shaMatch.Success) { throw 'latest.yml is missing the installer SHA-512 checksum required by electron-updater.' }
+          $actualBytes = [IO.File]::ReadAllBytes((Resolve-Path $canonicalPath).Path)
+          $actualSha512 = [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData($actualBytes))
+          if ($shaMatch.Groups[1].Value -ne $actualSha512) { throw 'latest.yml SHA-512 does not match the actual installer bytes.' }
+          $sizeMatch = [regex]::Match($manifest, '(?m)^\s+size:\s*(\d+)\s*
+
+      # ============================================================
+      # INSTALLER SMOKE TEST — exercise the actual NSIS Setup.exe.
+      # This catches extraction/install hangs that win-unpacked tests
+      # cannot detect. Silent mode still runs the NSIS install sections.
+      # ============================================================
+      - name: Install 5.3.9, upgrade to 5.4.6 and 5.4.7, and verify data preservation
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $currentVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installDir = Join-Path $env:RUNNER_TEMP 'BankResaneh-Installer-Smoke'
+          $oldSetup = Join-Path $env:RUNNER_TEMP 'BankResaneh-5.3.9-Setup.exe'
+          $newSetup = (Resolve-Path 'release/BankResaneh-Setup.exe').Path
+          $oldUrl = 'https://github.com/salbeheshti-lang/banke-rasane/releases/download/v5.3.9/BankResaneh-Setup.exe'
+          Invoke-WebRequest -Uri $oldUrl -OutFile $oldSetup
+          if ((Get-Item $oldSetup).Length -lt 100MB) { throw 'Downloaded 5.3.9 installer is unexpectedly small.' }
+
+          function Invoke-Installer([string]$Path, [string]$LogPath) {
+            $p = Start-Process -FilePath $Path -ArgumentList @('/S', "/LOG=$LogPath", "/D=$installDir") -PassThru
+            if (-not $p.WaitForExit(600000)) { try { & taskkill.exe /PID $p.Id /T /F | Out-Null } catch {}; throw "Installer timed out: $Path" }
+            if ($p.ExitCode -ne 0) { if (Test-Path $LogPath) { Get-Content $LogPath -Tail 120 }; throw "Installer failed with exit code $($p.ExitCode): $Path" }
+          }
+
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+          Write-Host '=== Installing the published 5.3.9 baseline ==='
+          Invoke-Installer $oldSetup (Join-Path $env:RUNNER_TEMP 'install-5.3.9.log')
+          $installedExe = Join-Path $installDir 'BankResaneh.exe'
+          if (-not (Test-Path $installedExe)) { throw '5.3.9 executable missing after baseline install.' }
+          node scripts/smoke-electron.cjs "$installedExe"
+          if ($LASTEXITCODE -ne 0) { throw '5.3.9 baseline application did not pass startup/API/database smoke test.' }
+
+          $middleSetup = Join-Path $env:RUNNER_TEMP 'BankResaneh-5.4.6-Setup.exe'
+          Invoke-WebRequest -Uri 'https://github.com/salbeheshti-lang/banke-rasane/releases/download/v5.4.6/BankResaneh-Setup.exe' -OutFile $middleSetup
+          if ((Get-Item $middleSetup).Length -lt 100MB) { throw 'Downloaded 5.4.6 installer is unexpectedly small.' }
+          Write-Host '=== Upgrading the installed 5.3.9 app to the exact user baseline 5.4.6 ==='
+          Invoke-Installer $middleSetup (Join-Path $env:RUNNER_TEMP 'upgrade-539-to-546.log')
+          node scripts/smoke-electron.cjs "$installedExe"
+          if ($LASTEXITCODE -ne 0) { throw '5.4.6 baseline application did not pass startup/API/database smoke test.' }
+
+          $userData = Join-Path $env:APPDATA 'banke-rasane'
+          $dbPath = Join-Path $userData 'db\\bankresaneh.sqlite'
+          if (-not (Test-Path $dbPath)) { throw "5.3.9 did not create its persistent SQLite database: $dbPath" }
+          $before = @{}
+          Get-ChildItem $userData -File -Recurse | ForEach-Object {
+            $relative = $_.FullName.Substring($userData.Length).TrimStart('\\')
+            $before[$relative] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+          }
+          Set-Content -LiteralPath (Join-Path $userData 'upgrade-preservation-sentinel.txt') -Value 'created-under-5.4.6' -NoNewline
+          $before['upgrade-preservation-sentinel.txt'] = (Get-FileHash (Join-Path $userData 'upgrade-preservation-sentinel.txt') -Algorithm SHA256).Hash
+
+          Write-Host "=== Upgrading the existing 5.3.9 installation in place to the current $currentVersion build ==="
+          Invoke-Installer $newSetup (Join-Path $env:RUNNER_TEMP "upgrade-to-$currentVersion.log")
+          foreach ($relative in $before.Keys) {
+            $file = Join-Path $userData $relative
+            if (-not (Test-Path $file -PathType Leaf)) { throw "$currentVersion installer deleted 5.3.9 user-data file: $relative" }
+            if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $before[$relative]) { throw "$currentVersion installer modified 5.3.9 user-data file: $relative" }
+          }
+          Write-Host "PASS: 5.3.9 -> 5.4.6 -> $currentVersion preserved $($before.Count) user-data files byte-for-byte, including the SQLite database."
+
+          foreach ($required in @($installedExe, (Join-Path $installDir 'resources\\next-service-dist\\server.js'), (Join-Path $installDir 'resources\\api-service\\index.js'), (Join-Path $installDir 'resources\\bun-runtime\\bin\\bun.exe'))) {
+            if (-not (Test-Path $required)) { throw "$currentVersion installed file missing: $required" }
+          }
+          $env:BANKRESANEH_VERIFY_VIDEO_EXPORT = '1'
+          $env:BANKRESANEH_EXPECT_CENTRAL_WORKER = '1'
+          node scripts/smoke-electron.cjs "$installedExe"
+          if ($LASTEXITCODE -ne 0) { throw "$currentVersion application failed startup/API/DB/video/Main Worker smoke test after in-place upgrade." }
+          Remove-Item Env:BANKRESANEH_VERIFY_VIDEO_EXPORT -ErrorAction SilentlyContinue
+          Remove-Item Env:BANKRESANEH_EXPECT_CENTRAL_WORKER -ErrorAction SilentlyContinue
           Write-Host "PASS: actual published 5.3.9 NSIS installation upgraded in place to $currentVersion; persistent DB and files survived; upgraded app starts."
 
       # ============================================================
@@ -477,7 +692,190 @@ jobs:
           retention-days: 90
 
       - name: Attach installer to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: inputs.publish_release == true && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/BankResaneh-Setup.exe
+            release/latest.yml
+            release/*.blockmap
+          name: بانک رسانه ${{ github.ref_name }}
+          body: |
+            # بانک رسانه ${{ github.ref_name }}
+
+            ## نصب
+            ۱. فایل BankResaneh-Setup.exe را دانلود کنید.
+            ۲. روی آن دابل‌کلیک کنید و مراحل نصب را دنبال کنید.
+          draft: false
+          prerelease: false
+)
+          if ($sizeMatch.Success -and [int64]$sizeMatch.Groups[1].Value -ne (Get-Item $canonicalPath).Length) { throw 'latest.yml size does not match the actual installer bytes.' }
+          $sha256 = (Get-FileHash $canonicalPath -Algorithm SHA256).Hash
+          Write-Host "✓ Installer and latest.yml match version $currentVersion, filename $canonicalName, SHA-512 and size."
+          "Installer SHA-256: $sha256" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "Installer SHA-512 (base64): $actualSha512" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          Get-ChildItem release
+
+      # ============================================================
+      # INSTALLER SMOKE TEST — exercise the actual NSIS Setup.exe.
+      # This catches extraction/install hangs that win-unpacked tests
+      # cannot detect. Silent mode still runs the NSIS install sections.
+      # ============================================================
+      - name: Install 5.3.9, upgrade to 5.4.6 and 5.4.7, and verify data preservation
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $currentVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installDir = Join-Path $env:RUNNER_TEMP 'BankResaneh-Installer-Smoke'
+          $oldSetup = Join-Path $env:RUNNER_TEMP 'BankResaneh-5.3.9-Setup.exe'
+          $newSetup = (Resolve-Path 'release/BankResaneh-Setup.exe').Path
+          $oldUrl = 'https://github.com/salbeheshti-lang/banke-rasane/releases/download/v5.3.9/BankResaneh-Setup.exe'
+          Invoke-WebRequest -Uri $oldUrl -OutFile $oldSetup
+          if ((Get-Item $oldSetup).Length -lt 100MB) { throw 'Downloaded 5.3.9 installer is unexpectedly small.' }
+
+          function Invoke-Installer([string]$Path, [string]$LogPath) {
+            $p = Start-Process -FilePath $Path -ArgumentList @('/S', "/LOG=$LogPath", "/D=$installDir") -PassThru
+            if (-not $p.WaitForExit(600000)) { try { & taskkill.exe /PID $p.Id /T /F | Out-Null } catch {}; throw "Installer timed out: $Path" }
+            if ($p.ExitCode -ne 0) { if (Test-Path $LogPath) { Get-Content $LogPath -Tail 120 }; throw "Installer failed with exit code $($p.ExitCode): $Path" }
+          }
+
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+          Write-Host '=== Installing the published 5.3.9 baseline ==='
+          Invoke-Installer $oldSetup (Join-Path $env:RUNNER_TEMP 'install-5.3.9.log')
+          $installedExe = Join-Path $installDir 'BankResaneh.exe'
+          if (-not (Test-Path $installedExe)) { throw '5.3.9 executable missing after baseline install.' }
+          node scripts/smoke-electron.cjs "$installedExe"
+          if ($LASTEXITCODE -ne 0) { throw '5.3.9 baseline application did not pass startup/API/database smoke test.' }
+
+          $middleSetup = Join-Path $env:RUNNER_TEMP 'BankResaneh-5.4.6-Setup.exe'
+          Invoke-WebRequest -Uri 'https://github.com/salbeheshti-lang/banke-rasane/releases/download/v5.4.6/BankResaneh-Setup.exe' -OutFile $middleSetup
+          if ((Get-Item $middleSetup).Length -lt 100MB) { throw 'Downloaded 5.4.6 installer is unexpectedly small.' }
+          Write-Host '=== Upgrading the installed 5.3.9 app to the exact user baseline 5.4.6 ==='
+          Invoke-Installer $middleSetup (Join-Path $env:RUNNER_TEMP 'upgrade-539-to-546.log')
+          node scripts/smoke-electron.cjs "$installedExe"
+          if ($LASTEXITCODE -ne 0) { throw '5.4.6 baseline application did not pass startup/API/database smoke test.' }
+
+          $userData = Join-Path $env:APPDATA 'banke-rasane'
+          $dbPath = Join-Path $userData 'db\\bankresaneh.sqlite'
+          if (-not (Test-Path $dbPath)) { throw "5.3.9 did not create its persistent SQLite database: $dbPath" }
+          $before = @{}
+          Get-ChildItem $userData -File -Recurse | ForEach-Object {
+            $relative = $_.FullName.Substring($userData.Length).TrimStart('\\')
+            $before[$relative] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+          }
+          Set-Content -LiteralPath (Join-Path $userData 'upgrade-preservation-sentinel.txt') -Value 'created-under-5.4.6' -NoNewline
+          $before['upgrade-preservation-sentinel.txt'] = (Get-FileHash (Join-Path $userData 'upgrade-preservation-sentinel.txt') -Algorithm SHA256).Hash
+
+          Write-Host "=== Upgrading the existing 5.3.9 installation in place to the current $currentVersion build ==="
+          Invoke-Installer $newSetup (Join-Path $env:RUNNER_TEMP "upgrade-to-$currentVersion.log")
+          foreach ($relative in $before.Keys) {
+            $file = Join-Path $userData $relative
+            if (-not (Test-Path $file -PathType Leaf)) { throw "$currentVersion installer deleted 5.3.9 user-data file: $relative" }
+            if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $before[$relative]) { throw "$currentVersion installer modified 5.3.9 user-data file: $relative" }
+          }
+          Write-Host "PASS: 5.3.9 -> 5.4.6 -> $currentVersion preserved $($before.Count) user-data files byte-for-byte, including the SQLite database."
+
+          foreach ($required in @($installedExe, (Join-Path $installDir 'resources\\next-service-dist\\server.js'), (Join-Path $installDir 'resources\\api-service\\index.js'), (Join-Path $installDir 'resources\\bun-runtime\\bin\\bun.exe'))) {
+            if (-not (Test-Path $required)) { throw "$currentVersion installed file missing: $required" }
+          }
+          $env:BANKRESANEH_VERIFY_VIDEO_EXPORT = '1'
+          $env:BANKRESANEH_EXPECT_CENTRAL_WORKER = '1'
+          node scripts/smoke-electron.cjs "$installedExe"
+          if ($LASTEXITCODE -ne 0) { throw "$currentVersion application failed startup/API/DB/video/Main Worker smoke test after in-place upgrade." }
+          Remove-Item Env:BANKRESANEH_VERIFY_VIDEO_EXPORT -ErrorAction SilentlyContinue
+          Remove-Item Env:BANKRESANEH_EXPECT_CENTRAL_WORKER -ErrorAction SilentlyContinue
+          Write-Host "PASS: actual published 5.3.9 NSIS installation upgraded in place to $currentVersion; persistent DB and files survived; upgraded app starts."
+
+      # ============================================================
+      # FULL SMOKE TEST — run the actual BankResaneh.exe and verify:
+      # - Next.js UI responds (port 3000)
+      # - Local API responds (port 3002)
+      # - Database is seeded (showsCount > 0)
+      # - Search endpoint is protected (401 without auth)
+      # This is the REAL test — not just "can Node require('next')".
+      # ============================================================
+      - name: Full smoke test (Electron + API + DB)
+        shell: pwsh
+        run: |
+          Write-Host "=== Running full smoke test ==="
+          Write-Host "Starting BankResaneh.exe and waiting for Next.js + API + DB..."
+
+          # The smoke test script does everything:
+          # 1. Spawns release/win-unpacked/BankResaneh.exe
+          # 2. Waits for Next.js UI on port 3000
+          # 3. Waits for API on port 3002/api/health
+          # 4. Checks showsCount > 0 (database seeded)
+          # 5. Probes /api/shows/search for 401 (auth enforced)
+          # 6. Kills the process
+          $env:BANKRESANEH_VERIFY_VIDEO_EXPORT = '1'
+          node scripts/smoke-electron.cjs
+          if ($LASTEXITCODE -ne 0) {
+            throw "FATAL: Smoke test failed — the packaged app does not work correctly"
+          }
+          Remove-Item Env:BANKRESANEH_VERIFY_VIDEO_EXPORT -ErrorAction SilentlyContinue
+          Write-Host "=== Smoke test passed ==="
+
+      - name: Verify in-place installer upgrade preserves user data
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installDir = Join-Path $env:RUNNER_TEMP 'BankResaneh-Installer-Smoke'
+          $setup = (Resolve-Path 'release/BankResaneh-Setup.exe').Path
+          $userData = Join-Path $env:APPDATA 'banke-rasane'
+          if (-not (Test-Path $userData)) { throw "Expected user data directory was not created by installed-app smoke test: $userData" }
+
+          # Snapshot every persistent file after the first real app launch.
+          $before = @{}
+          Get-ChildItem $userData -File -Recurse | ForEach-Object {
+            $relative = $_.FullName.Substring($userData.Length).TrimStart('\\')
+            $before[$relative] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+          }
+          if (-not $before.ContainsKey('db\bankresaneh.sqlite')) {
+            throw 'The real user database was not created; cannot claim upgrade preservation was tested.'
+          }
+          Set-Content -LiteralPath (Join-Path $userData 'upgrade-preservation-sentinel.txt') -Value '5.3.9-to-5.4.0-upgrade-preservation' -NoNewline
+          $before['upgrade-preservation-sentinel.txt'] = (Get-FileHash (Join-Path $userData 'upgrade-preservation-sentinel.txt') -Algorithm SHA256).Hash
+
+          Write-Host "Re-running the actual NSIS installer over the existing installation: $installDir"
+          $log = Join-Path $env:RUNNER_TEMP 'bankresaneh-upgrade-installer.log'
+          $proc = Start-Process -FilePath $setup -ArgumentList @('/S', "/LOG=$log", "/D=$installDir") -PassThru
+          if (-not $proc.WaitForExit(600000)) { try { & taskkill.exe /PID $proc.Id /T /F | Out-Null } catch {}; throw 'In-place installer upgrade timed out.' }
+          if ($proc.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 100 }; throw "In-place installer upgrade failed: $($proc.ExitCode)" }
+
+          foreach ($relative in $before.Keys) {
+            $file = Join-Path $userData $relative
+            if (-not (Test-Path $file -PathType Leaf)) { throw "Upgrade deleted persistent user-data file: $relative" }
+            $afterHash = (Get-FileHash $file -Algorithm SHA256).Hash
+            if ($afterHash -ne $before[$relative]) { throw "Upgrade modified persistent user-data file: $relative" }
+          }
+          Write-Host "PASS: in-place NSIS upgrade preserved $($before.Count) user-data files byte-for-byte, including SQLite database and sentinel."
+
+          $installedExe = Join-Path $installDir 'BankResaneh.exe'
+          $env:BANKRESANEH_VERIFY_VIDEO_EXPORT = '1'
+          node scripts/smoke-electron.cjs "$installedExe"
+          if ($LASTEXITCODE -ne 0) { throw 'Application failed to start after in-place installer upgrade.' }
+          Remove-Item Env:BANKRESANEH_VERIFY_VIDEO_EXPORT -ErrorAction SilentlyContinue
+          Write-Host 'PASS: installed application starts after in-place upgrade.'
+
+      # ============================================================
+      # INSTALLER SMOKE TEST — install the actual NSIS Setup.exe
+      # and run the installed app. This catches extraction/install
+      # hangs that win-unpacked tests cannot detect.
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BankResaneh-Windows-Setup
+          path: |
+            release/BankResaneh-Setup.exe
+            release/latest.yml
+            release/*.blockmap
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Attach installer to GitHub Release
+        if: inputs.publish_release == true && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |

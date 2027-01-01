@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   configPath,
+  DEFAULT_CENTRAL_WORKER_URL,
   validateCentralServerUrl,
   readCentralServerConfig,
   writeCentralServerConfig,
@@ -18,6 +19,19 @@ async function main() {
   const originalFetch = global.fetch;
   try {
     assert.equal(validateCentralServerUrl('https://api.example.com').origin, 'https://api.example.com');
+
+    const electronMain = fs.readFileSync(path.join(__dirname, '../electron/main.js'), 'utf8');
+    assert.match(electronMain, /if \(centralConfig\.url\) \{/, 'Worker origins must be included in the Next.js authenticated API allow-list');
+    assert.doesNotMatch(electronMain, /centralConfig\.mode !== 'cloudflare-worker'/, 'Worker mode must not be excluded from the authenticated API allow-list');
+
+    // A genuinely fresh profile joins Main centrally; local mode is an
+    // explicit persisted choice, not the absence of a config file.
+    assert.deepEqual(readCentralServerConfig(temp), {
+      url: DEFAULT_CENTRAL_WORKER_URL,
+      lastCentralUrl: DEFAULT_CENTRAL_WORKER_URL,
+      mode: 'cloudflare-worker',
+      updatedAt: null,
+    });
     assert.equal(validateCentralServerUrl('http://127.0.0.1:3002').origin, 'http://127.0.0.1:3002');
     assert.equal(validateCentralServerUrl('http://api.example.com').ok, false);
     assert.equal(validateCentralServerUrl('ftp://api.example.com').ok, false);
@@ -50,6 +64,8 @@ async function main() {
     assert.equal(reverted.requiresRestart, true);
     assert.equal(reverted.config.url, null);
     assert.equal(reverted.config.lastCentralUrl, 'https://api.example.com');
+    assert.equal(readCentralServerConfig(temp).mode, 'local', 'an explicit local choice must survive restart');
+    assert.equal(readCentralServerConfig(temp).url, null);
 
     let healthRequestUrl = '';
     global.fetch = async (url) => {
@@ -69,9 +85,14 @@ async function main() {
     assert.equal(unavailable.ok, false);
 
     fs.writeFileSync(configPath(temp), '{broken json', 'utf8');
-    assert.deepEqual(readCentralServerConfig(temp), { url: null, lastCentralUrl: null, mode: 'local', updatedAt: null });
+    assert.deepEqual(readCentralServerConfig(temp), {
+      url: DEFAULT_CENTRAL_WORKER_URL,
+      lastCentralUrl: DEFAULT_CENTRAL_WORKER_URL,
+      mode: 'cloudflare-worker',
+      updatedAt: null,
+    });
 
-    console.log('PASS central-server URL validation, explicit Worker mode, legacy upgrade, D1 health-check and local revert.');
+    console.log('PASS fresh-install Main Worker default, explicit local-mode persistence, URL validation, legacy upgrade, D1 health-check and local revert.');
   } finally {
     global.fetch = originalFetch;
     fs.rmSync(temp, { recursive: true, force: true });
