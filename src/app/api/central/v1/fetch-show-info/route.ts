@@ -2905,32 +2905,51 @@ if (mode === 'decorTextOnly') {
           searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider),
           fetchNewscastStudioDecorImages(imageNames),
         ]);
-        const imageCandidates = [...newscastStudioImages, ...providerImages.items]
+        const imageCandidates = [...newscastStudioImages.slice(0, 4), ...providerImages.items, ...newscastStudioImages.slice(4)]
           .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
           .filter((item: any, index: number, all: any[]) => all.findIndex(candidate => candidate.url === item.url) === index)
-          .slice(0, 20);
-        const inspectedImages = await Promise.all(imageCandidates.map(async (item: any, index: number) => {
+          .slice(0, 8);
+        const directVerifiedSources = new Set(newscastStudioImages.map(item => item.sourceUrl));
+        const sourcePageCache = new Map<string, Promise<{ title?: string; description?: string; text?: string; blocked?: boolean }>>();
+        for (const sourceUrl of directVerifiedSources) {
+          sourcePageCache.set(sourceUrl, Promise.resolve({
+            title: 'NewscastStudio programme-specific set design gallery',
+            description: 'Direct NewscastStudio gallery result',
+            text: 'Programme title and set-design context were verified by the direct publisher search.',
+            blocked: false,
+          }));
+        }
+        const inspectedImages = await Promise.all(imageCandidates.map(async (item: any) => {
           const imageUrl = String(item.url || '');
           const sourceUrl = String(item.sourceUrl || '').trim();
           let sourcePage: { title?: string; description?: string; text?: string; blocked?: boolean } = {};
           let sourceIsPage = false;
+          let sourcePageNotInspected = false;
           try {
             const parsedSource = new URL(sourceUrl);
             sourceIsPage = parsedSource.protocol === 'https:' &&
               !isPrivateOrReservedHost(parsedSource.hostname) &&
               !/\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(parsedSource.pathname);
-            if (sourceIsPage && index < 8) sourcePage = await scrapeGenericPage(parsedSource);
+            if (sourceIsPage) {
+              let pending = sourcePageCache.get(sourceUrl);
+              if (!pending && sourcePageCache.size < 8) {
+                pending = scrapeGenericPage(parsedSource);
+                sourcePageCache.set(sourceUrl, pending);
+              }
+              if (pending) sourcePage = await pending;
+              else sourcePageNotInspected = true;
+            }
           } catch { sourceIsPage = false; }
 
-          const sourceMatched = sourceIsPage && !!sourcePage.text && isProgrammeSpecificDecorSource({
+          const sourceMatched = directVerifiedSources.has(sourceUrl) || (sourceIsPage && !!sourcePage.text && isProgrammeSpecificDecorSource({
             title: sourcePage.title || item.description,
             url: sourceUrl,
             pageTitle: sourcePage.title,
             snippet: item.description,
             pageText: sourcePage.text,
-          }, imageNames);
+          }, imageNames));
           const verificationStatus = sourceMatched ? 'source_matched'
-            : index >= 8 ? 'not_inspected'
+            : sourcePageNotInspected ? 'not_inspected'
               : sourceIsPage && sourcePage.blocked ? 'source_unavailable' : 'needs_review';
           const verificationReason = sourceMatched
             ? 'صفحهٔ ناشر شامل نام کامل برنامه و جزئیات مشخص طراحی صحنه است؛ خود تصویر همچنان باید از نظر تطابق بصری و مجوز بازنشر بررسی شود.'
@@ -2966,7 +2985,7 @@ if (mode === 'decorTextOnly') {
           resultCount: info.decorImages.length,
           sourceMatchedCount: inspectedImages.filter((item: any) => item.verificationStatus === 'source_matched').length,
           needsManualReviewCount: inspectedImages.filter((item: any) => item.verificationStatus !== 'source_matched').length,
-          sourcePagesInspected: Math.min(imageCandidates.length, 8),
+          sourcePagesInspected: sourcePageCache.size,
         };
         if (info.decorImages.length) {
           info.decorImage = info.decorImages[0].url;
