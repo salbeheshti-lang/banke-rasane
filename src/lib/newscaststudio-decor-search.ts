@@ -179,52 +179,131 @@ export async function searchNewscastStudioDecorImages(
   const searchUrl = 'https://www.newscaststudio.com/?s=' + encodeURIComponent(primary);
   const output: NewscastStudioImageCandidate[] = [];
   const seenImages = new Set<string>();
+  const pages: Array<{ url: URL; title: string; evidence: string; cardImages: Array<{ url: string; alt: string }> }> = [];
+  const seenPages = new Set<string>();
+  const baseUrl = new URL('https://www.newscaststudio.com/');
 
-  try {
-    const response = await fetchImpl(searchUrl, {
-      headers: { 'User-Agent': USER_AGENT, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
-      signal: AbortSignal.timeout(7000),
-    });
-    if (!response.ok) return output;
-    const html = (await response.text()).slice(0, 1_800_000);
+  const addPage = (rawUrl: string, title: string, evidence: string, cardImages: Array<{ url: string; alt: string }> = []) => {
+    try {
+      const pageUrl = new URL(rawUrl, searchUrl);
+      if (pageUrl.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(pageUrl.hostname) ||
+          /\.(?:jpe?g|png|webp|avif|gif)(?:$|\?)/i.test(pageUrl.pathname) ||
+          /\/(?:tag|category|author|page)\//i.test(pageUrl.pathname) || seenPages.has(pageUrl.href)) return;
+      if (!exactProgrammeMatch([title, evidence, pageUrl.pathname].join(' '), titles)) return;
+      seenPages.add(pageUrl.href);
+      pages.push({ url: pageUrl, title: cleanText(title || pageUrl.pathname), evidence: cleanText(evidence || title), cardImages });
+    } catch { /* ignore malformed publisher links */ }
+  };
+
+  const parseSearchHtml = (html: string) => {
     const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]{0,18000}?)<\/a>/gi)].slice(0, 320);
-    const pages: Array<{ url: URL; title: string; evidence: string; cardImages: Array<{ url: string; alt: string }> }> = [];
-    const seenPages = new Set<string>();
-
     for (const match of anchors) {
       const tag = '<a ' + match[1] + '>';
       const href = getAttr(tag, 'href');
       if (!href) continue;
-      let pageUrl: URL;
-      try {
-        pageUrl = new URL(href, searchUrl);
-        if (pageUrl.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(pageUrl.hostname) ||
-            /\.(?:jpe?g|png|webp|avif|gif)(?:$|\?)/i.test(pageUrl.pathname) ||
-            /\/(?:tag|category|author|page)\//i.test(pageUrl.pathname)) continue;
-      } catch { continue; }
       const anchorText = cleanText(getAttr(tag, 'aria-label') + ' ' + getAttr(tag, 'title') + ' ' + match[2]);
-      if (!exactProgrammeMatch(anchorText, titles) || seenPages.has(pageUrl.href)) continue;
-      seenPages.add(pageUrl.href);
       const cardImages: Array<{ url: string; alt: string }> = [];
       for (const imageTag of match[2].matchAll(/<(?:img|source)\b[^>]*>/gi)) {
         const raw = getAttr(imageTag[0], 'data-large_image') || getAttr(imageTag[0], 'data-lazy-src') ||
           getAttr(imageTag[0], 'data-src') || getAttr(imageTag[0], 'src');
-        if (!raw) continue;
-        const imageUrl = isPublicHttpsImage(raw, pageUrl);
+        const imageUrl = raw ? isPublicHttpsImage(raw, baseUrl) : null;
         if (imageUrl) cardImages.push({ url: imageUrl.href, alt: getAttr(imageTag[0], 'alt') || anchorText });
       }
-      pages.push({ url: pageUrl, title: anchorText, evidence: anchorText, cardImages });
-      if (pages.length >= 8) break;
+      addPage(href, anchorText, anchorText, cardImages);
+      if (pages.length >= 12) break;
+    }
+  };
+
+  const parseRss = (xml: string) => {
+    for (const match of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+      const item = match[1] || '';
+      const readTag = (name: string) => {
+        const raw = item.match(new RegExp('<' + name.replace(':', '\\:') + '(?:\s[^>]*)?>([\s\S]*?)<\/' + name.replace(':', '\\:') + '>', 'i'))?.[1] || '';
+        return decodeHtml(raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
+      };
+      const title = cleanText(readTag('title'));
+      const rawLink = cleanText(readTag('link') || readTag('guid'));
+      const description = readTag('description');
+      const encoded = readTag('content:encoded');
+      const evidence = [title, cleanText(description), cleanText(encoded)].join(' ');
+      if (!title || !rawLink || !exactProgrammeMatch(evidence, titles)) continue;
+      const cardImages: Array<{ url: string; alt: string }> = [];
+      const addImage = (raw: string, alt: string) => {
+        const imageUrl = isPublicHttpsImage(raw, baseUrl);
+        if (imageUrl && !cardImages.some(image => image.url === imageUrl.href)) cardImages.push({ url: imageUrl.href, alt: alt || title });
+      };
+      for (const mediaTag of item.matchAll(/<(?:media:content|media:thumbnail|enclosure)\b[^>]*>/gi)) {
+        addImage(getAttr(mediaTag[0], 'url') || getAttr(mediaTag[0], 'href'), title);
+      }
+      for (const image of extractGalleryImages([description, encoded].join(' '), baseUrl, title)) addImage(image.url, image.alt);
+      addPage(rawLink, title, evidence, cardImages);
+      if (pages.length >= 12) break;
+    }
+  };
+
+  try {
+    console.info('[newscaststudio-images] search_started', { queryLength: primary.length });
+    let htmlSearchSucceeded = false;
+    try {
+      const response = await fetchImpl(searchUrl, {
+        headers: { 'User-Agent': USER_AGENT, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+        signal: AbortSignal.timeout(7000),
+      });
+      console.info('[newscaststudio-images] html_search_response', { status: response.status, ok: response.ok });
+      if (response.ok) {
+        parseSearchHtml((await response.text()).slice(0, 1_800_000));
+        htmlSearchSucceeded = true;
+      }
+    } catch (error) {
+      console.warn('[newscaststudio-images] html_search_failed', { error: error instanceof Error ? error.name : 'unknown' });
     }
 
-    const inspected = await Promise.all(pages.map(async page => {
+    // NewscastStudio's own WordPress search endpoint is still a direct publisher
+    // search. Use it when the public HTML search is blocked or returns no cards.
+    if (!pages.length) {
+      const restUrl = 'https://www.newscaststudio.com/wp-json/wp/v2/search?search=' +
+        encodeURIComponent(primary) + '&per_page=12';
+      try {
+        const response = await fetchImpl(restUrl, {
+          headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', 'Accept-Language': 'en-US,en;q=0.9' },
+          signal: AbortSignal.timeout(6500),
+        });
+        console.info('[newscaststudio-images] rest_search_response', { status: response.status, ok: response.ok });
+        if (response.ok) {
+          const rows = await response.json() as any;
+          for (const item of Array.isArray(rows) ? rows : []) {
+            const title = cleanText(String(item?.title?.rendered || item?.title || ''));
+            const url = String(item?.url || '').trim();
+            addPage(url, title, title);
+          }
+        }
+      } catch (error) {
+        console.warn('[newscaststudio-images] rest_search_failed', { error: error instanceof Error ? error.name : 'unknown' });
+      }
+    }
+
+    // RSS is the final publisher-owned search route. It can expose image
+    // enclosures/content even when both HTML and REST endpoints return 403.
+    if (!pages.length) {
+      const rssUrl = searchUrl + '&feed=rss2';
+      try {
+        const response = await fetchImpl(rssUrl, {
+          headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/xml, text/xml', 'Accept-Language': 'en-US,en;q=0.9' },
+          signal: AbortSignal.timeout(6500),
+        });
+        console.info('[newscaststudio-images] rss_search_response', { status: response.status, ok: response.ok });
+        if (response.ok) parseRss((await response.text()).slice(0, 1_500_000));
+      } catch (error) {
+        console.warn('[newscaststudio-images] rss_search_failed', { error: error instanceof Error ? error.name : 'unknown' });
+      }
+    }
+
+    const inspected = await Promise.all(pages.slice(0, 8).map(async page => {
       const detail = await inspectNewscastStudioPage(page.url, fetchImpl);
       const isSetStudioGallery = /^\/setstudio\/[^/]+\/?$/i.test(page.url.pathname);
-      // Some NewscastStudio gallery pages return an anti-bot interstitial to
-      // server-side fetches. The site's own exact-title search card is still
-      // authoritative for the gallery URL and its preview image, so retain
-      // that candidate instead of dropping the entire direct-source lane.
-      if (!detail && !isSetStudioGallery) return null;
+      // A verified NewscastStudio search card/RSS item may itself contain a
+      // usable image even when the gallery page blocks server-side inspection.
+      if (!detail && !isSetStudioGallery && !page.cardImages.length) return null;
       const evidence = [page.evidence, detail?.title, detail?.description, detail?.text].filter(Boolean).join(' ');
       if (!exactProgrammeMatch(evidence, titles) || !(DESIGN_CONTEXT.test(evidence) || isSetStudioGallery)) return null;
       return { page, detail };
@@ -248,8 +327,11 @@ export async function searchNewscastStudioDecorImages(
       }
       if (output.length >= 8) break;
     }
-  } catch {
-    // This no-key source is optional; a failure must never block the selected image provider.
+    console.info('[newscaststudio-images] search_completed', {
+      htmlSearchSucceeded, pages: pages.length, inspected: inspected.filter(Boolean).length, images: output.length,
+    });
+  } catch (error) {
+    console.warn('[newscaststudio-images] search_failed', { error: error instanceof Error ? error.name : 'unknown' });
   }
-  return output;
+  return output.slice(0, 8);
 }
