@@ -54,6 +54,11 @@ function hasAnimatedImageMarkers(bytes: Uint8Array, mime: string): boolean {
       if (length > bytes.length || i > bytes.length) break;
     }
   }
+  if (mime === 'image/avif' && bytes.length >= 16 && ascii(4, 8) === 'ftyp') {
+    const boxSize = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, false);
+    const brands = ascii(8, Math.min(bytes.length, Math.max(16, boxSize)));
+    if (brands.includes('avis') || brands.includes('msf1')) return true;
+  }
   if (mime === 'image/webp') {
     for (let i = 12; i + 8 <= bytes.length;) {
       const chunk = ascii(i, i + 4);
@@ -69,6 +74,7 @@ function hasAnimatedImageMarkers(bytes: Uint8Array, mime: string): boolean {
 
 function inferImageMime(file: File): string {
   const declared = file.type.split(';')[0].trim().toLowerCase();
+  if (declared === 'image/jpg') return 'image/jpeg';
   if (declared.startsWith('image/')) return declared;
   const extension = file.name.split('.').pop()?.toLowerCase() || '';
   const byExtension: Record<string, string> = {
@@ -116,7 +122,7 @@ async function transformPngDeflate(data: Uint8Array, mode: 'compress' | 'decompr
  * If the browser cannot prove a smaller, byte-identical result, keep the
  * original file and let the normal upload continue.
  */
-async function optimizeImage(file: File): Promise<File> {
+async function optimizePngLossless(file: File): Promise<File> {
   const mime = inferImageMime(file);
   const original = mime && file.type !== mime ? fileWithType(file, file.name, mime) : file;
   if (mime !== 'image/png' || typeof CompressionStream === 'undefined' ||
@@ -209,6 +215,134 @@ async function optimizeImage(file: File): Promise<File> {
     return original;
   }
 }
+function hasNonDefaultJpegOrientation(bytes: Uint8Array): boolean {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+  const read16 = (offset: number, little: boolean) => little
+    ? bytes[offset] | (bytes[offset + 1] << 8)
+    : (bytes[offset] << 8) | bytes[offset + 1];
+  const read32 = (offset: number, little: boolean) => little
+    ? (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0
+    : ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+  let offset = 2;
+  while (offset + 4 < bytes.length) {
+    if (bytes[offset] !== 0xff) { offset++; continue; }
+    while (offset < bytes.length && bytes[offset] === 0xff) offset++;
+    const marker = bytes[offset++];
+    if (marker === 0xda || marker === 0xd9) break;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (offset + 2 > bytes.length) break;
+    const length = read16(offset, false);
+    if (length < 2 || offset + length > bytes.length) break;
+    if (marker === 0xe1 && length >= 14 &&
+        bytes[offset + 2] === 0x45 && bytes[offset + 3] === 0x78 &&
+        bytes[offset + 4] === 0x69 && bytes[offset + 5] === 0x66 &&
+        bytes[offset + 6] === 0 && bytes[offset + 7] === 0) {
+      const tiff = offset + 8;
+      const little = bytes[tiff] === 0x49 && bytes[tiff + 1] === 0x49;
+      const big = bytes[tiff] === 0x4d && bytes[tiff + 1] === 0x4d;
+      if (!little && !big) return true;
+      const ifd = tiff + read32(tiff + 4, little);
+      if (ifd + 2 > bytes.length) return true;
+      const entries = read16(ifd, little);
+      for (let index = 0; index < entries; index++) {
+        const entry = ifd + 2 + index * 12;
+        if (entry + 12 > bytes.length) return true;
+        if (read16(entry, little) === 0x0112) {
+          const type = read16(entry + 2, little);
+          const count = read32(entry + 4, little);
+          if (type !== 3 || count < 1) return true;
+          const orientation = read16(entry + 8, little);
+          return orientation !== 1;
+        }
+      }
+    }
+    offset += length;
+  }
+  return false;
+}
+
+async function optimizeRasterToWebp(file: File, mime: string): Promise<File> {
+  // WebP is already a compressed delivery format. Avoid repeated lossy generations.
+  if (mime === 'image/webp') return file;
+  try {
+    const sourceBytes = new Uint8Array(await file.arrayBuffer());
+    // EXIF rotation can swap displayed width/height. Preserve these files byte-for-byte rather than risk changing the original dimensions or orientation.
+    if (mime === 'image/jpeg' && hasNonDefaultJpegOrientation(sourceBytes)) return file;
+    // Animated formats must retain every frame. They are already compressed
+    // formats, so preserve them rather than flattening animation to one frame.
+    if (hasAnimatedImageMarkers(sourceBytes, mime)) return file;
+    if (typeof createImageBitmap !== 'function') return file;
+
+    const bitmap = await createImageBitmap(file);
+    const width = bitmap.width;
+    const height = bitmap.height;
+    if (!width || !height) {
+      bitmap.close();
+      return file;
+    }
+
+    let canvas: OffscreenCanvas | HTMLCanvasElement;
+    if (typeof OffscreenCanvas !== 'undefined') {
+      canvas = new OffscreenCanvas(width, height);
+    } else if (typeof document !== 'undefined') {
+      const element = document.createElement('canvas');
+      element.width = width;
+      element.height = height;
+      canvas = element;
+    } else {
+      bitmap.close();
+      return file;
+    }
+
+    const context = canvas.getContext('2d', { alpha: true });
+    if (!context) {
+      bitmap.close();
+      return file;
+    }
+    context.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+
+    const qualities = [0.995, 0.99, 0.985, 0.98, 0.96, 0.94, 0.92];
+    for (const quality of qualities) {
+      let blob: Blob | null = null;
+      if ('convertToBlob' in canvas) {
+        blob = await canvas.convertToBlob({ type: 'image/webp', quality });
+      } else {
+        blob = await new Promise<Blob | null>(resolve => {
+          (canvas as HTMLCanvasElement).toBlob(resolve, 'image/webp', quality);
+        });
+      }
+      if (!blob || blob.type !== 'image/webp' || blob.size < 1 || blob.size >= file.size) continue;
+
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'image';
+      const output = fileWithType(blob, baseName + '.webp', 'image/webp');
+      const decoded = await createImageBitmap(output);
+      const dimensionsMatch = decoded.width === width && decoded.height === height;
+      decoded.close();
+      if (!dimensionsMatch) return file;
+      return output;
+    }
+    // If the source is already efficiently encoded, keep it; never reject an
+    // otherwise valid image just because re-encoding cannot make it smaller.
+    return file;
+  } catch {
+    // Browser decoder/encoder availability is optional; the upload must remain
+    // available on browsers that cannot perform this secondary optimization.
+    return file;
+  }
+}
+
+async function optimizeImage(file: File): Promise<File> {
+  const mime = inferImageMime(file);
+  if (!mime) return file;
+  const normalized = file.type === mime ? file : fileWithType(file, file.name, mime);
+  if (mime === 'image/png') {
+    const lossless = await optimizePngLossless(normalized);
+    if (lossless !== normalized) return lossless;
+  }
+  return optimizeRasterToWebp(normalized, mime);
+}
+
 async function toBlobURL(url: string, type: string): Promise<string> {
   const response = await fetch(url, { mode: 'cors', cache: 'force-cache' });
   if (!response.ok) throw new Error('دریافت موتور فشرده‌سازی ویدئو ناموفق بود.');
