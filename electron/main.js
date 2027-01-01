@@ -29,6 +29,7 @@ if (process.env.BANKRESANEH_SMOKE_TEST === '1' && process.env.BANKRESANEH_SMOKE_
 let mainWindow = null;
 let nextServer = null;
 let manualUpdateCheck = false;
+let downloadedUpdateReady = false;
 let apiServer = null;
 let centralServerWindow = null;
 const NEXT_PORT = 3000;
@@ -371,6 +372,13 @@ function showDesktopUpdateNotification(title, body) {
   }
 }
 
+function installDownloadedUpdate() {
+  if (!downloadedUpdateReady) return { ok: false, error: 'نسخهٔ دانلودشده‌ای برای نصب وجود ندارد.' };
+  downloadedUpdateReady = false;
+  autoUpdater.quitAndInstall();
+  return { ok: true };
+}
+
 function installApplicationMenu() {
   const template = [
     { label: 'فایل', submenu: [{ role: 'quit', label: 'خروج' }] },
@@ -392,6 +400,7 @@ function installApplicationMenu() {
         { label: 'اتصال به سرور مرکزی…', click: () => { openCentralServerWindow(); } },
         { type: 'separator' },
         { label: 'بررسی به‌روزرسانی', click: () => { void checkForUpdatesManually(); } },
+        { id: 'install-downloaded-update', label: 'نصب به‌روزرسانی دانلودشده', enabled: false, click: () => { installDownloadedUpdate(); } },
         { type: 'separator' },
         { role: 'minimize', label: 'کوچک‌کردن پنجره' },
         { role: 'close', label: 'بستن پنجره' },
@@ -588,6 +597,9 @@ app.whenReady().then(async () => {
 
   autoUpdater.on('update-downloaded', (info) => {
     log('Update downloaded: ' + info.version);
+    downloadedUpdateReady = true;
+    const installMenuItem = Menu.getApplicationMenu()?.getMenuItemById('install-downloaded-update');
+    if (installMenuItem) installMenuItem.enabled = true;
     showDesktopUpdateNotification('به‌روزرسانی آمادهٔ نصب است', `نسخهٔ ${info.version} دانلود شد؛ برای نصب برنامه را راه‌اندازی مجدد کن.`);
     if (mainWindow) mainWindow.setProgressBar(-1);
     dialog.showMessageBox(mainWindow, {
@@ -598,7 +610,7 @@ app.whenReady().then(async () => {
       defaultId: 0,
       cancelId: 1,
     }).then(({ response }) => {
-      if (response === 0) autoUpdater.quitAndInstall();
+      if (response === 0) installDownloadedUpdate();
     });
   });
 
@@ -668,6 +680,11 @@ ipcMain.handle('check-for-updates', async () => {
   }
 });
 
+
+ipcMain.handle('install-downloaded-update', async () => {
+  if (!app.isPackaged) return { ok: false, error: 'نصب به‌روزرسانی فقط در نسخهٔ نصب‌شده امکان‌پذیر است.' };
+  return installDownloadedUpdate();
+});
 
 ipcMain.on('central-server:get-sync', (event) => {
   try {
