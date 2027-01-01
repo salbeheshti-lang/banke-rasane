@@ -1,4 +1,5 @@
 import { extractPublisherArticleText } from './publisher-content-extractor';
+import { fetchPublisherPage } from './publisher-browser-fetch';
 
 export type NewscastStudioImageCandidate = {
   url: string;
@@ -138,12 +139,12 @@ function extractGalleryImages(html: string, pageUrl: URL, pageTitle: string): Ar
   return images.slice(0, 16);
 }
 
-async function inspectNewscastStudioPage(pageUrl: URL, fetchImpl: typeof fetch): Promise<PublisherPage | null> {
+async function inspectNewscastStudioPage(pageUrl: URL, fetchImpl: typeof fetch, allowBrowserRun = false): Promise<PublisherPage | null> {
   try {
-    const response = await fetchImpl(pageUrl.href, {
+    const response = await fetchPublisherPage(pageUrl.href, {
       headers: { 'User-Agent': USER_AGENT, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
       signal: AbortSignal.timeout(4500),
-    });
+    }, fetchImpl, allowBrowserRun);
     if (!response.ok) return null;
     const html = (await response.text()).slice(0, 2_500_000);
     const meta = (name: string): string => {
@@ -245,10 +246,10 @@ export async function searchNewscastStudioDecorImages(
     console.info('[newscaststudio-images] search_started', { queryLength: primary.length });
     let htmlSearchSucceeded = false;
     try {
-      const response = await fetchImpl(searchUrl, {
+      const response = await fetchPublisherPage(searchUrl, {
         headers: { 'User-Agent': USER_AGENT, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
         signal: AbortSignal.timeout(4000),
-      });
+      }, fetchImpl, true);
       console.info('[newscaststudio-images] html_search_response', { status: response.status, ok: response.ok });
       if (response.ok) {
         parseSearchHtml((await response.text()).slice(0, 1_800_000));
@@ -298,8 +299,11 @@ export async function searchNewscastStudioDecorImages(
       }
     }
 
-    const inspected = await Promise.all(pages.slice(0, 8).map(async page => {
-      const detail = await inspectNewscastStudioPage(page.url, fetchImpl);
+    // Prefer the exact SetStudio gallery and reserve one Browser Run detail
+    // fetch for that strongest candidate; the search page is the other bounded call.
+    pages.sort((a, b) => Number(/^\\/setstudio\\//i.test(b.url.pathname)) - Number(/^\\/setstudio\\//i.test(a.url.pathname)));
+    const inspected = await Promise.all(pages.slice(0, 8).map(async (page, pageIndex) => {
+      const detail = await inspectNewscastStudioPage(page.url, fetchImpl, pageIndex === 0);
       const isSetStudioGallery = /^\/setstudio\/[^/]+\/?$/i.test(page.url.pathname);
       // A verified NewscastStudio search card/RSS item may itself contain a
       // usable image even when the gallery page blocks server-side inspection.
