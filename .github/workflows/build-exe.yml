@@ -47,6 +47,7 @@ jobs:
       - name: Verify official release includes PDF, social publishing, translation and output contracts
         run: |
           bun run test:release-policy
+          bun run test:electron-updater
           bun run test:social-post
           bun run test:social-cover
           bun run test:pdf-client
