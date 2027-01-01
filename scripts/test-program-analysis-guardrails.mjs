@@ -133,13 +133,17 @@ assert.ok(page.includes('Promise.all(providers.map(async provider =>') &&
   'Tavily, Serper and Firecrawl must all run independently and accepted results must be ranked by direct set-design relevance rather than stopping at the first provider');
 assert.ok(decorResearchBlock.includes("searchDecorResearchSources(db, queries.slice(0, 3), provider)") &&
   decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
+  decorResearchBlock.includes('Promise.all(') &&
+  !decorResearchBlock.includes('if (rssItems.length >= 8) break;') &&
   !decorResearchBlock.includes('www.bing.com/search') &&
   !decorResearchBlock.includes('news.google.com/rss') &&
   !decorResearchBlock.includes('html.duckduckgo.com/html'),
-  'Qwen décor analysis source discovery must use keyed providers only, with no free Bing/Google/DuckDuckGo fallback');
+  'full décor research must run all keyed providers independently, with no free Bing/Google/DuckDuckGo fallback or early provider stop');
 assert.ok(decorResearchBlock.includes("matchesTitle(candidate.title + ' ' + candidate.snippet)") &&
+  decorResearchBlock.includes('isProgrammeSpecificDecorTextSource') &&
+  decorResearchBlock.includes('rssItems.sort') &&
   decorResearchBlock.includes('isLowTrustDecorSourceHost'),
-  'provider search candidates must still pass programme-title and low-trust publisher checks');
+  'full décor candidates must pass exact programme identity, direct set-design evidence, and specialist-publisher ranking');
 assert.ok(specialistResearchRoute.includes('searchDecorResearchSources') &&
   !specialistResearchRoute.includes('www.bing.com/search'),
   'specialist décor source discovery must use the keyed research provider pipeline instead of Bing RSS');
