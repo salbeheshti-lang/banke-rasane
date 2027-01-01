@@ -173,10 +173,10 @@ async function readCachedFirecrawlNewscastStudioItems(
   const identities = programmeNames.map(normalizeCachedProgrammeName).filter(value => value.length >= 4);
   if (!identities.length) return [];
   try {
-    const result = await db.prepare(\`SELECT response_json, expires_at, created_at
+    const result = await db.prepare(`SELECT response_json, expires_at, created_at
       FROM research_provider_cache
       WHERE instr(response_json, 'newscaststudio.com') > 0
-      ORDER BY created_at DESC LIMIT 40\`).all();
+      ORDER BY created_at DESC LIMIT 40`).all();
     const rows = Array.isArray(result?.results) ? result.results : [];
     const output: ResearchSearchItem[] = [];
     const seen = new Set<string>();
