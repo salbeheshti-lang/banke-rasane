@@ -6706,8 +6706,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           });
         }
         setDecorTextStatus('پژوهش خودکار: ' + uniqueSources.length.toLocaleString('fa-IR') +
-          ' منبع مرتبط؛ مسیر موفق: ' + String(uniqueSources[0]?.provider || '') +
-          '. خلاصه و توضیحات فقط در فیلدهای خالی ثبت شدند. ' +
+          ' منبع دارای شواهد مستقیم؛ هر سه سرویس مستقل بررسی شدند. خلاصه و توضیحات فقط در فیلدهای خالی ثبت شدند. ' +
           providerDiagnostics.map(item => item.provider + ': ' + item.sources + ' منبع' +
             (item.errors.length ? ' (' + item.errors.join('، ') + ')' : item.error ? ' (' + item.error + ')' : '')).join('؛ '));
       } else {
