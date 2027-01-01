@@ -13,6 +13,22 @@ function fail(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store, private' } });
 }
 
+async function readSocialBotSettingsLocked(db: any): Promise<boolean> {
+  const row = await db.prepare(
+    "SELECT setting_json FROM app_settings WHERE setting_key = 'social_bot_config_locked' LIMIT 1",
+  ).first() as { setting_json?: string } | null;
+  try { return JSON.parse(String(row?.setting_json || '{}')).locked === true; } catch { return false; }
+}
+
+async function writeSocialBotSettingsLocked(db: any, locked: boolean, userId: number): Promise<void> {
+  const now = Math.floor(Date.now() / 1000);
+  await db.prepare(`INSERT INTO app_settings (setting_key, setting_json, updated_by, updated_at)
+    VALUES ('social_bot_config_locked', ?, ?, ?)
+    ON CONFLICT(setting_key) DO UPDATE SET setting_json=excluded.setting_json,
+    updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
+    .bind(JSON.stringify({ locked }), userId, now).run();
+}
+
 export async function GET(request: Request) {
   const db = await getCentralDatabase();
   if (!db) return fail('Central D1 database is not configured', 503);
@@ -20,6 +36,7 @@ export async function GET(request: Request) {
   if (!user) return fail('Unauthorized', 401);
 
   await ensureSocialPublishPermissions(db);
+  const settingsLocked = await readSocialBotSettingsLocked(db);
   const personalResult = await db.prepare(
     'SELECT platform, chat_id, is_primary, updated_at FROM social_bot_credentials WHERE user_id = ? ORDER BY platform',
   ).bind(user.id).all<{ platform: string; chat_id: string; is_primary: number; updated_at: number }>();
@@ -73,6 +90,7 @@ export async function GET(request: Request) {
     canManagePublishPermissions: user.isSuperAdmin,
     canPublishPersonal,
     canPublishOfficial,
+    settingsLocked,
     ...(user.isSuperAdmin ? { eligibleUsers, publisherPermissions } : {}),
   }, { headers: { 'Cache-Control': 'no-store, private' } });
 }
@@ -98,9 +116,17 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch { return fail('درخواست نامعتبر است', 400); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('درخواست نامعتبر است', 400);
   const input = body as Record<string, unknown>;
-  if (Object.keys(input).some(key => !['platform', 'token', 'chatId', 'isPrimary', 'destination'].includes(key))) {
-    return fail('فقط پلتفرم، توکن، شناسه کانال و وضعیت ربات اصلی پذیرفته می‌شود', 400);
+  if (Object.keys(input).some(key => !['platform', 'token', 'chatId', 'isPrimary', 'destination', 'lockSettings'].includes(key))) {
+    return fail('فقط پلتفرم، توکن، شناسه کانال، وضعیت ربات اصلی یا قفل تنظیمات پذیرفته می‌شود', 400);
   }
+  if (Object.prototype.hasOwnProperty.call(input, 'lockSettings')) {
+    if (Object.keys(input).length !== 1 || typeof input.lockSettings !== 'boolean') return fail('درخواست قفل تنظیمات نامعتبر است', 400);
+    if (!user.isSuperAdmin) return fail('فقط مدیر می‌تواند قفل تغییر تنظیمات ربات را تغییر دهد', 403);
+    await writeSocialBotSettingsLocked(db, input.lockSettings, user.id);
+    return NextResponse.json({ success: true, settingsLocked: input.lockSettings }, { headers: { 'Cache-Control': 'no-store, private' } });
+  }
+  const settingsLocked = await readSocialBotSettingsLocked(db);
+  if (settingsLocked && !user.isSuperAdmin) return fail('تغییر تنظیمات ربات‌ها توسط مدیر قفل شده است', 423);
   const platform = String(input.platform || '');
   let token = String(input.token || '').trim();
   const chatId = String(input.chatId || '').trim();
@@ -111,14 +137,32 @@ export async function POST(request: Request) {
   // personal bot. Only the original owner can create or replace this credential.
   if (destination === 'official') {
     if (!user.isSuperAdmin) return fail('فقط مالک اصلی سامانه می‌تواند توکن ربات رسمی سازمان را ثبت کند', 403);
-    if (!['telegram', 'bale'].includes(platform) || !validToken(token) || !chatId || chatId.length > 200) {
+    if (!['telegram', 'bale'].includes(platform) || (token && !validToken(token)) || !chatId || chatId.length > 200) {
       return fail('توکن رسمی یا شناسه کانال معتبر نیست', 400);
     }
     const key = await getSocialEncryptionKey();
     if (!key) return fail('کلید رمزگذاری پایدار توکن‌های انتشار روی Worker تنظیم نشده است', 503);
-    const legacy = await db.prepare("SELECT COUNT(*) AS count FROM social_bot_credentials WHERE token_fingerprint = ''")
-      .first<{ count: number }>();
-    if (Number(legacy?.count || 0) > 0) return fail('توکن‌های قدیمی هنوز با کلید اصلی تطبیق داده نشده‌اند؛ تا بازیابی کلید قبلی، تغییر تنظیمات مسدود است', 503);
+    // An empty official-token field means: reuse this owner's saved personal
+    // bot for the manually entered organisation destination. Credentials are
+    // decrypted only server-side and remain separate encrypted records.
+    if (!token) {
+      const personal = await db.prepare(
+        'SELECT token_ciphertext, token_iv, token_auth_tag, token_fingerprint FROM social_bot_credentials WHERE user_id = ? AND platform = ? LIMIT 1',
+      ).bind(user.id, platform).first<{ token_ciphertext: string; token_iv: string; token_auth_tag: string; token_fingerprint: string }>();
+      if (!personal) return fail('برای استفاده از توکن مشترک، ابتدا ربات شخصی همین حساب را ذخیره کنید یا توکن رسمی را وارد کنید', 400);
+      try {
+        token = await decryptSocialToken(personal.token_ciphertext, personal.token_iv, personal.token_auth_tag, key);
+        const fingerprint = await socialTokenFingerprint(token);
+        if (personal.token_fingerprint && fingerprint !== personal.token_fingerprint) throw new Error('stored_token_fingerprint_mismatch');
+        if (!personal.token_fingerprint) {
+          await db.prepare('UPDATE social_bot_credentials SET token_fingerprint = ? WHERE user_id = ? AND platform = ? AND token_fingerprint = ?')
+            .bind(fingerprint, user.id, platform, '').run();
+        }
+      } catch {
+        return fail('بازیابی امن توکن شخصی برای مقصد رسمی ناموفق بود؛ توکن را دوباره وارد کنید', 500);
+      }
+    }
+    if (!validToken(token)) return fail('توکن ربات رسمی معتبر نیست', 400);
     try {
       const base = apiBase(platform);
       const me = await platformJson(base + '/bot' + token + '/getMe');
@@ -156,12 +200,6 @@ export async function POST(request: Request) {
 
   const key = await getSocialEncryptionKey();
   if (!key) return fail('کلید رمزگذاری پایدار توکن‌های انتشار روی Worker تنظیم نشده است', 503);
-  const legacy = await db.prepare("SELECT COUNT(*) AS count FROM social_bot_credentials WHERE token_fingerprint = ''")
-    .first<{ count: number }>();
-  if (Number(legacy?.count || 0) > 0) {
-    return fail('توکن‌های قدیمی هنوز با کلید اصلی تطبیق داده نشده‌اند؛ تا بازیابی کلید قبلی، تغییر تنظیمات مسدود است', 503);
-  }
-
   // Reuse a caller's existing encrypted credential when they only change
   // their channel ID or the owner designates that same bot as the official one.
   // The token is decrypted and verified only server-side; it is never sent to the browser.
@@ -172,18 +210,21 @@ export async function POST(request: Request) {
     if (!existing) return fail('برای ثبت نخستین ربات، توکن شخصی همان حساب را وارد کنید', 400);
     try {
       token = await decryptSocialToken(existing.token_ciphertext, existing.token_iv, existing.token_auth_tag, key);
-      if (!token || await socialTokenFingerprint(token) !== String(existing.token_fingerprint || '')) throw new Error('stored_token_fingerprint_mismatch');
+      if (!token) throw new Error('stored_token_empty');
+      const actualFingerprint = await socialTokenFingerprint(token);
+      if (existing.token_fingerprint && actualFingerprint !== existing.token_fingerprint) throw new Error('stored_token_fingerprint_mismatch');
+      if (!existing.token_fingerprint) {
+        await db.prepare('UPDATE social_bot_credentials SET token_fingerprint = ? WHERE user_id = ? AND platform = ? AND token_fingerprint = ?')
+          .bind(actualFingerprint, user.id, platform, '').run();
+      }
     } catch {
       return fail('بازیابی امن توکن ذخیره‌شده ناموفق بود؛ برای ادامه توکن همان ربات را دوباره وارد کنید', 500);
     }
   }
 
   const fingerprint = await socialTokenFingerprint(token);
-  const duplicate = await db.prepare(
-    'SELECT user_id, platform FROM social_bot_credentials WHERE token_fingerprint = ? AND NOT (user_id = ? AND platform = ?) LIMIT 1',
-  ).bind(fingerprint, user.id, platform).first<{ user_id: number; platform: string }>();
-  if (duplicate) return fail('این توکن قبلاً به حساب دیگری اختصاص یافته است', 403);
-
+  // A bot token is a reusable credential, not an exclusive account resource.
+  // Destination authorization is enforced independently by the destination chat ID and grants.
   try {
     const base = apiBase(platform);
     const me = await platformJson(base + '/bot' + token + '/getMe');
@@ -204,22 +245,10 @@ export async function POST(request: Request) {
         'SELECT user_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 0 AND chat_id = ? AND user_id != ? LIMIT 1',
       ).bind(platform, verifiedChatId, user.id).first();
       if (personal) return fail('این کانال قبلاً به‌عنوان مقصد شخصی کاربر دیگری ثبت شده است', 409);
-    } else {
-      // The official destination lives in its own table. Check it here as well as
-      // the legacy primary row so no user can register the official channel as personal.
-      const official = await db.prepare(
-        'SELECT chat_id FROM social_official_bot_credentials WHERE platform = ? LIMIT 1',
-      ).bind(platform).first<{ chat_id: string }>();
-      if (official && String(official.chat_id) === verifiedChatId) {
-        return fail('کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است', 403);
-      }
-      const legacyOfficial = await db.prepare(
-        'SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1 LIMIT 1',
-      ).bind(platform).first<{ chat_id: string }>();
-      if (legacyOfficial && String(legacyOfficial.chat_id) === verifiedChatId) {
-        return fail('کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است', 403);
-      }
     }
+    // A channel is not intrinsically "personal" or "official" to the bot API.
+    // If this token is an administrator with posting rights in the supplied
+    // chat, save the same credential shape and let the publish request use it.
 
     const encrypted = await encryptSocialToken(token, key);
     const now = Math.floor(Date.now() / 1000);
@@ -256,6 +285,8 @@ export async function DELETE(request: Request) {
   if (!db) return fail('Central D1 database is not configured', 503);
   const user = await authenticateCentralRequest(request);
   if (!user) return fail('Unauthorized', 401);
+  const settingsLocked = await readSocialBotSettingsLocked(db);
+  if (settingsLocked && !user.isSuperAdmin) return fail('تغییر تنظیمات ربات‌ها توسط مدیر قفل شده است', 423);
   const platform = new URL(request.url).searchParams.get('platform') || '';
   if (!['telegram', 'bale'].includes(platform)) return fail('پلتفرم نامعتبر است', 400);
 

@@ -26,6 +26,13 @@ export async function ensureSocialPublishPermissions(db: any): Promise<void> {
     updated_at INTEGER NOT NULL
   )`).run();
 
+  // Preserve only explicitly designated legacy organisation bots. This is a
+  // one-way compatibility migration: it never creates a new official channel.
+  await db.prepare(`INSERT OR IGNORE INTO social_official_bot_credentials
+    (platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint, updated_by, updated_at)
+    SELECT platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint, user_id, updated_at
+    FROM social_bot_credentials WHERE is_primary = 1`).run();
+
   const marker = await db.prepare(
     "SELECT setting_key FROM app_settings WHERE setting_key = 'social_publish_permissions_migrated_v1' LIMIT 1",
   ).first() as { setting_key: string } | null;
