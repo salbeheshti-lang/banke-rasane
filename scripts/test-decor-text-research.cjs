@@ -132,4 +132,13 @@ assert.ok(decorResearchRoute.includes("requestBody?.clientTranslates === true") 
   (page.match(/clientTranslates: true/g) || []).length >= 3,
   'décor text UI flows must defer Google GTX translation to the browser to avoid exhausting the Worker subrequest budget.');
 
+const sourcePreviewRoute = read('src/app/api/central/v1/decor-source-preview/route.ts');
+assert.ok(sourcePreviewRoute.includes("body?.cachedAt ? 6500 : 1800") &&
+  sourcePreviewRoute.includes("body?.cachedAt ? 'stale_cached_extraction' : 'search_excerpt'"),
+  'a previous Firecrawl extraction must be distinguished from a fresh search snippet and shown only with stale provenance.');
+assert.ok(page.includes("'stale_cached_extraction'") &&
+  page.includes('استخراج ذخیره‌شدهٔ قبلی؛ تازه نیست و فقط برای بررسی است') &&
+  page.includes('fallbackTranslation'),
+  'cached NewscastStudio preview must be visibly labeled stale and translated to Persian before manual use.');
+
 console.log('Décor text research and optimizer contracts passed.');
