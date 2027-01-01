@@ -32,7 +32,7 @@ const ALLOWED_PUBLISHER_HOSTS = new Set([
  * (and is used by unit tests that inject a mock fetch implementation).
  *
  * This is deliberately an allowlisted publisher fetch, not an open browser
- * proxy. Browser Run is invoked only for these three specialist publishers.
+ * proxy. Browser Run is invoked only for approved specialist décor publishers.
  */
 export async function fetchPublisherPage(
   rawUrl: string,
