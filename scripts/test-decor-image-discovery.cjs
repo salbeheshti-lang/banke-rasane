@@ -127,7 +127,7 @@ assert.ok(route.includes('storeNewscastStudioDirectGalleryImages') && specialist
   'NewscastStudio may reuse only its own direct-search cache; its selectable image engine must never read Firecrawl, Serper or Tavily cache entries.');
 assert.ok(route.includes("const requestedImageProvider = ['tavily', 'serper', 'firecrawl', 'newscaststudio']") && route.includes("requestedImageProvider === 'newscaststudio'") && researchProviders.includes("readKey(env, ['FIRECRAWL_API_KEY'])"), 'NewscastStudio remains a separate key-free image engine while Firecrawl is exposed as its own fourth keyed image provider.');
 assert.ok(route.includes('newscastStudioImages.slice(0, 4)') && route.includes('.slice(0, 8);') && route.includes('sourcePageCache.size'), 'the décor gallery is capped at eight images and repeated source-page verification is cached per URL.');
-assert.ok(page.includes("useState<'tavily' | 'serper' | 'newscaststudio'>('tavily')"), 'Tavily, Serper and direct NewscastStudio remain the three independent image engines.');
+assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl' | 'newscaststudio'>('tavily')"), 'Tavily, Serper, Firecrawl and direct NewscastStudio remain independent image engines.');
 assert.ok(route.includes('for (const candidate of directSpecialistResults) addCandidate(candidate)') && route.includes('for (const candidate of duckDuckGoResults) addCandidate(candidate)'), 'direct source results must enter the same reviewed candidate gallery');
 assert.ok(route.includes("console.info('[fetch-show-info] decor_source_results'"), 'source-level result counts must be observable in Worker logs');
 const decorResearchStart = route.indexOf('async function fetchDecorWebResearch');
