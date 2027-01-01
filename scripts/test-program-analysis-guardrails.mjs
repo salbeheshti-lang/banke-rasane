@@ -31,6 +31,15 @@ assert.ok(webResearchRoute.includes('relevantInspected = inspected.filter') &&
   webResearchRoute.includes('.sort((a, b) =>') &&
   webResearchRoute.includes('cleanDecorPublisherText(entry.pageText)'),
   'verified décor sources must be ranked by direct set-design relevance and cleaned before translation/excerpt display');
+
+assert.ok(webResearchRoute.includes("const rawBodyText = [item.snippet, item.pageText]") &&
+  webResearchRoute.includes("const directTitleEvidence = identityInTitle &&") &&
+  webResearchRoute.includes("normalizedNames.some(identity => normalizedSentence.includes(identity)) && designSentence.test(sentence)") &&
+  webResearchRoute.includes("pageText: entry.pageText,"),
+  'programme identity and physical set-design evidence must be linked in the same title or sentence; the validator must receive untrimmed publisher text');
+assert.ok(webResearchRoute.includes(".replace(/([.!?؟;])\\s+(?=[\\p{L}\\p{N}])/gu, '$1\\n')") &&
+  webResearchRoute.includes('const designEvidenceText = designSentences.join'),
+  'flattened publisher text must be split into sentence evidence before filtering, ranking and translation');
 const independentEvidenceStart = independentQwenRoute.indexOf('const rawDecorEvidence = [');
 const independentEvidenceEnd = independentQwenRoute.indexOf('const emptyFields =', independentEvidenceStart);
 const independentEvidenceBlock = independentQwenRoute.slice(independentEvidenceStart, independentEvidenceEnd);
