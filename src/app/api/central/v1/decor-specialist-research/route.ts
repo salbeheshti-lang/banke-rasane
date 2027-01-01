@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
+import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
 
 export const runtime = 'nodejs';
 
@@ -331,11 +332,22 @@ export async function POST(request: NextRequest) {
   const reviewRows = rows.filter(row => !row.accepted && row.hasProgramIdentity).sort((a, b) => b.score - a.score);
   if (acceptedRows.length) {
     const best = acceptedRows[0];
-    const allImages = acceptedRows.flatMap(row => row.images.map(image => ({
+    const newscastGalleryImages = await searchNewscastStudioDecorImages(titleVariants).catch(error => {
+      console.warn('[decor-specialist] NewscastStudio direct gallery unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
+      return [];
+    });
+    const allImages = [...acceptedRows.flatMap(row => row.images.map(image => ({
       ...image,
       sourceUrl: row.url,
       source: row.source.name,
-    }))).filter((image, index, all) =>
+    }))), ...newscastGalleryImages.map(image => ({
+      url: image.url,
+      sourceUrl: image.sourceUrl,
+      description: image.description,
+      source: 'NewscastStudio / SetStudio',
+      licenseStatus: image.licenseStatus,
+      license: image.license,
+    }))].filter((image, index, all) =>
       all.findIndex(candidate => candidate.url === image.url) === index
     ).slice(0, 8);
     return NextResponse.json({
@@ -350,7 +362,7 @@ export async function POST(request: NextRequest) {
       url: best.url, excerpt: best.excerpt, fields: best.fields, images: allImages,
       provider: best.provider,
       alternatives: acceptedRows.slice(1, 4).map(row => ({
-        source: row.source.name, title: row.title, url: row.url, provider: row.provider,
+        source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
         reviewRequired: !row.hasDesignContext || !row.hasConcreteDetail, score: row.score,
       })),
       reviewCandidates: reviewRows.slice(0, 8).map(row => ({
