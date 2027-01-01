@@ -231,7 +231,7 @@ export async function POST(request: NextRequest) {
             if (items.length >= 24) break;
           }
         }
-        if (items.length) break;
+        // Evaluate every publisher-owned search endpoint before ranking candidates.
       } catch (error) {
         errors.push(error instanceof Error ? error.name : 'SEARCH_FAILED');
       }
