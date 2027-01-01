@@ -301,7 +301,7 @@ export async function searchNewscastStudioDecorImages(
 
     // Prefer the exact SetStudio gallery and reserve one Browser Run detail
     // fetch for that strongest candidate; the search page is the other bounded call.
-    pages.sort((a, b) => Number(/^\\/setstudio\\//i.test(b.url.pathname)) - Number(/^\\/setstudio\\//i.test(a.url.pathname)));
+    pages.sort((a, b) => Number(/^\/setstudio\//i.test(b.url.pathname)) - Number(/^\/setstudio\//i.test(a.url.pathname)));
     const inspected = await Promise.all(pages.slice(0, 8).map(async (page, pageIndex) => {
       const detail = await inspectNewscastStudioPage(page.url, fetchImpl, pageIndex === 0);
       const isSetStudioGallery = /^\/setstudio\/[^/]+\/?$/i.test(page.url.pathname);
