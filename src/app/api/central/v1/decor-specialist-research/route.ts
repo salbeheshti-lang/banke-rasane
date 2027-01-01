@@ -92,7 +92,7 @@ function extractImages(html: string, pageUrl: string, title: string): DecorImage
     add(src, cleanText(alt));
     if (images.length >= 16) break;
   }
-  return images.slice(0, 12);
+  return images.slice(0, 8);
 }
 
 function extractEvidenceFields(text: string) {
@@ -165,6 +165,7 @@ export async function POST(request: NextRequest) {
       : [
           'https://' + source.domain + '/?s=' + encoded,
           'https://' + source.domain + '/wp-json/wp/v2/search?search=' + encoded + '&per_page=20',
+          'https://' + source.domain + '/?s=' + encoded + '&feed=rss2',
         ];
     const items: Candidate[] = [];
     const seen = new Set<string>();
@@ -205,6 +206,16 @@ export async function POST(request: NextRequest) {
               add(titleText, String(row?.url || row?.link || ''), String(row?.excerpt?.rendered || row?.description || ''));
             }
           } catch { errors.push('INVALID_SEARCH_JSON'); }
+        } else if (/<item\\b/i.test(raw)) {
+          for (const match of raw.matchAll(/<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi)) {
+            const item = match[1] || '';
+            const readTag = (name: string) => item.match(new RegExp('<' + name + '\\\\b[^>]*>([\\\\s\\\\S]*?)<\\\\/' + name + '>', 'i'))?.[1] || '';
+            const titleText = cleanText(readTag('title').replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, '$1'));
+            const rawLink = cleanText(readTag('link') || readTag('guid'));
+            const snippet = cleanText(readTag('description') + ' ' + readTag('content:encoded'));
+            if (titleText && rawLink) add(titleText, rawLink, snippet);
+            if (items.length >= 24) break;
+          }
         } else {
           const html = raw.slice(0, 1_800_000);
           for (const match of html.matchAll(/<a\\b([^>]*)>([\\s\\S]{0,9000}?)<\\/a>/gi)) {
