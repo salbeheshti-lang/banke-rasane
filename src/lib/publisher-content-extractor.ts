@@ -31,7 +31,7 @@ function extractPublisherArticleText(html: string): string {
   }
   const getText=(node:HtmlNode):string=>node.skipped?'':(BLOCK_TAGS.has(node.tag)?'\n':'')+node.children.map(c=>typeof c==='string'?c:getText(c)).join('')+(BLOCK_TAGS.has(node.tag)?'\n':'');
   const candidates:Array<{node:HtmlNode;priority:number}>=[];
-  const visit=(node:HtmlNode)=>{if(node.skipped)return;const classes=[node.attrs.class,node.attrs.id].filter(Boolean).join(' ');if(PRIMARY_CONTENT_CLASS.test(classes))candidates.push({node,priority:4});else if(node.tag==='article')candidates.push({node,priority:3});else if(node.tag==='main')candidates.push({node,priority:2});for(const child of node.children)if(typeof child!=='string')visit(child);};
+  const visit=(node:HtmlNode)=>{if(node.skipped)return;const classes=[node.attrs.class,node.attrs.id].filter(Boolean).join(' ');if(node.tag==='article')candidates.push({node,priority:5});else if(PRIMARY_CONTENT_CLASS.test(classes))candidates.push({node,priority:4});else if(node.tag==='main')candidates.push({node,priority:2});for(const child of node.children)if(typeof child!=='string')visit(child);};
   visit(root);
   const measured=candidates.map(c=>({...c,text:getText(c.node).replace(/[ \t]+/g,' ').replace(/\n[ \t]+/g,'\n').replace(/\n{3,}/g,'\n\n').trim()})).filter(c=>c.text.length>=120);
   measured.sort((a,b)=>b.priority-a.priority||b.text.length-a.text.length);

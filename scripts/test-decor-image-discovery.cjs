@@ -146,7 +146,7 @@ assert.ok(route.includes('site:architecturaldigest.com OR site:rts.org.uk'), 'de
 assert.ok(route.includes('curatedDecorPages') && route.includes('a74089504/the-traitors-home-decor-castle-inspired-details') && route.includes('the-traitors-ardross-castle'), 'Celebrity Traitors research must inspect curated House Beautiful inspiration and Architectural Digest production-design references');
 assert.ok(route.includes('site:aputure.com lighting designer'), 'decor research must query specialist lighting case studies');
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
-assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');
+assert.match(route, /visibleText = extractPublisherArticleText\(html\)/, 'publisher text must come from semantic article extraction rather than flattened whole-page HTML');
 assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page evidence must upgrade an earlier search-result snippet for the same URL');
 assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
@@ -266,7 +266,7 @@ assert.ok(route.includes('official broadcaster channel network streaming platfor
 assert.ok(route.includes('episode format recurring segments programme structure'), 'programme research must target format and episode-structure evidence');
 assert.ok(route.includes('studio interior set materials colors audience seating capacity'), 'programme research must target studio and capacity evidence');
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
-assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');
+assert.match(route, /visibleText = extractPublisherArticleText\(html\)/, 'publisher text must come from semantic article extraction rather than flattened whole-page HTML');
 assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page evidence must upgrade an earlier search-result snippet for the same URL');
 assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');

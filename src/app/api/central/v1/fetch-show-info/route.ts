@@ -778,7 +778,7 @@ async function fetchNewscastStudioDecorImages(titleVariants: string[]): Promise<
   const primary=titles[0]||'';if(!primary)return [];
   const endpoint='https://www.newscaststudio.com/?s='+encodeURIComponent(primary);
   const output:DecorImageCandidate[]=[];const seen=new Set<string>();
-  const getAttr=(tag:string,name:string)=>{const p=new RegExp("(?:^|\\s)"+name+"\\s*=\\s*(?:\\x22([^\\x22]*)\\x22|\\x27([^\\x27]*)\\x27|([^\\s>]+))",'i');const m=tag.match(p);return decodeHtml(m?(m[1]||m[2]||m[3]||''):'');};
+  const getAttr=(tag:string,name:string)=>{const p=new RegExp('\\b'+name+'\\s*=\\s*("[^"]*"|\\x27[^\\x27]*\\x27|[^\\s>]+)','i');const m=tag.match(p);const raw=m?.[1]||'';return decodeHtml(raw.replace(/^["']|["']$/g,''));};
   const cleanText=(v:string)=>decodeHtml(v.replace(/<script\b[\s\S]*?<\/script>/gi,' ').replace(/<style\b[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()).slice(0,1400);
   const exactMatch=(v:string)=>{const n=normalizeTitle(v);return titles.some(t=>{const x=normalizeTitle(t);return x.length>=3&&(' '+n+' ').includes(' '+x+' ');});};
   try{
