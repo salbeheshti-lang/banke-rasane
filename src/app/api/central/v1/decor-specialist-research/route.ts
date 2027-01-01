@@ -167,6 +167,7 @@ export async function POST(request: NextRequest) {
   let body: any;
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'درخواست نامعتبر است.' }, { status: 400 }); }
   const showName = String(body?.showName || '').trim().slice(0, 180);
+  const networkName = String(body?.networkName || '').trim().slice(0, 120);
   if (showName.length < 2) return NextResponse.json({ error: 'نام کامل برنامه در فرم وارد نشده است.' }, { status: 400 });
 
   const titleVariants = await resolveImdbTitleAliases(String(body?.imdbUrl || ''), showName);
@@ -175,9 +176,14 @@ export async function POST(request: NextRequest) {
   const failures: string[] = [];
   const candidateMap = new Map<string, { source: typeof SOURCES[number]; candidate: Candidate; provider: string }>();
   const allowedDomainQuery = [...new Set(SOURCES.flatMap(source => 'domains' in source ? source.domains : [source.domain]))].map(domain => 'site:' + domain).join(' OR ');
-  const providerQueries = titleVariants.slice(0, 3).map(variant =>
-    '"' + variant.replace(/["<>]/g, ' ').slice(0, 180) + '" ("set design" OR "production design" OR "studio set" OR "stage design" OR television) (' + allowedDomainQuery + ')'
-  );
+  const providerQueries = titleVariants.slice(0, 3).flatMap(variant => {
+    const exactTitle = '"' + variant.replace(/["<>]/g, ' ').slice(0, 180) + '"';
+    const designTerms = '("set design" OR "production design" OR "studio set" OR "stage design" OR scenography OR "set construction" OR "studio build" OR "lighting design" OR "LED wall" OR television)';
+    const baseQuery = exactTitle + ' ' + designTerms + ' (' + allowedDomainQuery + ')';
+    // Search once with the known broadcaster as extra context, then retain the
+    // title-only query so missing network mentions do not hide valid projects.
+    return networkName ? [exactTitle + ' "' + networkName.replace(/["<>]/g, ' ').slice(0, 120) + '" ' + designTerms + ' (' + allowedDomainQuery + ')', baseQuery] : [baseQuery];
+  });
   const providerDiagnostics: Array<{ provider: string; configured: string[]; results: number; candidates: number; errors: string[]; cached: boolean }> = [];
   const newscastProviderCandidates: Array<{ title: string; url: string; snippet: string; provider: string }> = [];
   const providerJobs = await Promise.allSettled((['tavily', 'serper', 'firecrawl'] as const).map(async provider => ({
