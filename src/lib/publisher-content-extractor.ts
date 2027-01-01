@@ -1,6 +1,6 @@
 type HtmlNode = { tag: string; attrs: Record<string,string>; children: Array<HtmlNode|string>; skipped: boolean };
 const VOID_TAGS = new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
-const NON_CONTENT_TAGS = new Set(['script','style','noscript','svg','iframe','form','nav','footer','aside','button','input','select','textarea','option','canvas','template','dialog']);
+const NON_CONTENT_TAGS = new Set(['head','title','script','style','noscript','svg','iframe','form','nav','footer','aside','button','input','select','textarea','option','canvas','template','dialog']);
 const PRIMARY_CONTENT_CLASS = /(?:^|[\s_-])(?:entry-content|post-content|article-content|article-body|story-body|story-content|td-post-content|single-content|post-body|article__body|content__body)(?:$|[\s_-])/i;
 const PAGE_CHROME_CLASS = /(?:^|[\s_-])(?:ad|ads|ad-slot|ad-container|advert|advertisement|sponsor|sponsored|promo|promotion|newsletter|cookie|consent|social|share|related|recommended|sidebar|breadcrumb|pagination|comments?|subscribe|popup|modal|sticky|widget|trending|popular|masthead|site-header|site-footer|primary-nav|secondary-nav|navigation|menu|search-form|author-bio)(?:$|[\s_-])/i;
 const BLOCK_TAGS = new Set(['article','section','div','p','h1','h2','h3','h4','h5','h6','li','blockquote','pre','br','tr','td','th','figcaption']);
