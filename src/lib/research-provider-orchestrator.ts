@@ -227,38 +227,96 @@ async function readCachedNewscastStudioItems(
   }
 }
 
-/** Extract exact NewscastStudio gallery image URLs from an older Firecrawl extraction. */
+/**
+ * Persist only images obtained by the direct NewscastStudio publisher lane.
+ * This cache is intentionally separate from Firecrawl, Serper and Tavily.
+ */
+export async function storeNewscastStudioDirectGalleryImages(
+  db: ResearchDatabase | undefined,
+  programmeNames: string[],
+  images: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: string; license?: string }>,
+): Promise<void> {
+  if (!db || !images.length) return;
+  await ensureResearchTables(db);
+  const now = Math.floor(Date.now() / 1000);
+  const cleanImages = images.flatMap(image => {
+    try {
+      const url = new URL(String(image.url || ''));
+      const sourceUrl = new URL(String(image.sourceUrl || ''));
+      if (url.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(url.hostname) ||
+          !/^\\/wp-content\\//i.test(url.pathname) ||
+          sourceUrl.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(sourceUrl.hostname)) return [];
+      return [{
+        title: '',
+        url: url.href,
+        sourceUrl: sourceUrl.href,
+        snippet: String(image.description || '').slice(0, 1200),
+        description: String(image.description || '').slice(0, 1200),
+        licenseStatus: image.licenseStatus || 'unknown',
+        license: String(image.license || '').slice(0, 300),
+        provider: 'newscaststudio-direct',
+      }];
+    } catch { return []; }
+  }).filter((item, index, all) => all.findIndex(other => other.url === item.url) === index).slice(0, 8);
+  if (!cleanImages.length) return;
+
+  for (const programmeName of [...new Set(programmeNames.map(value => String(value || '').trim()).filter(Boolean))]) {
+    const identity = normalizeCachedProgrammeName(programmeName);
+    if (identity.length < 4) continue;
+    const items = cleanImages.map(item => ({ ...item, title: programmeName }));
+    const cacheKey = await hashQuery('newscaststudio-direct-gallery-v1::' + identity);
+    await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+      .bind(cacheKey, JSON.stringify({ items, provider: 'newscaststudio-direct' }), now + 30 * 24 * 60 * 60, now).run();
+  }
+}
+
+/**
+ * Reuse only historical results captured by the direct NewscastStudio lane.
+ * Firecrawl/Serper/Tavily cache entries are never used by this image engine.
+ */
 export async function searchStaleNewscastStudioGalleryImages(
   db: ResearchDatabase | undefined,
   programmeNames: string[],
 ): Promise<DecorImageSearchItem[]> {
-  const cached = await readCachedNewscastStudioItems(db, programmeNames, 'firecrawl');
-  const images: DecorImageSearchItem[] = [];
+  if (!db) return [];
+  const now = Math.floor(Date.now() / 1000);
+  const output: DecorImageSearchItem[] = [];
   const seen = new Set<string>();
-  for (const item of cached) {
-    let source: URL;
-    try { source = new URL(item.url); } catch { continue; }
-    if (!/^\/setstudio\//i.test(source.pathname)) continue;
-    const markdown = item.snippet + '\n' + String(item.content || '');
-    for (const match of markdown.matchAll(/!\[[^\]]*\]\((https:\/\/[^)\s]+)\)/g)) {
-      const imageUrl = String(match[1] || '').trim();
-      try {
-        const parsed = new URL(imageUrl);
-        if (parsed.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(parsed.hostname)) continue;
-        if (!/^\/wp-content\/gallery\//i.test(parsed.pathname) || seen.has(parsed.href)) continue;
-        seen.add(parsed.href);
-        images.push({
-          url: parsed.href,
-          sourceUrl: source.href,
-          description: item.title + ' — تصویر استخراج‌شده از کش قبلی؛ نیازمند بازبینی بصری',
-          provider: 'newscaststudio-stale-cache',
+  for (const programmeName of [...new Set(programmeNames.map(value => String(value || '').trim()).filter(Boolean))]) {
+    const identity = normalizeCachedProgrammeName(programmeName);
+    if (identity.length < 4) continue;
+    try {
+      const cacheKey = await hashQuery('newscaststudio-direct-gallery-v1::' + identity);
+      const row = await db.prepare('SELECT response_json, created_at FROM research_provider_cache WHERE cache_key = ?')
+        .bind(cacheKey).first() as { response_json?: string; created_at?: number } | null;
+      if (!row?.response_json || now - Number(row.created_at || 0) > 30 * 24 * 60 * 60) continue;
+      const payload = JSON.parse(String(row.response_json));
+      for (const item of Array.isArray(payload?.items) ? payload.items : []) {
+        if (String(item?.provider || '') !== 'newscaststudio-direct') continue;
+        const titleEvidence = normalizeCachedProgrammeName(String(item.title || ''));
+        if (!titleEvidence.includes(identity)) continue;
+        const url = new URL(String(item.url || ''));
+        const sourceUrl = new URL(String(item.sourceUrl || ''));
+        if (url.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(url.hostname) ||
+            !/^\\/wp-content\\//i.test(url.pathname) ||
+            sourceUrl.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(sourceUrl.hostname) ||
+            seen.has(url.href)) continue;
+        seen.add(url.href);
+        output.push({
+          url: url.href,
+          sourceUrl: sourceUrl.href,
+          description: String(item.description || item.snippet || 'NewscastStudio — نتیجهٔ ذخیره‌شده از جست‌وجوی مستقیم؛ نیازمند بازبینی بصری'),
+          provider: 'newscaststudio-direct-stale-cache',
           staleCache: true,
-          cachedAt: item.cachedAt,
+          cachedAt: Number(row.created_at || 0),
+          licenseStatus: 'unknown',
         });
-      } catch { /* ignore malformed cached image URL */ }
+      }
+    } catch (error) {
+      console.warn('[newscaststudio-direct] stale gallery cache read failed', error instanceof Error ? error.name : 'UNKNOWN');
     }
   }
-  return images.sort((a, b) => Number(/\/thumbs\//i.test(a.url)) - Number(/\/thumbs\//i.test(b.url))).slice(0, 8);
+  return output.slice(0, 8);
 }
 
 async function callFirecrawlDecorText(query: string, apiKey = ''): Promise<ResearchSearchItem[]> {
