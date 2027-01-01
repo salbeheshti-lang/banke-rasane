@@ -391,7 +391,7 @@ export async function POST(request: Request) {
   // authorization, but it is only a fallback credential—not a mandatory route.
   const canUseOfficialCredential = user.isSuperAdmin || await hasSocialPublishPermission(db, user, 'official');
   const officialCredential = canUseOfficialCredential
-    ? await db.prepare('SELECT platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint FROM social_official_bot_credentials WHERE platform = ?').bind(platform).first()
+    ? await db.prepare('SELECT platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint, updated_by FROM social_official_bot_credentials WHERE platform = ?').bind(platform).first()
     : null;
   const credential: any = destination === 'official'
     ? (officialCredential || personalCredential)
