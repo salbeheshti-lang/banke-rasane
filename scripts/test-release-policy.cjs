@@ -163,6 +163,9 @@ assert(socialPermissionsRoute.includes('if (!actor.isSuperAdmin)') && socialPerm
   socialPermissionsRoute.includes("role = 'admin'") && socialPermissionHelper.includes("account.role !== 'admin'") &&
   socialPermissionHelper.includes('if (destination === \'personal\') return true') && socialPermissionHelper.includes('social_publish_permissions_migrated_v1'),
   'only the original owner may grant or revoke personal/official publishing and existing official grants migrate once');
+assert(!socialConfig.includes('کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است') &&
+  socialConfig.includes('A channel is not intrinsically "personal" or "official"'),
+  'a channel with verified bot posting rights must not be reserved or blocked by the personal/official label');
 assert(socialConfig.includes('if (requestPrimary && !user.isSuperAdmin)') && socialConfig.includes('existing.is_primary === 1 && !user.isSuperAdmin'),
   'only the original owner may designate or remove the official organization bot');
 assert(page.includes('data.canDesignatePrimary === true') && page.includes('data.canManagePublishPermissions === true') && page.includes('{canDesignatePrimary && (') && page.includes('توکن ربات رسمی سازمان') && page.includes('فعال‌سازی کانال رسمی با توکن شخصی ذخیره‌شده') && page.includes('مدیریت مجوز انتشار کاربران'), 'the independent official organization-token form and per-user permission editor must follow authenticated server owner flags, not a stale client cache');
