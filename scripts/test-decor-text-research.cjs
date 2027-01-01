@@ -90,6 +90,10 @@ assert.ok(research.includes("import { searchNewscastStudioDecorText } from '@/li
 assert.ok(research.includes("requestBody?.includeDirectPublisher === false") &&
   read('src/app/page.tsx').includes("includeDirectPublisher: provider === 'tavily'"),
   'the direct publisher search runs once during the three-provider automatic search instead of issuing duplicate no-key requests for every provider.');
+assert.ok(page.includes('const directPublisher = diagnostics.directPublisher || {}') &&
+  page.includes('جست‌وجوی مستقیم NewscastStudio (بدون API Key)') &&
+  page.includes('directPublisher.searchSucceeded'),
+  'the manual search UI must show whether the no-key NewscastStudio lane ran, how many sources it accepted, and whether it left manual-review candidates.');
 assert.ok(research.includes('const directPublisher = await searchNewscastStudioDecorText(programmeNames)') &&
   research.includes('result.reviewCandidates.push(...directPublisher.reviewCandidates)'),
   'automatic combined décor research must also call the direct publisher lane and preserve blocked/weak results for review.');
