@@ -37,8 +37,6 @@ export async function GET(request: Request) {
 
   await ensureSocialPublishPermissions(db);
   const settingsLocked = await readSocialBotSettingsLocked(db);
-  // Remove the historical uniqueness constraint: one bot may serve personal and official destinations.
-  await db.prepare('DROP INDEX IF EXISTS idx_social_token_fingerprint').run();
   const personalResult = await db.prepare(
     'SELECT platform, chat_id, is_primary, updated_at FROM social_bot_credentials WHERE user_id = ? ORDER BY platform',
   ).bind(user.id).all<{ platform: string; chat_id: string; is_primary: number; updated_at: number }>();
@@ -139,14 +137,32 @@ export async function POST(request: Request) {
   // personal bot. Only the original owner can create or replace this credential.
   if (destination === 'official') {
     if (!user.isSuperAdmin) return fail('فقط مالک اصلی سامانه می‌تواند توکن ربات رسمی سازمان را ثبت کند', 403);
-    if (!['telegram', 'bale'].includes(platform) || !validToken(token) || !chatId || chatId.length > 200) {
+    if (!['telegram', 'bale'].includes(platform) || (token && !validToken(token)) || !chatId || chatId.length > 200) {
       return fail('توکن رسمی یا شناسه کانال معتبر نیست', 400);
     }
     const key = await getSocialEncryptionKey();
     if (!key) return fail('کلید رمزگذاری پایدار توکن‌های انتشار روی Worker تنظیم نشده است', 503);
-    const legacy = await db.prepare("SELECT COUNT(*) AS count FROM social_bot_credentials WHERE token_fingerprint = ''")
-      .first<{ count: number }>();
-    if (Number(legacy?.count || 0) > 0) return fail('توکن‌های قدیمی هنوز با کلید اصلی تطبیق داده نشده‌اند؛ تا بازیابی کلید قبلی، تغییر تنظیمات مسدود است', 503);
+    // An empty official-token field means: reuse this owner's saved personal
+    // bot for the manually entered organisation destination. Credentials are
+    // decrypted only server-side and remain separate encrypted records.
+    if (!token) {
+      const personal = await db.prepare(
+        'SELECT token_ciphertext, token_iv, token_auth_tag, token_fingerprint FROM social_bot_credentials WHERE user_id = ? AND platform = ? LIMIT 1',
+      ).bind(user.id, platform).first<{ token_ciphertext: string; token_iv: string; token_auth_tag: string; token_fingerprint: string }>();
+      if (!personal) return fail('برای استفاده از توکن مشترک، ابتدا ربات شخصی همین حساب را ذخیره کنید یا توکن رسمی را وارد کنید', 400);
+      try {
+        token = await decryptSocialToken(personal.token_ciphertext, personal.token_iv, personal.token_auth_tag, key);
+        const fingerprint = await socialTokenFingerprint(token);
+        if (personal.token_fingerprint && fingerprint !== personal.token_fingerprint) throw new Error('stored_token_fingerprint_mismatch');
+        if (!personal.token_fingerprint) {
+          await db.prepare('UPDATE social_bot_credentials SET token_fingerprint = ? WHERE user_id = ? AND platform = ? AND token_fingerprint = ?')
+            .bind(fingerprint, user.id, platform, '').run();
+        }
+      } catch {
+        return fail('بازیابی امن توکن شخصی برای مقصد رسمی ناموفق بود؛ توکن را دوباره وارد کنید', 500);
+      }
+    }
+    if (!validToken(token)) return fail('توکن ربات رسمی معتبر نیست', 400);
     try {
       const base = apiBase(platform);
       const me = await platformJson(base + '/bot' + token + '/getMe');
@@ -184,12 +200,6 @@ export async function POST(request: Request) {
 
   const key = await getSocialEncryptionKey();
   if (!key) return fail('کلید رمزگذاری پایدار توکن‌های انتشار روی Worker تنظیم نشده است', 503);
-  const legacy = await db.prepare("SELECT COUNT(*) AS count FROM social_bot_credentials WHERE token_fingerprint = ''")
-    .first<{ count: number }>();
-  if (Number(legacy?.count || 0) > 0) {
-    return fail('توکن‌های قدیمی هنوز با کلید اصلی تطبیق داده نشده‌اند؛ تا بازیابی کلید قبلی، تغییر تنظیمات مسدود است', 503);
-  }
-
   // Reuse a caller's existing encrypted credential when they only change
   // their channel ID or the owner designates that same bot as the official one.
   // The token is decrypted and verified only server-side; it is never sent to the browser.
@@ -200,7 +210,13 @@ export async function POST(request: Request) {
     if (!existing) return fail('برای ثبت نخستین ربات، توکن شخصی همان حساب را وارد کنید', 400);
     try {
       token = await decryptSocialToken(existing.token_ciphertext, existing.token_iv, existing.token_auth_tag, key);
-      if (!token || await socialTokenFingerprint(token) !== String(existing.token_fingerprint || '')) throw new Error('stored_token_fingerprint_mismatch');
+      if (!token) throw new Error('stored_token_empty');
+      const actualFingerprint = await socialTokenFingerprint(token);
+      if (existing.token_fingerprint && actualFingerprint !== existing.token_fingerprint) throw new Error('stored_token_fingerprint_mismatch');
+      if (!existing.token_fingerprint) {
+        await db.prepare('UPDATE social_bot_credentials SET token_fingerprint = ? WHERE user_id = ? AND platform = ? AND token_fingerprint = ?')
+          .bind(actualFingerprint, user.id, platform, '').run();
+      }
     } catch {
       return fail('بازیابی امن توکن ذخیره‌شده ناموفق بود؛ برای ادامه توکن همان ربات را دوباره وارد کنید', 500);
     }
