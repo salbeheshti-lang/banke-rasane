@@ -529,7 +529,7 @@ export async function POST(request: NextRequest) {
       })),
       reviewCandidates: [...reviewRows.slice(0, 8).map(row => ({
         source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
-        reason: row.reviewReason || 'نام برنامه دیده شد، اما نشانهٔ کافی از طراحی صحنه در متن صفحه پیدا نشد؛ برای بررسی دستی نگه داشته شد.',
+        reason: (row as any).reviewReason || 'نام برنامه دیده شد، اما نشانهٔ کافی از طراحی صحنه در متن صفحه پیدا نشد؛ برای بررسی دستی نگه داشته شد.',
       })), ...directPublisherFallbackReviews].slice(0, 8),
       providerDiagnostics,
       directPublisher: newscastDirectResult.diagnostics,
@@ -541,7 +541,7 @@ export async function POST(request: NextRequest) {
     found: false, source: null, fields: {}, images: allImages,
     reviewCandidates: [...reviewRows.slice(0, 12).map(row => ({
       source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
-      reason: row.reviewReason || 'نام برنامه در صفحه پیدا شد، اما ارتباط دکور به‌اندازهٔ کافی روشن نیست؛ برای بررسی انسانی حفظ شد.',
+      reason: (row as any).reviewReason || 'نام برنامه در صفحه پیدا شد، اما ارتباط دکور به‌اندازهٔ کافی روشن نیست؛ برای بررسی انسانی حفظ شد.',
     })), ...directPublisherFallbackReviews].slice(0, 12),
     error: reviewRows.length
       ? 'منبع قطعی دکور پیدا نشد؛ اما صفحات مرتبط با نام برنامه برای بررسی دستی حفظ شدند.'
