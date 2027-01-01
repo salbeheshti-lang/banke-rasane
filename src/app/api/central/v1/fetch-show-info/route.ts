@@ -5,7 +5,7 @@ import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
-import { searchDecorResearchSources, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
+import { searchDecorResearchSources, searchDecorImagesWithTavily, searchStaleNewscastStudioGalleryImages } from '@/lib/research-provider-orchestrator';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
@@ -3040,23 +3040,34 @@ if (mode === 'decorTextOnly') {
           .map((value: unknown) => String(value || '').trim()).filter((value: string) => value.length >= 3))].slice(0, 5);
         // Keep the selected Tavily/Serper/Firecrawl engine intact and add a key-free
         // direct NewscastStudio search in parallel for programme-specific set images.
-        const [providerImages, newscastStudioImages] = await Promise.all([
+        const [providerImages, newscastStudioDirectImages] = await Promise.all([
           searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider),
           fetchNewscastStudioDecorImages(imageNames),
         ]);
+        // If the publisher blocks Worker egress, reuse only exact-title
+        // NewscastStudio gallery URLs previously extracted by Firecrawl.
+        // These are explicitly stale/manual-review candidates, never treated
+        // as fresh direct-search results or visually approved images.
+        const newscastStudioCachedImages = newscastStudioDirectImages.length
+          ? []
+          : await searchStaleNewscastStudioGalleryImages(db, imageNames);
+        const newscastStudioImages = newscastStudioDirectImages.length
+          ? newscastStudioDirectImages
+          : newscastStudioCachedImages;
         console.info('[decor-image-search] provider_result', {
           provider: requestedImageProvider,
           providerConfigured: providerImages.configured,
           providerCount: providerImages.items.length,
           providerError: providerImages.error || null,
           providerCached: providerImages.cached,
-          newscastStudioDirectCount: newscastStudioImages.length,
+          newscastStudioDirectCount: newscastStudioDirectImages.length,
+          newscastStudioStaleCacheCount: newscastStudioCachedImages.length,
         });
         const imageCandidates = [...newscastStudioImages.slice(0, 4), ...providerImages.items, ...newscastStudioImages.slice(4)]
           .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
           .filter((item: any, index: number, all: any[]) => all.findIndex(candidate => candidate.url === item.url) === index)
           .slice(0, 8);
-        const directVerifiedSources = new Set(newscastStudioImages.map(item => item.sourceUrl));
+        const directVerifiedSources = new Set(newscastStudioDirectImages.map(item => item.sourceUrl));
         const sourcePageCache = new Map<string, Promise<{ title?: string; description?: string; text?: string; blocked?: boolean }>>();
         for (const sourceUrl of directVerifiedSources) {
           sourcePageCache.set(sourceUrl, Promise.resolve({
@@ -3072,12 +3083,15 @@ if (mode === 'decorTextOnly') {
           let sourcePage: { title?: string; description?: string; text?: string; blocked?: boolean } = {};
           let sourceIsPage = false;
           let sourcePageNotInspected = false;
+          const staleCacheCandidate = item.staleCache === true;
           try {
             const parsedSource = new URL(sourceUrl);
             sourceIsPage = parsedSource.protocol === 'https:' &&
               !isPrivateOrReservedHost(parsedSource.hostname) &&
               !/\.(?:jpe?g|png|webp|gif|avif)(?:$|\?)/i.test(parsedSource.pathname);
-            if (sourceIsPage) {
+            if (sourceIsPage && staleCacheCandidate) {
+              sourcePageNotInspected = true;
+            } else if (sourceIsPage) {
               let pending = sourcePageCache.get(sourceUrl);
               if (!pending && sourcePageCache.size < 8) {
                 pending = scrapeGenericPage(parsedSource);
@@ -3088,19 +3102,22 @@ if (mode === 'decorTextOnly') {
             }
           } catch { sourceIsPage = false; }
 
-          const sourceMatched = directVerifiedSources.has(sourceUrl) || (sourceIsPage && !!sourcePage.text && isProgrammeSpecificDecorSource({
+          const sourceMatched = !staleCacheCandidate && (directVerifiedSources.has(sourceUrl) || (sourceIsPage && !!sourcePage.text && isProgrammeSpecificDecorSource({
             title: sourcePage.title || item.description,
             url: sourceUrl,
             pageTitle: sourcePage.title,
             snippet: item.description,
             pageText: sourcePage.text,
-          }, imageNames));
+          }, imageNames)));
           const verificationStatus = sourceMatched ? 'source_matched'
-            : sourcePageNotInspected ? 'not_inspected'
+            : staleCacheCandidate ? 'needs_review'
+              : sourcePageNotInspected ? 'not_inspected'
               : sourceIsPage && sourcePage.blocked ? 'source_unavailable' : 'needs_review';
           const verificationReason = sourceMatched
             ? 'صفحهٔ ناشر شامل نام کامل برنامه و جزئیات مشخص طراحی صحنه است؛ خود تصویر همچنان باید از نظر تطابق بصری و مجوز بازنشر بررسی شود.'
-            : verificationStatus === 'not_inspected'
+            : staleCacheCandidate
+              ? 'این تصویر از استخراج قبلی Firecrawl از گالری NewscastStudio بازیابی شده است؛ جست‌وجوی زندهٔ ناشر در این اجرا مسدود بود. تصویر برای بررسی دستی است و تأیید بصری یا مجوز بازنشر ندارد.'
+              : verificationStatus === 'not_inspected'
               ? 'برای رعایت سقف واکشی، صفحهٔ منبع در این نوبت خوانده نشد؛ تصویر فقط نامزد بررسی است.'
               : 'تطابق مستقیم تصویر با دکور همین برنامه از صفحهٔ منبع اثبات نشد؛ تصویر فقط برای بررسی دستی نگه داشته شد.';
           return {
@@ -3128,6 +3145,8 @@ if (mode === 'decorTextOnly') {
           providerErrors: providerImages.providerErrors || [],
           newscastStudioQuery: decorTitle,
           newscastStudioResults: newscastStudioImages.length,
+          newscastStudioDirectResults: newscastStudioDirectImages.length,
+          newscastStudioStaleCacheResults: newscastStudioCachedImages.length,
           newscastStudioKeyFree: true,
           resultCount: info.decorImages.length,
           sourceMatchedCount: inspectedImages.filter((item: any) => item.verificationStatus === 'source_matched').length,
