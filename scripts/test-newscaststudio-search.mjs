@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { searchNewscastStudioDecorImages } from '../src/lib/newscaststudio-decor-search.ts';
+import { searchStaleNewscastStudioGalleryImages } from '../src/lib/research-provider-orchestrator.ts';
 
 const programme = 'The Ellen DeGeneres Show';
 const galleryUrl = 'https://www.newscaststudio.com/setstudio/the-ellen-degeneres-show/';
@@ -51,5 +52,36 @@ const fallbackResults = await searchNewscastStudioDecorImages([programme], block
 assert.equal(fallbackResults.length, 1, 'an exact-title gallery card image remains available when the gallery detail page blocks server-side fetch');
 assert.ok(fallbackResults[0].url.includes('ncs_ellen_02-360x140.jpg'), 'the blocked-page fallback uses the image attached to the matching NewscastStudio gallery search result');
 assert.equal(fallbackResults[0].sourceUrl, galleryUrl, 'the fallback image keeps the exact gallery page as its source');
+
+
+const staleGalleryMarkdown = [
+  ...Array.from({ length: 9 }, (_, index) => {
+    const n = String(index + 1).padStart(2, '0');
+    return '![](https://www.newscaststudio.com/wp-content/gallery/ellen-season-12/thumbs/thumbs_ncs_ellen_' + n + '.JPG)';
+  }),
+  '![](https://www.newscaststudio.com/wp-content/banners/irrelevant.gif)',
+].join('\\n');
+const staleCacheRows = [{
+  response_json: JSON.stringify({ items: [{
+    title: 'The Ellen DeGeneres Show Broadcast Set Design Gallery',
+    url: galleryUrl,
+    snippet: '# The Ellen DeGeneres Show\\n\\n' + staleGalleryMarkdown,
+    provider: 'firecrawl',
+  }] }),
+  expires_at: 1,
+  created_at: 1700000000,
+}];
+const staleDb = {
+  prepare(sql) {
+    assert.ok(sql.includes("instr(response_json, 'newscaststudio.com')"), 'stale lookup is restricted to NewscastStudio cache rows');
+    return { all: async () => ({ results: staleCacheRows }) };
+  },
+};
+const staleImages = await searchStaleNewscastStudioGalleryImages(staleDb, [programme]);
+assert.equal(staleImages.length, 8, 'stale cache returns no more than eight exact NewscastStudio gallery images');
+assert.ok(staleImages.every(item => item.staleCache && item.provider === 'newscaststudio-stale-cache'), 'cached images are explicitly stale and never labeled as fresh direct results');
+assert.ok(staleImages.every(item => item.sourceUrl === galleryUrl && item.url.includes('/wp-content/gallery/')), 'cached images retain the original publisher gallery and exact source image URLs');
+assert.deepEqual(await searchStaleNewscastStudioGalleryImages(staleDb, ['The Jennifer Hudson Show']), [], 'cached images for a different programme are never reused');
+assert.deepEqual(await searchStaleNewscastStudioGalleryImages(staleDb, ['']), [], 'empty programme identity never returns cached images');
 
 console.log('PASS NewscastStudio direct image search: exact title, full-resolution NextGEN images, blocked-page fallback, attribution, no paid token, and cross-programme rejection.');
