@@ -6593,7 +6593,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         collectedReviews.push(...result.reviews);
       }
 
-      const rawUniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
+      const decorSourceScore = (item: any) => {
+        const titleText = String(item.title || '').toLowerCase();
+        const urlText = String(item.url || '').toLowerCase();
+        return (/(?:broadcast|television|tv)\\s+(?:set|studio)\\s+design|(?:set|studio|stage)\\s+(?:design|gallery|tour|reveal)|production design/.test(titleText) ? 100 : 0)
+          + (/(?:newscaststudio|setstudio|scottfleary|jackmorton|consortiumstudios|goodnight)/.test(urlText) ? 25 : 0)
+          + (/(?:designed by|production designer|set designer|scenic designer|fabricated by|built by)/i.test(String(item.originalExcerpt || item.excerpt || '')) ? 10 : 0);
+      };
+      const rawUniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()]
+        .sort((a, b) => decorSourceScore(b) - decorSourceScore(a)).slice(0, 20);
       const automaticTranslationFields: Record<string, string> = {};
       rawUniqueSources.slice(0, 3).forEach((item: any, index: number) => {
         automaticTranslationFields['source_' + index] = String(item?.excerpt || item?.originalExcerpt || '').slice(0, 2200);
