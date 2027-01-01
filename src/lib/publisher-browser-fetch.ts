@@ -32,7 +32,8 @@ export async function fetchPublisherPage(
     return fetchImpl(rawUrl, init);
   }
 
-  if (target.protocol !== 'https:' || !ALLOWED_PUBLISHER_HOSTS.has(target.hostname.toLowerCase())) {
+  if (target.protocol !== 'https:' || !ALLOWED_PUBLISHER_HOSTS.has(target.hostname.toLowerCase()) ||
+      target.pathname.startsWith('/wp-json/') || target.searchParams.has('feed')) {
     return fetchImpl(rawUrl, init);
   }
 
