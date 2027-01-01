@@ -11182,7 +11182,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
   };
 
   const handleSaveOfficial = async () => {
-    if (!canDesignatePrimary || !officialToken.trim() || !officialChatId.trim() || testing) return;
+    if (!canDesignatePrimary || (!officialToken.trim() && !hasSavedConfig) || !officialChatId.trim() || testing) return;
     setTesting(true);
     setTestResult(null);
     try {
@@ -11196,7 +11196,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
       setOfficialToken('');
       setOfficialChatId(String(data.chatId || officialChatId));
       setHasOfficialConfig(true);
-      setTestResult({ ok: true, msg: 'توکن مستقل ربات رسمی سازمان بررسی و به‌صورت رمزگذاری‌شده ذخیره شد.' });
+      setTestResult({ ok: true, msg: officialToken.trim() ? 'توکن ربات رسمی سازمان بررسی و ذخیره شد.' : 'توکن ذخیره‌شدهٔ شخصی همین حساب با رمزگذاری مستقل برای مقصد رسمی نیز فعال شد.' });
       window.dispatchEvent(new Event('bankresaneh:social-config-updated'));
       onSaved();
     } catch (error: any) {
@@ -11372,19 +11372,19 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
             <section className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(13,124,74,0.25)' }}>
               <div>
                 <div className="text-sm font-bold" style={{ color: '#f0fdf4' }}>ربات مستقل کانال رسمی سازمان</div>
-                <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.65)' }}>توکن این بخش جدا از ربات شخصی مالک ذخیره می‌شود. برای انتشار رسمی، ربات را در کانال رسمی مدیر کنید.</p>
+                <p className="text-xs mt-1" style={{ color: 'rgba(244,255,255,0.65)' }}>کانال رسمی فقط با اقدام دستی مدیر ثبت می‌شود. می‌توانی توکن جدا وارد کنی یا اگر ربات شخصی همین حساب ذخیره شده، فیلد توکن را خالی بگذاری تا همان توکن به‌صورت رمزگذاری‌شده برای مقصد رسمی هم استفاده شود.</p>
                 {hasOfficialConfig && <div className="text-xs mt-2" style={{ color: '#6ee7b7' }}>ربات رسمی برای این پلتفرم ثبت شده است: <span dir="ltr">{officialChatId}</span></div>}
               </div>
               <label className="block text-xs font-bold" style={{ color: '#f0fdf4' }}>
                 توکن ربات رسمی سازمان
-                <input type="password" value={officialToken} onChange={(e) => setOfficialToken(e.target.value)} placeholder="توکن مستقل ربات رسمی را وارد کنید" dir="ltr" className="mt-1 w-full rounded-lg px-3 py-2 font-normal" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.16)', color: '#f0fdf4', outline: 'none' }} />
+                <input type="password" value={officialToken} onChange={(e) => setOfficialToken(e.target.value)} placeholder={hasSavedConfig ? "خالی بگذار تا از توکن ربات شخصی همین حساب استفاده شود" : "توکن ربات رسمی را وارد کنید"} dir="ltr" className="mt-1 w-full rounded-lg px-3 py-2 font-normal" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.16)', color: '#f0fdf4', outline: 'none' }} />
               </label>
               <label className="block text-xs font-bold" style={{ color: '#f0fdf4' }}>
                 شناسه کانال رسمی سازمان
                 <input type="text" value={officialChatId} onChange={(e) => setOfficialChatId(e.target.value)} placeholder="@official_channel یا -100..." dir="ltr" className="mt-1 w-full rounded-lg px-3 py-2 font-normal" style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.16)', color: '#f0fdf4', outline: 'none' }} />
               </label>
-              <button type="button" onClick={handleSaveOfficial} disabled={testing || !officialToken.trim() || !officialChatId.trim()} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.24)', color: '#6ee7b7', border: '1px solid rgba(13,124,74,0.4)', opacity: testing || !officialToken.trim() || !officialChatId.trim() ? 0.55 : 1 }}>
-                {testing ? 'در حال بررسی و ذخیره…' : 'ذخیره توکن مستقل کانال رسمی'}
+              <button type="button" onClick={handleSaveOfficial} disabled={testing || (!officialToken.trim() && !hasSavedConfig) || !officialChatId.trim()} className="w-full rounded-lg px-3 py-2 text-xs font-bold" style={{ background: 'rgba(13,124,74,0.24)', color: '#6ee7b7', border: '1px solid rgba(13,124,74,0.4)', opacity: testing || (!officialToken.trim() && !hasSavedConfig) || !officialChatId.trim() ? 0.55 : 1 }}>
+                {testing ? 'در حال بررسی و ذخیره…' : officialToken.trim() ? 'ذخیره توکن کانال رسمی سازمان' : 'فعال‌سازی کانال رسمی با توکن شخصی ذخیره‌شده'}
               </button>
             </section>
           )}
