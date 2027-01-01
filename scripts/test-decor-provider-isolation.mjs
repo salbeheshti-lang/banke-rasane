@@ -31,6 +31,9 @@ assert.doesNotMatch(fetchShowInfo, /Promise\.all\(\(\['tavily', 'serper', 'firec
 assert.match(page, /mode: 'decorResearch',[\s\r\n]+decorTextProvider,/,
   'the UI must pass the selected provider to web décor analysis');
 
+assert.doesNotMatch(page, /const providers = \['tavily', 'serper', 'firecrawl'\]/,
+  'no dormant automatic research handler may fan out to every paid provider');
+
 assert.doesNotMatch(specialist, /searchDecorResearchSources|FIRECRAWL_API_KEY|TAVILY_API_KEY|SERPER_API_KEY/,
   'the automatic specialist lane must remain independent of all paid search APIs');
 
