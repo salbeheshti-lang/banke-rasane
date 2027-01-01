@@ -49,4 +49,20 @@ assert.equal(blocked.reviewCandidates.length, 1, 'blocked exact-programme result
 assert.equal(blocked.reviewCandidates[0].status, 'page_unavailable');
 assert.equal(blocked.diagnostics.needsReview, 1);
 
+const restFallbackFetch = async (url, init = {}) => {
+  calls.push({ url: String(url), headers: init.headers || {} });
+  if (String(url).includes('?s=')) return new Response('Blocked search page', { status: 403 });
+  if (String(url).includes('/wp-json/wp/v2/search?')) {
+    return new Response(JSON.stringify([{ title: { rendered: 'The Ellen DeGeneres Show Broadcast Set Design Gallery' }, url: galleryUrl, excerpt: { rendered: 'Studio set design gallery' } }]), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    });
+  }
+  if (String(url) === galleryUrl) return new Response(galleryHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+  return new Response('', { status: 404 });
+};
+const restFallback = await searchNewscastStudioDecorText([programme], restFallbackFetch);
+assert.equal(restFallback.sources.length, 1, 'the public WordPress search endpoint recovers exact NewscastStudio results when the HTML search page is blocked');
+assert.ok(calls.some(call => call.url.includes('/wp-json/wp/v2/search?search=The%20Ellen%20DeGeneres%20Show')), 'the fallback remains a direct no-key NewscastStudio search');
+assert.equal(restFallback.diagnostics.searchSucceeded, true);
+
 console.log('PASS NewscastStudio direct décor text: exact-title publisher search, substantive source extraction, attribution, unrelated-programme rejection, no paid token, and blocked-page manual review.');
