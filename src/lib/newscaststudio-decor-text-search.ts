@@ -203,13 +203,13 @@ export async function searchNewscastStudioDecorText(
 
     result.diagnostics.candidates = pages.length;
 
-    const inspected = await Promise.all(pages.slice(0, 5).map(async page => {
+    const inspected = await Promise.all(pages.slice(0, 5).map(async (page, pageIndex) => {
       result.diagnostics.pagesInspected += 1;
       try {
         const pageResponse = await fetchPublisherPage(page.url.href, {
           headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
           signal: AbortSignal.timeout(4500),
-        }, fetchImpl);
+        }, fetchImpl, pageIndex === 0);
         if (!pageResponse.ok) {
           return { page, title: page.title, text: '', status: 'page_unavailable' as const };
         }
