@@ -150,9 +150,14 @@ assert.ok(decorResearchBlock.includes("matchesTitle(candidate.title + ' ' + cand
   decorResearchBlock.includes('rssItems.sort') &&
   decorResearchBlock.includes('isLowTrustDecorSourceHost'),
   'full décor candidates must pass exact programme identity, direct set-design evidence, and specialist-publisher ranking');
-assert.ok(specialistResearchRoute.includes('searchDecorResearchSources') &&
-  !specialistResearchRoute.includes('www.bing.com/search'),
-  'specialist décor source discovery must use the keyed research provider pipeline instead of Bing RSS');
+assert.ok(specialistResearchRoute.includes("{ name: 'NewscastStudio / SetStudio', domain: 'newscaststudio.com'") &&
+  specialistResearchRoute.includes("{ name: 'The TV Room · Studio A', domain: 'studioa.thetvroom.com'") &&
+  specialistResearchRoute.includes("{ name: 'TV Technology', domain: 'tvtechnology.com'") &&
+  specialistResearchRoute.includes('Promise.allSettled(SOURCES.map') &&
+  !specialistResearchRoute.includes('searchDecorResearchSources') &&
+  !specialistResearchRoute.includes('TAVILY_API_KEY') && !specialistResearchRoute.includes('SERPER_API_KEY') &&
+  !specialistResearchRoute.includes('FIRECRAWL_API_KEY'),
+  'automatic specialist décor discovery searches only the three approved direct publishers and does not invoke paid providers');
 assert.ok(route.includes("providerCandidates: diagnosticNumber('providerCandidates')") &&
   route.includes('providerAttempts') &&
   route.includes('سرویس‌های پژوهش متنی Tavily، Serper و Firecrawl'),
