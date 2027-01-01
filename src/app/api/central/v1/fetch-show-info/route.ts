@@ -2935,7 +2935,8 @@ if (mode === 'decorTextOnly') {
         ...rejectedInspected.map(entry => ({
           title: String(entry.item.title || publisherEvidenceTitle(entry) || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
           url: String(entry.url || entry.item.url || ''),
-          snippet: cleanDecorPublisherText(entry.pageText || entry.item.snippet || '').slice(0, 1800),
+          snippet: cleanDecorPublisherText(entry.pageText || entry.item.snippet || '').slice(0, entry.status === 'stale_cache' ? 6500 : 1800),
+          cachedAt: Number((entry.item as any).cachedAt || 0),
           reason: entry.status === 'stale_cache'
             ? 'این متن از استخراج قبلی Firecrawl از صفحهٔ عمومی NewscastStudio بازیابی شده است؛ اعتبار فعلی Firecrawl تمام شده و این نسخه تازه نیست. فقط برای بازبینی دستی نگه داشته شده و به‌عنوان متن تأییدشده پذیرفته نمی‌شود.'
             : entry.status === 'not_inspected'
