@@ -991,7 +991,7 @@ function isLowTrustDecorSourceHost(hostname: string): boolean {
  * Independent web-first decor research. This is a temporary analysis payload:
  * it never writes to the programme record or the user's decor gallery.
  */
-async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, title: string, programmeAliases: string[] = []): Promise<{
+async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof getCentralDatabase>>>, title: string, programmeAliases: string[] = [], selectedProvider: 'serper' | 'tavily' | 'firecrawl' = 'tavily'): Promise<{
   seasonCount: number | null;
   seasons: Array<{ number: number; premiereDate: string; endDate: string; label: string }>;
   strategy: 'latest_two_seasons' | 'long_running_timeline' | 'single_season' | 'season_count_unverified';
@@ -1114,7 +1114,7 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
   ].slice(0, 5);
 
   const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
-  const providerResults = await Promise.all((['tavily', 'serper', 'firecrawl'] as const).map(async provider => {
+  const providerResults = await Promise.all([selectedProvider].map(async provider => {
     try {
       const providerResult = await searchDecorResearchSources(db, queries.slice(0, 3), provider);
       return { provider, providerResult, error: '' };
@@ -3031,7 +3031,11 @@ if (mode === 'decorTextOnly') {
       const programmeTitleAliases: string[] = Array.isArray(decorSearchContext.titleAliases)
         ? decorSearchContext.titleAliases.map((value: unknown) => String(value || '').trim()).filter((value: string) => value.length >= 3)
         : [];
-      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(db, decorTitle, programmeTitleAliases) : null;
+      const requestedResearchProvider = ['serper', 'tavily', 'firecrawl'].includes(String(requestBody?.decorTextProvider || ''))
+        ? requestBody.decorTextProvider as 'serper' | 'tavily' | 'firecrawl' : 'tavily';
+      const decorResearch = mode === 'decorResearch'
+        ? await fetchDecorWebResearch(db, decorTitle, programmeTitleAliases, requestedResearchProvider)
+        : null;
       const searchTerms = [...new Set([
         ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
         ...(decorResearch?.searchTerms || []),
