@@ -44,6 +44,17 @@ assert.ok(optimizer.includes('decor-text-optimization'), 'Décor text optimizati
 assert.ok(!optimizer.includes('@cf/qwen/'), 'The source-text optimizer must not replace the dedicated Qwen décor-analysis model.');
 
 assert.ok(page.includes("getCentralApiUrl('optimize-decor-text')"), 'The UI must call the dedicated décor text optimizer.');
+const automaticResearchStart = page.indexOf('const handleAutomaticDecorResearch');
+const automaticResearchEnd = page.indexOf('const appendDecorSuggestionToField', automaticResearchStart);
+const automaticResearchBlock = page.slice(automaticResearchStart, automaticResearchEnd);
+assert.ok(automaticResearchStart >= 0 && automaticResearchEnd > automaticResearchStart &&
+  automaticResearchBlock.includes("getCentralApiUrl('optimize-decor-text')") &&
+  automaticResearchBlock.includes('sources: uniqueSources.slice(0, 12)') &&
+  automaticResearchBlock.includes('usedSourceUrls') &&
+  !automaticResearchBlock.includes('const sourceBlocks') &&
+  automaticResearchBlock.includes('متن خام وارد فیلدها نشد'),
+  'automatic research must optimize only accepted source evidence into Persian décor prose and never dump raw publisher pages into summary/description');
+
 assert.ok(page.includes('const compact = index >= 4'), 'The first four accepted décor sources must keep their current full-card presentation; later accepted suggestions are compact.');
 assert.ok(page.includes('translatedTitle') && page.includes('titleRows') && page.includes('titleMarkers') && page.includes('translateFieldsToPersianInBrowser({ combinedDecorTitles }'), 'Manual-review candidate titles must be translated to Persian automatically in a bounded batch.');
 assert.ok(page.includes('uniqueSources.slice(4)') && page.includes("translatedTitleByKey['source_' + (index - 4)]") && page.includes("translatedTitleByKey['review_' + index]"), 'Accepted décor suggestions after the first four and manual-review candidates must have Persian-translated titles.');
