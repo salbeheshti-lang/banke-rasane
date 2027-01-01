@@ -109,9 +109,10 @@ assert.ok(decorResearchRoute.includes('const publisherEvidenceTitle = (entry: an
   decorResearchRoute.includes('title: entry.item.title || publisherEvidenceTitle(entry)'),
   'anti-bot interstitial page titles must not overwrite the original search-result title used to validate programme-specific décor evidence');
 assert.ok(decorResearchRoute.includes('programmeIdentityVariants') &&
-  decorResearchRoute.includes('const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry) && mentionsProgramme(entry))') &&
-  decorResearchRoute.includes('rawCandidates.slice(inspected.length).filter(mentionsProgramme)'),
-  'manual review must preserve only candidates that actually mention the requested programme, excluding unrelated shows and generic theatre/video results');
+  decorResearchRoute.includes('const isReviewableDecorCandidate = (entry: any) => mentionsProgramme(entry) && hasDecorContext(entry)') &&
+  decorResearchRoute.includes('rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry) && isReviewableDecorCandidate(entry))') &&
+  decorResearchRoute.includes('rawCandidates.slice(inspected.length).filter(isReviewableDecorCandidate)'),
+  'manual review must require both programme identity and décor context, excluding unrelated shows and generic theatre/video results');
 assert.ok(decorResearchRoute.includes("normalized.replace(/^the\\s+/, '')") &&
   decorResearchRoute.includes("normalized.replace(/\\b(\\p{L}+)\\s+s\\b/gu, '$1s')"),
   'programme identity matching may normalize a missing English article or apostrophe, but must not use loose partial-token overlap');
