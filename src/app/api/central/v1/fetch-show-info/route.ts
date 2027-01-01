@@ -2742,7 +2742,7 @@ if (mode === 'decorTextOnly') {
         ...rejectedInspected.map(entry => ({
           title: String(entry.pageTitle || entry.item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
           url: String(entry.url || entry.item.url || ''),
-          snippet: String(entry.pageText || entry.item.snippet || '').slice(0, 1800),
+          snippet: cleanDecorPublisherText(entry.pageText || entry.item.snippet || '').slice(0, 1800),
           reason: entry.status === 'not_inspected'
             ? 'متن کامل این نتیجه در پاسخ جست‌وجوی Firecrawl موجود نبود و به‌دلیل سقف واکشی صفحهٔ ناشر در این نوبت خوانده نشد؛ برای بررسی دستی حفظ شده است.'
             : 'نتیجه از سرویس جست‌وجو دریافت شد، اما شواهد کافی برای ارتباط هم‌زمان با همین برنامهٔ تلویزیونی و طراحی دکور/صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
@@ -2751,7 +2751,7 @@ if (mode === 'decorTextOnly') {
         ...uninspectedCandidates.map(item => ({
           title: String(item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
           url: String(item.url || ''),
-          snippet: String(item.snippet || '').slice(0, 1800),
+          snippet: cleanDecorPublisherText(item.snippet || '').slice(0, 1800),
           reason: 'نتیجه از موتور دریافت شد؛ صفحهٔ ناشر در این نوبت به‌دلیل محدودیت تعداد واکشی بررسی نشد.',
           status: 'not_inspected',
         })),
