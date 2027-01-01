@@ -82,7 +82,8 @@ assert.ok(page.includes('const providerErrors = Array.isArray(diagnostics.provid
 const directTextSearch = read('src/lib/newscaststudio-decor-text-search.ts');
 const directTextTest = read('scripts/test-newscaststudio-decor-text.mjs');
 assert.ok(research.includes("import { searchNewscastStudioDecorText } from '@/lib/newscaststudio-decor-text-search'") &&
-  research.includes('const directTextSearch = await searchNewscastStudioDecorText(programmeNames)') &&
+  research.includes('const directTextSearch = requestBody?.includeDirectPublisher === false') &&
+  research.includes(': await searchNewscastStudioDecorText(programmeNames)') &&
   research.includes('directPublisher: directTextSearch.diagnostics') &&
   research.includes("sourceType: sourceProvider === 'newscaststudio-direct' ? 'newscaststudio-direct'"),
   'the manual text-search path must combine the no-key NewscastStudio source with the selected paid provider and expose separate diagnostics.');
