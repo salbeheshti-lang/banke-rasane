@@ -3048,7 +3048,7 @@ if (mode === 'decorTextOnly') {
         // direct NewscastStudio search in parallel for programme-specific set images.
         const [providerImages, newscastStudioDirectImages] = await Promise.all([
           requestedImageProvider === 'newscaststudio'
-            ? Promise.resolve({ items: [], configured: true, cached: false, provider: 'newscaststudio-direct', providerErrors: [], pagesRequested: 1, pagesFetched: 0 })
+            ? Promise.resolve({ items: [], configured: true, cached: false, provider: 'newscaststudio-direct', error: '', providerErrors: [], pagesRequested: 1, pagesFetched: 0 })
             : searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider),
           requestedImageProvider === 'newscaststudio'
             ? fetchNewscastStudioDecorImages(imageNames)
