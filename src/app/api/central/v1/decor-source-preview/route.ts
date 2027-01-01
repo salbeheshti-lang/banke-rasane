@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
       signal: AbortSignal.timeout(12000),
       cache: 'no-store',
       redirect: 'follow',
-    });
+    }, fetch, true);
     if (!response.ok) return fallbackExcerpt({ ...body, url: url.href }, 'PUBLISHER_HTTP_' + response.status, response.status);
 
     const finalUrl = validatePublicHttpsUrl(response.url || url.href);
