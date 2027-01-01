@@ -81,7 +81,7 @@ function isPublicHttpsImage(raw: string, baseUrl: URL): URL | null {
   } catch { return null; }
 }
 
-function extractGalleryImages(html: string, pageUrl: URL, pageTitle: string): Array<{ url: string; alt: string }> {
+export function extractNewscastStudioGalleryImages(html: string, pageUrl: URL, pageTitle: string): NewscastStudioImageCandidate[] {
   const article = html.match(/<article\b[^>]*>[\s\S]*?<\/article>/i)?.[0]
     || html.match(/<main\b[^>]*>[\s\S]*?<\/main>/i)?.[0]
     || html;
@@ -136,7 +136,14 @@ function extractGalleryImages(html: string, pageUrl: URL, pageTitle: string): Ar
   const ogImage = html.match(/<meta[^>]+(?:property|name)=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i)
     || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image(?::secure_url)?["']/i);
   if (ogImage?.[1]) add(ogImage[1], pageTitle);
-  return images.slice(0, 16);
+  return images.slice(0, 8).map(image => ({
+    url: image.url,
+    sourceUrl: pageUrl.href,
+    description: ['NewscastStudio', pageTitle, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
+    licenseStatus: 'unknown' as const,
+    license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
+    provider: 'newscaststudio-direct' as const,
+  }));
 }
 
 async function inspectNewscastStudioPage(pageUrl: URL, fetchImpl: typeof fetch, allowBrowserRun = false): Promise<PublisherPage | null> {
@@ -157,7 +164,7 @@ async function inspectNewscastStudioPage(pageUrl: URL, fetchImpl: typeof fetch, 
       cleanText(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
     const description = meta('og:description') || meta('description') || '';
     const text = extractPublisherArticleText(html);
-    const images = extractGalleryImages(html, pageUrl, title);
+    const images = extractNewscastStudioGalleryImages(html, pageUrl, title).map(image => ({ url: image.url, alt: image.description }));
     if (!title && !text && !images.length) return null;
     return { title, description, text, images };
   } catch {
@@ -236,7 +243,7 @@ export async function searchNewscastStudioDecorImages(
       for (const mediaTag of item.matchAll(/<(?:media:content|media:thumbnail|enclosure)\b[^>]*>/gi)) {
         addImage(getAttr(mediaTag[0], 'url') || getAttr(mediaTag[0], 'href'), title);
       }
-      for (const image of extractGalleryImages([description, encoded].join(' '), baseUrl, title)) addImage(image.url, image.alt);
+      for (const image of extractNewscastStudioGalleryImages([description, encoded].join(' '), baseUrl, title).map(candidate => ({ url: candidate.url, alt: candidate.description }))) addImage(image.url, image.alt);
       addPage(rawLink, title, evidence, cardImages);
       if (pages.length >= 12) break;
     }
