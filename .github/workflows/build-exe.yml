@@ -322,9 +322,20 @@ jobs:
             throw "latest.yml does not reference the published installer name $canonicalName. Refusing to publish a broken updater manifest."
           }
           if (-not (Test-Path $canonicalPath)) { throw 'Canonical installer file is missing.' }
-          $shaMatch = [regex]::Match($manifest, '(?m)^\s+sha512:\s*([A-Za-z0-9+/=]+)\s*
+          $shaMatch = [regex]::Match($manifest, '(?m)^sha512:[ \t]*([A-Za-z0-9+/=]+)[ \t]*$')
+          if (-not $shaMatch.Success) { throw 'latest.yml is missing the installer SHA-512 checksum required by electron-updater.' }
+          $sha512Hasher = [System.Security.Cryptography.SHA512]::Create()
+          try {
+            $actualSha512 = [Convert]::ToBase64String($sha512Hasher.ComputeHash([IO.File]::ReadAllBytes($canonicalPath)))
+          } finally {
+            $sha512Hasher.Dispose()
+          }
+          if ($shaMatch.Groups[1].Value -ne $actualSha512) {
+            throw 'latest.yml SHA-512 does not match the actual installer bytes.'
+          }
+          $actualSha256 = (Get-FileHash -LiteralPath $canonicalPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Verified $canonicalName version $currentVersion; latest.yml SHA-512 matches; SHA-256=$actualSha256"
 
-      # ============================================================
       # INSTALLER SMOKE TEST — exercise the actual NSIS Setup.exe.
       # This catches extraction/install hangs that win-unpacked tests
       # cannot detect. Silent mode still runs the NSIS install sections.
