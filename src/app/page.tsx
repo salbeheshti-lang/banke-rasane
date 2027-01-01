@@ -6435,6 +6435,69 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
+  const handleNewscastStudioDirectTest = async () => {
+    const title = String(form.name || '').trim();
+    if (!title) { showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
+    setDecorTextLoading(true);
+    setDecorTextStatus('آزمون ایزولهٔ NewscastStudio؛ هیچ موتور جست‌وجوی پولی فراخوانی نمی‌شود…');
+    setDecorTextSuggestions([]);
+    setDecorTextReviewCandidates([]);
+    setDecorTextSearchProgramme('');
+    setDecorTextOptimizationPreview(null);
+    try {
+      const response = await fetchWithSessionRecovery(getCentralApiUrl('fetch-show-info'), {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          mode: 'decorTextOnly',
+          directPublisherOnly: true,
+          isDecor: true,
+          showName: title,
+          decorSearchContext: { titleAliases: [title] },
+        }),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (await confirmSessionExpiry(response)) return;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.error) throw new Error(payload.error || 'آزمون مستقیم NewscastStudio ناموفق بود.');
+      const info = payload.info || {};
+      const research = info.decorResearch || {};
+      const diagnostics = research.diagnostics || {};
+      const direct = diagnostics.directPublisher || {};
+      const raw = Array.isArray(info.decorTextSuggestions) ? info.decorTextSuggestions : [];
+      const reviews = Array.isArray(research.reviewCandidates) ? research.reviewCandidates : [];
+      const translationInput: Record<string, string> = {};
+      raw.slice(0, 3).forEach((item: any, index: number) => {
+        translationInput['direct_' + index] = String(item?.excerpt || '').slice(0, 2200);
+      });
+      const translations = await translateFieldsToPersianInBrowser(translationInput, [title]);
+      const suggestions = raw.map((item: any, index: number) => ({
+        ...item,
+        excerpt: translations.translations['direct_' + index] || String(item?.excerpt || ''),
+        translationStatus: translations.translations['direct_' + index] ? 'translated' : 'untranslated',
+      }));
+      setDecorTextSuggestions(suggestions);
+      setDecorTextReviewCandidates(reviews);
+      setDecorTextSearchProgramme(suggestions.length ? title : '');
+      const errors = Array.isArray(direct.errors) ? direct.errors.map((value: unknown) => String(value)).slice(0, 4) : [];
+      setDecorTextStatus(
+        'آزمون مستقل NewscastStudio (بدون Tavily/Serper/Firecrawl): ' +
+        Number(direct.accepted || suggestions.length) + ' منبع پذیرفته‌شده، ' +
+        Number(direct.needsReview || reviews.length) + ' نامزد بررسی دستی. ' +
+        (errors.length ? 'جزئیات خطا: ' + errors.join('، ') : 'درخواست مستقیم پایان یافت.') +
+        ' هیچ موتور پولی در این آزمون اجرا نشد.'
+      );
+      if (!suggestions.length) showToast('منبع تأییدشده‌ای از مسیر مستقیم به دست نیامد؛ پیوندهای بررسی دستی در صورت وجود نمایش داده می‌شوند.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'آزمون مستقیم NewscastStudio ناموفق بود.';
+      setDecorTextStatus(message);
+      showToast(message);
+    } finally {
+      setDecorTextLoading(false);
+    }
+  };
+
   const handleOptimizeDecorText = async () => {
     if (decorTextSearchProgramme !== String(form.name || '').trim()) {
       showToast('نتایج جست‌وجو مربوط به نام فعلی برنامه نیست؛ ابتدا جست‌وجوی متن دکور را دوباره اجرا کنید.');
@@ -7828,6 +7891,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <div className="flex flex-wrap gap-2">
             <input value={decorTextManualQuery} onChange={event => setDecorTextManualQuery(event.target.value)} placeholder="عبارت تکمیلی انگلیسی (اختیاری)، مثل studio set behind the scenes" dir="ltr" className="min-w-[220px] flex-1 rounded-lg px-3 py-2 text-sm" style={{ background: '#fff', color: '#17352c', textAlign: 'left' }} />
             <button type="button" onClick={handleDecorTextSearch} disabled={decorTextLoading || !String(form.name || '').trim()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'جست‌وجوی متن دکور'}</button>
+            <button type="button" onClick={handleNewscastStudioDirectTest} disabled={decorTextLoading || !String(form.name || '').trim()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,189,248,0.14)', border: '1px solid rgba(125,211,252,0.45)', color: '#bae6fd' }}>{decorTextLoading ? 'در حال آزمون…' : 'آزمون مستقیم NewscastStudio (بدون اعتبار پولی)'}</button>
           </div>
           {decorTextStatus ? <p className="text-xs leading-6" style={{ color: '#bae6fd' }}>{decorTextStatus}</p> : null}
           {decorTextSuggestions.length ? (
