@@ -10400,11 +10400,13 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
   const [organizationLogoPreviewUrl] = useState(CLIENT_BRANDING.logoWhitePath);
   const selectedPlatformId = selectedPlatform === 'تلگرام' ? 'telegram' : selectedPlatform === 'بله' ? 'bale' : '';
   const hasPersonalBot = botConfigs.some((item) => item.platform === selectedPlatformId && !item.isPrimary);
-  // Always honor the explicit destination choice: never auto-select official or silently fall back to personal.
-  // The send action stays disabled until the selected destination has both a grant and a validated bot.
+  // Personal/official are saved destination slots, not restrictions on where a
+  // bot token may publish. Prefer the selected slot, then reuse the same
+  // platform token already saved by this account.
   const effectiveDestination = destination;
-  const canPublishSelectedDestination = effectiveDestination === 'official' ? canPublishOfficial : canPublishPersonal;
-  const botConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
+  const preferredBotConfig = botConfigs.find((item) => item.platform === selectedPlatformId && (effectiveDestination === 'official' ? item.isPrimary : !item.isPrimary)) || null;
+  const botConfig = preferredBotConfig || botConfigs.find((item) => item.platform === selectedPlatformId) || null;
+  const canPublishSelectedDestination = Boolean(botConfig);
 
   useEffect(() => {
     let cancelled = false;
