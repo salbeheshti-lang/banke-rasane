@@ -52,7 +52,17 @@ export async function POST(request: NextRequest) {
     });
     const payload: any = await response.json().catch(() => ({}));
     if (!response.ok) {
-      return NextResponse.json({ error: String(payload?.error || payload?.message || 'واکشی متن ناشر ناموفق بود.') }, { status: 502 });
+      const providerMessage = String(payload?.error || payload?.message || 'واکشی متن ناشر ناموفق بود.');
+      if (response.status === 402) {
+        return NextResponse.json({
+          sourceUnavailable: true,
+          source: url.href,
+          title: String(body?.title || '').slice(0, 300),
+          reason: 'FIRECRAWL_HTTP_402',
+          message: 'سرویس استخراج متن Firecrawl در حال حاضر اعتبار یا دسترسی کافی ندارد. منبع اصلی همچنان از پیوند ناشر قابل بازکردن است.',
+        });
+      }
+      return NextResponse.json({ error: providerMessage }, { status: 502 });
     }
     const data = payload?.data || payload;
     const markdown = String(data?.markdown || data?.content || '').trim().slice(0, 16000);
