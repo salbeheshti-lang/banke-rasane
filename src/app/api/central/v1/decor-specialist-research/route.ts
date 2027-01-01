@@ -36,14 +36,14 @@ function cleanText(value: string): string {
 
 function extractPublisherText(html: string): string {
   const withoutNoise = html
-    .replace(/<!--[\\s\\S]*?-->/g, ' ')
-    .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, ' ')
-    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, ' ')
-    .replace(/<(?:nav|footer|header|aside|form|button|svg)\\b[^>]*>[\\s\\S]*?<\\/(?:nav|footer|header|aside|form|button|svg)>/gi, ' ');
-  const article = withoutNoise.match(/<article\\b[^>]*>([\\s\\S]*?)<\\/article>/i)?.[1]
-    || withoutNoise.match(/<main\\b[^>]*>([\\s\\S]*?)<\\/main>/i)?.[1]
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<(?:nav|footer|header|aside|form|button|svg)\b[^>]*>[\s\S]*?<\/(?:nav|footer|header|aside|form|button|svg)>/gi, ' ');
+  const article = withoutNoise.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1]
+    || withoutNoise.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1]
     || withoutNoise;
-  return cleanText(article).replace(/\\[\\[object Object\\]\\]|\\bobject Object\\b|ZXQKEEPTERM/gi, ' ').slice(0, 45000);
+  return cleanText(article).replace(/\[\[object Object\]\]|\bobject Object\b|ZXQKEEPTERM/gi, ' ').slice(0, 45000);
 }
 
 function normalize(value: string): string {
@@ -165,7 +165,6 @@ export async function POST(request: NextRequest) {
   if (showName.length < 2) return NextResponse.json({ error: 'نام کامل برنامه در فرم وارد نشده است.' }, { status: 400 });
 
   const titleVariants = await resolveImdbTitleAliases(String(body?.imdbUrl || ''), showName);
-  const failures: string[] = [];
   const allowedDomainQuery = SOURCES.map(source => 'site:' + source.domain).join(' OR ');
   // Keep the complete programme title in every query, and explicitly ask for
   // design details rather than broad mentions of the programme name.
@@ -205,7 +204,7 @@ export async function POST(request: NextRequest) {
         for (const key of [...url.searchParams.keys()]) {
           if (/^(utm_|fbclid$|gclid$|ref$|source$)/i.test(key)) url.searchParams.delete(key);
         }
-        const canonical = url.href.replace(/\\/$/, '');
+        const canonical = url.href.replace(/\/$/, '');
         if (!candidateMap.has(canonical)) {
           candidateMap.set(canonical, {
             source,
@@ -217,8 +216,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const designPattern = /\\b(set design|broadcast set|studio set|stage design|production design|set construction|set build|set tour|set gallery|scenography|lighting design|set decoration|television studio|news studio|filming location)\\b|دکور|طراحی صحنه|طراحی تولید|محل فیلمبرداری/iu;
-  const detailPattern = /\\b(led wall|video wall|host desk|news desk|audience seating|podium|backdrop|set piece|set pieces|round table|camera layout|lighting rig|floor plan|set build|fabrication|built for|constructed for|stage platform|projection mapping|moving set|kinetic set)\\b|میز مجری|میز گرد|دیوار تصویر|جایگاه تماشاگر|چیدمان دوربین|نورپردازی صحنه|ساخت دکور|سکوی صحنه/iu;
+  const designPattern = /\b(set design|broadcast set|studio set|stage design|production design|set construction|set build|set tour|set gallery|scenography|lighting design|set decoration|television studio|news studio|filming location)\b|دکور|طراحی صحنه|طراحی تولید|محل فیلمبرداری/iu;
+  const detailPattern = /\b(led wall|video wall|host desk|news desk|audience seating|podium|backdrop|set piece|set pieces|round table|camera layout|lighting rig|floor plan|set build|fabrication|built for|constructed for|stage platform|projection mapping|moving set|kinetic set)\b|میز مجری|میز گرد|دیوار تصویر|جایگاه تماشاگر|چیدمان دوربین|نورپردازی صحنه|ساخت دکور|سکوی صحنه/iu;
   const preliminary = [...candidateMap.values()].map(item => {
     const titleMatch = matchesProgramIdentity(item.candidate.title, titleVariants);
     const snippetMatch = matchesProgramIdentity(item.candidate.snippet, titleVariants);
@@ -244,7 +243,7 @@ export async function POST(request: NextRequest) {
     const finalUrl = new URL(page.url || item.candidate.url);
     if (finalUrl.protocol !== 'https:' || !(finalUrl.hostname === item.source.domain || finalUrl.hostname.endsWith('.' + item.source.domain))) return null;
     const html = (await page.text()).slice(0, 1_500_000);
-    const pageTitle = cleanText(html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1] || item.candidate.title).slice(0, 300);
+    const pageTitle = cleanText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || item.candidate.title).slice(0, 300);
     const text = extractPublisherText(html);
     const identityTitle = matchesProgramIdentity(pageTitle + ' ' + item.candidate.title, titleVariants);
     const identityBody = matchesProgramIdentity(text, titleVariants);
