@@ -6,9 +6,9 @@ import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-sear
 export const runtime = 'nodejs';
 
 const SOURCES = [
-  { name: 'NewscastStudio / SetStudio', domain: 'newscaststudio.com', searchPath: '/' },
-  { name: 'The TV Room · Studio A', domain: 'studioa.thetvroom.com', searchPath: '/' },
-  { name: 'TV Technology', domain: 'tvtechnology.com', searchPath: '/search' },
+  { name: 'NewscastStudio / SetStudio', domain: 'newscaststudio.com' },
+  { name: 'The TV Room · Studio A', domain: 'studioa.thetvroom.com' },
+  { name: 'TV Technology', domain: 'tvtechnology.com' },
 ] as const;
 
 type Candidate = { title: string; url: string; snippet: string };
@@ -171,6 +171,7 @@ export async function POST(request: NextRequest) {
     const items: Candidate[] = [];
     const seen = new Set<string>();
     const add = (titleText: string, rawUrl: string, snippet: string) => {
+      if (!rawUrl || !titleText) return;
       try {
         const url = new URL(rawUrl, 'https://' + source.domain + '/');
         if (url.protocol !== 'https:' || !(url.hostname === source.domain || url.hostname.endsWith('.' + source.domain)) ||
