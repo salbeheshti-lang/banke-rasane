@@ -1,4 +1,4 @@
-import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
+import { extractPublisherArticleText } from './publisher-content-extractor';
 
 export type NewscastStudioImageCandidate = {
   url: string;
@@ -28,7 +28,7 @@ function decodeHtml(value: string): string {
     .replace(/&quot;|&#34;|&#x22;/gi, '"')
     .replace(/&apos;|&#39;|&#x27;/gi, "'")
     .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, ' ')
+    .replace(/&gt;/gi, '>')
     .replace(/&#(\d+);/g, (_m, digits: string) => {
       const code = Number(digits);
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ';
@@ -72,7 +72,7 @@ function exactProgrammeMatch(evidence: string, titles: string[]): boolean {
 function isPublicHttpsImage(raw: string, baseUrl: URL): URL | null {
   try {
     const url = new URL(raw, baseUrl);
-    if (url.protocol !== 'https:' || !url.hostname.includes('.') ||
+    if (url.protocol !== 'https:' || !url.hostname.includes('.') || url.username || url.password ||
         url.hostname === 'localhost' || url.hostname.endsWith('.localhost') ||
         /^127\.|^10\.|^192\.168\.|^169\.254\.|^172\.(?:1[6-9]|2\d|3[01])\./.test(url.hostname)) return null;
     if (IMAGE_EXCLUSIONS.test(url.pathname + ' ' + url.search)) return null;
