@@ -82,10 +82,18 @@ function protectProgrammeTitle(source: string, title: string) {
 
   return {
     text,
-    restore: (value: string) => replacements.reduce(
-      (result, item) => result.split(item.token).join(item.value),
-      value,
-    ),
+    restore: (value: string) => {
+      let restored = String(value || '');
+      for (const item of replacements) {
+        const index = item.token.match(/\\d+/)?.[0] || '0';
+        const flexibleToken = new RegExp(
+          'Z\\s*X\\s*Q\\s*K\\s*E\\s*E\\s*P\\s*T\\s*E\\s*R\\s*M\\s*' + index + '\\s*Z\\s*X\\s*Q',
+          'gi',
+        );
+        restored = restored.replace(flexibleToken, item.value).split(item.token).join(item.value);
+      }
+      return restored.replace(/Z\\s*X\\s*Q\\s*KEEP\\s*TERM\\s*\\d+\\s*Z\\s*X\\s*Q/gi, '').trim();
+    },
   };
 }
 function normalizeDecorResearchText(value: unknown): string {
@@ -2788,7 +2796,7 @@ if (mode === 'decorTextOnly') {
       // Firecrawl already returns publisher markdown with Search results. Inspect all
       // twelve returned items when that content is present, while keeping fallback
       // publisher fetches capped at eight to respect the Worker subrequest budget.
-      const inspectionLimit = decorTextProvider === 'firecrawl' ? 12 : 8;
+      const inspectionLimit = decorTextProvider === 'firecrawl' ? 8 : 5;
       const inspected = await Promise.all(rawCandidates.slice(0, inspectionLimit).map(async (item, index) => {
         const url = String(item.url || '');
         try {
@@ -2798,7 +2806,7 @@ if (mode === 'decorTextOnly') {
           }
           const firecrawlContent = String((item as any).content || '').trim();
           const canUseProviderContent = firecrawlContent.length >= 240;
-          const mayFetchPublisher = index < 8;
+          const mayFetchPublisher = index < 5;
           const page = canUseProviderContent || !mayFetchPublisher ? {} : await scrapeGenericPage(parsed);
           const publisherText = firecrawlContent || [page.description, page.text].filter(Boolean).join('\n').trim();
           const providerText = String(item.snippet || '').trim();
@@ -2817,16 +2825,18 @@ if (mode === 'decorTextOnly') {
       }));
       const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
         .map((value: unknown) => String(value || '').trim()).filter(Boolean);
-      // Independent direct publisher search: no Tavily/Serper/Firecrawl key or credit.
-      const directTextSearch = requestBody?.includeDirectPublisher === false
-        ? {
-            sources: [], reviewCandidates: [],
-            diagnostics: { configured: true as const, provider: 'newscaststudio-direct' as const, searchUrl: '', searchSucceeded: false, candidates: 0, pagesInspected: 0, accepted: 0, needsReview: 0, errors: [] as string[] },
-          }
-        : await searchNewscastStudioDecorText(programmeNames).catch(error => ({
-            sources: [], reviewCandidates: [],
-            diagnostics: { configured: true as const, provider: 'newscaststudio-direct' as const, searchUrl: '', searchSucceeded: false, candidates: 0, pagesInspected: 0, accepted: 0, needsReview: 0, errors: [error instanceof Error ? error.message.slice(0, 100) : 'NEWSCASTSTUDIO_SEARCH_FAILED'] },
-          }));
+      // Provider lanes are strictly independent. NewscastStudio runs only
+      // through its dedicated directPublisherOnly request above; a provider
+      // search must never trigger an additional publisher request.
+      const directTextSearch = {
+        sources: [] as any[],
+        reviewCandidates: [] as any[],
+        diagnostics: {
+          configured: true as const, provider: 'newscaststudio-direct' as const,
+          searchUrl: '', searchSucceeded: false, candidates: 0, pagesInspected: 0,
+          accepted: 0, needsReview: 0, errors: [] as string[],
+        },
+      };
       console.info('[decor-newscaststudio-text] provider_lane_result', {
         searchSucceeded: directTextSearch.diagnostics.searchSucceeded,
         candidates: directTextSearch.diagnostics.candidates,
@@ -2882,8 +2892,15 @@ if (mode === 'decorTextOnly') {
       // Keep uncertain candidates for human review only when the target
       // programme is actually mentioned. Unrelated shows, theatre programmes
       // and generic video categories should not inflate the manual-review queue.
-      const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry) && mentionsProgramme(entry));
-      const uninspectedCandidates = rawCandidates.slice(inspected.length).filter(mentionsProgramme);
+      const hasDecorContext = (entry: any) => {
+        const item = entry?.item || entry || {};
+        const evidence = [item.title, item.snippet, item.url, entry?.pageTitle, entry?.pageText]
+          .map(value => String(value || '')).join(' ').slice(0, 12000);
+        return /\\b(?:broadcast\\s+set|set\\s+design|set\\s+decoration|set\\s+gallery|studio\\s+(?:set|design|gallery)|stage\\s+(?:design|gallery)|scenic\\s+design|production\\s+design|setstudio|set\\s+tour|studio\\s+tour)\\b|دکور|طراحی صحنه|طراحی تولید/i.test(evidence);
+      };
+      const isReviewableDecorCandidate = (entry: any) => mentionsProgramme(entry) && hasDecorContext(entry);
+      const rejectedInspected = inspected.filter(entry => !relevantInspected.includes(entry) && isReviewableDecorCandidate(entry));
+      const uninspectedCandidates = rawCandidates.slice(inspected.length).filter(isReviewableDecorCandidate);
       const irrelevantInspectedCount = inspected.length - relevantInspected.length - rejectedInspected.length;
       const irrelevantUninspectedCount = rawCandidates.length - inspected.length - uninspectedCandidates.length;
       const translationFields: Record<string, string> = {};
