@@ -39,7 +39,8 @@ assert.ok(independentEvidenceStart >= 0 && independentEvidenceEnd > independentE
   independentEvidenceBlock.includes('sourceContext.existingDecorDescription') &&
   !independentEvidenceBlock.includes('sourceContext.programSummary') &&
   independentQwenRoute.includes('if (!evidenceText) return NextResponse.json') &&
-  independentQwenRoute.includes('نام، ژانر، قالب، خلاصه عمومی'),
+  independentQwenRoute.includes('نام، ژانر، قالب، خلاصه عمومی') &&
+  independentQwenRoute.includes('const directDesignEvidence =') && independentQwenRoute.includes('academicOrCreditsNoise') && independentQwenRoute.includes('hasUsableDecorEvidence'),
   'independent Qwen must not turn a programme synopsis, genre, network or studio mention into décor evidence');
 
 assert.ok(route.includes('seasonCoverageNote') && route.includes('missingSeasons'), 'The report discloses which target seasons have verifiable web evidence');
