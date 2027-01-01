@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { searchNewscastStudioDecorText } from '../src/lib/newscaststudio-decor-text-search.ts';
+import { searchNewscastStudioDecorImages } from '../src/lib/newscaststudio-decor-search.ts';
 
 const programme = 'The Ellen DeGeneres Show';
 const galleryUrl = 'https://www.newscaststudio.com/setstudio/the-ellen-degeneres-show/';
@@ -92,3 +93,24 @@ assert.equal(fullyBlocked.reviewCandidates[0].url, 'https://www.newscaststudio.c
 assert.equal(fullyBlocked.reviewCandidates[0].status, 'page_unavailable');
 
 console.log('PASS NewscastStudio direct décor text: exact-title search, article extraction, RSS fallback, no-paid-token behavior, and manual review when blocked.');
+
+
+const imageCalls = [];
+const imageUrl = 'https://www.newscaststudio.com/wp-content/uploads/2014/09/ellen-studio-set.jpg';
+const imageFallbackFetch = async (url, init = {}) => {
+  imageCalls.push(String(url));
+  if (String(url).includes('?s=') && !String(url).includes('&feed=rss2')) return new Response('Blocked HTML search', { status: 403 });
+  if (String(url).includes('/wp-json/wp/v2/search?')) return new Response('Blocked REST search', { status: 403 });
+  if (String(url).includes('&feed=rss2')) {
+    const rss = '<rss><channel><item><title>The Ellen DeGeneres Show Broadcast Set Design Gallery</title><link>' + galleryUrl + '</link><description><![CDATA[<p>The Ellen DeGeneres Show studio set design gallery.</p><img src="' + imageUrl + '" alt="Ellen studio set">]]></description><media:content url="' + imageUrl + '" medium="image" /></item></channel></rss>';
+    return new Response(rss, { status: 200, headers: { 'content-type': 'application/rss+xml' } });
+  }
+  if (String(url) === galleryUrl) return new Response('Access challenge', { status: 403 });
+  return new Response('', { status: 404 });
+};
+const directImages = await searchNewscastStudioDecorImages([programme], imageFallbackFetch);
+assert.ok(imageCalls.some(url => url.includes('&feed=rss2')), 'image search falls back to NewscastStudio RSS after HTML and REST are blocked');
+assert.equal(directImages.length, 1, 'an exact-programme NewscastStudio RSS image is retained when the gallery page blocks inspection');
+assert.equal(directImages[0].url, imageUrl, 'the image URL comes directly from NewscastStudio RSS content');
+assert.equal(directImages[0].sourceUrl, galleryUrl, 'the image retains its NewscastStudio gallery attribution');
+assert.equal(directImages[0].provider, 'newscaststudio-direct');
