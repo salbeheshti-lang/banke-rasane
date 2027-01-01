@@ -134,9 +134,9 @@ export async function searchNewscastStudioDecorText(
       result.diagnostics.errors.push('NEWSCASTSTUDIO_SEARCH_HTTP_' + response.status);
     }
 
-    // WordPress' public search endpoint is a free direct-source fallback when
-    // the HTML search page is blocked or returns no matching cards.
-    if (pages.length < 6) {
+    // Only call REST/RSS when the HTML publisher search found no exact-programme page.
+    // Once a matching gallery exists, extra blocked endpoints add noise and consume time.
+    if (!pages.length) {
       const restUrl = 'https://www.newscaststudio.com/wp-json/wp/v2/search?search=' +
         encodeURIComponent(primary) + '&per_page=12';
       try {
@@ -164,9 +164,8 @@ export async function searchNewscastStudioDecorText(
         result.diagnostics.errors.push('NEWSCASTSTUDIO_REST_SEARCH_FAILED');
       }
     }
-    // Direct RSS search is a third publisher-owned route. It still contacts only
-    // NewscastStudio and does not use any paid search provider or third-party proxy.
-    if (pages.length < 6) {
+    // RSS is a final direct-source fallback, used only when HTML and REST found no page.
+    if (!pages.length) {
       const rssUrl = 'https://www.newscaststudio.com/?s=' + encodeURIComponent(primary) + '&feed=rss2';
       try {
         const rssResponse = await fetchPublisherPage(rssUrl, {
@@ -201,6 +200,9 @@ export async function searchNewscastStudioDecorText(
       }
     }
 
+    // Prefer the publisher's dedicated SetStudio gallery page so the single
+    // bounded Browser Run detail fetch is spent on the strongest exact-programme candidate.
+    pages.sort((a, b) => Number(/^\\/setstudio\\//i.test(b.url.pathname)) - Number(/^\\/setstudio\\//i.test(a.url.pathname)));
     result.diagnostics.candidates = pages.length;
 
     const inspected = await Promise.all(pages.slice(0, 5).map(async (page, pageIndex) => {
