@@ -5521,7 +5521,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [decorTextReviewCandidates, setDecorTextReviewCandidates] = useState<Array<{ title: string; translatedTitle?: string; url: string; domain?: string; snippet: string; reason: string; status?: string; provider?: string; decision?: 'approved_for_recheck' | 'rejected' }>>([]);
   const [expandedDecorReviewUrl, setExpandedDecorReviewUrl] = useState('');
   const [decorCandidatePreviews, setDecorCandidatePreviews] = useState<Record<string, string>>({});
-  const [decorCandidatePreviewKinds, setDecorCandidatePreviewKinds] = useState<Record<string, 'translated_full_text' | 'search_excerpt'>>({});
+  const [decorCandidatePreviewKinds, setDecorCandidatePreviewKinds] = useState<Record<string, 'translated_full_text' | 'search_excerpt' | 'stale_cached_extraction'>>({});
   const [decorCandidateLoadingUrl, setDecorCandidateLoadingUrl] = useState('');
   const [decorTextOptimizationLoading, setDecorTextOptimizationLoading] = useState(false);
   const [decorTextOptimizationPreview, setDecorTextOptimizationPreview] = useState<{
@@ -7402,14 +7402,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       '. برای ثبت در آرشیو، ذخیره برنامه را بزنید.' + (existingFieldSkipped ? ' فیلدهایی که پس از تحلیل تکمیل شده بودند دست‌نخورده ماندند.' : ''));
   };
 
-  const loadDecorCandidateText = async (candidate: { title: string; url: string; snippet?: string; reason?: string }) => {
+  const loadDecorCandidateText = async (candidate: { title: string; url: string; snippet?: string; reason?: string; cachedAt?: number }) => {
     if (decorCandidatePreviews[candidate.url] || decorCandidateLoadingUrl === candidate.url) return;
     setDecorCandidateLoadingUrl(candidate.url);
     try {
       const response = await fetchWithSessionRecovery(getCentralApiUrl('decor-source-preview'), {
         method: 'POST', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ title: candidate.title, url: candidate.url, snippet: candidate.snippet || '' }),
+        body: JSON.stringify({ title: candidate.title, url: candidate.url, snippet: candidate.snippet || '', cachedAt: candidate.cachedAt || 0 }),
         signal: AbortSignal.timeout(55000),
       });
       if (await confirmSessionExpiry(response)) return;
@@ -7418,8 +7418,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (payload.sourceUnavailable === true) {
         const fallbackExcerpt = String(payload.previewText || '').trim();
         if (fallbackExcerpt) {
-          setDecorCandidatePreviews(current => ({ ...current, [candidate.url]: fallbackExcerpt }));
-          setDecorCandidatePreviewKinds(current => ({ ...current, [candidate.url]: 'search_excerpt' }));
+          const fallbackTranslation = await translateFieldsToPersianInBrowser({ candidateText: fallbackExcerpt.slice(0, 12000) }, [
+            String(candidate.title || ''),
+          ]).catch(() => ({ translations: {} as Record<string, string> }));
+          const translatedFallback = String(fallbackTranslation.translations?.candidateText || '').trim();
+          setDecorCandidatePreviews(current => ({ ...current, [candidate.url]: translatedFallback || fallbackExcerpt }));
+          setDecorCandidatePreviewKinds(current => ({
+            ...current,
+            [candidate.url]: payload.previewKind === 'stale_cached_extraction' ? 'stale_cached_extraction' : 'search_excerpt',
+          }));
         }
         showToast(String(payload.message || 'استخراج متن کامل در دسترس نیست؛ فقط گزیدهٔ جست‌وجو نمایش داده شد.'));
         return;
@@ -7967,7 +7974,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                       <>
                         <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: 'rgba(244,255,255,0.82)' }}>{compact && decorCandidateLoadingUrl === item.url ? 'در حال دریافت متن کامل ناشر و ترجمه…' : expandedText.slice(0, compact ? 12000 : 1800)}</p>
                         <div className="flex flex-wrap gap-2 items-center">
-                          <span className="text-[10px]" style={{ color: item.translationStatus === 'translated' || decorCandidatePreviews[item.url] ? '#86efac' : '#fcd34d' }}>{decorCandidatePreviewKinds[item.url] === 'search_excerpt' ? 'گزیدهٔ موتور جست‌وجو؛ متن کامل دریافت نشده' : decorCandidatePreviewKinds[item.url] === 'translated_full_text' ? 'متن کامل دریافت و ترجمه‌شده با Google' : item.translationStatus === 'translated' ? 'ترجمه‌شده با Google' : 'متن اصلی / نیازمند بازبینی ترجمه'}</span>
+                          <span className="text-[10px]" style={{ color: item.translationStatus === 'translated' || decorCandidatePreviews[item.url] ? '#86efac' : '#fcd34d' }}>{decorCandidatePreviewKinds[item.url] === 'stale_cached_extraction' ? 'استخراج ذخیره‌شدهٔ قبلی؛ تازه نیست و فقط برای بررسی است' : decorCandidatePreviewKinds[item.url] === 'search_excerpt' ? 'گزیدهٔ موتور جست‌وجو؛ متن کامل دریافت نشده' : decorCandidatePreviewKinds[item.url] === 'translated_full_text' ? 'متن کامل دریافت و ترجمه‌شده با Google' : item.translationStatus === 'translated' ? 'ترجمه‌شده با Google' : 'متن اصلی / نیازمند بازبینی ترجمه'}</span>
                           {item.seasonLabel ? <span className="text-[10px]" style={{ color: '#c4b5fd' }}>{item.seasonLabel}</span> : null}
                           <a href={item.url} target="_blank" rel="noreferrer" className="text-[10px] underline" style={{ color: '#7dd3fc' }}>مشاهده منبع اصلی</a>
                           {canReview ? (
