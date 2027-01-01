@@ -16,6 +16,7 @@ assert.match(previewSource, /previewText: String\(body\?\.snippet \|\| ''\)/, 'F
 assert.match(previewSource, /previewKind: 'search_excerpt'/, 'the fallback preview is explicitly identified as a search excerpt, not full article text');
 assert.match(pageSource, /decorCandidatePreviewKinds/, 'the UI tracks the provenance of candidate previews');
 assert.match(pageSource, /گزیدهٔ موتور جست‌وجو؛ متن کامل دریافت نشده/, 'the UI never labels a search excerpt as translated full text');
+assert.match(pageSource, /بازکردن جستجو در NewscastStudio/, 'a blocked publisher fallback is labelled as a search page, not as an article link');
 
 const programme = 'The Ellen DeGeneres Show';
 const galleryUrl = 'https://www.newscaststudio.com/setstudio/the-ellen-degeneres-show/';
