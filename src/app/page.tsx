@@ -5760,6 +5760,24 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'جست‌وجوی تخصصی دکور ناموفق بود.');
       if (!payload.found) {
+        const reviewImages = (Array.isArray(payload.images) ? payload.images : [])
+          .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+          .slice(0, 8)
+          .map((item: any) => ({
+            url: item.url,
+            sourceUrl: typeof item.sourceUrl === 'string' && /^https:\/\//i.test(item.sourceUrl) ? item.sourceUrl : '',
+            description: String(item.description || item.source || 'تصویر دکور برای بررسی دستی').slice(0, 500),
+            licenseStatus: 'unknown' as const,
+            license: String(item.license || 'مجوز بازنشر از صفحه ناشر تأیید نشده است'),
+          }));
+        if (reviewImages.length) {
+          const scope = String(editingShow?.num ?? 'new') + ':' + showName;
+          setDiscoveredDecorCandidates(current => {
+            const existing = current?.scope === scope ? current.items : [];
+            const known = new Set(existing.map(item => item.url));
+            return { scope, items: [...existing, ...reviewImages.filter(item => !known.has(item.url))].slice(0, 20) };
+          });
+        }
         const reviewCandidates = (Array.isArray(payload.reviewCandidates) ? payload.reviewCandidates : [])
           .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
           .slice(0, 12)
@@ -5770,11 +5788,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             provider: String(item.provider || ''),
             reason: String(item.reason || 'ارتباط صفحه با دکور هنوز قطعی نیست.'),
           }));
-        if (reviewCandidates.length) {
+        if (reviewCandidates.length || reviewImages.length) {
           setSpecialistDecorResult({
             source: 'نامزدهای بررسی دستی',
             title: String(payload.error || 'منبع قطعی پیدا نشد؛ این صفحات برای بررسی حفظ شدند.'),
-            url: '', excerpt: '', images: [], reviewRequired: true, reviewCandidates,
+            url: '', excerpt: '', images: reviewImages, reviewRequired: true, reviewCandidates,
           });
         }
         if (!options.silent) showToast(reviewCandidates.length
@@ -5840,7 +5858,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       });
       const images = (Array.isArray(payload.images) ? payload.images : [])
         .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
-        .slice(0, 12)
+        .slice(0, 8)
         .map((item: any) => ({
           url: item.url,
           sourceUrl: typeof item.sourceUrl === 'string' && /^https:\/\//i.test(item.sourceUrl) ? item.sourceUrl : payload.url,
