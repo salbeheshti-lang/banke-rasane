@@ -2801,16 +2801,18 @@ if (mode === 'decorTextOnly') {
           if (parsed.protocol !== 'https:' || isPrivateOrReservedHost(parsed.hostname)) {
             return { item, url: '', pageText: String(item.snippet || '').slice(0, 5000), pageTitle: String(item.title || ''), images: [], status: 'unsafe' };
           }
-          const firecrawlContent = String((item as any).content || '').trim();
+          const staleCacheItem = (item as any).staleCache === true;
+          const firecrawlContent = String((item as any).content || (staleCacheItem ? item.snippet : '') || '').trim();
           const canUseProviderContent = firecrawlContent.length >= 240;
           const mayFetchPublisher = index < 5;
-          const page = canUseProviderContent || !mayFetchPublisher ? {} : await scrapeGenericPage(parsed);
+          const page = canUseProviderContent || staleCacheItem || !mayFetchPublisher ? {} : await scrapeGenericPage(parsed);
           const publisherText = firecrawlContent || [page.description, page.text].filter(Boolean).join('\n').trim();
           const providerText = String(item.snippet || '').trim();
           const pageText = (publisherText.length >= 160 ? publisherText : providerText || publisherText).slice(0, 6500);
-          const status = publisherText.length >= 240 ? 'full_text'
-            : !mayFetchPublisher && decorTextProvider === 'firecrawl' ? 'not_inspected'
-              : providerText.length >= 160 ? 'provider_excerpt' : 'needs_review';
+          const status = staleCacheItem ? 'stale_cache'
+            : publisherText.length >= 240 ? 'full_text'
+              : !mayFetchPublisher && decorTextProvider === 'firecrawl' ? 'not_inspected'
+                : providerText.length >= 160 ? 'provider_excerpt' : 'needs_review';
           return {
             item, url: parsed.href, pageText, pageTitle: String(page.title || item.title || ''),
             images: page.image ? [{ url: page.image, alt: page.imageAlt || '' }] : [],
@@ -2934,10 +2936,14 @@ if (mode === 'decorTextOnly') {
           title: String(entry.item.title || publisherEvidenceTitle(entry) || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
           url: String(entry.url || entry.item.url || ''),
           snippet: cleanDecorPublisherText(entry.pageText || entry.item.snippet || '').slice(0, 1800),
-          reason: entry.status === 'not_inspected'
-            ? 'متن کامل این نتیجه در پاسخ جست‌وجوی Firecrawl موجود نبود و به‌دلیل سقف واکشی صفحهٔ ناشر در این نوبت خوانده نشد؛ برای بررسی دستی حفظ شده است.'
-            : 'نتیجه از سرویس جست‌وجو دریافت شد، اما شواهد کافی برای ارتباط هم‌زمان با همین برنامهٔ تلویزیونی و طراحی دکور/صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
-          status: entry.status === 'not_inspected' ? 'not_inspected' : 'needs_relevance_review',
+          reason: entry.status === 'stale_cache'
+            ? 'این متن از استخراج قبلی Firecrawl از صفحهٔ عمومی NewscastStudio بازیابی شده است؛ اعتبار فعلی Firecrawl تمام شده و این نسخه تازه نیست. فقط برای بازبینی دستی نگه داشته شده و به‌عنوان متن تأییدشده پذیرفته نمی‌شود.'
+            : entry.status === 'not_inspected'
+              ? 'متن کامل این نتیجه در پاسخ جست‌وجوی Firecrawl موجود نبود و به‌دلیل سقف واکشی صفحهٔ ناشر در این نوبت خوانده نشد؛ برای بررسی دستی حفظ شده است.'
+              : 'نتیجه از سرویس جست‌وجو دریافت شد، اما شواهد کافی برای ارتباط هم‌زمان با همین برنامهٔ تلویزیونی و طراحی دکور/صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
+          status: entry.status === 'not_inspected' || entry.status === 'stale_cache' ? entry.status : 'needs_relevance_review',
+          provider: String(entry.item.provider || decorTextProvider),
+          cachedAt: Number((entry.item as any).cachedAt || 0),
         })),
         ...uninspectedCandidates.map(item => ({
           title: String(item.title || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
