@@ -8535,6 +8535,68 @@ function normalizeGalleryReference(value: string): string {
   }
 }
 
+function DecorCandidatePreviewImage({ url, mediaRef }: { url: string; mediaRef?: string }) {
+  const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let ownedObjectUrl = '';
+    setSrc('');
+    setFailed(false);
+
+    if (mediaRef) {
+      setSrc(resolveMediaReference(mediaRef));
+      return () => { active = false; };
+    }
+    if (!usesCentralApi()) {
+      setSrc(url);
+      return () => { active = false; };
+    }
+
+    fetchWithSessionRecovery(getCentralApiUrl('decor-image-preview'), {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ url }),
+      signal: AbortSignal.timeout(20000),
+    }).then(async response => {
+      if (!response.ok) throw new Error('IMAGE_PREVIEW_FAILED');
+      const blob = await response.blob();
+      if (!blob.type.startsWith('image/') || blob.size < 1) throw new Error('IMAGE_PREVIEW_INVALID');
+      const nextUrl = URL.createObjectURL(blob);
+      if (active) {
+        ownedObjectUrl = nextUrl;
+        setSrc(nextUrl);
+      } else {
+        URL.revokeObjectURL(nextUrl);
+      }
+    }).catch(() => {
+      // Keep a browser-direct fallback for sources that allow hotlinking.
+      if (active) setSrc(url);
+    });
+
+    return () => {
+      active = false;
+      if (ownedObjectUrl) URL.revokeObjectURL(ownedObjectUrl);
+    };
+  }, [url, mediaRef]);
+
+  return (
+    <div className="w-20 h-16 rounded-lg shrink-0 overflow-hidden flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.08)' }}>
+      {src && !failed ? (
+        <img src={src} alt="پیش‌نمایش نامزد دکور" className="w-full h-full object-cover"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)} />
+      ) : (
+        <span className="px-1 text-center text-[9px] leading-4" style={{ color: 'rgba(244,255,255,0.55)' }}>
+          {failed ? 'تصویر در دسترس نیست' : 'در حال دریافت…'}
+        </span>
+      )}
+    </div>
+  );
+}
+
 // ============================================
 // IMAGE GALLERY EDITOR — up to 8 images per show
 // Supports both URL paste and file upload (base64 for offline storage)
@@ -9329,7 +9391,7 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {pendingCandidates.map((candidate) => (
               <div key={candidate.url} className="rounded-lg p-2 flex gap-3 items-center" style={{ background: 'rgba(0,0,0,0.18)' }}>
-                <img src={resolveMediaReference(candidate.mediaRef || candidate.url)} alt="نامزد تصویر" className="w-20 h-16 rounded-lg object-cover shrink-0" />
+                <DecorCandidatePreviewImage url={candidate.url} mediaRef={candidate.mediaRef} />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-xs font-bold" style={{ color: candidate.status === 'decor' ? '#6ee7b7' : '#fcdba5' }}>{candidate.label || 'نیازمند بررسی'}</div>
                   {candidate.sourceDescription && <p className="text-[11px] line-clamp-2" style={{ color: 'rgba(244,255,255,0.68)' }}>شرح منبع: {candidate.sourceDescription}</p>}
