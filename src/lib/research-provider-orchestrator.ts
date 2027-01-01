@@ -165,9 +165,10 @@ function normalizeCachedProgrammeName(value: string): string {
  * explicitly marked stale and remains a manual-review candidate; it is never
  * silently presented as a fresh search or auto-accepted.
  */
-async function readCachedFirecrawlNewscastStudioItems(
+async function readCachedNewscastStudioItems(
   db: ResearchDatabase | undefined,
   programmeNames: string[],
+  selectedProvider: 'firecrawl' | 'serper' | 'tavily' = 'firecrawl',
 ): Promise<ResearchSearchItem[]> {
   if (!db) return [];
   const identities = programmeNames.map(normalizeCachedProgrammeName).filter(value => value.length >= 4);
@@ -186,7 +187,7 @@ async function readCachedFirecrawlNewscastStudioItems(
       try { payload = JSON.parse(String(row.response_json || '')); } catch { continue; }
       const items = Array.isArray(payload?.items) ? payload.items : [];
       for (const item of items) {
-        if (String(item?.provider || '').toLowerCase() !== 'firecrawl') continue;
+        if (String(item?.provider || '').toLowerCase() !== selectedProvider) continue;
         const url = String(item?.url || '').trim();
         let parsed: URL;
         try { parsed = new URL(url); } catch { continue; }
@@ -206,7 +207,7 @@ async function readCachedFirecrawlNewscastStudioItems(
           url: parsed.href,
           snippet: String(item.snippet || item.content || '').slice(0, 12000),
           content: String(item.content || '').slice(0, 12000),
-          provider: 'firecrawl',
+          provider: selectedProvider,
           staleCache: true,
           cachedAt: Number(row.created_at || 0),
         });
@@ -224,7 +225,7 @@ export async function searchStaleNewscastStudioGalleryImages(
   db: ResearchDatabase | undefined,
   programmeNames: string[],
 ): Promise<DecorImageSearchItem[]> {
-  const cached = await readCachedFirecrawlNewscastStudioItems(db, programmeNames);
+  const cached = await readCachedNewscastStudioItems(db, programmeNames, 'firecrawl');
   const images: DecorImageSearchItem[] = [];
   const seen = new Set<string>();
   for (const item of cached) {
@@ -892,7 +893,7 @@ export async function searchDecorResearchSources(
     }
     const programmeTitle = queries[0]?.match(/^"([^"]+)"/)?.[1] || queries[0] || '';
     const staleItems = !items.length && providerErrors.some(error => /FIRECRAWL_HTTP_402|FIRECRAWL_NOT_CONFIGURED/.test(error))
-      ? await readCachedFirecrawlNewscastStudioItems(db, [programmeTitle])
+      ? await readCachedNewscastStudioItems(db, [programmeTitle], 'firecrawl')
       : [];
     const staleCache = staleItems.length > 0;
     const result: ResearchSearchResult = {
@@ -966,10 +967,33 @@ export async function searchDecorResearchSources(
     }
   }
 
+  const programmeTitle = queries[0]?.match(/^"([^"]+)"/)?.[1] || queries[0] || '';
+  const normalizedProgramme = normalizeCachedProgrammeName(programmeTitle);
+  const hasLiveNewscastStudioGallery = items.some(item => {
+    try {
+      const url = new URL(item.url);
+      const evidence = normalizeCachedProgrammeName(item.title + ' ' + item.snippet);
+      return /(^|\\.)newscaststudio\\.com$/i.test(url.hostname) &&
+        /^\\/setstudio\\//i.test(url.pathname) &&
+        normalizedProgramme.length >= 4 && evidence.includes(normalizedProgramme);
+    } catch { return false; }
+  });
+  // Reuse only same-provider historical results when the live result window
+  // no longer contains the exact NewscastStudio programme gallery.
+  const stalePublisherItems = hasLiveNewscastStudioGallery
+    ? []
+    : await readCachedNewscastStudioItems(db, [programmeTitle], selectedProvider);
+  const uniqueStaleItems = stalePublisherItems.filter(item =>
+    !items.some(current => current.url.replace(/\\/$/, '') === item.url.replace(/\\/$/, ''))
+  );
+  const combinedItems = [...items, ...uniqueStaleItems].slice(0, 24);
   const result: ResearchSearchResult = {
-    items: items.slice(0, 24),
-    provider: isSerper ? 'serper-decor' : 'tavily-decor',
+    items: combinedItems,
+    provider: uniqueStaleItems.length && !items.length
+      ? selectedProvider + '-decor-stale-cache'
+      : isSerper ? 'serper-decor' : 'tavily-decor',
     cached: false,
+    staleCache: uniqueStaleItems.length > 0,
     fallbackUsed: false,
     quotaBlocked,
     configuredProviders,
