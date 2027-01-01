@@ -3041,7 +3041,7 @@ if (mode === 'decorTextOnly') {
         ...(decorResearch?.searchTerms || []),
       ])].slice(0, 8);
       // Image discovery is API-provider-only. The unreliable free web/Bing image engine is removed.
-      const requestedImageProvider = ['tavily', 'serper', 'newscaststudio'].includes(String(requestBody?.decorImageProvider || '').toLowerCase())
+      const requestedImageProvider = ['tavily', 'serper', 'firecrawl', 'newscaststudio'].includes(String(requestBody?.decorImageProvider || '').toLowerCase())
         ? String(requestBody.decorImageProvider).toLowerCase() as 'tavily' | 'serper' | 'newscaststudio'
         : 'tavily';
       if (mode === 'decorOnly') {
