@@ -2911,9 +2911,15 @@ if (mode === 'decorTextOnly') {
         translationFields[key] = protectedText.text;
         translationRestorers[key] = protectedText.restore;
       });
-      const translationResult = Object.keys(translationFields).length
-        ? await translateDecorFields(translationFields)
-        : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
+      // The décor-text UI translates these excerpts in the user's browser.
+      // Defer translation when requested so Google GTX does not consume the
+      // Worker subrequest budget before the search results can be returned.
+      const clientTranslates = requestBody?.clientTranslates === true;
+      const translationResult = clientTranslates
+        ? { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const }
+        : Object.keys(translationFields).length
+          ? await translateDecorFields(translationFields)
+          : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
       const apiSources: any[] = [];
       const reviewCandidates: any[] = [
         ...directTextSearch.reviewCandidates.map(candidate => ({
@@ -3002,6 +3008,7 @@ if (mode === 'decorTextOnly') {
           cached: !!providerSearch?.cached,
           translationSkipped: apiSources.filter(item => item.translationStatus !== 'translated').length,
           translationEngine: translationResult.engine,
+          translationDeferredToClient: clientTranslates,
           translationWarnings: translationResult.warnings,
           selectedKeywords: selectedTextKeywords,
         },
