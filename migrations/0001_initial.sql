@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS show_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT,
 CREATE INDEX IF NOT EXISTS idx_show_revisions_num_created ON show_revisions(show_num, created_at DESC);
 CREATE TABLE IF NOT EXISTS social_bot_credentials (user_id INTEGER NOT NULL, platform TEXT NOT NULL CHECK(platform IN ('telegram','bale')), chat_id TEXT NOT NULL, token_ciphertext TEXT NOT NULL, token_iv TEXT NOT NULL, token_auth_tag TEXT NOT NULL, token_fingerprint TEXT NOT NULL DEFAULT '', is_primary INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, platform));
 CREATE UNIQUE INDEX IF NOT EXISTS idx_social_one_primary_by_platform ON social_bot_credentials(platform) WHERE is_primary = 1;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_social_token_fingerprint ON social_bot_credentials(token_fingerprint) WHERE token_fingerprint <> '';
+
 CREATE TABLE IF NOT EXISTS social_official_publishers (user_id INTEGER PRIMARY KEY, designated_by INTEGER NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS social_publish_rate_limits (user_id INTEGER PRIMARY KEY, window_start INTEGER NOT NULL DEFAULT 0, window_count INTEGER NOT NULL DEFAULT 0, day_start INTEGER NOT NULL DEFAULT 0, day_count INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS custom_genres (id TEXT PRIMARY KEY, name_fa TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#0d7c4a', description TEXT NOT NULL DEFAULT '', aliases TEXT NOT NULL DEFAULT '[]', is_active INTEGER NOT NULL DEFAULT 1, created_by INTEGER NOT NULL DEFAULT 0, updated_by INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0);

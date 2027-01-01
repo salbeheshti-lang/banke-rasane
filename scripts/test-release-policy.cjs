@@ -41,6 +41,8 @@ assert(!cloudflareWorkflow.includes('onrender.com'), 'Cloudflare deployment work
 assert(mainDeployWorkflow.includes('--head -o /dev/null') && mainDeployWorkflow.includes('probe_failed=1') && mainDeployWorkflow.includes('D1 row repairs') && mainDeployWorkflow.includes('never downloads the full media file'), 'Main media deployment checks must use bodyless bounded HEAD probes and fail closed without D1/B2 writes');
 assert(mainDeployWorkflow.includes('wrangler rollback --name bankresaneh-visual-preview') && mainDeployWorkflow.includes("steps.media-probe.outcome == 'failure'"), 'Main must roll back only when the live media gate fails after deployment');
 assert(wranglerConfig.includes('bankresaneh-central-qa') && wranglerConfig.includes('BANKRESANEH_DB'), 'QA Worker must bind directly to central QA D1');
+assert(!wranglerConfig.includes('"previews"') && !wranglerConfig.includes('bankresaneh-main-preview') && !wranglerConfig.includes('bankresaneh-media-compression-preview'), 'no additional Worker Preview environment or trial bucket may be configured');
+assert(cloudflareWorkflow.includes('bankresaneh-visual-preview-qa') && cloudflareWorkflow.includes('wrangler deploy --env qa') && cloudflareWorkflow.includes('bankresaneh-central-qa') && !cloudflareWorkflow.includes('wrangler preview --name bankresaneh-pr385'), 'the PR branch may deploy only to the existing QA Worker and its isolated QA D1; it must not create a new Worker Preview');
 assert(!wranglerConfig.includes('BANKRESANEH_API_BASE') && !wranglerConfig.includes('onrender.com'), 'QA Worker must not proxy API traffic to Render');
 assert(api.includes('body.newPassword') && api.includes("'reset_user_password'"));
 assert(centralUsersApi.includes("if (Number(target.is_super_admin || 0) === 1) return jsonError('حساب مالک سامانه ثابت و غیرقابل تغییر از بخش مدیریت کاربران است', 403)"), 'the system owner account must be immutable for all user-admin updates, including manager actors');
@@ -140,24 +142,33 @@ assert(page.includes('reader.readAsDataURL(preparedFile)') &&
   !page.includes('if (!usesCentralApi()) throw new Error(\'بارگذاری تصویر پروفایل به فضای مرکزی Cloudflare + B2 نیاز دارد.\')'),
   'the quick profile modal must keep local/offline avatar saving available while using B2 in central mode');
 
-// Personal and official publishing are separate owner-controlled grants.
+// Destination labels are UI slots, not a second authorization layer over the bot API.
 assert(page.includes("const canEditPostSettings = currentUser.isSuperAdmin === true || currentUser.role === 'admin' || currentUser.role === 'manager'") &&
   page.includes('{canEditPostSettings && shows.length === 1 && programCoverOptions.length > 1 && (') &&
   page.includes('{usesCentralApi() && canEditPostSettings && (') &&
-  page.includes('const effectiveDestination = canPublishPersonal && canPublishOfficial') &&
-  page.includes('canPublishSelectedDestination') && page.includes('disabled={!botConfig || !canPublishSelectedDestination || sending}') &&
-  page.includes("getApiFeatureUrl('api/social-bot/permissions'"), 'the UI must show only granted destinations, allow the owner to manage each user and not block server-shortened long captions');
-assert(centralPublish.includes('hasSocialPublishPermission') && centralPublish.includes('if (!permitted)') &&
-  centralPublish.includes('مجوز انتشار در کانال شخصی'), 'the central publishing API must independently require an explicit destination grant for non-owners');
+  page.includes('const effectiveDestination = destination;') &&
+  page.includes('const botConfig = preferredBotConfig || botConfigs.find((item) => item.platform === selectedPlatformId) || null;') &&
+  page.includes('const canPublishSelectedDestination = Boolean(botConfig);') &&
+  page.includes('disabled={!botConfig || !canPublishSelectedDestination || sending}') &&
+  page.includes("getApiFeatureUrl('api/social-bot/permissions'"),
+  'the UI must reuse the account bot credential across personal/official destination slots and retain owner-only permission management');
+assert(centralPublish.includes('personalCredential') && centralPublish.includes('officialCredential') &&
+  centralPublish.includes('(officialCredential || personalCredential)') &&
+  centralPublish.includes('(personalCredential || officialCredential)') &&
+  !centralPublish.includes('if (!permitted)'),
+  'publishing must prefer the selected credential slot, fall back to the caller-owned bot and never block that bot by destination grants');
 const socialPermissionsRoute = read('src/app/api/central/v1/social-bot/permissions/route.ts');
 const socialPermissionHelper = read('src/lib/social-publish-permissions.ts');
 assert(socialPermissionsRoute.includes('if (!actor.isSuperAdmin)') && socialPermissionsRoute.includes("destination !== 'personal' && destination !== 'official'") &&
   socialPermissionsRoute.includes("role = 'admin'") && socialPermissionHelper.includes("account.role !== 'admin'") &&
   socialPermissionHelper.includes('if (destination === \'personal\') return true') && socialPermissionHelper.includes('social_publish_permissions_migrated_v1'),
   'only the original owner may grant or revoke personal/official publishing and existing official grants migrate once');
+assert(!socialConfig.includes('کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است') &&
+  socialConfig.includes('A channel is not intrinsically "personal" or "official"'),
+  'a channel with verified bot posting rights must not be reserved or blocked by the personal/official label');
 assert(socialConfig.includes('if (requestPrimary && !user.isSuperAdmin)') && socialConfig.includes('existing.is_primary === 1 && !user.isSuperAdmin'),
   'only the original owner may designate or remove the official organization bot');
-assert(page.includes('data.canDesignatePrimary === true') && page.includes('data.canManagePublishPermissions === true') && page.includes('{canDesignatePrimary && (') && page.includes('توکن مستقل ربات رسمی سازمان') && page.includes('ذخیره توکن مستقل کانال رسمی') && page.includes('مدیریت مجوز انتشار کاربران'), 'the independent official organization-token form and per-user permission editor must follow authenticated server owner flags, not a stale client cache');
+assert(page.includes('data.canDesignatePrimary === true') && page.includes('data.canManagePublishPermissions === true') && page.includes('{canDesignatePrimary && (') && page.includes('توکن ربات رسمی سازمان') && page.includes('فعال‌سازی کانال رسمی با توکن شخصی ذخیره‌شده') && page.includes('مدیریت مجوز انتشار کاربران'), 'the independent official organization-token form and per-user permission editor must follow authenticated server owner flags, not a stale client cache');
 const migrationManifest = read('mini-services/api-service/migration-manifest.mjs');
 const d1MigrationWorker = read('mini-services/d1-migration-worker/index.js');
 assert(migrationManifest.includes("['social_publish_permissions', ['user_id', 'destination']]") && d1MigrationWorker.includes("'social_publish_permissions'") && api.includes('CREATE TABLE IF NOT EXISTS social_publish_permissions'), 'personal and official publishing grants must be included in the future VPS schema and data migration manifest');
@@ -198,7 +209,7 @@ assert(api.includes('SELECT num, name, category, country, source, release_year, 
   && api.includes('Caption is composed only from persisted archive fields'), 'published text and media must be rebuilt from saved archive fields, including production year and canonical media key');
 assert(api.includes('buildArchiveSocialCaption') && api.includes('operational_capacity') && api.includes('captionLimit'), 'caption must include archive fields and use a platform-aware readable length');
 assert(api.includes('if (!imageBytes && show.image_data?.length > 0)') && api.includes("coverSource = 'legacy-image-data'") && api.includes('saved programme artwork could not be loaded; no-image fallback refused'), 'legacy binary artwork remains a fallback, but broken saved programme images stop publication rather than silently using the no-image cover');
-assert(page.includes('const effectiveDestination = canPublishPersonal && canPublishOfficial') && page.includes('destination: effectiveDestination') && page.includes('disabled={!hasPersonalBot}'), 'direct publishing must select only a destination explicitly granted by the owner and available for the selected platform');
+assert(page.includes('const effectiveDestination = destination;') && page.includes('destination: effectiveDestination') && page.includes('disabled={!hasPersonalBot}'), 'direct publishing must select only a destination explicitly granted by the owner and available for the selected platform');
 assert(api.includes("if (rows.length === 1 && !hasImage)") &&
   api.includes('single-program branded cover missing; text-only fallback refused') &&
   api.includes("method=' + methodName + '; image=' + hasImage + '; coverSource=' + coverSource + '; video=' + hasVideo"),
@@ -349,11 +360,22 @@ assert(centralPublish.includes("fetchDirectImageOnEdge(value, 6000)") &&
 assert(centralPublish.includes("platform === 'telegram' ? { supports_streaming: true } : {}"), 'Bale media albums must not receive the Telegram-only supports_streaming option');
 const decorTextOptimizer = read('src/app/api/central/v1/optimize-decor-text/route.ts');
 const socialConfigPost = socialConfig.slice(socialConfig.indexOf('export async function POST'));
+assert(socialConfig.includes('readSocialBotSettingsLocked') && socialConfig.includes('writeSocialBotSettingsLocked') && socialConfig.includes('settingsLocked'), 'social bot configuration lock state must be stored and returned by the central API');
+assert(socialConfigPost.includes('input.lockSettings') && socialConfigPost.includes('!user.isSuperAdmin') && socialConfigPost.includes('settingsLocked && !user.isSuperAdmin') && socialConfigPost.includes('return fail(\'تغییر تنظیمات ربات‌ها توسط مدیر قفل شده است\', 423)'), 'only the manager can change the lock, and a locked configuration rejects other accounts at the API boundary');
+assert(socialConfig.includes('if (settingsLocked && !user.isSuperAdmin) return fail(\'تغییر تنظیمات ربات‌ها توسط مدیر قفل شده است\', 423)'), 'locked configuration cannot be removed by another account');
+assert(page.includes('handleToggleSocialBotSettingsLock') && page.includes('قفل تغییر تنظیمات ربات‌ها') && page.includes('disabled={settingsLocked && !canDesignatePrimary}'), 'the manager receives a lock toggle and other users cannot edit or clear bot settings while the lock is active');
+
 assert(socialConfigPost.includes('if (!token)') && socialConfigPost.includes('decryptSocialToken(existing.token_ciphertext') &&
   socialConfigPost.includes('socialTokenFingerprint(token)'), 'saved personal bot credentials may be safely reused server-side when changing personal channel details; tokens remain hidden from the browser');
 assert(socialConfigPost.includes("input.destination === 'official'") && socialConfigPost.includes('social_official_bot_credentials') && socialConfigPost.includes("destination: 'official'"), 'the owner must save an independent encrypted official bot token and channel, separate from personal credentials');
-assert(centralPublish.includes('FROM social_official_bot_credentials') && centralPublish.includes('FROM social_bot_credentials WHERE user_id = ? AND platform = ? AND is_primary = 0'), 'official publishing must use the dedicated organisation credential while personal publishing remains user-scoped');
-assert(page.includes('توکن مستقل ربات رسمی سازمان') && page.includes('destination: \'official\'') && page.includes('ذخیره توکن مستقل کانال رسمی'), 'the owner UI must expose a separate official token input and save action');
+assert(socialConfigPost.includes('SELECT token_ciphertext, token_iv, token_auth_tag, token_fingerprint FROM social_bot_credentials WHERE user_id = ? AND platform = ?') && socialConfigPost.includes('decryptSocialToken(personal.token_ciphertext') && socialConfigPost.includes('if (!personal.token_fingerprint)'), 'the owner can reuse their saved personal token for an explicitly entered official destination without sending the token back to the browser');
+const socialPermissions = read('src/lib/social-publish-permissions.ts');
+assert(socialPermissions.includes('WHERE is_primary = 1') && socialPermissions.includes('INSERT OR IGNORE INTO social_official_bot_credentials'), 'previously and explicitly designated official credentials are preserved during compatibility migration; no new channel is auto-registered');
+assert(centralPublish.includes('FROM social_official_bot_credentials') && centralPublish.includes('FROM social_bot_credentials WHERE user_id = ? AND platform = ? LIMIT 1') &&
+  centralPublish.includes("const canUseOfficialCredential = user.isSuperAdmin || await hasSocialPublishPermission(db, user, 'official')"),
+  'both destination slots share the same platform/token/chat credential shape; caller-owned tokens are always usable while shared official credentials retain owner/grant protection');
+assert(centralPublish.includes("if (!storedFingerprint)") && centralPublish.includes('UPDATE social_official_bot_credentials SET token_fingerprint = ?') && centralPublish.includes("if (storedFingerprint && actualFingerprint !== storedFingerprint)"), 'legacy official credentials with a blank fingerprint are repaired only after successful decryption; a non-empty mismatch still fails closed');
+assert(page.includes('توکن ربات رسمی سازمان') && page.includes('destination: \'official\'') && page.includes('ذخیره توکن کانال رسمی سازمان') && page.includes('خالی بگذار تا از توکن ربات شخصی همین حساب استفاده شود') && page.includes('مجوز انتشار کانال رسمی برای این حساب فعال است'), 'the owner UI must expose manual official-channel setup, saved personal-token reuse, and explain when a grant is active but no official destination is configured');
 assert(centralPublish.includes('const bodyBudget = Math.max(180, captionLimit - signatureLength - 8)') &&
   centralPublish.includes('buildSocialPostForRow(row, bodyBudget)') &&
   centralPublish.includes('پس از کوتاه‌سازی ایمن') &&

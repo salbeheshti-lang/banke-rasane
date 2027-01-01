@@ -3,6 +3,8 @@ import { gatePermissionAny } from '@/lib/server-auth';
 import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
+import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
+import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -558,6 +560,13 @@ function buildDecorSearchContext(info: Record<string, any>, base: Record<string,
  * every domain-scoped query through Bing. These public pages need no API keys.
  * Each adapter is isolated: one blocked site cannot suppress the others.
  */
+/**
+ * Key-free direct NewscastStudio search, independent of the three selectable image providers.
+ */
+async function fetchNewscastStudioDecorImages(titleVariants: string[]): Promise<DecorImageCandidate[]> {
+  return searchNewscastStudioDecorImages(titleVariants);
+}
+
 async function fetchDirectSpecialistDecorSources(
   titleVariants: string[],
   searchQuery: string,
@@ -567,7 +576,6 @@ async function fetchDirectSpecialistDecorSources(
   if (!primary) return [];
   const q = encodeURIComponent(searchQuery || (primary + ' television studio set design'));
   const sources: Array<{ name: string; url: string }> = [
-    { name: 'NewscastStudio', url: 'https://www.newscaststudio.com/?s=' + q },
     { name: 'Devlin Design Group', url: 'https://ddgtv.com/our-work/' },
     { name: 'TVS WorkHouse', url: 'https://tvs.com.tr/en' },
     { name: 'Seth Easter Design', url: 'https://setheasterdesign.com/work/' },
@@ -831,6 +839,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   const effectiveManualSearchQuery = rawManualSearchQuery
     ? (titleAlreadyIncluded ? manualRemainder : [queryVariants[0], manualRemainder].filter(Boolean).join(' ')).slice(0, 1000)
     : '';
+  const newscastStudioPromise = fetchNewscastStudioDecorImages(queryVariants);
   const directSpecialistPromise = fetchDirectSpecialistDecorSources(queryVariants, effectiveManualSearchQuery, matchesProgrammeTitle);
   const duckDuckGoPromise = fetchDuckDuckGoDecorSources(queryVariants, effectiveManualSearchQuery, matchesProgrammeTitle);
   if (effectiveManualSearchQuery) {
@@ -914,6 +923,10 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
   }
 
 
+  // NewscastStudio is a separate key-free publisher search; selectable image providers remain unchanged.
+  const newscastStudioResults = await newscastStudioPromise;
+  for (const candidate of newscastStudioResults) addCandidate(candidate);
+
   // Independent direct portfolio adapters and DuckDuckGo do not depend on Bing.
   const directSpecialistResults = await directSpecialistPromise;
   for (const candidate of directSpecialistResults) addCandidate(candidate);
@@ -956,6 +969,7 @@ async function fetchDecorImage(title: string, expectedImdbId = '', searchContext
     }
   }
   console.info('[fetch-show-info] decor_source_results', {
+    newscastStudio: newscastStudioResults.length,
     directSpecialist: directSpecialistResults.length,
     duckDuckGo: duckDuckGoResults.length,
     bingConfiguredAsSupplement: true,
@@ -1674,13 +1688,7 @@ async function scrapeGenericPage(pageUrl: URL): Promise<{ title?: string; descri
   // Read visible page copy as well as Open Graph metadata. Broadcaster pages
   // often describe the programme/studio in their body while share tags contain
   // only a generic title and image URL.
-  const visibleText = decode(html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|iframe)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/[\t\r\n]+/g, ' ')
-  ).replace(/\s+/g, ' ').trim();
+  const visibleText = extractPublisherArticleText(html);
   if (visibleText) out.text = visibleText.slice(0, 7000);
   if (rawTitle) {
     const title = decode(rawTitle);

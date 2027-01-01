@@ -22,6 +22,42 @@ assert.ok(route.includes('const hasDecorEvidence = decorImageEvidence || documen
 assert.ok(route.includes('current.name') && route.includes('webResearchSources') && route.includes('seasonPlan'), 'The AI receives programme identity only as web-search context and season attribution, not as a substitute for visual evidence');
 assert.ok(webResearchRoute.includes('api.tvmaze.com/singlesearch/shows') && webResearchRoute.includes("result.strategy = 'latest_two_seasons'") && webResearchRoute.includes("result.strategy = 'long_running_timeline'"), 'The web research discovers season counts and selects either the latest two seasons or a long-running timeline');
 assert.ok(webResearchRoute.includes("mode === 'decorResearch'") && webResearchRoute.includes('fetchDecorWebResearch') && webResearchRoute.includes('isLowTrustDecorSourceHost'), 'The independent web research mode filters low-trust sources and does not depend on the gallery');
+assert.ok(webResearchRoute.includes('function cleanDecorPublisherText') &&
+  webResearchRoute.includes('metacritic\\.com') && webResearchRoute.includes('scad\\.edu') &&
+  webResearchRoute.includes('credits?') && webResearchRoute.includes('faculty') &&
+  webResearchRoute.includes('directTitleEvidence') && webResearchRoute.includes('concreteDesignDetails'),
+  'décor source acceptance must reject credits, faculty biographies and generic programme copy while retaining explicit programme set-design evidence');
+assert.ok(webResearchRoute.includes('relevantInspected = inspected.filter') &&
+  webResearchRoute.includes('.sort((a, b) =>') &&
+  webResearchRoute.includes('cleanDecorPublisherText(entry.pageText)'),
+  'verified décor sources must be ranked by direct set-design relevance and cleaned before translation/excerpt display');
+
+assert.ok(webResearchRoute.includes("const rawBodyText = [item.snippet, item.pageText]") &&
+  webResearchRoute.includes("const directTitleEvidence = identityInTitle &&") &&
+  webResearchRoute.includes("normalizedNames.some(identity => normalizedSentence.includes(identity)) && designSentence.test(sentence)") &&
+  webResearchRoute.includes("pageText: entry.pageText,"),
+  'programme identity and physical set-design evidence must be linked in the same title or sentence; the validator must receive untrimmed publisher text');
+assert.ok(webResearchRoute.includes('extractPublisherArticleText(html)') &&
+  webResearchRoute.includes(".replace(/([.!?؟;])\\s+(?=[\\p{L}\\p{N}])/gu, '$1\\n')") &&
+  webResearchRoute.includes('const designEvidenceText = designEvidenceWindow.join'),
+  'semantic article extraction and sentence-level décor evidence must run before filtering, ranking and translation');
+
+assert.ok(webResearchRoute.includes('const directBodySentenceIndex = sentences.findIndex') &&
+  webResearchRoute.includes('sentences.slice(Math.max(0, directBodySentenceIndex - 1)') &&
+  webResearchRoute.includes('const designEvidenceText = designEvidenceWindow.join'),
+  'supporting design details and designer credits must be adjacent to the programme-specific design sentence, never borrowed from unrelated page sections');
+const independentEvidenceStart = independentQwenRoute.indexOf('const rawDecorEvidence = [');
+const independentEvidenceEnd = independentQwenRoute.indexOf('const emptyFields =', independentEvidenceStart);
+const independentEvidenceBlock = independentQwenRoute.slice(independentEvidenceStart, independentEvidenceEnd);
+assert.ok(independentEvidenceStart >= 0 && independentEvidenceEnd > independentEvidenceStart &&
+  independentEvidenceBlock.includes('sourceContext.existingDecorSummary') &&
+  independentEvidenceBlock.includes('sourceContext.existingDecorDescription') && independentEvidenceBlock.includes('const evidenceSegments = rawDecorEvidence') && independentEvidenceBlock.includes('const evidenceText = evidenceSegments.filter') &&
+  !independentEvidenceBlock.includes('sourceContext.programSummary') &&
+  independentQwenRoute.includes('if (!evidenceText || !hasUsableDecorEvidence) return NextResponse.json') &&
+  independentQwenRoute.includes('نام، ژانر، قالب، خلاصه عمومی') &&
+  independentQwenRoute.includes('const evidenceSegments = rawDecorEvidence') && independentQwenRoute.includes('const evidenceText = evidenceSegments.filter') && independentQwenRoute.includes('hasUsableDecorEvidence'),
+  'independent Qwen must not turn a programme synopsis, genre, network or studio mention into décor evidence');
+
 assert.ok(route.includes('seasonCoverageNote') && route.includes('missingSeasons'), 'The report discloses which target seasons have verifiable web evidence');
 assert.ok(route.includes("selectedTextProvider = decorImageResult.provider") && route.includes("selectedTextProvider === 'moondream-workers-ai'") && route.includes("selectedTextProvider === 'mistral-workers-ai'"), 'The final synthesis uses the same actual provider that inspected the images');
 assert.ok(route.includes("visionProvider === 'moondream-workers-ai'") && route.includes("visionProvider === 'mistral-workers-ai'") && route.includes('fallbackMode'), 'Moondream and Mistral are sequential technical-failure fallbacks, not parallel reviewers');
@@ -96,18 +132,36 @@ assert.ok(page.includes("setForm(current => ({ ...current, programAnalysis: prog
 const decorResearchStart = webResearchRoute.indexOf('async function fetchDecorWebResearch');
 const decorResearchEnd = webResearchRoute.indexOf('async function fetchDecorImage', decorResearchStart);
 const decorResearchBlock = webResearchRoute.slice(decorResearchStart, decorResearchEnd);
+assert.ok(page.includes('const providers = [decorTextProvider] as const') &&
+  !page.includes('if (sources.length) break;') &&
+  page.includes('const decorSourceScore = (item: any) =>') &&
+  page.includes('.sort((a, b) => decorSourceScore(b) - decorSourceScore(a))'),
+  'web décor research must use only the explicitly selected provider and rank its accepted results by direct set-design relevance');
 assert.ok(decorResearchBlock.includes("searchDecorResearchSources(db, queries.slice(0, 3), provider)") &&
-  decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
+  decorResearchBlock.includes('Promise.all([selectedProvider].map(async provider =>') &&
+  decorResearchBlock.includes("selectedProvider: 'serper' | 'tavily' | 'firecrawl' = 'tavily'") &&
+  decorResearchBlock.includes('searchNewscastStudioDecorText(programmeNames)') &&
+  !decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
+  !decorResearchBlock.includes("Promise.all(['tavily', 'serper', 'firecrawl']") &&
   !decorResearchBlock.includes('www.bing.com/search') &&
   !decorResearchBlock.includes('news.google.com/rss') &&
   !decorResearchBlock.includes('html.duckduckgo.com/html'),
-  'Qwen décor analysis source discovery must use keyed providers only, with no free Bing/Google/DuckDuckGo fallback');
+  'full décor research must call only the explicitly selected keyed provider while keeping the separate no-key NewscastStudio lane isolated; no paid-provider fan-out or free-web fallback is allowed');
 assert.ok(decorResearchBlock.includes("matchesTitle(candidate.title + ' ' + candidate.snippet)") &&
+  decorResearchBlock.includes('isProgrammeSpecificDecorTextSource') &&
+  decorResearchBlock.includes('rssItems.sort') &&
   decorResearchBlock.includes('isLowTrustDecorSourceHost'),
-  'provider search candidates must still pass programme-title and low-trust publisher checks');
-assert.ok(specialistResearchRoute.includes('searchDecorResearchSources') &&
-  !specialistResearchRoute.includes('www.bing.com/search'),
-  'specialist décor source discovery must use the keyed research provider pipeline instead of Bing RSS');
+  'full décor candidates must pass exact programme identity, direct set-design evidence, and specialist-publisher ranking');
+assert.ok(specialistResearchRoute.includes("{ name: 'NewscastStudio / SetStudio', domain: 'newscaststudio.com'") &&
+  specialistResearchRoute.includes("{ name: 'The TV Room · Studio A', domain: 'studioa.thetvroom.com'") &&
+  specialistResearchRoute.includes("{ name: 'TV Technology', domain: 'tvtechnology.com'") &&
+  specialistResearchRoute.includes('Promise.allSettled(directSources.map') &&
+  specialistResearchRoute.includes("Promise.allSettled((['tavily', 'serper', 'firecrawl'] as const)") &&
+  specialistResearchRoute.includes('searchDecorResearchSources(db, providerQueries, provider)') &&
+  specialistResearchRoute.includes('searchNewscastStudioDecorText(titleVariants)') &&
+  !specialistResearchRoute.includes('TAVILY_API_KEY') && !specialistResearchRoute.includes('SERPER_API_KEY') &&
+  !specialistResearchRoute.includes('FIRECRAWL_API_KEY'),
+  'automatic specialist décor discovery runs the three keyed providers independently alongside the separate direct NewscastStudio lane; credentials remain encapsulated');
 assert.ok(route.includes("providerCandidates: diagnosticNumber('providerCandidates')") &&
   route.includes('providerAttempts') &&
   route.includes('سرویس‌های پژوهش متنی Tavily، Serper و Firecrawl'),

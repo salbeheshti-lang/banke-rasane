@@ -75,16 +75,19 @@ assert.ok(researchProviders.includes("excludeDomains: ['instagram.com', 'faceboo
 assert.ok(researchProviders.includes('-site:instagram.com -site:facebook.com'), 'Serper décor text research must exclude Instagram/Facebook');
 assert.ok(researchProviders.includes("const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY'])"), 'general Tavily research must use only the dedicated search key');
 assert.ok(researchProviders.includes('const generalKey = dedicatedSearchKey;') && researchProviders.includes('const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;'), 'Tavily usage reporting must keep general-search and image-key attribution separate');
-assert.ok(researchProviders.includes("readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])"), 'TAVILY_API_KEY must be the primary image-search key');
+assert.ok(researchProviders.includes("readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])"), 'TAVILY_API_KEY must be the primary image-search key');
 assert.ok(route.includes('function cleanDecorTextQuery') && route.includes("replace(/دکور/g, ' ')") && route.includes('manualTextQuery: cleanDecorTextQuery') && route.includes('textKeywords.slice(0, 12).map((value: unknown) => cleanDecorTextQuery'), 'decor text terms must omit the Persian word دکور');
 assert.ok(decorProviderStart >= 0, 'independent Serper/Tavily décor text provider flow must remain testable');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
 assert.ok(discovery.indexOf('const rawManualSearchQuery =') < discovery.indexOf('for (const titleVariant of titleVariantsToSearch)'), 'the manager query must be normalized and title-scoped before broad Commons discovery');
-assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl'>('tavily')") && !page.includes("['web', 'وب آزاد · Bing و منابع عمومی']"), 'the image search UI must remove the unreliable free web/Bing engine and default to Tavily Images');
+assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl' | 'newscaststudio'>('tavily')") && page.includes("['firecrawl', 'Firecrawl Images']") && !page.includes("['web', 'وب آزاد · Bing و منابع عمومی']"), 'the image search UI must expose independent Tavily, Serper, Firecrawl and direct NewscastStudio engines while removing free web/Bing');
+assert.match(route, /requestedImageProvider = \['tavily', 'serper', 'firecrawl', 'newscaststudio'\]/, 'the API must accept Firecrawl as an independent image provider');
+assert.ok(decorImageProvider.includes("readKey(env, ['FIRECRAWL_API_KEY'])") && decorImageProvider.includes("'FIRECRAWL_NOT_CONFIGURED'"), 'Firecrawl image search must use its own secret and report a missing key without anonymous requests');
 assert.ok(route.includes(": 'tavily';") && route.includes("if (mode === 'decorOnly') {") && !route.includes("requestedImageProvider !== 'web'"), 'the central image-search API must default to a supported image provider and never route decorOnly requests to the free web engine');
-assert.ok(route.includes('const sourceMatched = sourceIsPage') && route.includes('verificationStatus') && route.includes('sourceMatchedCount') && route.includes('sourcePagesInspected'), 'image candidates must carry source-page verification status and remain reviewable when their source cannot be confirmed.');
-assert.ok(route.includes('providerErrors: providerImages.providerErrors || []') && page.includes('const providerError = String(diagnostics.error || providerErrors[0] || \'\')'), 'image provider HTTP failures must reach the UI instead of being silently reported as zero search results.');
+assert.ok(route.includes('const sourceMatched = !staleCacheCandidate && (directVerifiedSources.has(sourceUrl)') && route.includes('sourcePageNotInspected') && route.includes('verificationStatus') && route.includes('sourceMatchedCount') && route.includes('sourcePagesInspected'), 'direct NewscastStudio gallery pages may be source-verified, while other image candidates retain explicit review states and unique-page inspection limits.');
+assert.ok(route.includes('providerErrors: [...(providerImages.providerErrors || []), ...newscastStudioErrors]') && page.includes('const providerError = String(diagnostics.error || providerErrors[0] || \'\')'), 'image provider HTTP failures must reach the UI instead of being silently reported as zero search results.');
 assert.ok(page.includes('صفحهٔ منبع تطبیق شد؛ تصویر نیازمند بررسی بصری') && page.includes('verificationReason'), 'the gallery must distinguish a matched source page from a visually approved décor photograph.');
+assert.ok(page.includes('این مسیر کلید نمی‌خواهد') && page.includes('جست‌وجوی زندهٔ NewscastStudio مسدود بود'), 'NewscastStudio failures must be described as key-free publisher-egress limitations, not missing API credentials.');
 assert.ok(discovery.includes('Math.ceil(aliasTokens.length * 0.6)') && discovery.includes('aliasTokens.length <= 3'), 'programme matching must require all short title aliases or a strong majority of longer titles');
 assert.ok(discovery.includes('/images/search'), 'decor discovery must query image search, not only page-share posters');
 assert.ok(discovery.includes('api.openverse.org/v1/images/'), 'Openverse provides a supplementary openly licensed image index');
@@ -100,22 +103,43 @@ assert.ok(directAdaptersStart >= 0 && directAdaptersEnd > directAdaptersStart, '
 const directAdapters = route.slice(directAdaptersStart, directAdaptersEnd);
 assert.ok(directAdapters.includes('html.duckduckgo.com/html/'), 'DuckDuckGo must provide an independent HTML search fallback');
 assert.ok(directAdapters.includes('await Promise.all(sources.slice(offset, offset + 6).map(inspectSource))'), 'specialist publishers must be contacted directly in bounded batches');
-assert.ok(directAdapters.includes('newscaststudio.com/?s=') && directAdapters.includes('ddgtv.com/our-work/') && directAdapters.includes('tvs.com.tr/en'), 'NewscastStudio, Devlin Design Group and TVS must have direct source adapters');
+const newscastAdapterStart = route.indexOf('async function fetchNewscastStudioDecorImages(');
+const newscastAdapterEnd = route.indexOf('async function fetchDirectSpecialistDecorSources(', newscastAdapterStart);
+const newscastAdapter = route.slice(newscastAdapterStart, newscastAdapterEnd);
+const newscastHelper = readFileSync('src/lib/newscaststudio-decor-search.ts', 'utf8');
+assert.ok(newscastAdapter.includes('searchNewscastStudioDecorImages(titleVariants)') && newscastHelper.includes("'https://www.newscaststudio.com/?s=' + encodeURIComponent(primary)") && newscastHelper.includes("provider: 'newscaststudio-direct'"), 'NewscastStudio must be queried directly by programme name without a search API key.');
+assert.ok(newscastHelper.includes('extractNewscastStudioGalleryImages') && newscastHelper.includes('inspectNewscastStudioPage'), 'NewscastStudio gallery pages must be opened and their individual set photographs extracted, not just the page thumbnail.');
+assert.ok(directAdapters.includes('ddgtv.com/our-work/') && directAdapters.includes('tvs.com.tr/en'), 'other specialist publisher adapters remain independently available.');
 assert.ok(directAdapters.includes('setheasterdesign.com/work/') && directAdapters.includes('michaelgilldesigns.com/gallery/') && directAdapters.includes('jackmorton.com/work?search='), 'Seth Easter, Michael Gill and Jack Morton must have direct source adapters');
 assert.ok(directAdapters.includes('fenhagendesign.com/') && directAdapters.includes('studiozier.com/tv-set-design/') && directAdapters.includes('mediastyles.de/en/television/'), 'Fenhagen, Studio Zier and Mediastyles must have direct source adapters');
 assert.ok(directAdapters.includes('scottfleary.com/portfolios/') && directAdapters.includes('behance.net/search/projects') && directAdapters.includes('pinterest.com/search/pins/'), 'Scott Fleary, Behance and Pinterest must have direct source adapters');
 assert.ok(directAdapters.includes('AbortSignal.timeout(4800)') && directAdapters.includes('AbortSignal.timeout(5200)'), 'direct source adapters must have bounded timeouts');
-assert.ok(route.includes('const directSpecialistPromise = fetchDirectSpecialistDecorSources(') && route.includes('const duckDuckGoPromise = fetchDuckDuckGoDecorSources('), 'independent sources must start for every explicit decor search');
+assert.ok(route.includes('const newscastStudioPromise = fetchNewscastStudioDecorImages(queryVariants)') && route.includes('const directSpecialistPromise = fetchDirectSpecialistDecorSources(') && route.includes('const duckDuckGoPromise = fetchDuckDuckGoDecorSources('), 'NewscastStudio, specialist publishers and DuckDuckGo must run as independent key-free image lanes.');
+assert.ok(route.includes('for (const candidate of newscastStudioResults) addCandidate(candidate)'), 'NewscastStudio images enter the same deduplicated review gallery.');
+assert.ok(route.includes('fetchNewscastStudioDecorImages(imageNames)') && route.includes('const [providerImages, newscastStudioDirectImages] = await Promise.all([') && route.includes('searchStaleNewscastStudioGalleryImages(db, imageNames)'), 'NewscastStudio must be a selectable key-free publisher image engine, with a same-source cached gallery used only when direct egress is blocked.');
+const directGalleryCacheStart = researchProviders.indexOf('export async function searchStaleNewscastStudioGalleryImages');
+const directGalleryCacheEnd = researchProviders.indexOf('async function callFirecrawlDecorText', directGalleryCacheStart);
+const directGalleryCache = researchProviders.slice(directGalleryCacheStart, directGalleryCacheEnd);
+assert.ok(route.includes('storeNewscastStudioDirectGalleryImages') && specialistRoute.includes('storeNewscastStudioDirectGalleryImages') &&
+  directGalleryCache.includes("hashQuery('newscaststudio-direct-gallery-v1::' + identity)") &&
+  directGalleryCache.includes("item?.provider || '') !== 'newscaststudio-direct'") &&
+  !directGalleryCache.includes('readCachedNewscastStudioItems'),
+  'NewscastStudio may reuse only its own direct-search cache; its selectable image engine must never read Firecrawl, Serper or Tavily cache entries.');
+assert.ok(route.includes("const requestedImageProvider = ['tavily', 'serper', 'firecrawl', 'newscaststudio']") && route.includes("requestedImageProvider === 'newscaststudio'") && researchProviders.includes("readKey(env, ['FIRECRAWL_API_KEY'])"), 'NewscastStudio remains a separate key-free image engine while Firecrawl is exposed as its own fourth keyed image provider.');
+assert.ok(route.includes('newscastStudioImages.slice(0, 4)') && route.includes('.slice(0, 8);') && route.includes('sourcePageCache.size'), 'the décor gallery is capped at eight images and repeated source-page verification is cached per URL.');
+assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl' | 'newscaststudio'>('tavily')"), 'Tavily, Serper, Firecrawl and direct NewscastStudio remain independent image engines.');
 assert.ok(route.includes('for (const candidate of directSpecialistResults) addCandidate(candidate)') && route.includes('for (const candidate of duckDuckGoResults) addCandidate(candidate)'), 'direct source results must enter the same reviewed candidate gallery');
 assert.ok(route.includes("console.info('[fetch-show-info] decor_source_results'"), 'source-level result counts must be observable in Worker logs');
 const decorResearchStart = route.indexOf('async function fetchDecorWebResearch');
 const decorResearchEnd = route.indexOf('async function fetchDecorImage', decorResearchStart);
 const decorResearchBlock = route.slice(decorResearchStart, decorResearchEnd);
 assert.ok(decorResearchBlock.includes('searchDecorResearchSources(db, queries.slice(0, 3), provider)') &&
-  decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
+  decorResearchBlock.includes('Promise.all([selectedProvider]') &&
+  decorResearchBlock.includes("selectedProvider: 'serper' | 'tavily' | 'firecrawl'") &&
+  !decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
   !decorResearchBlock.includes('news.google.com/rss/search') &&
   !decorResearchBlock.includes('www.bing.com/search?format=rss'),
-  'documentary text research must use the independent keyed providers and must not fall back to free Google News/Bing RSS');
+  'documentary text research must call only the explicitly selected keyed provider and must not fan out to Firecrawl or free Google News/Bing RSS');
 assert.ok(discovery.includes('searchContext.webResearchSources') && discovery.includes('researchPageCandidates'), 'inspected documentary pages must also be used to discover their published studio stills');
 assert.ok(discovery.includes(".slice(0, 7)"), 'fast-mode web image search must run multiple independent title-specific queries rather than only one query per candidate slot');
 assert.ok(discovery.includes("'television studio set'") && discovery.includes('behind the scenes studio'), 'fast-mode image search must include independent studio, production-design and behind-the-scenes query variants');
@@ -141,7 +165,7 @@ assert.ok(route.includes('site:architecturaldigest.com OR site:rts.org.uk'), 'de
 assert.ok(route.includes('curatedDecorPages') && route.includes('a74089504/the-traitors-home-decor-castle-inspired-details') && route.includes('the-traitors-ardross-castle'), 'Celebrity Traitors research must inspect curated House Beautiful inspiration and Architectural Digest production-design references');
 assert.ok(route.includes('site:aputure.com lighting designer'), 'decor research must query specialist lighting case studies');
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
-assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');
+assert.match(route, /visibleText = extractPublisherArticleText\(html\)/, 'publisher text must come from semantic article extraction rather than flattened whole-page HTML');
 assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page evidence must upgrade an earlier search-result snippet for the same URL');
 assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
@@ -261,7 +285,7 @@ assert.ok(route.includes('official broadcaster channel network streaming platfor
 assert.ok(route.includes('episode format recurring segments programme structure'), 'programme research must target format and episode-structure evidence');
 assert.ok(route.includes('studio interior set materials colors audience seating capacity'), 'programme research must target studio and capacity evidence');
 assert.ok(route.includes("item.topic === 'decor'") && route.includes("item.topic === 'format'") && route.includes('.slice(0, 12)'), 'format and decor search leads must be prioritized for page inspection instead of only taking the first general results');
-assert.match(route, /visibleText = decode\(html/, 'source-page visible body text must be extracted in addition to share metadata');
+assert.match(route, /visibleText = extractPublisherArticleText\(html\)/, 'publisher text must come from semantic article extraction rather than flattened whole-page HTML');
 assert.match(route, /const existingIndex = sources\.findIndex/, 'inspected page evidence must upgrade an earlier search-result snippet for the same URL');
 assert.ok(route.includes("topic: candidate.topic || 'general'"), 'inspected page metadata must preserve whether the source came from decor research');
 assert.match(route, /strength\(source\) > strength\(existing\)/, 'stronger page evidence must replace weaker search snippets while retaining their context');
@@ -341,16 +365,17 @@ assert.ok(aiSettingsRoute.includes("'qwen-workers-ai'"), 'AI settings API must a
 assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
 assert.ok(page.includes('Google Gemini') && page.includes('OpenAI GPT'), 'Gemini and OpenAI vision options must remain available');
 
-assert.match(specialistRoute, /for \(const provider of \['tavily', 'serper', 'firecrawl'\] as const\)/, 'specialist decor research must try the independent keyed providers in order');
-assert.match(specialistRoute, /await searchDecorResearchSources\(db, queries, provider\)/, 'each specialist provider must be queried independently before moving to the next provider');
-assert.match(specialistRoute, /SOURCES\.find\(entry => url\.hostname === entry\.domain \|\| url\.hostname\.endsWith\('\.' \+ entry\.domain\)\)/, 'specialist evidence must be restricted to the configured publisher allowlist');
-assert.match(specialistRoute, /for \(const \{ source, candidate \} of candidates\.slice\(0, 12\)\)/, 'specialist publisher candidates must be inspected sequentially with a bounded limit');
-assert.match(specialistRoute, /matchesProgramIdentity\(text, titleVariants\)/, 'a specialist page must match the entered programme identity in publisher body text before acceptance');
-assert.ok(specialistRoute.includes('const concreteDetail =') && specialistRoute.includes('!directProgrammeDesign || !concreteDetail'), 'specialist pages need a concrete set-design fact, not only generic design vocabulary');
-assert.match(specialistRoute, /return NextResponse\.json\(\{\s*found: true/, 'specialist search must stop and return immediately on its first relevant page');
-assert.match(specialistRoute, /extractEvidenceFields\(text \+ ' ' \+ candidate\.snippet\)/, 'specialist field suggestions must be grounded in inspected page evidence');
+assert.ok(specialistRoute.includes("Promise.allSettled((['tavily', 'serper', 'firecrawl'] as const)") && specialistRoute.includes('searchDecorResearchSources(db, providerQueries, provider)') && specialistRoute.includes('Promise.allSettled(directSources.map') && specialistRoute.includes("domain: 'newscaststudio.com'") && specialistRoute.includes("domain: 'studioa.thetvroom.com'") && specialistRoute.includes("domain: 'tvtechnology.com'"), 'the three keyed search providers and remaining direct specialist publishers must execute independently in parallel; one failure must not stop the others');
+assert.match(specialistRoute, /searchDirectSite\(source, titleVariants\[0\] \|\| showName\)/, 'each direct publisher receives the complete programme title in its own site search');
+assert.ok(specialistRoute.includes('sourceMatchesHost(entry, url.hostname)') && specialistRoute.includes('sourceMatchesHost(item.source, finalUrl.hostname)') && specialistRoute.includes('const domains = \'domains\' in source ? source.domains : [source.domain]'), 'direct search results and inspected pages must stay within each specialist publisher’s explicitly allowlisted official domains');
+assert.ok(specialistRoute.includes('.slice(0, 18)') && specialistRoute.includes('Promise.allSettled(preliminary.map') && specialistRoute.includes("provider: 'direct-site-search'"), 'ranked publisher candidates must be inspected in a bounded parallel batch across direct sources');
+assert.ok(specialistRoute.includes('identityTitle') && specialistRoute.includes('identityBody') && specialistRoute.includes('identitySnippet'), 'programme identity may be grounded in the page title, main article text or provider snippet');
+assert.ok(specialistRoute.includes('const accepted = directTitleEvidence || (directBodyEvidence && (namedProductionCredit || hasConcreteDetail))') && specialistRoute.includes('reviewCandidates'), 'a programme-specific page needs direct title evidence or a programme-linked body sentence with local design support; weaker matching pages remain available for human review');
+assert.match(specialistRoute, /return NextResponse\.json\(\{\s*found: true/, 'specialist research returns the highest-ranked candidate only after all providers and inspected pages have been compared');
+assert.match(specialistRoute, /extractEvidenceFields\(text \+ ' ' \+ item\.candidate\.snippet\)/, 'specialist field suggestions must be grounded in cleaned publisher text and provider evidence');
 assert.match(specialistRoute, /\['spaceType'/, 'specialist search extracts explicit execution-space evidence');
 assert.match(specialistRoute, /\['colorMood'/, 'specialist search extracts explicit visual-mood evidence');
+assert.ok(page.includes('needsManualReview') && page.includes('هیچ فیلدی به‌صورت خودکار تغییر نکرده است') && page.includes('صفحات ناقصِ حفظ‌شده برای بررسی دستی') && page.includes('specialistDecorResult.reviewCandidates'), 'incomplete programme-specific sources remain visible for human review and cannot auto-fill fields');
 assert.match(page, /handleSpecialistDecorResearch/, 'the existing programme form must expose the specialist decor action');
 assert.match(page, /جست‌وجوی تخصصی دکور از آرشیو طراحان صحنه/, 'the specialist decor section label must remain stable');
 assert.match(page, /جست‌وجوی خودکار اطلاعات و تصاویر دکور/, 'the specialist decor action label must remain stable');

@@ -1,7 +1,7 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 type ResearchDatabase = { prepare: (sql: string) => any };
-export type ResearchSearchItem = { title: string; url: string; snippet: string; provider: string; lane?: number; content?: string };
+export type ResearchSearchItem = { title: string; url: string; snippet: string; provider: string; lane?: number; content?: string; staleCache?: boolean; cachedAt?: number };
 export type ResearchSearchResult = {
   items: ResearchSearchItem[];
   provider: string;
@@ -13,6 +13,7 @@ export type ResearchSearchResult = {
   pagesRequested?: number;
   pagesFetched?: number;
   resultWindow?: number;
+  staleCache?: boolean;
 };
 
 const CACHE_TTL_SECONDS = 6 * 60 * 60;
@@ -149,6 +150,172 @@ async function callSerperImages(apiKey: string, query: string, page = 1): Promis
     const sourceUrl = String(item?.link || '').trim();
     return [{ url, sourceUrl: sourceUrl.toLowerCase().startsWith('https://') ? sourceUrl : '', description: String(item?.title || item?.source || '').slice(0, 1200), provider: 'serper-images' }];
   });
+}
+
+function normalizeCachedProgrammeName(value: string): string {
+  return String(value || '').normalize('NFKC').toLocaleLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ').trim().replace(/^the\s+/, '');
+}
+
+/**
+ * Reuse only historical NewscastStudio results belonging to the same
+ * selected provider when a live result window omits the exact gallery. The
+ * result is explicitly marked stale and remains manual-review-only; it is
+ * never silently presented as a fresh search or auto-accepted.
+ */
+async function readCachedNewscastStudioItems(
+  db: ResearchDatabase | undefined,
+  programmeNames: string[],
+  selectedProvider: 'firecrawl' | 'serper' | 'tavily' = 'firecrawl',
+): Promise<ResearchSearchItem[]> {
+  if (!db) return [];
+  const identities = programmeNames.map(normalizeCachedProgrammeName).filter(value => value.length >= 4);
+  if (!identities.length) return [];
+  try {
+    const result = await db.prepare(`SELECT response_json, expires_at, created_at
+      FROM research_provider_cache
+      WHERE instr(response_json, 'newscaststudio.com') > 0
+      ORDER BY created_at DESC LIMIT 40`).all();
+    const rows = Array.isArray(result?.results) ? result.results : [];
+    const output: ResearchSearchItem[] = [];
+    const seen = new Set<string>();
+    const now = Math.floor(Date.now() / 1000);
+    for (const row of rows) {
+      let payload: any;
+      try { payload = JSON.parse(String(row.response_json || '')); } catch { continue; }
+      const items = Array.isArray(payload?.items) ? payload.items : [];
+      for (const item of items) {
+        if (String(item?.provider || '').toLowerCase() !== selectedProvider) continue;
+        const url = String(item?.url || '').trim();
+        let parsed: URL;
+        try { parsed = new URL(url); } catch { continue; }
+        if (parsed.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(parsed.hostname)) continue;
+        const titleEvidence = normalizeCachedProgrammeName(String(item.title || ''));
+        const evidence = normalizeCachedProgrammeName([
+          item.title, item.snippet, item.content, url,
+        ].map(value => String(value || '')).join(' '));
+        const isGalleryPage = /^\/setstudio\//i.test(parsed.pathname);
+        // A gallery must name the requested programme in its own title.
+        // Mentioning the programme only as an inspiration/reference in another
+        // show's gallery is not sufficient to import that show's photographs.
+        if (isGalleryPage
+          ? !identities.some(identity => titleEvidence.includes(identity))
+          : !identities.some(identity => evidence.includes(identity))) continue;
+        if (!/\bsetstudio\b|\bset\s+design\b|\bproduction\s+design\b|\bstudio\s+set\b/i.test(
+          String(item.title || '') + ' ' + String(item.snippet || '').slice(0, 2500) + ' ' + url
+        )) continue;
+        const key = parsed.href.replace(/\/$/, '');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        output.push({
+          title: String(item.title || 'NewscastStudio — نتیجهٔ ذخیره‌شده').slice(0, 300),
+          url: parsed.href,
+          snippet: String(item.snippet || item.content || '').slice(0, 12000),
+          content: String(item.content || '').slice(0, 12000),
+          provider: selectedProvider,
+          staleCache: true,
+          cachedAt: Number(row.created_at || 0),
+        });
+      }
+    }
+    return output.slice(0, 12);
+  } catch (error) {
+    console.warn('[decor-firecrawl] stale publisher cache unavailable', error instanceof Error ? error.message : 'unknown');
+    return [];
+  }
+}
+
+/**
+ * Persist only images obtained by the direct NewscastStudio publisher lane.
+ * This cache is intentionally separate from Firecrawl, Serper and Tavily.
+ */
+export async function storeNewscastStudioDirectGalleryImages(
+  db: ResearchDatabase | undefined,
+  programmeNames: string[],
+  images: Array<{ url: string; sourceUrl?: string; description?: string; licenseStatus?: string; license?: string }>,
+): Promise<void> {
+  if (!db || !images.length) return;
+  await ensureResearchTables(db);
+  const now = Math.floor(Date.now() / 1000);
+  const cleanImages = images.flatMap(image => {
+    try {
+      const url = new URL(String(image.url || ''));
+      const sourceUrl = new URL(String(image.sourceUrl || ''));
+      if (url.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(url.hostname) ||
+          !/^\/wp-content\//i.test(url.pathname) ||
+          sourceUrl.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(sourceUrl.hostname)) return [];
+      return [{
+        title: '',
+        url: url.href,
+        sourceUrl: sourceUrl.href,
+        snippet: String(image.description || '').slice(0, 1200),
+        description: String(image.description || '').slice(0, 1200),
+        licenseStatus: image.licenseStatus || 'unknown',
+        license: String(image.license || '').slice(0, 300),
+        provider: 'newscaststudio-direct',
+      }];
+    } catch { return []; }
+  }).filter((item, index, all) => all.findIndex(other => other.url === item.url) === index).slice(0, 8);
+  if (!cleanImages.length) return;
+
+  for (const programmeName of [...new Set(programmeNames.map(value => String(value || '').trim()).filter(Boolean))]) {
+    const identity = normalizeCachedProgrammeName(programmeName);
+    if (identity.length < 4) continue;
+    const items = cleanImages.map(item => ({ ...item, title: programmeName }));
+    const cacheKey = await hashQuery('newscaststudio-direct-gallery-v1::' + identity);
+    await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+      .bind(cacheKey, JSON.stringify({ items, provider: 'newscaststudio-direct' }), now + 30 * 24 * 60 * 60, now).run();
+  }
+}
+
+/**
+ * Reuse only historical results captured by the direct NewscastStudio lane.
+ * Firecrawl/Serper/Tavily cache entries are never used by this image engine.
+ */
+export async function searchStaleNewscastStudioGalleryImages(
+  db: ResearchDatabase | undefined,
+  programmeNames: string[],
+): Promise<DecorImageSearchItem[]> {
+  if (!db) return [];
+  const now = Math.floor(Date.now() / 1000);
+  const output: DecorImageSearchItem[] = [];
+  const seen = new Set<string>();
+  for (const programmeName of [...new Set(programmeNames.map(value => String(value || '').trim()).filter(Boolean))]) {
+    const identity = normalizeCachedProgrammeName(programmeName);
+    if (identity.length < 4) continue;
+    try {
+      const cacheKey = await hashQuery('newscaststudio-direct-gallery-v1::' + identity);
+      const row = await db.prepare('SELECT response_json, created_at FROM research_provider_cache WHERE cache_key = ?')
+        .bind(cacheKey).first() as { response_json?: string; created_at?: number } | null;
+      if (!row?.response_json || now - Number(row.created_at || 0) > 30 * 24 * 60 * 60) continue;
+      const payload = JSON.parse(String(row.response_json));
+      for (const item of Array.isArray(payload?.items) ? payload.items : []) {
+        if (String(item?.provider || '') !== 'newscaststudio-direct') continue;
+        const titleEvidence = normalizeCachedProgrammeName(String(item.title || ''));
+        if (!titleEvidence.includes(identity)) continue;
+        const url = new URL(String(item.url || ''));
+        const sourceUrl = new URL(String(item.sourceUrl || ''));
+        if (url.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(url.hostname) ||
+            !/^\/wp-content\//i.test(url.pathname) ||
+            sourceUrl.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(sourceUrl.hostname) ||
+            seen.has(url.href)) continue;
+        seen.add(url.href);
+        output.push({
+          url: url.href,
+          sourceUrl: sourceUrl.href,
+          description: String(item.description || item.snippet || 'NewscastStudio — نتیجهٔ ذخیره‌شده از جست‌وجوی مستقیم؛ نیازمند بازبینی بصری'),
+          provider: 'newscaststudio-direct-stale-cache',
+          staleCache: true,
+          cachedAt: Number(row.created_at || 0),
+        });
+      }
+    } catch (error) {
+      console.warn('[newscaststudio-direct] stale gallery cache read failed', error instanceof Error ? error.name : 'UNKNOWN');
+    }
+  }
+  return output.slice(0, 8);
 }
 
 async function callFirecrawlDecorText(query: string, apiKey = ''): Promise<ResearchSearchItem[]> {
@@ -398,7 +565,7 @@ export async function getTavilyUsageSnapshot(db?: ResearchDatabase): Promise<{ g
   };
 }
 
-export type DecorImageSearchItem = { url: string; sourceUrl: string; description: string; provider: string };
+export type DecorImageSearchItem = { url: string; sourceUrl: string; description: string; provider: string; staleCache?: boolean; cachedAt?: number };
 
 async function callTavilyDecorImages(apiKey: string, query: string): Promise<DecorImageSearchItem[]> {
   const response = await fetch('https://api.tavily.com/search', {
@@ -437,10 +604,10 @@ export async function searchDecorImagesWithTavily(
   const isTavily = selectedProvider === 'tavily';
   const isFirecrawl = selectedProvider === 'firecrawl';
   const apiKey = isTavily
-    ? readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])
+    ? readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])
     : isFirecrawl ? readKey(env, ['FIRECRAWL_API_KEY']) : readKey(env, ['SERPER_DECOR_IMAGE_API_KEY', 'SERPER_IMAGE_API_KEY', 'SERPER_API_KEY']);
   const usageKey = isTavily ? 'tavily_decor_images' : isFirecrawl ? 'firecrawl_decor_images' : 'serper_images';
-  const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v4::' + clean);
+  const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v5::' + clean);
   const cached = db
     ? await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?').bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null
     : null;
@@ -448,10 +615,10 @@ export async function searchDecorImagesWithTavily(
     try { return { ...(JSON.parse(cached.response_json) as any), cached: true }; }
     catch { /* refresh malformed provider-specific cache */ }
   }
-  if (!apiKey && !isFirecrawl) {
+  if (!apiKey) {
     return {
       items: [], configured: false, cached: false,
-      error: isTavily ? 'TAVILY_DECOR_IMAGE_NOT_CONFIGURED' : 'SERPER_NOT_CONFIGURED',
+      error: isTavily ? 'TAVILY_DECOR_IMAGE_NOT_CONFIGURED' : isFirecrawl ? 'FIRECRAWL_NOT_CONFIGURED' : 'SERPER_NOT_CONFIGURED',
       provider: selectedProvider,
     };
   }
@@ -743,7 +910,7 @@ export async function searchDecorResearchSources(
   await ensureResearchTables(db);
   const now = Math.floor(Date.now() / 1000);
   const env = getResearchEnv();
-  const cacheVersion = selectedProvider === 'firecrawl' ? 'v11' : selectedProvider === 'serper' ? 'v11' : 'v10';
+  const cacheVersion = 'v13';
   const cacheKey = await hashQuery('decor-text-exact-two-pages-' + cacheVersion + '-' + selectedProvider + '::' + cleanGeneral);
   const cached = await db.prepare('SELECT response_json, expires_at FROM research_provider_cache WHERE cache_key = ?')
     .bind(cacheKey).first() as { response_json?: string; expires_at?: number } | null;
@@ -788,12 +955,21 @@ export async function searchDecorResearchSources(
         }
       }
     }
+    const programmeTitle = queries[0]?.match(/^"([^"]+)"/)?.[1] || queries[0] || '';
+    const staleItems = !items.length && providerErrors.some(error => /FIRECRAWL_HTTP_402|FIRECRAWL_NOT_CONFIGURED/.test(error))
+      ? await readCachedNewscastStudioItems(db, [programmeTitle], 'firecrawl')
+      : [];
+    const staleCache = staleItems.length > 0;
     const result: ResearchSearchResult = {
-      items: items.slice(0, 24), provider: 'firecrawl-decor', cached: false, fallbackUsed: false,
+      items: (items.length ? items : staleItems).slice(0, 24),
+      provider: staleCache ? 'firecrawl-stale-cache' : 'firecrawl-decor',
+      cached: staleCache, staleCache, fallbackUsed: false,
       quotaBlocked, configuredProviders: apiKey ? ['firecrawl-api-key'] : [],
       providerErrors, pagesRequested: allowedQueries.length, pagesFetched, resultWindow: 24,
     };
-    if (db) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+    // Never refresh the normal provider cache with stale content. The explicit
+    // staleCache flag and original extraction timestamp must remain visible.
+    if (db && !staleCache) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
       .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
     return result;
   }
@@ -855,10 +1031,33 @@ export async function searchDecorResearchSources(
     }
   }
 
+  const programmeTitle = queries[0]?.match(/^"([^"]+)"/)?.[1] || queries[0] || '';
+  const normalizedProgramme = normalizeCachedProgrammeName(programmeTitle);
+  const hasLiveNewscastStudioGallery = items.some(item => {
+    try {
+      const url = new URL(item.url);
+      const titleEvidence = normalizeCachedProgrammeName(item.title);
+      return /(^|\.)newscaststudio\.com$/i.test(url.hostname) &&
+        /^\/setstudio\//i.test(url.pathname) &&
+        normalizedProgramme.length >= 4 && titleEvidence.includes(normalizedProgramme);
+    } catch { return false; }
+  });
+  // Reuse only same-provider historical results when the live result window
+  // no longer contains the exact NewscastStudio programme gallery.
+  const stalePublisherItems = hasLiveNewscastStudioGallery
+    ? []
+    : await readCachedNewscastStudioItems(db, [programmeTitle], selectedProvider);
+  const uniqueStaleItems = stalePublisherItems.filter(item =>
+    !items.some(current => current.url.replace(/\/$/, '') === item.url.replace(/\/$/, ''))
+  );
+  const combinedItems = [...uniqueStaleItems, ...items].slice(0, 24);
   const result: ResearchSearchResult = {
-    items: items.slice(0, 24),
-    provider: isSerper ? 'serper-decor' : 'tavily-decor',
+    items: combinedItems,
+    provider: uniqueStaleItems.length && !items.length
+      ? selectedProvider + '-decor-stale-cache'
+      : isSerper ? 'serper-decor' : 'tavily-decor',
     cached: false,
+    staleCache: uniqueStaleItems.length > 0,
     fallbackUsed: false,
     quotaBlocked,
     configuredProviders,
@@ -867,7 +1066,9 @@ export async function searchDecorResearchSources(
     pagesFetched,
     resultWindow: 20,
   };
-  await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
-    .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
+  if (!result.staleCache) {
+    await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+      .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
+  }
   return result;
 }
