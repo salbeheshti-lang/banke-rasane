@@ -6653,12 +6653,63 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextSearchProgramme(uniqueSources.length ? title : '');
 
       if (uniqueSources.length) {
-        const sourceBlocks = uniqueSources.slice(0, 3).map((item: any) => {
-          const excerpt = String(item.excerpt || item.originalExcerpt || '').trim().slice(0, 2200);
-          return [String(item.title || '').trim(), excerpt, 'منبع: ' + String(item.url || '')].filter(Boolean).join('\n');
-        }).filter(Boolean);
-        const summary = sourceBlocks[0]?.slice(0, 900) || '';
-        const description = sourceBlocks.join('\n\n').slice(0, 100000);
+        let summary = '';
+        let description = '';
+        let optimizationWarning = '';
+        const hasEmptyDecorField = !String(researchForm.decorSummary || '').trim() ||
+          !String(researchForm.decorDescription || '').trim();
+        if (hasEmptyDecorField && usesCentralApi()) {
+          try {
+            const optimizationResponse = await fetchWithSessionRecovery(getCentralApiUrl('optimize-decor-text'), {
+              method: 'POST',
+              cache: 'no-store',
+              headers: { 'Content-Type': 'application/json', ...authHeaders() },
+              body: JSON.stringify({
+                current: {
+                  name: title,
+                  category: String(researchForm.category || ''),
+                  format: String(researchForm.format || ''),
+                  source: String(researchForm.source || ''),
+                  country: String(researchForm.country || ''),
+                  releaseYear: String(researchForm.releaseYear || ''),
+                  keyCredits: researchForm.keyCredits || {},
+                  decorSummary: String(researchForm.decorSummary || ''),
+                  decorDescription: String(researchForm.decorDescription || ''),
+                  sources: uniqueSources.slice(0, 12).map((item: any) => ({
+                    title: item.title,
+                    url: item.url,
+                    originalExcerpt: item.originalExcerpt || item.excerpt,
+                    translatedExcerpt: item.translationStatus === 'translated' ? item.excerpt : '',
+                    provider: item.provider || item.sourceType,
+                  })),
+                },
+              }),
+              signal: AbortSignal.timeout(120000),
+            });
+            if (await confirmSessionExpiry(optimizationResponse)) throw new Error('نشست کاربری منقضی شده است.');
+            const optimizationPayload = await optimizationResponse.json().catch(() => ({}));
+            if (!optimizationResponse.ok || optimizationPayload.error) {
+              optimizationWarning = String(optimizationPayload.error || 'بهینه‌سازی مستند متن دکور انجام نشد.');
+            } else {
+              summary = String(optimizationPayload.decorSummary || '').trim();
+              description = String(optimizationPayload.decorDescription || '').trim();
+              const used = Array.isArray(optimizationPayload.usedSourceUrls)
+                ? optimizationPayload.usedSourceUrls.filter((url: unknown) => uniqueSources.some(item => item.url === url))
+                : [];
+              if (!used.length || (!summary && !description)) {
+                summary = '';
+                description = '';
+                optimizationWarning = 'منابع پیدا شدند، اما شواهد کافی برای تولید متن دکورِ مستند وجود نداشت؛ متن خام وارد فیلدها نشد.';
+              }
+              const optimizerWarnings = Array.isArray(optimizationPayload.warnings)
+                ? optimizationPayload.warnings.map((value: unknown) => String(value)).filter(Boolean).slice(0, 3)
+                : [];
+              if (optimizerWarnings.length) optimizationWarning = [optimizationWarning, ...optimizerWarnings].filter(Boolean).join('؛ ');
+            }
+          } catch (error) {
+            optimizationWarning = error instanceof Error ? error.message : 'بهینه‌سازی متن دکور ناموفق بود.';
+          }
+        }
         const existingSources = Array.isArray(researchForm.decorSources) ? researchForm.decorSources : [];
         const knownUrls = new Set(existingSources.map(source => source.url));
         const additions = uniqueSources
@@ -6706,7 +6757,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           });
         }
         setDecorTextStatus('پژوهش خودکار: ' + uniqueSources.length.toLocaleString('fa-IR') +
-          ' منبع دارای شواهد مستقیم؛ هر سه سرویس مستقل بررسی شدند. خلاصه و توضیحات فقط در فیلدهای خالی ثبت شدند. ' +
+          ' منبع دارای شواهد مستقیم؛ هر سه سرویس مستقل بررسی شدند. ' +
+          ((summary || description) ? 'متن فارسیِ مستند با مسیر بهینه‌سازی تولید شد و فقط فیلدهای خالی تکمیل شدند.' :
+            'منابع برای بررسی ذخیره شدند؛ به‌دلیل ناکافی‌بودن شواهد یا خطای بهینه‌سازی، متن خام و نامرتبط وارد فیلدها نشد.') +
+          (optimizationWarning ? ' هشدار: ' + optimizationWarning : '') + ' ' +
           providerDiagnostics.map(item => item.provider + ': ' + item.sources + ' منبع' +
             (item.errors.length ? ' (' + item.errors.join('، ') + ')' : item.error ? ' (' + item.error + ')' : '')).join('؛ '));
       } else {
