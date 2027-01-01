@@ -10,8 +10,8 @@ const page = read('src/app/page.tsx');
 
 assert.doesNotMatch(sourcePreview, /FIRECRAWL_API_KEY|api\.firecrawl\.dev|FIRECRAWL_HTTP_/i,
   'opening a search candidate must fetch the publisher directly, never consume Firecrawl credits');
-assert.match(sourcePreview, /fetch\(url\.href/,
-  'source preview must perform a direct publisher fetch');
+assert.match(sourcePreview, /fetchPublisherPage\(url\.href/,
+  'source preview must use the allowlisted direct publisher fetch with the QA Browser Run path');
 assert.match(sourcePreview, /PUBLISHER_HTTP_/,
   'blocked publishers must be reported as publisher access limitations');
 
