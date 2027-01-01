@@ -243,9 +243,9 @@ export async function storeNewscastStudioDirectGalleryImages(
     try {
       const url = new URL(String(image.url || ''));
       const sourceUrl = new URL(String(image.sourceUrl || ''));
-      if (url.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(url.hostname) ||
-          !/^\\/wp-content\\//i.test(url.pathname) ||
-          sourceUrl.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(sourceUrl.hostname)) return [];
+      if (url.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(url.hostname) ||
+          !/^\/wp-content\//i.test(url.pathname) ||
+          sourceUrl.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(sourceUrl.hostname)) return [];
       return [{
         title: '',
         url: url.href,
@@ -297,9 +297,9 @@ export async function searchStaleNewscastStudioGalleryImages(
         if (!titleEvidence.includes(identity)) continue;
         const url = new URL(String(item.url || ''));
         const sourceUrl = new URL(String(item.sourceUrl || ''));
-        if (url.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(url.hostname) ||
-            !/^\\/wp-content\\//i.test(url.pathname) ||
-            sourceUrl.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(sourceUrl.hostname) ||
+        if (url.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(url.hostname) ||
+            !/^\/wp-content\//i.test(url.pathname) ||
+            sourceUrl.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(sourceUrl.hostname) ||
             seen.has(url.href)) continue;
         seen.add(url.href);
         output.push({
