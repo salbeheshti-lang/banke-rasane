@@ -5853,9 +5853,27 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           if (!String(current.decorDescription || '').trim() && translatedDecorDescription) next.decorDescription = translatedDecorDescription;
           const summaryCandidate = translatedDecorDescription.split(/(?<=[.!؟؛])\s+/).slice(0, 2).join(' ').trim().slice(0, 900);
           if (!String(current.decorSummary || '').trim() && summaryCandidate) next.decorSummary = summaryCandidate;
-          if (payload.url && (!Array.isArray(current.decorSources) || !current.decorSources.some(source => source.url === payload.url))) {
+          const specialistSourceRows = [
+            ...(typeof payload.url === 'string' && /^https:\/\//i.test(payload.url) ? [{
+              title: String(payload.title || payload.source || 'منبع تخصصی دکور'),
+              url: String(payload.url),
+              sourceType: String(payload.source || 'specialist-archive'),
+              seasonLabel: '',
+            }] : []),
+            ...(Array.isArray(payload.alternatives) ? payload.alternatives
+              .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+              .map((item: any) => ({
+                title: String(item.title || item.source || 'منبع تخصصی دکور'),
+                url: String(item.url),
+                sourceType: String(item.source || 'specialist-archive'),
+                seasonLabel: '',
+              })) : []),
+          ];
+          if (specialistSourceRows.length) {
             const existingSources = Array.isArray(current.decorSources) ? current.decorSources : [];
-            next.decorSources = [...existingSources, { title: String(payload.title || payload.source || 'منبع تخصصی دکور'), url: String(payload.url), sourceType: String(payload.source || 'specialist-archive'), seasonLabel: '' }].slice(0, 40);
+            const knownSourceUrls = new Set(existingSources.map(source => String(source.url || '')));
+            const additions = specialistSourceRows.filter(source => !knownSourceUrls.has(source.url));
+            if (additions.length) next.decorSources = [...existingSources, ...additions].slice(0, 40);
           }
         }
         return next;
