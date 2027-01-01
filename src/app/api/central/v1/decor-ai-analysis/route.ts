@@ -153,7 +153,7 @@ export async function POST(request: NextRequest) {
       year: sourceContext.year, country: sourceContext.country, network: sourceContext.network,
     }) +
       '\nفقط این فیلدهای خالی قابل پیشنهاد هستند: ' + JSON.stringify(emptyFields) +
-      '\nتنها شواهد مجاز از فکورهای دکور:\n' + evidenceText },
+      '\nتنها شواهد مجاز از فیلدهای دکور:\n' + evidenceText },
   ];
 
   const actor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
