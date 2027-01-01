@@ -366,7 +366,7 @@ assert(socialConfigPost.includes('SELECT token_ciphertext, token_iv, token_auth_
 const socialPermissions = read('src/lib/social-publish-permissions.ts');
 assert(socialPermissions.includes('WHERE is_primary = 1') && socialPermissions.includes('INSERT OR IGNORE INTO social_official_bot_credentials'), 'previously and explicitly designated official credentials are preserved during compatibility migration; no new channel is auto-registered');
 assert(centralPublish.includes('FROM social_official_bot_credentials') && centralPublish.includes('FROM social_bot_credentials WHERE user_id = ? AND platform = ? AND is_primary = 0'), 'official publishing must use the dedicated organisation credential while personal publishing remains user-scoped');
-assert(page.includes('توکن مستقل ربات رسمی سازمان') && page.includes('destination: \'official\'') && page.includes('ذخیره توکن مستقل کانال رسمی'), 'the owner UI must expose a separate official token input and save action');
+assert(page.includes('توکن ربات رسمی سازمان') && page.includes('destination: \'official\'') && page.includes('ذخیره توکن کانال رسمی سازمان') && page.includes('خالی بگذار تا از توکن ربات شخصی همین حساب استفاده شود'), 'the owner UI must expose a manual official-channel form that supports a separate token or safely reuses the saved personal token');
 assert(centralPublish.includes('const bodyBudget = Math.max(180, captionLimit - signatureLength - 8)') &&
   centralPublish.includes('buildSocialPostForRow(row, bodyBudget)') &&
   centralPublish.includes('پس از کوتاه‌سازی ایمن') &&
