@@ -108,13 +108,22 @@ export async function POST(request: NextRequest) {
   };
   // Programme identity/genre/synopsis are context only. They are never décor
   // evidence: otherwise the model invents studio facts from ordinary show copy.
-  const evidenceText = [
+  const rawDecorEvidence = [
     sourceContext.existingDecorSummary, sourceContext.existingDecorDescription,
-  ].filter(Boolean).join('\n').trim();
+  ].filter(Boolean).join('\n');
+  const evidenceSegments = rawDecorEvidence
+    .split(/(?:\r?\n)+|(?<=[.!?؟])\s+/)
+    .map((value: string) => value.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  const evidenceText = evidenceSegments.filter((segment: string) => {
+    if (/\b(?:faculty|professor|M\.?F\.?A|B\.?F\.?A|college|university|credits?|cast|crew|awards?|reviews?|curriculum|degree program|student portfolio|advertisement|newsletter|games explore|metacritic|scad\.edu)\b/i.test(segment)) return false;
+    const setContext = /\b(?:set|studio|stage|soundstage|scenic|backdrop|decor|décor)\b|دکور|صحنه|استودیو/i.test(segment);
+    const designDetail = /\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged|recorded at|filmed at|shot at|LED|video wall|screen|backdrop|props|sofa|desk|chairs?|seating|color|colour|materials?)\b|طراحی|ساخت|نورپردازی|چیدمان|ضبط شده در|دیوار LED|نمایشگر|مبل|صندلی|رنگ|مصالح/i.test(segment);
+    return setContext && designDetail;
+  }).join('\n').slice(0, 9000);
   const directDesignEvidence = /\b(?:set design|broadcast set design|studio set|stage design|scenic design|set decoration|set decorator|production designer for|designed the set|set features?|set includes?|set consists of|lighting design|LED wall|video wall|backdrop|audience risers|set pieces?|props|color palette|colour palette|seating arrangement|دکور صحنه|طراحی صحنه|طراحی دکور|طراحی تولید|چیدمان صحنه|نورپردازی صحنه|دیوار LED|نمایشگر تصویری|اجزای دکور|عناصر صحنه)/i.test(evidenceText);
-  const academicOrCreditsNoise = /\b(?:faculty|professor|M\.?F\.?A|B\.?F\.?A|college|university|credits?|cast|crew|awards?|reviews?|curriculum|degree program|student portfolio)\b/i.test(evidenceText);
-  const hasUsableDecorEvidence = directDesignEvidence && (!academicOrCreditsNoise ||
-    /\b(?:set|stage|studio)\b[^.!?\n]{0,100}\b(?:designed|built|fabricated|features?|includes?|contains?|lighting|screen|seating|backdrop)\b/i.test(evidenceText));
+  const hasUsableDecorEvidence = !!evidenceText && (directDesignEvidence ||
+    /\b(?:set|studio|stage|soundstage|scenic|backdrop)\b[^.!?\n]{0,100}\b(?:features?|includes?|contains?|recorded at|filmed at|shot at|built|constructed|lit|designed)\b|دکور[^\n]{0,100}(?:شامل|دارای|طراحی|ساخته|نورپردازی)|صحنه[^\n]{0,100}(?:شامل|دارای|طراحی|ساخته|نورپردازی)/i.test(evidenceText));
   const emptyFields = FIELDS.filter(field => !safeText(current[field], 5000));
   if (!evidenceText || !hasUsableDecorEvidence) return NextResponse.json({
     analysisAvailable: false, provider: 'cloudflare-workers-ai-qwen', model: MODEL,
