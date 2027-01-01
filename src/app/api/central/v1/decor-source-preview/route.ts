@@ -59,9 +59,11 @@ export async function POST(request: NextRequest) {
           source: url.href,
           title: String(body?.title || '').slice(0, 300),
           reason: 'FIRECRAWL_HTTP_402',
-          previewText: String(body?.snippet || '').trim().slice(0, 1800),
-          previewKind: 'search_excerpt',
-          message: 'اعتبار Firecrawl کافی نیست؛ فقط گزیده‌ای که موتور جست‌وجو قبلاً برگردانده نمایش داده می‌شود، نه متن کامل مقاله. برای متن کامل، منبع اصلی را باز کنید.',
+          previewText: String(body?.snippet || '').trim().slice(0, body?.cachedAt ? 6500 : 1800),
+          previewKind: body?.cachedAt ? 'stale_cached_extraction' : 'search_excerpt',
+          message: body?.cachedAt
+            ? 'اعتبار Firecrawl کافی نیست؛ متن زیر از استخراج قبلی ذخیره شده و تازه نیست. آن را فقط برای بررسی دستی ببینید و برای نسخهٔ به‌روز، منبع اصلی را باز کنید.'
+            : 'اعتبار Firecrawl کافی نیست؛ فقط گزیده‌ای که موتور جست‌وجو قبلاً برگردانده نمایش داده می‌شود، نه متن کامل مقاله. برای متن کامل، منبع اصلی را باز کنید.',
         });
       }
       return NextResponse.json({ error: providerMessage }, { status: 502 });
