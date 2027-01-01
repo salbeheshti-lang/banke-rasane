@@ -3044,8 +3044,8 @@ if (mode === 'decorTextOnly') {
         const imageQuery = [decorTitle, decorSearchContext.manualSearchQuery, ...(decorSearchContext.searchTerms || [])].filter(Boolean).join(' ').slice(0, 1000);
         const imageNames: string[] = [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])]
           .map((value: unknown) => String(value || '').trim()).filter((value: string) => value.length >= 3))].slice(0, 5);
-        // Keep the selected Tavily/Serper/Firecrawl engine intact and add a key-free
-        // direct NewscastStudio search in parallel for programme-specific set images.
+        // Keep Tavily and Serper independent; NewscastStudio is the third selectable
+        // image engine and searches the publisher directly without a paid key.
         const [providerImages, newscastStudioDirectImages] = await Promise.all([
           requestedImageProvider === 'newscaststudio'
             ? Promise.resolve({ items: [], configured: true, cached: false, provider: 'newscaststudio-direct', error: '', providerErrors: [], pagesRequested: 1, pagesFetched: 0 })
