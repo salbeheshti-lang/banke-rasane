@@ -4,7 +4,7 @@ import { searchNewscastStudioDecorText } from '../src/lib/newscaststudio-decor-t
 const programme = 'The Ellen DeGeneres Show';
 const galleryUrl = 'https://www.newscaststudio.com/setstudio/the-ellen-degeneres-show/';
 const searchHtml = `<html><body><main>
-  <a href="${galleryUrl}"><div class="descript">The Ellen DeGeneres Show Broadcast Set Design Gallery</div></a>
+  <a href="${galleryUrl}"><div class="descript">Broadcast Set Design Gallery</div></a>
   <a href="https://www.newscaststudio.com/setstudio/the-jennifer-hudson-show/"><div class="descript">The Jennifer Hudson Show Set Design Gallery</div></a>
 </main></body></html>`;
 const galleryHtml = `<html><head>
