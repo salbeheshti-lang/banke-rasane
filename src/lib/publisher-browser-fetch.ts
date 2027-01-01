@@ -24,6 +24,7 @@ export async function fetchPublisherPage(
   rawUrl: string,
   init: RequestInit = {},
   fetchImpl: typeof fetch = fetch,
+  allowBrowserRun = false,
 ): Promise<Response> {
   let target: URL;
   try {
@@ -37,7 +38,7 @@ export async function fetchPublisherPage(
     return fetchImpl(rawUrl, init);
   }
 
-  if (fetchImpl === fetch) {
+  if (allowBrowserRun && fetchImpl === fetch) {
     try {
       const context = getCloudflareContext();
       const browser = (context.env as { BROWSER?: BrowserRunBinding }).BROWSER;
