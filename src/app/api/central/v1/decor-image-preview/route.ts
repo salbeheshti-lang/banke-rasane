@@ -73,13 +73,16 @@ export async function POST(request: NextRequest) {
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'درخواست نامعتبر است.' }, { status: 400 }); }
   const sourceUrl = validatePublicHttpsUrl(String(body?.url || '').trim());
   if (!sourceUrl) return NextResponse.json({ error: 'نشانی تصویر معتبر و عمومی نیست.' }, { status: 400 });
+  const sourcePageUrl = validatePublicHttpsUrl(String(body?.sourceUrl || '').trim());
 
   try {
+    const requestHeaders: Record<string, string> = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+    };
+    if (sourcePageUrl) requestHeaders.Referer = sourcePageUrl.href;
     const response = await fetch(sourceUrl.href, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-      },
+      headers: requestHeaders,
       signal: AbortSignal.timeout(12000),
       cache: 'no-store',
       redirect: 'follow',
