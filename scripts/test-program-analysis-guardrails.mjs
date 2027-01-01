@@ -132,19 +132,20 @@ assert.ok(page.includes("setForm(current => ({ ...current, programAnalysis: prog
 const decorResearchStart = webResearchRoute.indexOf('async function fetchDecorWebResearch');
 const decorResearchEnd = webResearchRoute.indexOf('async function fetchDecorImage', decorResearchStart);
 const decorResearchBlock = webResearchRoute.slice(decorResearchStart, decorResearchEnd);
-assert.ok(page.includes('Promise.all(providers.map(async provider =>') &&
+assert.ok(page.includes('const providers = [decorTextProvider] as const') &&
   !page.includes('if (sources.length) break;') &&
   page.includes('const decorSourceScore = (item: any) =>') &&
   page.includes('.sort((a, b) => decorSourceScore(b) - decorSourceScore(a))'),
-  'Tavily, Serper and Firecrawl must all run independently and accepted results must be ranked by direct set-design relevance rather than stopping at the first provider');
+  'web décor research must use only the explicitly selected provider and rank its accepted results by direct set-design relevance');
 assert.ok(decorResearchBlock.includes("searchDecorResearchSources(db, queries.slice(0, 3), provider)") &&
-  decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
-  decorResearchBlock.includes('Promise.all(') &&
+  decorResearchBlock.includes('Promise.all([selectedProvider]') &&
+  decorResearchBlock.includes("selectedProvider: 'serper' | 'tavily' | 'firecrawl'") &&
+  !decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
   !decorResearchBlock.includes('if (rssItems.length >= 8) break;') &&
   !decorResearchBlock.includes('www.bing.com/search') &&
   !decorResearchBlock.includes('news.google.com/rss') &&
   !decorResearchBlock.includes('html.duckduckgo.com/html'),
-  'full décor research must run all keyed providers independently, with no free Bing/Google/DuckDuckGo fallback or early provider stop');
+  'full décor research must call only the selected keyed provider, with no cross-provider fan-out or free Bing/Google/DuckDuckGo fallback');
 assert.ok(decorResearchBlock.includes("matchesTitle(candidate.title + ' ' + candidate.snippet)") &&
   decorResearchBlock.includes('isProgrammeSpecificDecorTextSource') &&
   decorResearchBlock.includes('rssItems.sort') &&
