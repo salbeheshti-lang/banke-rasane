@@ -2682,6 +2682,48 @@ if (mode === 'decorTextOnly') {
       const decorTitle = String(showName || '').replace(/\s+/g, ' ').trim();
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای دریافت توضیحات دکور لازم است' }, { status: 400 });
       failureStage = 'decor_text_research';
+
+      // Isolated publisher-only diagnostic: this branch must never invoke
+      // Tavily, Serper, Firecrawl, translation APIs, or provider cache reads.
+      if (requestBody?.directPublisherOnly === true) {
+        const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
+          .map((value: unknown) => String(value || '').trim()).filter(Boolean);
+        const direct = await searchNewscastStudioDecorText(programmeNames);
+        const directSources = direct.sources.map(source => ({
+          title: source.title,
+          url: source.url,
+          excerpt: source.excerpt,
+          originalExcerpt: source.excerpt,
+          translationStatus: 'untranslated',
+          extractionStatus: 'full_text',
+          sourceType: 'newscaststudio-direct',
+          provider: 'newscaststudio-direct',
+          seasonLabel: source.seasonLabel,
+        }));
+        const directReviews = direct.reviewCandidates.map(candidate => ({
+          title: candidate.title,
+          url: candidate.url,
+          snippet: candidate.snippet,
+          reason: candidate.reason,
+          status: candidate.status,
+          provider: 'newscaststudio-direct',
+        }));
+        info.decorResearch = {
+          sources: directSources,
+          reviewCandidates: directReviews,
+          diagnostics: {
+            provider: 'newscaststudio-direct',
+            providerErrors: [],
+            directPublisher: direct.diagnostics,
+            directPublisherAccepted: direct.sources.length,
+            directPublisherNeedsReview: direct.reviewCandidates.length,
+            translationWarnings: [],
+            cached: false,
+          },
+        };
+        info.decorTextSuggestions = directSources;
+        return NextResponse.json({ info }, { headers: { 'Cache-Control': 'no-store, private' } });
+      }
       const requestedTextProvider = ['serper', 'tavily', 'firecrawl'].includes(String(requestBody?.decorTextProvider || ''))
         ? requestBody.decorTextProvider as 'serper' | 'tavily' | 'firecrawl' : 'tavily';
       const decorTextProvider: 'serper' | 'tavily' | 'firecrawl' = requestedTextProvider;
