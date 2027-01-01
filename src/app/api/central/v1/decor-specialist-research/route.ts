@@ -5,7 +5,15 @@ import { searchDecorResearchSources } from '@/lib/research-provider-orchestrator
 export const runtime = 'nodejs';
 
 const SOURCES = [
+  // Specialist broadcast-set reporting and professional production-design bodies.
   { name: 'NewscastStudio / SetStudio', domain: 'newscaststudio.com' },
+  { name: 'Royal Television Society', domain: 'rts.org.uk' },
+  { name: 'TVBEurope', domain: 'tvbeurope.com' },
+  // Official broadcaster sources for programme-specific studio details.
+  { name: 'BBC', domain: 'bbc.co.uk' },
+  { name: 'ITV', domain: 'itv.com' },
+  { name: 'Channel 4', domain: 'channel4.com' },
+  { name: 'Sky Group', domain: 'skygroup.sky' },
   { name: 'Jack Morton', domain: 'jackmorton.com' },
   { name: 'Scott Fleary', domain: 'scottfleary.com' },
   { name: 'Scena', domain: 'scenapro.com' },

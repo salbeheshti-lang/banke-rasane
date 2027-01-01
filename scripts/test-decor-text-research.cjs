@@ -20,6 +20,11 @@ assert.ok(research.includes('const titleEvidence = normalizeDecorResearchText') 
 assert.ok(research.includes('expand(?:s|ed|ing)?') && research.includes('\\bset\\b'), 'programme-specific reporting about expanding or building the show set is accepted as explicit décor evidence, including the Devil’s Plan 1,000-pyeong set expansion report.');
 assert.ok(!textValidator.includes('detailCount >= 2') && !textValidator.includes('namedProductionEvidence'), 'the over-restrictive multi-dimension and designer-credit gates remain removed from text acceptance while the separate image validator remains strict.');
 assert.ok(specialist.includes('const directProgrammeDesign =') && specialist.includes('const concreteDetail =') && specialist.includes('!directProgrammeDesign || !concreteDetail'), 'specialist image research keeps its independent strict programme-and-design evidence gate unchanged.');
+assert.ok(
+  ['newscaststudio.com', 'rts.org.uk', 'tvbeurope.com', 'bbc.co.uk', 'itv.com', 'channel4.com', 'skygroup.sky']
+    .every(domain => specialist.includes(`domain: '${domain}'`)),
+  'specialist décor research must include trusted broadcast-design journalism, the professional TV body, and official broadcaster sources without removing existing design-firm sources.',
+);
 assert.ok(specialist.includes('stained[- ]glass') && specialist.includes('LED tile') && specialist.includes('architectural columns?') && specialist.includes('alcoves?'), 'specialist publisher evidence accepts documented television-set details such as stained glass, LED tiles, architectural columns and alcoves.');
 assert.ok(page.includes('researchEvidence: activePublisherEvidence') && page.includes('specialistResearch.evidence') && qwen.includes('specialistPublisherEvidence') && qwen.includes('sourceContext.specialistPublisherUrl'), 'the accepted specialist publisher excerpt and source URL must be passed directly into independent Qwen décor analysis as grounded evidence.');
 assert.ok(!research.includes('tokens.filter(token => evidence.includes(token))'), 'Partial token overlap must not identify an unrelated programme.');
