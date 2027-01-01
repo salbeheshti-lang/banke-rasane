@@ -245,22 +245,10 @@ export async function POST(request: Request) {
         'SELECT user_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 0 AND chat_id = ? AND user_id != ? LIMIT 1',
       ).bind(platform, verifiedChatId, user.id).first();
       if (personal) return fail('این کانال قبلاً به‌عنوان مقصد شخصی کاربر دیگری ثبت شده است', 409);
-    } else {
-      // The official destination lives in its own table. Check it here as well as
-      // the legacy primary row so no user can register the official channel as personal.
-      const official = await db.prepare(
-        'SELECT chat_id FROM social_official_bot_credentials WHERE platform = ? LIMIT 1',
-      ).bind(platform).first<{ chat_id: string }>();
-      if (official && String(official.chat_id) === verifiedChatId) {
-        return fail('کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است', 403);
-      }
-      const legacyOfficial = await db.prepare(
-        'SELECT chat_id FROM social_bot_credentials WHERE platform = ? AND is_primary = 1 LIMIT 1',
-      ).bind(platform).first<{ chat_id: string }>();
-      if (legacyOfficial && String(legacyOfficial.chat_id) === verifiedChatId) {
-        return fail('کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است', 403);
-      }
     }
+    // A channel is not intrinsically "personal" or "official" to the bot API.
+    // If this token is an administrator with posting rights in the supplied
+    // chat, save the same credential shape and let the publish request use it.
 
     const encrypted = await encryptSocialToken(token, key);
     const now = Math.floor(Date.now() / 1000);
