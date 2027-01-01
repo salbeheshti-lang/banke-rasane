@@ -1,0 +1,201 @@
+import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
+
+export type NewscastStudioDecorTextSource = {
+  title: string;
+  url: string;
+  excerpt: string;
+  sourceType: 'newscaststudio-direct';
+  seasonLabel: string;
+};
+
+export type NewscastStudioDecorTextReview = {
+  title: string;
+  url: string;
+  snippet: string;
+  reason: string;
+  status: 'needs_review' | 'page_unavailable';
+};
+
+export type NewscastStudioDecorTextResult = {
+  sources: NewscastStudioDecorTextSource[];
+  reviewCandidates: NewscastStudioDecorTextReview[];
+  diagnostics: {
+    configured: true;
+    provider: 'newscaststudio-direct';
+    searchUrl: string;
+    searchSucceeded: boolean;
+    candidates: number;
+    pagesInspected: number;
+    accepted: number;
+    needsReview: number;
+    errors: string[];
+  };
+};
+
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const DESIGN_CONTEXT = /\b(?:set|studio|stage|soundstage|scenic|production)\b[^.!?؟;]{0,120}\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged|features?|includes?|unveiled|redesigned|built|constructed|renovated)\b|\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged|features?|includes?|unveiled|redesigned|built|constructed|renovated)\b[^.!?؟;]{0,120}\b(?:set|studio|stage|soundstage|scenic|production)\b|دکور|طراحی صحنه|طراحی تولید|استودیو|نورپردازی/i;
+
+function decodeHtml(value: string): string {
+  return String(value || '')
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;|&#34;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_match, digits) => String.fromCodePoint(Math.min(0x10ffff, Number(digits) || 32)))
+    .replace(/&#x([0-9a-f]+);/gi, (_match, hex) => String.fromCodePoint(Math.min(0x10ffff, Number.parseInt(hex, 16) || 32)));
+}
+
+function plainText(value: string): string {
+  return decodeHtml(String(value || '').replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ').trim();
+}
+
+function normalize(value: string): string {
+  return String(value || '').normalize('NFKC').toLocaleLowerCase()
+    .replace(/[’‘'"`]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function titleMatches(text: string, titleVariants: string[]): boolean {
+  const haystack = normalize(text);
+  return titleVariants.some(title => {
+    const needle = normalize(title);
+    return needle.length >= 5 && haystack.includes(needle);
+  });
+}
+
+function isSafeNewscastStudioUrl(raw: string, base: string): URL | null {
+  try {
+    const url = new URL(raw, base);
+    if (url.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(url.hostname)) return null;
+    if (/\.(?:jpe?g|png|webp|avif|gif|pdf)(?:$|\?)/i.test(url.pathname)) return null;
+    if (/\/(?:tag|category|author|page|wp-json)\//i.test(url.pathname)) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Free, direct publisher lane for décor text. It searches NewscastStudio itself
+ * and reads only exact-programme pages; it never calls Tavily, Serper, Firecrawl,
+ * or sends API credentials. Blocked/short pages are kept for manual review,
+ * never promoted to confirmed evidence.
+ */
+export async function searchNewscastStudioDecorText(
+  titleVariants: string[],
+  fetchImpl: typeof fetch = fetch,
+): Promise<NewscastStudioDecorTextResult> {
+  const titles = [...new Set(titleVariants.map(value => String(value || '').trim()).filter(value => value.length >= 3))].slice(0, 5);
+  const primary = titles[0] || '';
+  const searchUrl = primary ? 'https://www.newscaststudio.com/?s=' + encodeURIComponent(primary) : '';
+  const result: NewscastStudioDecorTextResult = {
+    sources: [],
+    reviewCandidates: [],
+    diagnostics: {
+      configured: true, provider: 'newscaststudio-direct', searchUrl,
+      searchSucceeded: false, candidates: 0, pagesInspected: 0, accepted: 0, needsReview: 0, errors: [],
+    },
+  };
+  if (!primary) return result;
+
+  try {
+    const response = await fetchImpl(searchUrl, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!response.ok) {
+      result.diagnostics.errors.push('NEWCASTSTUDIO_SEARCH_HTTP_' + response.status);
+      return result;
+    }
+    result.diagnostics.searchSucceeded = true;
+    const html = (await response.text()).slice(0, 1_800_000);
+    const pages: Array<{ url: URL; title: string; snippet: string }> = [];
+    const seen = new Set<string>();
+
+    for (const match of html.matchAll(/<a\b([^>]*)>([\s\S]{0,18000}?)<\/a>/gi)) {
+      const attrs = match[1] || '';
+      const tag = '<a ' + attrs + '>';
+      const href = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+      const anchorText = plainText(match[2] || '');
+      const linkTitle = decodeHtml(tag.match(/\btitle\s*=\s*["']([^"']+)["']/i)?.[1] || '');
+      const ariaLabel = decodeHtml(tag.match(/\baria-label\s*=\s*["']([^"']+)["']/i)?.[1] || '');
+      const evidence = [anchorText, linkTitle, ariaLabel].filter(Boolean).join(' ');
+      if (!titleMatches(evidence, titles)) continue;
+      const url = isSafeNewscastStudioUrl(href, searchUrl);
+      if (!url || seen.has(url.href)) continue;
+      if (!/^\/setstudio\//i.test(url.pathname) && !DESIGN_CONTEXT.test(evidence)) continue;
+      seen.add(url.href);
+      pages.push({ url, title: (linkTitle || anchorText || primary).slice(0, 300), snippet: evidence.slice(0, 1800) });
+      if (pages.length >= 6) break;
+    }
+    result.diagnostics.candidates = pages.length;
+
+    const inspected = await Promise.all(pages.slice(0, 5).map(async page => {
+      result.diagnostics.pagesInspected += 1;
+      try {
+        const pageResponse = await fetchImpl(page.url.href, {
+          headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+          signal: AbortSignal.timeout(6500),
+        });
+        if (!pageResponse.ok) {
+          return { page, title: page.title, text: '', status: 'page_unavailable' as const };
+        }
+        const pageHtml = (await pageResponse.text()).slice(0, 2_500_000);
+        const meta = (name: string): string => {
+          const first = pageHtml.match(new RegExp('<meta[^>]+(?:property|name)=["\\x27]' + name + '["\\x27][^>]*content=["\\x27]([^"\\x27]+)', 'i'));
+          const second = pageHtml.match(new RegExp('<meta[^>]+content=["\\x27]([^"\\x27]+)["\\x27][^>]*(?:property|name)=["\\x27]' + name + '["\\x27]', 'i'));
+          return decodeHtml(first?.[1] || second?.[1] || '');
+        };
+        const h1 = plainText(pageHtml.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/i)?.[0] || '');
+        const title = (meta('og:title') || meta('twitter:title') || h1 ||
+          plainText(pageHtml.match(/<title\b[^>]*>[\s\S]*?<\/title>/i)?.[0] || '') || page.title).slice(0, 300);
+        const description = meta('og:description') || meta('description');
+        const articleText = extractPublisherArticleText(pageHtml);
+        const text = [description, articleText].filter(Boolean).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 9000);
+        return { page, title, text, status: 'full_text' as const };
+      } catch {
+        return { page, title: page.title, text: '', status: 'page_unavailable' as const };
+      }
+    }));
+
+    for (const item of inspected) {
+      const combinedTitle = [item.title, item.page.title, item.page.snippet].join(' ');
+      const hasProgrammeIdentity = titleMatches(combinedTitle + ' ' + item.text, titles);
+      const titleHasDesignClaim = titleMatches(item.title, titles) && DESIGN_CONTEXT.test(item.title);
+      const bodyHasDesignClaim = item.text.split(/(?<=[.!?؟])\s+|\n+/).some(sentence =>
+        titleMatches(sentence, titles) && DESIGN_CONTEXT.test(sentence));
+      const hasSubstantivePublisherText = item.text.length >= 160;
+      if (item.status === 'full_text' && hasProgrammeIdentity && hasSubstantivePublisherText &&
+          (titleHasDesignClaim || bodyHasDesignClaim) && DESIGN_CONTEXT.test(item.text)) {
+        result.sources.push({
+          title: item.title || item.page.title,
+          url: item.page.url.href,
+          excerpt: item.text.slice(0, 6500),
+          sourceType: 'newscaststudio-direct',
+          seasonLabel: '',
+        });
+      } else {
+        result.reviewCandidates.push({
+          title: item.title || item.page.title,
+          url: item.page.url.href,
+          snippet: (item.text || item.page.snippet).slice(0, 1800),
+          reason: item.status === 'page_unavailable'
+            ? 'صفحهٔ ناشر در این نوبت قابل دریافت نبود؛ نتیجهٔ دقیق NewscastStudio فقط برای بررسی دستی نگه داشته شد.'
+            : 'صفحه دریافت شد، اما متن کافی و شاهد مستقیمِ مرتبط با طراحی دکور همین برنامه برای پذیرش خودکار وجود نداشت.',
+          status: item.status === 'page_unavailable' ? 'page_unavailable' : 'needs_review',
+        });
+      }
+    }
+  } catch (error) {
+    result.diagnostics.errors.push(error instanceof Error && error.name === 'TimeoutError'
+      ? 'NEWCASTSTUDIO_SEARCH_TIMEOUT' : 'NEWCASTSTUDIO_SEARCH_FAILED');
+  }
+
+  result.diagnostics.accepted = result.sources.length;
+  result.diagnostics.needsReview = result.reviewCandidates.length;
+  return result;
+}
