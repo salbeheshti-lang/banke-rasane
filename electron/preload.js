@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('bankresanehDesktop', {
   setCentralServer: (url) => ipcRenderer.invoke('central-server:set', url),
   testCentralServer: (url) => ipcRenderer.invoke('central-server:test', url),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  installDownloadedUpdate: () => ipcRenderer.invoke('install-downloaded-update'),
 });
 
 // ── Boot-time server_url repair (main application origin only) ────────────
