@@ -5753,7 +5753,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const response = await fetchWithSessionRecovery('/api/central/v1/decor-specialist-research', {
         method: 'POST', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ showName, imdbUrl: researchForm.imdb || '' }),
+        body: JSON.stringify({ showName, networkName: researchForm.source || '', imdbUrl: researchForm.imdb || '' }),
         signal: AbortSignal.timeout(180000),
       });
       if (await confirmSessionExpiry(response)) return;
