@@ -36,6 +36,30 @@ assert.ok(specialist.includes("{ name: 'NewscastStudio / SetStudio', domain: 'ne
 assert.ok(page.includes('needsManualReview') && page.includes('هیچ فیلدی به‌صورت خودکار تغییر نکرده است') && page.includes('صفحات ناقصِ حفظ‌شده برای بررسی دستی') && page.includes('specialistDecorResult.reviewCandidates'), 'incomplete programme-specific sources remain visible for human review and cannot auto-fill fields');
 assert.ok(page.includes('providerDiagnostics') && page.includes('providerStatusParts') && page.includes('specialistDecorResult.providerStatus'), 'the form shows each provider key/result/error and NewscastStudio status even when no candidate is accepted');
 assert.ok(page.includes('handleSpecialistDecorResearch(updated, { silent: true })') && page.includes('await handleIndependentQwenDecorAnalysis(updated);') && !page.includes('const researchedForm = await handleAutomaticDecorResearch(updated);'), 'automatic programme import uses the specialist research endpoint and keeps independent Qwen analysis separate from the manual selected-provider flow.');
+const browserFetch = read('src/lib/publisher-browser-fetch.ts');
+assert.ok(
+  specialist.includes("{ name: 'TVS WorkHouse', domain: 'tvs.com.tr'") &&
+  specialist.includes("'tvsworkhouse.com'") &&
+  specialist.includes("{ name: 'Broadcast Design International', domain: 'bdistudio.net'") &&
+  specialist.includes("'broadcastdesign.com'") &&
+  specialist.includes("{ name: 'Scena', domain: 'scenapro.com'") &&
+  specialist.includes("{ name: 'Broadcast Management Group', domain: 'broadcastmgmt.com'") &&
+  specialist.includes("{ name: 'SMODE', domain: 'smode.io'") &&
+  specialist.includes("SOURCES.flatMap(source => 'domains' in source ? source.domains : [source.domain])") &&
+  specialist.includes("sourceMatchesHost(entry, url.hostname)") &&
+  specialist.includes("sourceMatchesHost(item.source, finalUrl.hostname)"),
+  'the existing specialist décor search must target TVS WorkHouse, BDI, Scena, BMG and SMODE, including their official domain aliases, and validate publisher hosts.'
+);
+assert.ok(
+  browserFetch.includes("'tvs.com.tr'") &&
+  browserFetch.includes("'tvsworkhouse.com'") &&
+  browserFetch.includes("'bdistudio.net'") &&
+  browserFetch.includes("'broadcastdesign.com'") &&
+  browserFetch.includes("'scenapro.com'") &&
+  browserFetch.includes("'broadcastmgmt.com'") &&
+  browserFetch.includes("'smode.io'"),
+  'the allowlisted publisher fetch must permit the newly added specialist décor sources.'
+);
 assert.ok(!research.includes('tokens.filter(token => evidence.includes(token))'), 'Partial token overlap must not identify an unrelated programme.');
 assert.ok(research.includes('employmentListing') && research.includes('vacanc(?:y|ies)'), 'Job listings must be rejected as décor evidence.');
 assert.ok(research.includes("entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorTextSource") && research.includes("entry.status === 'full_text'"), 'keyed-provider text results are accepted only after full publisher text is read and the text-specific programme relevance check passes.');
