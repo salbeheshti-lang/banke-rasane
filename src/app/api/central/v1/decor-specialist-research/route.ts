@@ -418,7 +418,7 @@ export async function POST(request: NextRequest) {
   const inspectedUrls = new Set(rows.flatMap(row => [row.url, row.candidate.url]));
   const providerFallbackReviewRows = [...candidateMap.values()]
     .filter(item => !inspectedUrls.has(item.candidate.url) &&
-      matchesProgramIdentity(item.candidate.title + ' ' + item.candidate.snippet, titleVariants) &&
+      matchesProgramIdentity(item.candidate.title, titleVariants) &&
       (designPattern.test(item.candidate.title) || designPattern.test(item.candidate.snippet)))
     .map(item => ({
       source: item.source,
