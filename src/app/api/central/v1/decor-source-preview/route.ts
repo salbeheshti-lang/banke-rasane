@@ -59,7 +59,9 @@ export async function POST(request: NextRequest) {
           source: url.href,
           title: String(body?.title || '').slice(0, 300),
           reason: 'FIRECRAWL_HTTP_402',
-          message: 'سرویس استخراج متن Firecrawl در حال حاضر اعتبار یا دسترسی کافی ندارد. منبع اصلی همچنان از پیوند ناشر قابل بازکردن است.',
+          previewText: String(body?.snippet || '').trim().slice(0, 1800),
+          previewKind: 'search_excerpt',
+          message: 'اعتبار Firecrawl کافی نیست؛ فقط گزیده‌ای که موتور جست‌وجو قبلاً برگردانده نمایش داده می‌شود، نه متن کامل مقاله. برای متن کامل، منبع اصلی را باز کنید.',
         });
       }
       return NextResponse.json({ error: providerMessage }, { status: 502 });
