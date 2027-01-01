@@ -381,24 +381,22 @@ export async function POST(request: Request) {
   const showNums = [...new Set(requestedNums.map(Number).filter(n => Number.isSafeInteger(n) && n > 0))].slice(0, 10);
   if (!showNums.length || showNums.length !== requestedNums.length) return fail('حداقل یک برنامه معتبر از آرشیو انتخاب کنید', 400);
 
-  const permitted = await hasSocialPublishPermission(db, user, destination as 'personal' | 'official');
-  if (!permitted) {
-    return fail(destination === 'official'
-      ? 'مالک سامانه هنوز مجوز انتشار در کانال رسمی سازمان را برای این حساب فعال نکرده است'
-      : 'مالک سامانه هنوز مجوز انتشار در کانال شخصی را برای این حساب فعال نکرده است', 403);
-  }
-
-  let credential: any = null;
-  if (destination === 'official') {
-    credential = await db.prepare('SELECT platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint FROM social_official_bot_credentials WHERE platform = ?').bind(platform).first();
-  } else {
-    credential = await db.prepare('SELECT * FROM social_bot_credentials WHERE user_id = ? AND platform = ? AND is_primary = 0').bind(user.id, platform).first();
-    if (credential) {
-      const official = await db.prepare('SELECT chat_id FROM social_official_bot_credentials WHERE platform = ?').bind(platform).first<{ chat_id: string }>();
-      if (official && String(official.chat_id) === String(credential.chat_id)) return fail('کانال رسمی سازمان فقط از مسیر انتشار رسمی قابل استفاده است', 403);
-    }
-  }
-  if (!credential) return fail(destination === 'official' ? 'توکن اصلی سازمان برای این پلتفرم تنظیم نشده است' : 'ابتدا ربات شخصی خود را تنظیم کنید', 404);
+  // Destination labels are UI slots, not authorization barriers. A caller's
+  // own saved token may publish to any chat it can actually access, regardless
+  // of whether the user selected "personal" or "official".
+  const personalCredential = await db.prepare(
+    'SELECT * FROM social_bot_credentials WHERE user_id = ? AND platform = ? LIMIT 1',
+  ).bind(user.id, platform).first();
+  // The shared organisation credential remains protected by owner/grant
+  // authorization, but it is only a fallback credential—not a mandatory route.
+  const canUseOfficialCredential = user.isSuperAdmin || await hasSocialPublishPermission(db, user, 'official');
+  const officialCredential = canUseOfficialCredential
+    ? await db.prepare('SELECT platform, chat_id, token_ciphertext, token_iv, token_auth_tag, token_fingerprint, updated_by FROM social_official_bot_credentials WHERE platform = ?').bind(platform).first()
+    : null;
+  const credential: any = destination === 'official'
+    ? (officialCredential || personalCredential)
+    : (personalCredential || officialCredential);
+  if (!credential) return fail('برای این پلتفرم توکن ذخیره‌شده‌ای پیدا نشد؛ توکن و شناسه مقصد را در تنظیمات ربات وارد کنید', 404);
 
   const now = Math.floor(Date.now() / 1000);
   const minuteStart = Math.floor(now / 60) * 60;
@@ -426,7 +424,21 @@ export async function POST(request: Request) {
   let token = '';
   try {
     token = await decryptSocialToken(String(credential.token_ciphertext), String(credential.token_iv), String(credential.token_auth_tag), key);
-    if (await socialTokenFingerprint(token) !== String(credential.token_fingerprint)) throw new Error('fingerprint_mismatch');
+    const actualFingerprint = await socialTokenFingerprint(token);
+    const storedFingerprint = String(credential.token_fingerprint || '');
+    if (storedFingerprint && actualFingerprint !== storedFingerprint) throw new Error('fingerprint_mismatch');
+    // Older explicitly configured official bots may predate fingerprint
+    // storage. Backfill the fingerprint after successful authenticated
+    // decryption; never reject the channel solely because its legacy value is blank.
+    if (!storedFingerprint) {
+      if (credential.updated_by !== undefined) {
+        await db.prepare("UPDATE social_official_bot_credentials SET token_fingerprint = ? WHERE platform = ? AND (token_fingerprint IS NULL OR token_fingerprint = '')")
+          .bind(actualFingerprint, platform).run();
+      } else {
+        await db.prepare("UPDATE social_bot_credentials SET token_fingerprint = ? WHERE user_id = ? AND platform = ? AND (token_fingerprint IS NULL OR token_fingerprint = '')")
+          .bind(actualFingerprint, user.id, platform).run();
+      }
+    }
   } catch { return fail('بازیابی امن توکن ربات ناموفق بود؛ تنظیمات ربات را دوباره ذخیره کنید', 500); }
 
   const placeholders = showNums.map(() => '?').join(',');
