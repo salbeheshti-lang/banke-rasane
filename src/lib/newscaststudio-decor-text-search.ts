@@ -120,7 +120,7 @@ export async function searchNewscastStudioDecorText(
         const linkTitle = decodeHtml(tag.match(/\btitle\s*=\s*["']([^"']+)["']/i)?.[1] || '');
         const ariaLabel = decodeHtml(tag.match(/\baria-label\s*=\s*["']([^"']+)["']/i)?.[1] || '');
         const imageAlts = [...(match[2] || '').matchAll(/<img\b[^>]*\balt\s*=\s*["']([^"']+)["'][^>]*>/gi)].map(image => decodeHtml(image[1]));
-        const evidence = [anchorText, linkTitle, ariaLabel, ...imageAlts].filter(Boolean).join(' ');
+      const evidence = [anchorText, linkTitle, ariaLabel, ...imageAlts, href].filter(Boolean).join(' ');
         if (!titleMatches(evidence, titles)) continue;
         const url = isSafeNewscastStudioUrl(href, searchUrl);
         if (!url || seen.has(url.href)) continue;
