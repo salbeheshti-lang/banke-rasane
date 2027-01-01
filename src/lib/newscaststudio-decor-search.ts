@@ -35,7 +35,7 @@ function decodeHtml(value: string): string {
     })
     .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
       const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ');
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ';
     });
 }
 
