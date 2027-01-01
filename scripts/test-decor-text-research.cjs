@@ -12,13 +12,20 @@ const specialist = read('src/app/api/central/v1/decor-specialist-research/route.
 const sourcePreview = read('src/app/api/central/v1/decor-source-preview/route.ts');
 
 assert.ok(research.includes('const exactTitleQuery = \'"\' + titleQuery + \'"\''), 'Every décor text query must preserve the complete programme title as a quoted phrase.');
-assert.ok(research.includes('function isProgrammeSpecificDecorTextSource') && research.includes('const titleEvidence = normalizeDecorResearchText') && research.includes('return designEvidence;'), 'text-only décor research restores the previously working exact programme-name plus explicit design-evidence threshold.');
+assert.ok(research.includes('function isProgrammeSpecificDecorTextSource') &&
+  research.includes('function cleanDecorPublisherText') &&
+  research.includes('const titleEvidence = normalizeDecorResearchText') &&
+  research.includes('directTitleEvidence') && research.includes('directBodyEvidence') &&
+  research.includes('concreteDesignDetails') && research.includes('academicOrCreditsNoise'),
+  'text-only décor research requires programme identity plus direct set-design evidence, rejects credits/biographies, and keeps image verification independent.');
 assert.ok(research.includes('isProgrammeSpecificDecorTextSource({') && research.includes('isProgrammeSpecificDecorSource({'), 'text search may be more permissive while image source verification retains its stricter independent validator.');
 const textValidator = research.slice(research.indexOf('function isProgrammeSpecificDecorTextSource'), research.indexOf('async function translateDecorFields'));
-assert.ok(!textValidator.includes('detailCount >= 2') && !textValidator.includes('namedProductionEvidence'), 'the over-restrictive multi-dimension and designer-credit gates remain removed from text acceptance while image verification stays strict.');
-assert.ok(research.includes('const titleEvidence = normalizeDecorResearchText') && research.includes('const bodyEvidence = normalizeDecorResearchText') && research.includes('return designEvidence;'), 'programme-specific sources are accepted with exact title/alias matching plus explicit décor evidence, without the over-strict multi-detail threshold.');
-assert.ok(research.includes('expand(?:s|ed|ing)?') && research.includes('\\bset\\b'), 'programme-specific reporting about expanding or building the show set is accepted as explicit décor evidence, including the Devil’s Plan 1,000-pyeong set expansion report.');
-assert.ok(!textValidator.includes('detailCount >= 2') && !textValidator.includes('namedProductionEvidence'), 'the over-restrictive multi-dimension and designer-credit gates remain removed from text acceptance while the separate image validator remains strict.');
+assert.ok(textValidator.includes('directTitleEvidence || (directBodyEvidence && (namedProductionCredit || concreteDesignDetails >= 2))') &&
+  textValidator.includes('metacritic\\.com') && textValidator.includes('scad\\.edu'),
+  'a direct programme set-design title is sufficient; otherwise require contextual design evidence, while known review and academic profile pages remain review-only.');
+assert.ok(research.includes('expand(?:s|ed|ing)?') && research.includes('\\bset\\b'), 'programme-specific reporting about expanding or building the show set remains accepted as direct décor evidence.');
+assert.ok(research.includes('cleanDecorPublisherText(entry.pageText)') && research.includes('cleanDecorPublisherText(entry.pageText).slice(0, 2200)'),
+  'publisher navigation, advertisement blocks and malformed placeholders are cleaned before translation and source display.');
 assert.ok(specialist.includes('Promise.allSettled(providerNames.map') && specialist.includes('const accepted = hasProgramIdentity && (hasDesignContext || hasConcreteDetail)') && specialist.includes('reviewCandidates') && specialist.includes('extractPublisherText'), 'specialist text research compares all providers, accepts one grounded design signal, and retains weaker programme-specific evidence for manual review.');
 assert.ok(page.includes('needsManualReview') && page.includes('هیچ فیلدی به‌صورت خودکار تغییر نکرده است') && page.includes('صفحات ناقصِ حفظ‌شده برای بررسی دستی') && page.includes('specialistDecorResult.reviewCandidates'), 'incomplete programme-specific sources remain visible for human review and cannot auto-fill fields');
 assert.ok(!research.includes('tokens.filter(token => evidence.includes(token))'), 'Partial token overlap must not identify an unrelated programme.');
