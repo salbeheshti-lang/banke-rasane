@@ -167,6 +167,7 @@ function isProgrammeSpecificDecorSource(
  */
 function cleanDecorPublisherText(value: unknown): string {
   const raw = String(value || '')
+    .replace(/Advertisement\s+Games Explore Games[\s\S]{0,2200}?(?:See All New TV|See All TV Shows?)/gi, ' ')
     .replace(/ZXQKEEPTERM|\[\[object Object\]\]|\bobject Object\b/gi, ' ')
     .replace(/&nbsp;|&#160;/gi, ' ')
     .replace(/\r/g, '\n');
@@ -175,6 +176,8 @@ function cleanDecorPublisherText(value: unknown): string {
   const seen = new Set<string>();
   const cleaned = lines.filter(line => {
     if (line.length < 3 || boilerplate.test(line)) return false;
+    const navMarkers = (line.match(/(?:skip to content|main menu|explore games|explore movies|explore tv|sign in|log in|subscribe|newsletter|privacy policy|terms of use|all rights reserved|پرش به محتوای اصلی|خط.?مشی دسترسی|تقویم تحصیلی|ورود به سیستم|درخواست اطلاعات|خدمات دانشجویی)/gi) || []).length;
+    if (line.length > 180 && navMarkers >= 2) return false;
     if (/^(?:https?:\/\/|©\s?\d{4}|copyright\b)/i.test(line)) return false;
     const key = line.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     if (!key || seen.has(key)) return false;
