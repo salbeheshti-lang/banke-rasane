@@ -5522,7 +5522,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [specialistDecorLoading, setSpecialistDecorLoading] = useState(false);
-  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null>(null);
+  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ showName: string; source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string }> } | null>(null);
   const [decorTextProvider, setDecorTextProvider] = useState<'tavily' | 'serper' | 'firecrawl'>('tavily');
   const [decorTextManualQuery, setDecorTextManualQuery] = useState('');
   const [decorTextLoading, setDecorTextLoading] = useState(false);
@@ -5751,9 +5751,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     while (sourceInfoSize() > 20_000 && result.research.sources.length > 8) result.research.sources.pop();
     return result;
   };
-  const handleSpecialistDecorResearch = async (researchForm: Partial<TalkShow> = form, options: { silent?: boolean } = {}) => {
+  const handleSpecialistDecorResearch = async (researchForm: Partial<TalkShow> = form, options: { silent?: boolean } = {}): Promise<{ form: Partial<TalkShow>; evidence?: { source: string; title: string; url: string; text: string } }> => {
     const showName = String(researchForm.name || '').trim();
-    if (!showName) { if (!options.silent) showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
+    if (!showName) { if (!options.silent) showToast('ابتدا نام کامل برنامه را وارد کنید.'); return { form: researchForm }; }
     setSpecialistDecorLoading(true);
     setSpecialistDecorResult(null);
     try {
@@ -5763,12 +5763,12 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         body: JSON.stringify({ showName, imdbUrl: researchForm.imdb || '' }),
         signal: AbortSignal.timeout(180000),
       });
-      if (await confirmSessionExpiry(response)) return;
+      if (await confirmSessionExpiry(response)) return { form: researchForm };
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'جست‌وجوی تخصصی دکور ناموفق بود.');
       if (!payload.found) {
         if (!options.silent) showToast(payload.error || 'در منابع تخصصی فهرست‌شده اطلاعات مرتبطی پیدا نشد.');
-        return;
+        return { form: researchForm };
       }
 
       const fields = payload.fields && typeof payload.fields === 'object' ? payload.fields : {};
@@ -5844,20 +5844,40 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           };
         });
       }
+      const publisherExcerpt = String(payload.excerpt || '').slice(0, 12000);
+      const specialistForm: Partial<TalkShow> = { ...researchForm };
+      for (const [field, value] of Object.entries(proposedFields)) {
+        if (!String((researchForm as any)[field] || '').trim()) (specialistForm as any)[field] = value;
+      }
+      const specialistSummary = translatedDecorDescription.split(/(?<=[.!؟؛])\s+/).slice(0, 2).join(' ').trim().slice(0, 900);
+      if (!String(researchForm.decorDescription || '').trim() && translatedDecorDescription) specialistForm.decorDescription = translatedDecorDescription;
+      if (!String(researchForm.decorSummary || '').trim() && specialistSummary) specialistForm.decorSummary = specialistSummary;
+      const priorSources = Array.isArray(researchForm.decorSources) ? researchForm.decorSources : [];
+      if (payload.url && !priorSources.some(source => source.url === payload.url)) {
+        specialistForm.decorSources = [...priorSources, { title: String(payload.title || payload.source || 'منبع تخصصی دکور'), url: String(payload.url), sourceType: String(payload.source || 'specialist-archive'), seasonLabel: '' }].slice(0, 40);
+      }
       setSpecialistDecorResult({
+        showName,
         source: String(payload.source || ''),
         title: String(payload.title || ''),
         url: String(payload.url || ''),
-        excerpt: String(payload.excerpt || ''),
+        excerpt: publisherExcerpt,
         images,
       });
       if (!options.silent) showToast('نخستین منبع تخصصی مرتبط: ' + String(payload.source || '') +
         '؛ فقط فیلدهای خالی تکمیل شدند و مقادیر قبلی حفظ شدند.' +
         (images.length ? '؛ ' + images.length + ' تصویر به صف بررسی دکور اضافه شد.' : '؛ تصویر قابل استخراجی در صفحه نبود.') +
         ' برای ذخیره دائمی، ذخیره برنامه را بزنید.');
+      return {
+        form: specialistForm,
+        ...(publisherExcerpt && /^https:\/\//i.test(String(payload.url || '')) ? {
+          evidence: { source: String(payload.source || ''), title: String(payload.title || ''), url: String(payload.url), text: publisherExcerpt },
+        } : {}),
+      };
     } catch (error) {
       if (!options.silent) showToast(error instanceof Error ? error.message : 'جست‌وجوی تخصصی دکور ناموفق بود.');
       else console.warn('[decor-specialist] automatic research failed', error instanceof Error ? error.message : String(error));
+      return { form: researchForm };
     } finally {
       setSpecialistDecorLoading(false);
     }
@@ -6292,9 +6312,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const autoDecorEligibilityText = [updated.category || '', updated.format || ''].join(' ');
       const skipAutomaticDecorResearch = updated.isFilm === true || /فیلم|سریال|مستند|film|series|documentary/i.test(autoDecorEligibilityText);
       if (!skipAutomaticDecorResearch && String(updated.name || '').trim()) {
-        await handleSpecialistDecorResearch(updated, { silent: true });
-        const researchedForm = await handleAutomaticDecorResearch(updated);
-        await handleIndependentQwenDecorAnalysis(researchedForm);
+        const specialistResearch = await handleSpecialistDecorResearch(updated, { silent: true });
+        const researchedForm = await handleAutomaticDecorResearch(specialistResearch.form);
+        await handleIndependentQwenDecorAnalysis(researchedForm, specialistResearch.evidence);
       }
 
       if (imageFailure) {
@@ -6993,7 +7013,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     }
   };
 
-  const handleIndependentQwenDecorAnalysis = async (analysisForm: Partial<TalkShow> = form) => {
+  const handleIndependentQwenDecorAnalysis = async (analysisForm: Partial<TalkShow> = form, publisherEvidence?: { source: string; title: string; url: string; text: string }) => {
     setQwenDecorLoading(true);
     setProgramAnalysisPreview(null);
     setProgramAnalysisNotice('');
@@ -7019,11 +7039,15 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         decorSummary: String(analysisForm.decorSummary || ''),
         decorDescription: String(analysisForm.decorDescription || ''),
       };
+      const activePublisherEvidence = publisherEvidence || (specialistDecorResult &&
+        specialistDecorResult.showName.trim().toLocaleLowerCase() === String(analysisForm.name || form.name || '').trim().toLocaleLowerCase()
+        ? { source: specialistDecorResult.source, title: specialistDecorResult.title, url: specialistDecorResult.url, text: specialistDecorResult.excerpt }
+        : undefined);
       if (!current.name) throw new Error('ابتدا نام برنامه را وارد کنید.');
       const response = await fetchWithSessionRecovery('/api/central/v1/decor-ai-analysis', {
         method: 'POST', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ current }),
+        body: JSON.stringify({ current, researchEvidence: activePublisherEvidence ? { ...activePublisherEvidence, text: String(activePublisherEvidence.text || '').slice(0, 12000) } : null }),
         signal: AbortSignal.timeout(45000),
       });
       if (await confirmSessionExpiry(response)) return;

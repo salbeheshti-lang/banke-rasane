@@ -105,11 +105,16 @@ export async function POST(request: NextRequest) {
     topics: Array.isArray(current.topicTags) ? current.topicTags.slice(0, 20).map((v: unknown) => safeText(v, 100)).filter(Boolean) : [],
     existingDecorSummary: safeText(current.decorSummary, 2400),
     existingDecorDescription: safeText(current.decorDescription, 5000),
+    specialistPublisherSource: safeText(body?.researchEvidence?.source, 160),
+    specialistPublisherTitle: safeText(body?.researchEvidence?.title, 300),
+    specialistPublisherUrl: /^https:\/\//i.test(String(body?.researchEvidence?.url || '')) ? safeText(body.researchEvidence.url, 600) : '',
+    specialistPublisherEvidence: safeText(body?.researchEvidence?.text, 12000),
   };
   const evidenceText = [
     sourceContext.name, sourceContext.category, sourceContext.format, sourceContext.description,
     sourceContext.programSummary, sourceContext.year, sourceContext.country, sourceContext.network,
     sourceContext.topics.join(' '), sourceContext.existingDecorSummary, sourceContext.existingDecorDescription,
+    sourceContext.specialistPublisherSource, sourceContext.specialistPublisherTitle, sourceContext.specialistPublisherEvidence,
   ].filter(Boolean).join('\n');
   const emptyFields = FIELDS.filter(field => !safeText(current[field], 5000));
   if (!emptyFields.length) return NextResponse.json({
@@ -120,7 +125,7 @@ export async function POST(request: NextRequest) {
 
   const system = [
     'تو تحلیلگر تخصصی اطلاعات دکور و طراحی صحنه برنامه‌های تلویزیونی هستی.',
-    'این یک مسیر مستقل Qwen است: فقط از متن و اطلاعاتی که در همین درخواست آمده استفاده کن. حق جست‌وجوی وب، فراخوانی Firecrawl، Tavily، Serper یا هر سرویس دیگری را نداری و نباید ادعا کنی که چنین کاری انجام داده‌ای.',
+    'این یک مسیر مستقل Qwen است: فقط از متن فرم و متن منبع تخصصی ناشر که در همین درخواست پیوست شده استفاده کن. متن ناشر و نشانی آن، شاهد مستقیم محسوب می‌شوند؛ حق جست‌وجوی وب یا فراخوانی سرویس دیگری را نداری و نباید ادعا کنی که چنین کاری انجام داده‌ای.',
     'گالری تصاویر، تصاویر اینترنتی و منابع خارجی در اختیار تو نیستند. بنابراین رنگ، سبک بصری، نور، جنس مصالح، مقیاس استودیو، چیدمان یا جلوه‌های قابل مشاهده را از نام برنامه، ژانر یا داستان حدس نزن.',
     'فقط اطلاعاتی را پیشنهاد کن که در متن ورودی به‌صراحت بیان شده‌اند. برای هر پیشنهاد یک شاهد کوتاه و قابل ردیابی از متن ورودی بیاور. اگر شاهد مستقیم نداری، آن فیلد را حذف کن.',
     'فقط فیلدهای خالی را پیشنهاد بده و هیچ مقدار موجود را تغییر نده. فیلد ظرفیت بهره‌برداری، تعداد صندلی و مساحت دقیق مطلقاً خارج از محدوده است.',
@@ -185,7 +190,7 @@ export async function POST(request: NextRequest) {
         return [{
           field, label: LABELS[field], proposedValue,
           rationale: safeText(item.rationale, 500) || 'این پیشنهاد فقط از متن موجود در فرم استخراج شده است.',
-          evidence, sourceUrls: [], imageNumbers: [], confidence: item.confidence === 'high' ? 'high' : 'medium',
+          evidence, sourceUrls: sourceContext.specialistPublisherUrl ? [sourceContext.specialistPublisherUrl] : [], imageNumbers: [], confidence: item.confidence === 'high' ? 'high' : 'medium',
           contextEvidence: true,
         }];
       }).slice(0, FIELDS.length);

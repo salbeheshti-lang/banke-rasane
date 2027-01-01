@@ -193,7 +193,7 @@ export async function POST(request: NextRequest) {
       const directProgrammeDesign = text.split(/(?<=[.!?؟])\\s+/).some(sentence =>
         matchesProgramIdentity(sentence, titleVariants) &&
         /(set design|production design|set decoration|studio set|stage design|scenography|art direction|lighting design|دکور|طراحی صحنه|طراحی تولید)/i.test(sentence));
-      const concreteDetail = /(LED wall|video wall|round table|podium|audience seating|hidden wall|tunnel|control room|floor plan|camera layout|lighting rig|backdrop|wood|metal|glass|fabrication|set build|built for|constructed for|میز گرد|دیوار|تونل|اتاق کنترل|چیدمان|نورپردازی|متریال|ساخت صحنه)/i.test(text);
+      const concreteDetail = /(LED wall|LED tile(?: technology|s)?|high[- ]resolution LED|video wall|double[- ]story screen|architectural columns?|stained[- ]glass|color[- ]changing (?:windows?|glass)|architectural ornaments?|theatre architecture|alcoves?|precise molds?|round table|podium|audience seating|hidden wall|tunnel|control room|floor plan|camera layout|lighting rig|backdrop|wood|metal|glass|fabrication|set build|built for|constructed for|conversation area|میز گرد|دیوار|تونل|اتاق کنترل|چیدمان|نورپردازی|متریال|ساخت صحنه)/i.test(text);
       if (!matchesProgramIdentity(text, titleVariants) || !directProgrammeDesign || !concreteDetail) continue;
       const images = extractImages(html, finalUrl.href, pageTitle);
       const excerpt = text.slice(0, 45000);
