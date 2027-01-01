@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { searchNewscastStudioDecorText } from '../src/lib/newscaststudio-decor-text-search.ts';
+
+const programme = 'The Ellen DeGeneres Show';
+const galleryUrl = 'https://www.newscaststudio.com/setstudio/the-ellen-degeneres-show/';
+const searchHtml = `<html><body><main>
+  <a href="${galleryUrl}"><div class="descript">The Ellen DeGeneres Show Broadcast Set Design Gallery</div></a>
+  <a href="https://www.newscaststudio.com/setstudio/the-jennifer-hudson-show/"><div class="descript">The Jennifer Hudson Show Set Design Gallery</div></a>
+</main></body></html>`;
+const galleryHtml = `<html><head>
+  <meta property="og:title" content="The Ellen DeGeneres Show Broadcast Set Design Gallery">
+  <meta property="og:description" content="The Ellen DeGeneres Show studio set design by Consortium Studios.">
+</head><body><main><article>
+  <h1>The Ellen DeGeneres Show Broadcast Set Design Gallery</h1>
+  <p>The Ellen DeGeneres Show studio set debuted with the start of season 12 in September 2014.</p>
+  <p>The set is located on the Warner Brothers Studios lot in Burbank, California.</p>
+  <p>Set Design: Consortium Studios / Anton Goss. Fabrication: Goodnight &amp; Co. Display Technology: Unilumin.</p>
+  <p>The studio uses large LED video display panels and a layered stage arrangement.</p>
+</article></main></body></html>`;
+const calls = [];
+const fakeFetch = async (url, init = {}) => {
+  calls.push({ url: String(url), headers: init.headers || {} });
+  if (String(url).includes('?s=')) return new Response(searchHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+  if (String(url) === galleryUrl) return new Response(galleryHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+  return new Response('', { status: 404 });
+};
+
+const result = await searchNewscastStudioDecorText([programme], fakeFetch);
+assert.ok(calls.some(call => call.url === 'https://www.newscaststudio.com/?s=The%20Ellen%20DeGeneres%20Show'), 'search uses the complete programme name directly on NewscastStudio');
+assert.equal(result.sources.length, 1, 'the exact programme gallery is accepted when substantive publisher text is available');
+assert.equal(result.sources[0].url, galleryUrl, 'accepted evidence retains the publisher URL');
+assert.equal(result.sources[0].sourceType, 'newscaststudio-direct', 'the direct source is distinguishable from paid search providers');
+assert.match(result.sources[0].excerpt, /Consortium Studios/);
+assert.match(result.sources[0].excerpt, /LED video display panels/);
+assert.equal(result.reviewCandidates.length, 0, 'unrelated programme galleries are not added to the review list');
+assert.equal(result.diagnostics.provider, 'newscaststudio-direct');
+assert.equal(result.diagnostics.accepted, 1);
+assert.ok(calls.every(call => !Object.keys(call.headers).some(key => /authorization|api[-_]?key/i.test(key))), 'the direct lane never sends paid-provider credentials');
+
+const blockedFetch = async (url, init = {}) => {
+  calls.push({ url: String(url), headers: init.headers || {} });
+  if (String(url).includes('?s=')) return new Response(searchHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+  if (String(url) === galleryUrl) return new Response('Access challenge', { status: 403 });
+  return new Response('', { status: 404 });
+};
+const blocked = await searchNewscastStudioDecorText([programme], blockedFetch);
+assert.equal(blocked.sources.length, 0, 'blocked publisher pages are never promoted to accepted evidence');
+assert.equal(blocked.reviewCandidates.length, 1, 'blocked exact-programme result remains available for manual review');
+assert.equal(blocked.reviewCandidates[0].status, 'page_unavailable');
+assert.equal(blocked.diagnostics.needsReview, 1);
+
+console.log('PASS NewscastStudio direct décor text: exact-title publisher search, substantive source extraction, attribution, unrelated-programme rejection, no paid token, and blocked-page manual review.');
