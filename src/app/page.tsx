@@ -8005,7 +8005,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                     {expanded ? (
                       <>
                         <p className="text-[11px] leading-6 whitespace-pre-wrap" style={{ color: '#fef3c7' }}>{decorCandidateLoadingUrl === item.url ? 'در حال دریافت متن صفحهٔ ناشر و ترجمه…' : candidateText || 'متن قابل‌استخراج از نتیجه در پاسخ موتور جست‌وجو موجود نیست؛ منبع اصلی را باز کنید.'}</p>
-                        <a href={item.url} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#fde68a' }}>بازکردن متن کامل در وب‌سایت ناشر</a>
+                        <a href={item.url} target="_blank" rel="noreferrer" className="text-[10px] underline break-all" style={{ color: '#fde68a' }}>{item.provider === 'newscaststudio-direct' ? 'بازکردن جستجو در NewscastStudio' : 'بازکردن منبع اصلی در وب‌سایت ناشر'}</a>
                         {canReview ? (
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             <button type="button" disabled={!candidateText} onClick={() => appendDecorSuggestionToField(candidateSuggestion, 'decorSummary')} className="rounded-lg px-2 py-1 text-[11px] disabled:opacity-50" style={{ background: 'rgba(16,185,129,0.18)', color: '#a7f3d0' }}>افزودن متن به خلاصه دکور</button>
