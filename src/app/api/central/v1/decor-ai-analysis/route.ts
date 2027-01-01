@@ -121,7 +121,6 @@ export async function POST(request: NextRequest) {
     const designDetail = /\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|dimensions?|expansion|expanded|enlarged|recorded at|filmed at|shot at|LED|video wall|screen|backdrop|props|sofa|desk|chairs?|seating|color|colour|materials?|modern|minimalist|classic|traditional|industrial|warm|cool|neutral|bright|dark|red|blue|green|yellow|orange|purple|white|black|wood|marble|metal|glass|fabric|large|small|massive|compact|square feet|meters?)\b|طراحی|ساخت|نورپردازی|چیدمان|ضبط شده در|ابعاد|متر|دیوار LED|نمایشگر|مبل|صندلی|رنگ|قرمز|آبی|سبز|زرد|سفید|سیاه|چوب|سنگ|فلز|پارچه|بزرگ|کوچک|روشن|تیره|گرم|سرد|مصالح/i.test(segment);
     return setContext && designDetail;
   }).join('\n').slice(0, 9000);
-  const directDesignEvidence = /\b(?:set design|broadcast set design|studio set|stage design|scenic design|set decoration|set decorator|production designer for|designed the set|set features?|set includes?|set consists of|lighting design|LED wall|video wall|backdrop|audience risers|set pieces?|props|color palette|colour palette|seating arrangement|دکور صحنه|طراحی صحنه|طراحی دکور|طراحی تولید|چیدمان صحنه|نورپردازی صحنه|دیوار LED|نمایشگر تصویری|اجزای دکور|عناصر صحنه)/i.test(evidenceText);
   // Each retained sentence already has both a physical set/studio context
   // and a concrete design/visual/production detail.
   const hasUsableDecorEvidence = !!evidenceText;
