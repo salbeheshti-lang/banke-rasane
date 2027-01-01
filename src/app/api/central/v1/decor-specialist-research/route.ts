@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
-import { storeNewscastStudioDirectGalleryImages } from '@/lib/research-provider-orchestrator';
+import { searchDecorResearchSources, storeNewscastStudioDirectGalleryImages } from '@/lib/research-provider-orchestrator';
 import { searchNewscastStudioDecorText } from '@/lib/newscaststudio-decor-text-search';
 import { fetchPublisherPage } from '@/lib/publisher-browser-fetch';
 
@@ -155,10 +155,69 @@ export async function POST(request: NextRequest) {
   if (showName.length < 2) return NextResponse.json({ error: 'نام کامل برنامه در فرم وارد نشده است.' }, { status: 400 });
 
   const titleVariants = await resolveImdbTitleAliases(String(body?.imdbUrl || ''), showName);
-  // Each specialist publisher is queried directly and independently. This
-  // lane deliberately does not call Tavily, Serper, Firecrawl or any metasearch API.
+  // Mirror Main: each paid provider gets its own key, cache namespace and request.
+  // They run independently; a missing key, timeout or quota error never stops another provider.
   const failures: string[] = [];
   const candidateMap = new Map<string, { source: typeof SOURCES[number]; candidate: Candidate; provider: string }>();
+  const allowedDomainQuery = SOURCES.map(source => 'site:' + source.domain).join(' OR ');
+  const providerQueries = titleVariants.slice(0, 3).map(variant =>
+    '"' + variant.replace(/["<>]/g, ' ').slice(0, 180) + '" ("set design" OR "production design" OR "studio set" OR "stage design" OR television) (' + allowedDomainQuery + ')'
+  );
+  const providerDiagnostics: Array<{ provider: string; configured: string[]; results: number; candidates: number; errors: string[]; cached: boolean }> = [];
+  const newscastProviderCandidates: Array<{ title: string; url: string; snippet: string; provider: string }> = [];
+  const providerJobs = await Promise.allSettled((['tavily', 'serper', 'firecrawl'] as const).map(async provider => ({
+    provider,
+    search: await searchDecorResearchSources(db, providerQueries, provider),
+  })));
+  for (let index = 0; index < providerJobs.length; index += 1) {
+    const job = providerJobs[index];
+    const provider = (['tavily', 'serper', 'firecrawl'] as const)[index];
+    if (job.status === 'rejected') {
+      const message = job.reason instanceof Error ? job.reason.message : String(job.reason || 'SEARCH_FAILED');
+      const error = message.match(/(?:TAVILY|SERPER|FIRECRAWL)_[A-Z0-9_]+/)?.[0] || 'PROVIDER_REQUEST_FAILED';
+      providerDiagnostics.push({ provider, configured: [], results: 0, candidates: 0, errors: [error], cached: false });
+      failures.push(provider + ': ' + error);
+      continue;
+    }
+    const { search } = job.value;
+    const providerErrors = Array.isArray(search.providerErrors) ? search.providerErrors : [];
+    let acceptedCandidates = 0;
+    for (const item of search.items || []) {
+      try {
+        const url = new URL(item.url);
+        const source = SOURCES.find(entry => url.protocol === 'https:' &&
+          (url.hostname === entry.domain || url.hostname.endsWith('.' + entry.domain)));
+        if (!source) continue;
+        const candidate = {
+          title: String(item.title || '').trim().slice(0, 300),
+          url: url.href,
+          snippet: String(item.content || item.snippet || '').trim().slice(0, 6000),
+        };
+        if (!candidate.title) continue;
+        if (source.domain === 'newscaststudio.com') {
+          if (!newscastProviderCandidates.some(existing => existing.url === candidate.url)) {
+            newscastProviderCandidates.push({ ...candidate, provider });
+          }
+          continue; // NewscastStudio pages are inspected through its bounded Browser Run lane below.
+        }
+        const canonical = url.href.replace(/\/$/, '');
+        if (!candidateMap.has(canonical)) {
+          candidateMap.set(canonical, { source, candidate, provider });
+          acceptedCandidates += 1;
+        }
+      } catch { /* malformed provider result */ }
+    }
+    providerDiagnostics.push({
+      provider,
+      configured: Array.isArray(search.configuredProviders) ? search.configuredProviders : [],
+      results: Array.isArray(search.items) ? search.items.length : 0,
+      candidates: acceptedCandidates,
+      errors: providerErrors,
+      cached: !!search.cached,
+    });
+    failures.push(provider + ': ' + ((search.items || []).length ? (search.items || []).length + ' نتیجه، ' + acceptedCandidates + ' نامزد تخصصی' : providerErrors.join(', ') || 'بدون نتیجه'));
+  }
+
   const searchDirectSite = async (source: typeof SOURCES[number], title: string) => {
     const encoded = encodeURIComponent(title);
     const endpoints = source.domain === 'tvtechnology.com'
@@ -231,20 +290,20 @@ export async function POST(request: NextRequest) {
             if (items.length >= 24) break;
           }
         }
-        // Evaluate every publisher-owned search endpoint before ranking candidates.
       } catch (error) {
         errors.push(error instanceof Error ? error.name : 'SEARCH_FAILED');
       }
     }
     return { items: items.slice(0, 20), errors, searchUrl: endpoints[0] };
   };
-  const directJobs = await Promise.allSettled(SOURCES.map(async source => ({
+  const directSources = SOURCES.filter(source => source.domain !== 'newscaststudio.com');
+  const directJobs = await Promise.allSettled(directSources.map(async source => ({
     source,
     search: await searchDirectSite(source, titleVariants[0] || showName),
   })));
   for (let index = 0; index < directJobs.length; index += 1) {
     const job = directJobs[index];
-    const source = SOURCES[index];
+    const source = directSources[index];
     if (job.status === 'rejected') {
       const error = job.reason;
       failures.push(source.name + ': ' + (error instanceof Error ? error.message.slice(0, 120) : 'SEARCH_FAILED'));
@@ -332,23 +391,72 @@ export async function POST(request: NextRequest) {
     };
   }));
   const rows = inspected.flatMap(job => job.status === 'fulfilled' && job.value ? [job.value] : []);
-  // If NewscastStudio blocks Worker-side search/page access, retain its own
-  // publisher search URL for manual review instead of pretending the source
-  // was searched successfully or substituting another provider.
-  const newscastFallbackReviewCandidates = rows.some(row => row.source.domain === 'newscaststudio.com')
-    ? []
-    : await searchNewscastStudioDecorText(titleVariants).then(result => result.reviewCandidates.map(candidate => ({
-        source: 'NewscastStudio / SetStudio',
-        title: candidate.title,
-        url: candidate.url,
-        provider: 'newscaststudio-direct',
-        reason: candidate.reason,
-      }))).catch(error => {
-        console.warn('[decor-specialist] NewscastStudio direct text fallback unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
-        return [];
-      });
+  // Always run the key-free publisher lane independently of Tavily/Serper/Firecrawl.
+  const newscastDirectResult = await searchNewscastStudioDecorText(titleVariants).catch(error => {
+    console.warn('[decor-specialist] NewscastStudio direct text search unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
+    return {
+      sources: [],
+      reviewCandidates: [],
+      diagnostics: {
+        configured: true as const, provider: 'newscaststudio-direct' as const,
+        searchUrl: 'https://www.newscaststudio.com/?s=' + encodeURIComponent(showName),
+        searchSucceeded: false, candidates: 0, pagesInspected: 0, accepted: 0, needsReview: 0,
+        errors: [error instanceof Error && error.name === 'TimeoutError' ? 'NEWSCASTSTUDIO_SEARCH_TIMEOUT' : 'NEWSCASTSTUDIO_SEARCH_FAILED'],
+      },
+    };
+  });
+  const newscastAcceptedRows = newscastDirectResult.sources.map(source => ({
+    source: SOURCES[0],
+    candidate: { title: source.title, url: source.url, snippet: source.excerpt.slice(0, 1800) },
+    provider: 'newscaststudio-direct',
+    title: source.title,
+    url: source.url,
+    excerpt: source.excerpt,
+    fields: extractEvidenceFields(source.excerpt),
+    images: [],
+    score: 60,
+    accepted: true,
+    hasProgramIdentity: true,
+    hasDesignContext: true,
+    hasConcreteDetail: /\b(?:led wall|video wall|host desk|audience seating|fabrication|built for|constructed for|stage platform|projection mapping)\b/i.test(source.excerpt),
+  }));
+  const newscastReviewRows = newscastDirectResult.reviewCandidates.map(candidate => ({
+    source: SOURCES[0],
+    candidate: { title: candidate.title, url: candidate.url, snippet: candidate.snippet },
+    provider: 'newscaststudio-direct',
+    title: candidate.title,
+    url: candidate.url,
+    excerpt: candidate.snippet,
+    fields: {},
+    images: [],
+    score: 18,
+    accepted: false,
+    hasProgramIdentity: true,
+    hasDesignContext: false,
+    hasConcreteDetail: false,
+    reviewReason: candidate.reason,
+  }));
+  const newscastProviderReviewRows = newscastProviderCandidates
+    .filter(candidate => !newscastDirectResult.sources.some(source => source.url === candidate.url))
+    .map(candidate => ({
+      source: SOURCES[0],
+      candidate,
+      provider: candidate.provider,
+      title: candidate.title,
+      url: candidate.url,
+      excerpt: candidate.snippet,
+      fields: {},
+      images: [],
+      score: 16,
+      accepted: false,
+      hasProgramIdentity: true,
+      hasDesignContext: false,
+      hasConcreteDetail: false,
+      reviewReason: 'این نشانی از نتیجهٔ مستقل ' + candidate.provider + ' آمده است؛ صفحهٔ ناشر هنوز با مسیر مستقیم بررسی و تأیید نشده و فقط برای بازبینی دستی نگه داشته شده است.',
+    }));
+  const allRows = [...rows, ...newscastAcceptedRows];
   const directPublisherFallbackReviews = directJobs.flatMap(job => {
-    if (job.status !== 'fulfilled' || job.value.source.domain === 'newscaststudio.com') return [];
+    if (job.status !== 'fulfilled') return [];
     const { source, search } = job.value;
     if (rows.some(row => row.source.domain === source.domain)) return [];
     return [{
@@ -363,14 +471,18 @@ export async function POST(request: NextRequest) {
   });
   console.info('[decor-specialist] source_search_results', {
     programmeTitleLength: showName.length,
-    sources: directJobs.map((job, index) => job.status === 'fulfilled'
-      ? { domain: SOURCES[index].domain, candidates: job.value.search.items.length, errors: job.value.search.errors.slice(0, 3) }
-      : { domain: SOURCES[index].domain, candidates: 0, errors: ['SEARCH_REJECTED'] }),
+    providers: providerDiagnostics,
+    directPublishers: directJobs.map((job, index) => job.status === 'fulfilled'
+      ? { domain: directSources[index].domain, candidates: job.value.search.items.length, errors: job.value.search.errors.slice(0, 3) }
+      : { domain: directSources[index].domain, candidates: 0, errors: ['SEARCH_REJECTED'] }),
+    newscastStudio: newscastDirectResult.diagnostics,
     uniqueCandidates: candidateMap.size,
     inspectedPages: rows.length,
   });
-  const acceptedRows = rows.filter(row => row.accepted).sort((a, b) => b.score - a.score);
-  const reviewRows = rows.filter(row => !row.accepted && row.hasProgramIdentity).sort((a, b) => b.score - a.score);
+  const acceptedRows = [...allRows.filter(row => row.accepted), ...newscastAcceptedRows.filter(row => !allRows.some(existing => existing.url === row.url))]
+    .sort((a, b) => b.score - a.score);
+  const reviewRows = [...rows.filter(row => !row.accepted && row.hasProgramIdentity), ...newscastReviewRows, ...newscastProviderReviewRows]
+    .sort((a, b) => b.score - a.score);
   const newscastGalleryImages = await searchNewscastStudioDecorImages(titleVariants).catch(error => {
     console.warn('[decor-specialist] NewscastStudio direct gallery unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
     return [];
@@ -417,22 +529,26 @@ export async function POST(request: NextRequest) {
       })),
       reviewCandidates: [...reviewRows.slice(0, 8).map(row => ({
         source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
-        reason: 'نام برنامه دیده شد، اما نشانهٔ کافی از طراحی صحنه در متن صفحه پیدا نشد؛ برای بررسی دستی نگه داشته شد.',
-      })), ...newscastFallbackReviewCandidates, ...directPublisherFallbackReviews].slice(0, 8),
-      failures: failures.slice(0, SOURCES.length),
-      note: 'هر سه وب‌سایت تخصصی به‌صورت مستقیم و مستقل بررسی شدند و بهترین صفحه بر اساس تطبیق نام برنامه و شواهد طراحی صحنه انتخاب شد. منابع ناقصِ دارای تطبیق برنامه برای بازبینی دستی نگه داشته می‌شوند؛ هیچ فیلدی بدون شواهد صریح تکمیل نمی‌شود.',
+        reason: row.reviewReason || 'نام برنامه دیده شد، اما نشانهٔ کافی از طراحی صحنه در متن صفحه پیدا نشد؛ برای بررسی دستی نگه داشته شد.',
+      })), ...directPublisherFallbackReviews].slice(0, 8),
+      providerDiagnostics,
+      directPublisher: newscastDirectResult.diagnostics,
+      failures: failures.slice(0, 8),
+      note: 'Tavily، Serper و Firecrawl با کلید و سهمیهٔ مستقل اجرا شدند؛ NewscastStudio نیز جداگانه و بدون کلید از مسیر مستقیم ناشر بررسی شد. نامزدهای ناقص برای بازبینی دستی حفظ می‌شوند و هیچ فیلدی بدون شواهد صریح تکمیل نمی‌شود.',
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   }
   return NextResponse.json({
     found: false, source: null, fields: {}, images: allImages,
     reviewCandidates: [...reviewRows.slice(0, 12).map(row => ({
       source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
-      reason: 'نام برنامه در صفحه پیدا شد، اما ارتباط دکور به‌اندازهٔ کافی روشن نیست؛ برای بررسی انسانی حفظ شد.',
-    })), ...newscastFallbackReviewCandidates, ...directPublisherFallbackReviews].slice(0, 12),
+      reason: row.reviewReason || 'نام برنامه در صفحه پیدا شد، اما ارتباط دکور به‌اندازهٔ کافی روشن نیست؛ برای بررسی انسانی حفظ شد.',
+    })), ...directPublisherFallbackReviews].slice(0, 12),
     error: reviewRows.length
       ? 'منبع قطعی دکور پیدا نشد؛ اما صفحات مرتبط با نام برنامه برای بررسی دستی حفظ شدند.'
       : 'در منابع تخصصی صفحه‌ای با تطبیق نام برنامه و شواهد کافی طراحی صحنه پیدا نشد.',
-    failures: failures.slice(0, SOURCES.length),
+    providerDiagnostics,
+    directPublisher: newscastDirectResult.diagnostics,
+    failures: failures.slice(0, 8),
   }, { status: 200, headers: { 'Cache-Control': 'no-store, private' } });
 
 }
