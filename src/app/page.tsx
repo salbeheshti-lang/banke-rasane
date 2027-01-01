@@ -5802,13 +5802,11 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             provider: String(item.provider || ''),
             reason: String(item.reason || 'ارتباط صفحه با دکور هنوز قطعی نیست.'),
           }));
-        if (reviewCandidates.length || reviewImages.length) {
-          setSpecialistDecorResult({
-            source: 'نامزدهای بررسی دستی',
-            title: String(payload.error || 'منبع قطعی پیدا نشد؛ این صفحات برای بررسی حفظ شدند.'),
-            url: '', excerpt: '', images: reviewImages, reviewRequired: true, providerStatus, reviewCandidates,
-          });
-        }
+        setSpecialistDecorResult({
+          source: 'نتیجهٔ نیازمند بررسی',
+          title: String(payload.error || 'منبع قطعی پیدا نشد؛ وضعیت سرویس‌ها و نامزدهای بررسی در ادامه آمده است.'),
+          url: '', excerpt: '', images: reviewImages, reviewRequired: true, providerStatus, reviewCandidates,
+        });
         if (!options.silent) showToast(reviewCandidates.length
           ? reviewCandidates.length + ' صفحهٔ دارای نام برنامه برای بررسی دستی نگه داشته شد؛ هیچ فیلدی تغییر نکرد.'
           : reviewImages.length
