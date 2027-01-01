@@ -412,7 +412,7 @@ export async function POST(request: NextRequest) {
   const rows = inspected.flatMap(job => job.status === 'fulfilled' && job.value ? [job.value] : []);
   // Keep exact-programme provider hits available for manual review when a
   // publisher blocks automated extraction; never treat snippets as confirmed facts.
-  const inspectedUrls = new Set(rows.map(row => row.url));
+  const inspectedUrls = new Set(rows.flatMap(row => [row.url, row.candidate.url]));
   const providerFallbackReviewRows = [...candidateMap.values()]
     .filter(item => !inspectedUrls.has(item.candidate.url) &&
       matchesProgramIdentity(item.candidate.title + ' ' + item.candidate.snippet, titleVariants) &&
