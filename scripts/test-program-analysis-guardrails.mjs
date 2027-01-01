@@ -37,9 +37,10 @@ assert.ok(webResearchRoute.includes("const rawBodyText = [item.snippet, item.pag
   webResearchRoute.includes("normalizedNames.some(identity => normalizedSentence.includes(identity)) && designSentence.test(sentence)") &&
   webResearchRoute.includes("pageText: entry.pageText,"),
   'programme identity and physical set-design evidence must be linked in the same title or sentence; the validator must receive untrimmed publisher text');
-assert.ok(webResearchRoute.includes(".replace(/([.!?؟;])\\s+(?=[\\p{L}\\p{N}])/gu, '$1\\n')") &&
-  webResearchRoute.includes('const designEvidenceText = designSentences.join'),
-  'flattened publisher text must be split into sentence evidence before filtering, ranking and translation');
+assert.ok(webResearchRoute.includes('extractPublisherArticleText(html)') &&
+  webResearchRoute.includes(".replace(/([.!?؟;])\\s+(?=[\\p{L}\\p{N}])/gu, '$1\\n')") &&
+  webResearchRoute.includes('const designEvidenceText = designEvidenceWindow.join'),
+  'semantic article extraction and sentence-level décor evidence must run before filtering, ranking and translation');
 
 assert.ok(webResearchRoute.includes('const directBodySentenceIndex = sentences.findIndex') &&
   webResearchRoute.includes('sentences.slice(Math.max(0, directBodySentenceIndex - 1)') &&
