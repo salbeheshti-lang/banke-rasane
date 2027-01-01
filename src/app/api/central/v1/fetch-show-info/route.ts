@@ -1090,35 +1090,39 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
   ].slice(0, 5);
 
   const rssItems: Array<{ title: string; url: string; snippet: string }> = [];
-  for (const provider of ['tavily', 'serper', 'firecrawl'] as const) {
+  const providerResults = await Promise.all((['tavily', 'serper', 'firecrawl'] as const).map(async provider => {
     try {
       const providerResult = await searchDecorResearchSources(db, queries.slice(0, 3), provider);
-      result.diagnostics.providerCandidates += providerResult.items.length;
-      result.diagnostics.providerAttempts.push({
-        provider,
-        results: providerResult.items.length,
-        pagesRequested: Number(providerResult.pagesRequested || 0),
-        pagesFetched: Number(providerResult.pagesFetched || 0),
-        errors: (providerResult.providerErrors || []).map(String),
-      });
-      for (const item of providerResult.items) {
-        const candidate = {
-          title: String(item.title || '').trim(),
-          url: String(item.url || '').trim(),
-          snippet: String(item.snippet || '').trim(),
-        };
-        if (!candidate.title || !/^https:\/\//i.test(candidate.url) ||
-            !matchesTitle(candidate.title + ' ' + candidate.snippet) ||
-            rssItems.some(existing => existing.url === candidate.url)) continue;
-        rssItems.push(candidate);
-      }
-      // A paid, keyed provider found enough candidates; avoid spending on later providers.
-      if (rssItems.length >= 8) break;
+      return { provider, providerResult, error: '' };
     } catch (error) {
+      return { provider, providerResult: null, error: error instanceof Error ? error.message.slice(0, 120) : 'PROVIDER_REQUEST_FAILED' };
+    }
+  }));
+  for (const { provider, providerResult, error } of providerResults) {
+    if (!providerResult) {
       result.diagnostics.providerAttempts.push({
-        provider, results: 0, pagesRequested: 0, pagesFetched: 0,
-        errors: [error instanceof Error ? error.message.slice(0, 120) : 'PROVIDER_REQUEST_FAILED'],
+        provider, results: 0, pagesRequested: 0, pagesFetched: 0, errors: [error || 'PROVIDER_REQUEST_FAILED'],
       });
+      continue;
+    }
+    result.diagnostics.providerCandidates += providerResult.items.length;
+    result.diagnostics.providerAttempts.push({
+      provider,
+      results: providerResult.items.length,
+      pagesRequested: Number(providerResult.pagesRequested || 0),
+      pagesFetched: Number(providerResult.pagesFetched || 0),
+      errors: (providerResult.providerErrors || []).map(String),
+    });
+    for (const item of providerResult.items) {
+      const candidate = {
+        title: String(item.title || '').trim(),
+        url: String(item.url || '').trim(),
+        snippet: String(item.snippet || '').trim(),
+      };
+      if (!candidate.title || !/^https:\/\//i.test(candidate.url) ||
+          !matchesTitle(candidate.title + ' ' + candidate.snippet) ||
+          rssItems.some(existing => existing.url === candidate.url)) continue;
+      rssItems.push(candidate);
     }
   }
 
