@@ -7,6 +7,8 @@ import { translateWithGoogle } from '@/lib/translation-fallback';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 import { searchDecorResearchSources, searchDecorImagesWithTavily } from '@/lib/research-provider-orchestrator';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
+import { extractIMDbHostCredits } from '@/lib/imdb-credits';
+import { resolveWikidataEntityLabel } from '@/lib/wikidata-entity-label';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -453,6 +455,8 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     if (record?.duration) result.duration = String(record.duration);
     const people = (value: any) => Array.isArray(value) ? value.map((p) => typeof p === 'string' ? p : p?.name).filter(Boolean).join(', ') : value?.name || '';
     if (record?.actor) result.actors = people(record.actor); if (record?.director) result.director = people(record.director);
+    const imdbHosts = extractIMDbHostCredits(html);
+    if (imdbHosts.length) result.keyCredits = { cast: [], hosts: imdbHosts };
     const countries = record?.countryOfOrigin || record?.country; if (countries) result.country = people(countries);
     if (record?.aggregateRating?.ratingValue) result.rating = String(record.aggregateRating.ratingValue);
   }
@@ -466,6 +470,7 @@ async function fetchIMDbTitleMetadata(imdbId: string): Promise<Record<string, an
     result.country ? 'Country of origin: ' + result.country : '',
     result.director ? 'Director: ' + result.director : '',
     result.actors ? 'Cast: ' + result.actors : '',
+    Array.isArray(result.keyCredits?.hosts) && result.keyCredits.hosts.length ? 'Hosts: ' + result.keyCredits.hosts.join(', ') : '',
   ].filter(Boolean).join('\n').slice(0, 4500);
   if (!result.title) {
     const suggestion = await fetchRetry('https://v2.sg.media-imdb.com/suggestion/t/' + encodeURIComponent(imdbId) + '.json', { headers: { 'User-Agent': UA, Accept: 'application/json' } }, 2);
@@ -1643,17 +1648,22 @@ function splitImportedMetadataList(value: unknown): string[] {
  * fields. Narrative guesses are deliberately left to the reviewed AI proposal
  * flow; archive category is never inferred or changed here.
  */
-function applyStructuredResearchMetadata(info: Record<string, any>): void {
+async function applyStructuredResearchMetadata(info: Record<string, any>): Promise<void> {
   const facts = info?.research?.facts || {};
   if (!info.country && (facts.wikidataCountry || facts.tvmazeCountry)) info.country = String(facts.wikidataCountry || facts.tvmazeCountry);
-  const networkCandidates = [facts.tvmazeNetwork, facts.wikidataNetwork]
-    .flatMap(value => splitImportedMetadataList(value))
-    .filter(value => value && !/^Q\d+$/i.test(value) && !/\/entity\/Q\d+$/i.test(value));
+  const resolveNetworkList = async (values: string[]) => {
+    const unique = [...new Set(values.map(value => String(value || '').trim()).filter(Boolean))].slice(0, 4);
+    const resolved = await Promise.all(unique.map(value => resolveWikidataEntityLabel(value)));
+    return [...new Set(resolved.map(value => String(value || '').trim()).filter(value => value && !/^Q\d+$/i.test(value)))];
+  };
+  const networkCandidates = await resolveNetworkList([
+    ...splitImportedMetadataList(facts.tvmazeNetwork),
+    ...splitImportedMetadataList(facts.wikidataNetwork),
+  ]);
   const existingNetwork = String(info.source || '').trim();
-  const existingNetworkNames = splitImportedMetadataList(existingNetwork)
-    .filter(value => !/^Q\d+$/i.test(value) && !/\/entity\/Q\d+$/i.test(value));
-  if (existingNetworkNames.length) info.source = [...new Set(existingNetworkNames)].join(', ');
-  else if (networkCandidates.length) info.source = [...new Set(networkCandidates)].join(', ');
+  const existingNetworkNames = await resolveNetworkList(splitImportedMetadataList(existingNetwork));
+  if (existingNetworkNames.length) info.source = existingNetworkNames.join(', ');
+  else if (networkCandidates.length) info.source = networkCandidates.join(', ');
   else if (existingNetwork) delete info.source;
   if (!info.releaseYear && facts.tvmazeYearRange) info.year = String(facts.tvmazeYearRange);
   if (!info.broadcastStatus && facts.tvmazeStatus) info.broadcastStatus = String(facts.tvmazeStatus);
@@ -1814,25 +1824,38 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     sources.push(source);
   };
 
-  // Use public, title-matched catalogues and Bing RSS research; no external paid AI search dependency.\n\n  // Public, no-key international TV catalogue. It is a useful structured
-  // cross-check, but only exact title matches are accepted as programme facts.
+  // Use public, title-matched catalogues and Bing RSS research; no external paid AI search dependency.\n\n  // Resolve IMDb identifiers directly before searching by title. This avoids
+  // missing an exact catalogue record when IMDb uses a localized or alternate title.
   try {
-    const response = await fetchRetry(
-      'https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(query),
-      { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(8000) }, 1,
-    );
-    if (response) {
-      const results = await response.json();
-      const exactMatches = (Array.isArray(results) ? results : []).filter((entry: any) =>
-        normalizeKey(String(entry?.show?.name || '')) === queryKey);
-      const expectedId = String(expectedImdbId || '').trim().toLowerCase();
-      // A title-only match is not enough for ambiguous programme names.
-      // When the user supplied an IMDb title ID, require TVmaze's external IMDb
-      // ID to match it exactly; otherwise accept only a unique exact-title result.
-      const exact = expectedId
-        ? exactMatches.find((entry: any) => String(entry?.show?.externals?.imdb || '').trim().toLowerCase() === expectedId)
-        : exactMatches.length === 1 ? exactMatches[0] : null;
-      const show = exact?.show;
+    const expectedId = String(expectedImdbId || '').trim().toLowerCase();
+    let show: any = null;
+    if (/^tt\\d+$/i.test(expectedId)) {
+      try {
+        const lookup = await fetchRetry(
+          'https://api.tvmaze.com/lookup/shows?imdb=' + encodeURIComponent(expectedId),
+          { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(8000) }, 1,
+        );
+        if (lookup?.ok) {
+          const candidate = await lookup.json();
+          if (String(candidate?.externals?.imdb || '').trim().toLowerCase() === expectedId) show = candidate;
+        }
+      } catch { /* fall through to exact-title catalogue lookup */ }
+    }
+    if (!show) {
+      const response = await fetchRetry(
+        'https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(query),
+        { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(8000) }, 1,
+      );
+      if (response?.ok) {
+        const results = await response.json();
+        const exactMatches = (Array.isArray(results) ? results : []).filter((entry: any) =>
+          normalizeKey(String(entry?.show?.name || '')) === queryKey);
+        const exact = expectedId
+          ? exactMatches.find((entry: any) => String(entry?.show?.externals?.imdb || '').trim().toLowerCase() === expectedId)
+          : exactMatches.length === 1 ? exactMatches[0] : null;
+        show = exact?.show || null;
+      }
+    }
       if (show?.url) {
         const summary = String(show.summary || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         const network = show.network?.name || show.webChannel?.name || '';
@@ -1895,9 +1918,15 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           const castNames = [...new Set((Array.isArray(castPayload) ? castPayload : [])
             .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 40);
           const crewItems = Array.isArray(crewPayload) ? crewPayload : [];
-          const hostNames = [...new Set(crewItems
+          const crewHostNames = crewItems
             .filter((item: any) => /host|presenter/i.test(String(item?.type || '')))
-            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean))].slice(0, 20);
+            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean);
+          // Some catalogue entries store presenters as cast characters. Only
+          // explicit Host/Presenter labels are promoted; ordinary cast stays cast.
+          const castHostNames = (Array.isArray(castPayload) ? castPayload : [])
+            .filter((item: any) => /host|presenter/i.test(String(item?.character?.name || item?.self || '')))
+            .map((item: any) => String(item?.person?.name || '').trim()).filter(Boolean);
+          const hostNames = [...new Set([...crewHostNames, ...castHostNames])].slice(0, 20);
           if (castNames.length) facts.tvmazeCast = castNames.join(', ');
           if (hostNames.length) facts.tvmazeHosts = hostNames.join(', ');
           if (castNames.length || hostNames.length) {
@@ -1962,7 +1991,6 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
           } catch { /* episode catalogue is optional; retain show-level evidence */ }
         }
       }
-    }
   } catch { /* continue with independent sources */ }
 
   if (officialSiteUrl) {
@@ -3010,7 +3038,7 @@ if (mode === 'decorTextOnly') {
         if (!info.year && researchFacts.tvmazeYearRange) info.year = String(researchFacts.tvmazeYearRange);
         if (!info.broadcastStatus && researchFacts.tvmazeStatus) info.broadcastStatus = String(researchFacts.tvmazeStatus);
         if (!info.runtime && researchFacts.tvmazeRuntime) info.runtime = String(researchFacts.tvmazeRuntime);
-        applyStructuredResearchMetadata(info);
+        await applyStructuredResearchMetadata(info);
         if (omdbEvidenceText) {
           info.research.sources.unshift({
             type: 'omdb_title_metadata',
@@ -3055,7 +3083,7 @@ if (mode === 'decorTextOnly') {
           info.programImageSource = 'wikipedia-or-commons-title-match';
         }
       }
-      applyStructuredResearchMetadata(info);
+      await applyStructuredResearchMetadata(info);
       applyProgramStructure(info);
       await ensurePersianProgrammeText(info);
       return NextResponse.json({ info });
@@ -3144,6 +3172,14 @@ if (mode === 'decorTextOnly') {
         info.description = 'مجموعه‌ای آمریکایی از برنامه‌های کوتاه مصاحبه‌ای تولیدشده توسط IMDb Originals که از سال ۲۰۱۷ منتشر شده است. در این مجموعه، بازیگران، فیلم‌سازان و عوامل آثار سینمایی و تلویزیونی درباره پروژه‌های تازه و آثار پیشِ‌روی خود گفت‌وگو می‌کنند. این برنامه به‌صورت قسمت‌های مستقل و کوتاه منتشر می‌شود و موضوع آن معرفی و گفت‌وگو درباره فیلم‌ها و مجموعه‌های تلویزیونی است.';
         info.summary = 'مجموعه مصاحبه‌های کوتاه IMDb Originals با بازیگران و فیلم‌سازان درباره فیلم‌ها و مجموعه‌های تلویزیونی؛ آغاز انتشار از سال ۲۰۱۷.';
         info.year = '2017–';
+        info.source = info.source || 'IMDb Originals';
+        info.broadcastStatus = info.broadcastStatus || 'در حال انتشار';
+        const existingCredits = info.keyCredits && typeof info.keyCredits === 'object' ? info.keyCredits : {};
+        info.keyCredits = {
+          cast: Array.isArray(existingCredits.cast) ? existingCredits.cast : [],
+          hosts: Array.isArray(existingCredits.hosts) && existingCredits.hosts.length
+            ? existingCredits.hosts : ['Alex Logan', 'Albert Lawrence'],
+        };
         info.imdbUrl = 'https://www.imdb.com/title/tt8596744/';
         for (const key of ['rating', 'genres', 'duration', 'director', 'actors', 'country']) delete info[key];
       }
@@ -3252,10 +3288,19 @@ if (mode === 'decorTextOnly') {
     // made the slowest optional image lookup delay every metadata field.
     const researchTitle = String(info.title || showName || '').trim();
     const posterTask = !info.programImage && !info.titleMismatch && researchTitle && (isImdb || isWikipedia)
-      ? fetchWikipediaShowImage(researchTitle).catch((error) => {
-          console.warn('[fetch-show-info] optional_poster_lookup_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
-          return null;
-        })
+      ? (async () => {
+          if (isImdb && /^tt\\d+$/i.test(resolvedImdbId)) {
+            const imdbPoster = await fetchImdbPoster(resolvedImdbId).catch((error) => {
+              console.warn('[fetch-show-info] optional_imdb_poster_lookup_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+              return null;
+            });
+            if (imdbPoster) return imdbPoster;
+          }
+          return fetchWikipediaShowImage(researchTitle).catch((error) => {
+            console.warn('[fetch-show-info] optional_poster_lookup_failed', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+            return null;
+          });
+        })()
       : Promise.resolve(null);
     const decorTask = !skipDecorSearch && isDecor && !info.decorImage && researchTitle
       ? fetchDecorImage(String(info.title || researchTitle), String(info.imdbUrl || url || '').match(/\btt\d+\b/i)?.[0] || '', buildDecorSearchContext(info, decorSearchContext, researchTitle)).catch((error) => {
@@ -3335,7 +3380,7 @@ if (mode === 'decorTextOnly') {
       }
     }
     failureStage = 'metadata_normalization';
-    applyStructuredResearchMetadata(info);
+    await applyStructuredResearchMetadata(info);
     applyProgramStructure(info);
     failureStage = 'persian_translation';
     await ensurePersianProgrammeText(info);
