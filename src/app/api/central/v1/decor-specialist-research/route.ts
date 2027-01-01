@@ -410,6 +410,29 @@ export async function POST(request: NextRequest) {
     };
   }));
   const rows = inspected.flatMap(job => job.status === 'fulfilled' && job.value ? [job.value] : []);
+  // Keep exact-programme provider hits available for manual review when a
+  // publisher blocks automated extraction; never treat snippets as confirmed facts.
+  const inspectedUrls = new Set(rows.map(row => row.url));
+  const providerFallbackReviewRows = [...candidateMap.values()]
+    .filter(item => !inspectedUrls.has(item.candidate.url) &&
+      matchesProgramIdentity(item.candidate.title + ' ' + item.candidate.snippet, titleVariants) &&
+      (designPattern.test(item.candidate.title) || designPattern.test(item.candidate.snippet)))
+    .map(item => ({
+      source: item.source,
+      candidate: item.candidate,
+      provider: item.provider,
+      title: item.candidate.title,
+      url: item.candidate.url,
+      excerpt: item.candidate.snippet,
+      fields: {},
+      images: [],
+      score: 14,
+      accepted: false,
+      hasProgramIdentity: true,
+      hasDesignContext: false,
+      hasConcreteDetail: false,
+      reviewReason: 'نتیجهٔ جست‌وجو نام برنامه و موضوع طراحی صحنه را نشان می‌دهد، اما صفحهٔ ناشر قابل استخراج نبود؛ فقط برای بررسی دستی حفظ شده است.',
+    }));
   // Always run the key-free publisher lane independently of Tavily/Serper/Firecrawl.
   const newscastDirectResult = await searchNewscastStudioDecorText(titleVariants).catch(error => {
     console.warn('[decor-specialist] NewscastStudio direct text search unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
@@ -501,7 +524,7 @@ export async function POST(request: NextRequest) {
   });
   const acceptedRows = [...allRows.filter(row => row.accepted), ...newscastAcceptedRows.filter(row => !allRows.some(existing => existing.url === row.url))]
     .sort((a, b) => b.score - a.score);
-  const reviewRows = [...rows.filter(row => !row.accepted && row.hasProgramIdentity), ...newscastReviewRows, ...newscastProviderReviewRows]
+  const reviewRows = [...rows.filter(row => !row.accepted && row.hasProgramIdentity), ...providerFallbackReviewRows, ...newscastReviewRows, ...newscastProviderReviewRows]
     .sort((a, b) => b.score - a.score);
   // Text and gallery extraction share the same publisher HTML, so the direct
   // NewscastStudio lane stays within two Browser Run requests per specialist run.
