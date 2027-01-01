@@ -119,7 +119,7 @@ function extractGalleryImages(html: string, pageUrl: URL, pageTitle: string): Ar
         // NewscastStudio's NextGEN gallery exposes the full gallery as
         // /thumbs/thumbs_<filename> thumbnails, while the original is stored
         // one directory above as /<filename>. Prefer the original image URL.
-        const originalPath = resolved.pathname.replace(/\\/thumbs\\/thumbs_([^/]+)$/i, '/$1');
+        const originalPath = resolved.pathname.replace(/\/thumbs\/thumbs_([^/]+)$/i, '/$1');
         if (originalPath !== resolved.pathname) {
           const original = new URL(resolved.href);
           original.pathname = originalPath;
@@ -219,7 +219,7 @@ export async function searchNewscastStudioDecorImages(
 
     const inspected = await Promise.all(pages.map(async page => {
       const detail = await inspectNewscastStudioPage(page.url, fetchImpl);
-      const isSetStudioGallery = /^\\/setstudio\\/[^/]+\\/?$/i.test(page.url.pathname);
+      const isSetStudioGallery = /^\/setstudio\/[^/]+\/?$/i.test(page.url.pathname);
       // Some NewscastStudio gallery pages return an anti-bot interstitial to
       // server-side fetches. The site's own exact-title search card is still
       // authoritative for the gallery URL and its preview image, so retain
