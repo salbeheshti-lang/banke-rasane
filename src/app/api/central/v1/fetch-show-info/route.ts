@@ -9,6 +9,7 @@ import { searchDecorResearchSources, searchDecorImagesWithTavily } from '@/lib/r
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
+import { searchNewscastStudioDecorText } from '@/lib/newscaststudio-decor-text-search';
 export const runtime = 'nodejs';
 const OMDB_API_KEY = process.env.OMDB_API_KEY || 'thewdb';
 const UA = 'BankResaneh/2.0 (contact@bankrasaneh.ir)';
@@ -993,7 +994,9 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
   trendSeasons: string[];
   sources: Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>;
   searchTerms: string[];
+  reviewCandidates: Array<{ title: string; url: string; snippet: string; reason: string; status: string }>;
   diagnostics: {
+    directPublisher?: Awaited<ReturnType<typeof searchNewscastStudioDecorText>>['diagnostics'] | null;
     seasonCatalogueFound: boolean; providerCandidates: number;
     providerAttempts: Array<{ provider: string; results: number; pagesRequested: number; pagesFetched: number; errors: string[] }>;
     publisherPagesInspected: number;
@@ -1010,8 +1013,10 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
     analyzedSeasons: [] as string[],
     trendSeasons: [] as string[],
     sources: [] as Array<{ title: string; url: string; excerpt: string; sourceType: string; seasonLabel: string }>,
+    reviewCandidates: [] as Array<{ title: string; url: string; snippet: string; reason: string; status: string }>,
     searchTerms: [] as string[],
     diagnostics: {
+      directPublisher: null as Awaited<ReturnType<typeof searchNewscastStudioDecorText>>['diagnostics'] | null,
       seasonCatalogueFound: false, providerCandidates: 0, providerAttempts: [] as Array<{ provider: string; results: number; pagesRequested: number; pagesFetched: number; errors: string[] }>,
       publisherPagesInspected: 0,
       publisherPagesAccepted: 0, rejectedLowTrust: 0, rejectedFetch: 0,
@@ -1212,6 +1217,20 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
     result.sources.push(source);
     result.diagnostics.publisherPagesAccepted += 1;
     if (result.sources.length >= 7) break;
+  }
+
+  // A separate no-key lane searches NewscastStudio directly. Its results are
+  // kept distinct from paid-provider attempts and blocked pages remain review-only.
+  const directPublisher = await searchNewscastStudioDecorText(programmeNames).catch(() => null);
+  if (directPublisher) {
+    result.diagnostics.directPublisher = directPublisher.diagnostics;
+    for (const source of directPublisher.sources) {
+      if (result.sources.some(existing => existing.url === source.url)) continue;
+      result.sources.push(source);
+      result.diagnostics.publisherPagesAccepted += 1;
+      if (result.sources.length >= 10) break;
+    }
+    result.reviewCandidates.push(...directPublisher.reviewCandidates);
   }
   return result;
 }
@@ -2739,6 +2758,17 @@ if (mode === 'decorTextOnly') {
       }));
       const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
         .map((value: unknown) => String(value || '').trim()).filter(Boolean);
+      // Independent direct publisher search: no Tavily/Serper/Firecrawl key or credit.
+      const directTextSearch = await searchNewscastStudioDecorText(programmeNames).catch(error => ({
+        sources: [], reviewCandidates: [],
+        diagnostics: { configured: true as const, provider: 'newscaststudio-direct' as const, searchUrl: '', searchSucceeded: false, candidates: 0, pagesInspected: 0, accepted: 0, needsReview: 0, errors: [error instanceof Error ? error.message.slice(0, 100) : 'NEWCASTSTUDIO_SEARCH_FAILED'] },
+      }));
+      for (const source of directTextSearch.sources) {
+        inspected.push({
+          item: { title: source.title, url: source.url, snippet: source.excerpt, provider: 'newscaststudio-direct' },
+          url: source.url, pageText: source.excerpt, pageTitle: source.title, images: [], status: 'full_text',
+        });
+      }
       // Search snippets and titles sometimes drop punctuation or the leading
       // article in English titles (e.g. "The Devil's Plan" vs "Devils Plan").
       // Generate narrow exact-name variants, not loose token overlap.
@@ -2800,6 +2830,14 @@ if (mode === 'decorTextOnly') {
         : { translations: {}, warnings: [], translatedCount: 0, serviceError: false, engine: 'none' as const };
       const apiSources: any[] = [];
       const reviewCandidates: any[] = [
+        ...directTextSearch.reviewCandidates.map(candidate => ({
+          title: String(candidate.title || 'NewscastStudio').slice(0, 300),
+          url: String(candidate.url || ''),
+          snippet: cleanDecorPublisherText(candidate.snippet || '').slice(0, 1800),
+          reason: String(candidate.reason || 'منبع مستقیم برای بررسی دستی نگه داشته شد.'),
+          status: candidate.status,
+          provider: 'newscaststudio-direct',
+        })),
         ...rejectedInspected.map(entry => ({
           title: String(entry.item.title || publisherEvidenceTitle(entry) || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
           url: String(entry.url || entry.item.url || ''),
@@ -2839,7 +2877,7 @@ if (mode === 'decorTextOnly') {
           translationStatus: isPersian ? 'translated' : 'untranslated',
           extractionStatus: entry.status,
           extractedCharacters: cleanedPageText.length,
-          sourceType: sourceProvider === 'serper' ? 'serper-decor-web' : sourceProvider === 'firecrawl' ? 'firecrawl-decor-web' : 'tavily-decor-text',
+          sourceType: sourceProvider === 'newscaststudio-direct' ? 'newscaststudio-direct' : sourceProvider === 'serper' ? 'serper-decor-web' : sourceProvider === 'firecrawl' ? 'firecrawl-decor-web' : 'tavily-decor-text',
           decorImages: entry.images.map((image: any) => ({
             url: image.url, sourceUrl: entry.url,
             description: [publisherEvidenceTitle(entry), image.alt].filter(Boolean).join(' — ').slice(0, 1200),
@@ -2871,7 +2909,10 @@ if (mode === 'decorTextOnly') {
           fullTextPages: relevantInspected.filter(item => item.status === 'full_text').length,
           needsReview: reviewCandidates.length,
           configured: providerSearch?.configuredProviders || [],
-          errors: [...(providerSearch?.providerErrors || []), ...providerDiagnostics],
+          directPublisher: directTextSearch.diagnostics,
+          directPublisherAccepted: directTextSearch.sources.length,
+          directPublisherNeedsReview: directTextSearch.reviewCandidates.length,
+          errors: [...(providerSearch?.providerErrors || []), ...providerDiagnostics, ...directTextSearch.diagnostics.errors],
           cached: !!providerSearch?.cached,
           translationSkipped: apiSources.filter(item => item.translationStatus !== 'translated').length,
           translationEngine: translationResult.engine,
