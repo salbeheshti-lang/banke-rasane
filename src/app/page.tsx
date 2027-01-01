@@ -6439,7 +6439,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     const title = String(form.name || '').trim();
     if (!title) { showToast('ابتدا نام کامل برنامه را وارد کنید.'); return; }
     setDecorTextLoading(true);
-    setDecorTextStatus('آزمون ایزولهٔ NewscastStudio؛ هیچ موتور جست‌وجوی پولی فراخوانی نمی‌شود…');
+    setDecorTextStatus('در حال جست‌وجوی مستقیم NewscastStudio…');
     setDecorTextSuggestions([]);
     setDecorTextReviewCandidates([]);
     setDecorTextSearchProgramme('');
@@ -6486,7 +6486,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         Number(direct.accepted || suggestions.length) + ' منبع پذیرفته‌شده، ' +
         Number(direct.needsReview || reviews.length) + ' نامزد بررسی دستی. ' +
         (errors.length ? 'جزئیات خطا: ' + errors.join('، ') : 'درخواست مستقیم پایان یافت.') +
-        ' هیچ موتور پولی در این آزمون اجرا نشد.'
+        ''
       );
       if (!suggestions.length) showToast('منبع تأییدشده‌ای از مسیر مستقیم به دست نیامد؛ پیوندهای بررسی دستی در صورت وجود نمایش داده می‌شوند.');
     } catch (error) {
@@ -7891,7 +7891,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           <div className="flex flex-wrap gap-2">
             <input value={decorTextManualQuery} onChange={event => setDecorTextManualQuery(event.target.value)} placeholder="عبارت تکمیلی انگلیسی (اختیاری)، مثل studio set behind the scenes" dir="ltr" className="min-w-[220px] flex-1 rounded-lg px-3 py-2 text-sm" style={{ background: '#fff', color: '#17352c', textAlign: 'left' }} />
             <button type="button" onClick={handleDecorTextSearch} disabled={decorTextLoading || !String(form.name || '').trim()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'linear-gradient(135deg,#0d7c4a,#0a6b40)', color: 'white' }}>{decorTextLoading ? 'در حال جست‌وجو…' : 'جست‌وجوی متن دکور'}</button>
-            <button type="button" onClick={handleNewscastStudioDirectTest} disabled={decorTextLoading || !String(form.name || '').trim()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,189,248,0.14)', border: '1px solid rgba(125,211,252,0.45)', color: '#bae6fd' }}>{decorTextLoading ? 'در حال آزمون…' : 'آزمون مستقیم NewscastStudio (بدون اعتبار پولی)'}</button>
+            <button type="button" onClick={handleNewscastStudioDirectTest} disabled={decorTextLoading || !String(form.name || '').trim()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ background: 'rgba(56,189,248,0.14)', border: '1px solid rgba(125,211,252,0.45)', color: '#bae6fd' }}>{decorTextLoading ? 'در حال آزمون…' : 'جست‌وجوی مستقیم NewscastStudio'}</button>
           </div>
           {decorTextStatus ? <p className="text-xs leading-6" style={{ color: '#bae6fd' }}>{decorTextStatus}</p> : null}
           {decorTextSuggestions.length ? (
