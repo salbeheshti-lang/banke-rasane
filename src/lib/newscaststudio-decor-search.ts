@@ -112,7 +112,23 @@ function extractGalleryImages(html: string, pageUrl: URL, pageTitle: string): Ar
     const largestSrc = srcset.length ? srcset[srcset.length - 1].split(/\s+/)[0] : '';
     const raw = getAttr(tag, 'data-original') || getAttr(tag, 'data-large_image') ||
       getAttr(tag, 'data-lazy-src') || getAttr(tag, 'data-src') || largestSrc || getAttr(tag, 'src');
-    if (raw) add(raw, getAttr(tag, 'alt') || getAttr(tag, 'title') || pageTitle);
+    if (raw) {
+      const alt = getAttr(tag, 'alt') || getAttr(tag, 'title') || pageTitle;
+      const resolved = isPublicHttpsImage(raw, pageUrl);
+      if (resolved) {
+        // NewscastStudio's NextGEN gallery exposes the full gallery as
+        // /thumbs/thumbs_<filename> thumbnails, while the original is stored
+        // one directory above as /<filename>. Prefer the original image URL.
+        const originalPath = resolved.pathname.replace(/\\/thumbs\\/thumbs_([^/]+)$/i, '/$1');
+        if (originalPath !== resolved.pathname) {
+          const original = new URL(resolved.href);
+          original.pathname = originalPath;
+          add(original.href, alt);
+        } else {
+          add(resolved.href, alt);
+        }
+      }
+    }
     if (images.length >= 16) break;
   }
 
@@ -203,15 +219,20 @@ export async function searchNewscastStudioDecorImages(
 
     const inspected = await Promise.all(pages.map(async page => {
       const detail = await inspectNewscastStudioPage(page.url, fetchImpl);
-      if (!detail) return null;
-      const evidence = [page.evidence, detail.title, detail.description, detail.text].filter(Boolean).join(' ');
-      if (!exactProgrammeMatch(evidence, titles) || !DESIGN_CONTEXT.test(evidence)) return null;
+      const isSetStudioGallery = /^\\/setstudio\\/[^/]+\\/?$/i.test(page.url.pathname);
+      // Some NewscastStudio gallery pages return an anti-bot interstitial to
+      // server-side fetches. The site's own exact-title search card is still
+      // authoritative for the gallery URL and its preview image, so retain
+      // that candidate instead of dropping the entire direct-source lane.
+      if (!detail && !isSetStudioGallery) return null;
+      const evidence = [page.evidence, detail?.title, detail?.description, detail?.text].filter(Boolean).join(' ');
+      if (!exactProgrammeMatch(evidence, titles) || !(DESIGN_CONTEXT.test(evidence) || isSetStudioGallery)) return null;
       return { page, detail };
     }));
 
     for (const item of inspected) {
       if (!item) continue;
-      const pageImages = [...item.detail.images, ...item.page.cardImages];
+      const pageImages = [...(item.detail?.images || []), ...item.page.cardImages];
       for (const image of pageImages) {
         if (output.length >= 8) break;
         if (seenImages.has(image.url)) continue;
@@ -219,7 +240,7 @@ export async function searchNewscastStudioDecorImages(
         output.push({
           url: image.url,
           sourceUrl: item.page.url.href,
-          description: ['NewscastStudio', item.detail.title || item.page.title, item.detail.description, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
+          description: ['NewscastStudio', item.detail?.title || item.page.title, item.detail?.description, image.alt].filter(Boolean).join(' — ').slice(0, 1200),
           licenseStatus: 'unknown',
           license: 'مجوز بازنشر از صفحهٔ ناشر تأیید نشده است',
           provider: 'newscaststudio-direct',
