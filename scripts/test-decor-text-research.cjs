@@ -37,7 +37,7 @@ assert.ok(page.includes('needsManualReview') && page.includes('هیچ فیلدی
 assert.ok(page.includes('providerDiagnostics') && page.includes('providerStatusParts') && page.includes('specialistDecorResult.providerStatus'), 'the form shows each provider key/result/error and NewscastStudio status even when no candidate is accepted');
 assert.ok(page.includes('handleSpecialistDecorResearch(updated, { silent: true })') && page.includes('await handleIndependentQwenDecorAnalysis(updated);') && !page.includes('const researchedForm = await handleAutomaticDecorResearch(updated);'), 'automatic programme import uses the specialist research endpoint and keeps independent Qwen analysis separate from the manual selected-provider flow.');
 assert.ok(specialist.includes("const networkName = String(body?.networkName || '').trim().slice(0, 120)") &&
-  specialist.includes('return networkName ? [exactTitle') &&
+  specialist.includes('const networkTerm = networkName ?') &&
   page.includes("networkName: researchForm.source || ''"),
   'the décor research extension must reuse the broadcaster/network already extracted by the existing program import, while preserving the title-only query.'
 );
