@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { searchDecorResearchSources } from '@/lib/research-provider-orchestrator';
+import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 
 export const runtime = 'nodejs';
 
@@ -36,15 +37,9 @@ function cleanText(value: string): string {
 }
 
 function extractPublisherText(html: string): string {
-  const withoutNoise = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<(?:nav|footer|header|aside|form|button|svg)\b[^>]*>[\s\S]*?<\/(?:nav|footer|header|aside|form|button|svg)>/gi, ' ');
-  const article = withoutNoise.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1]
-    || withoutNoise.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1]
-    || withoutNoise;
-  return cleanText(article).replace(/\[\[object Object\]\]|\bobject Object\b|ZXQKEEPTERM/gi, ' ').slice(0, 45000);
+  return extractPublisherArticleText(html)
+    .replace(/\[\[object Object\]\]|\bobject Object\b|ZXQKEEPTERM/gi, ' ')
+    .slice(0, 45000);
 }
 
 function normalize(value: string): string {
