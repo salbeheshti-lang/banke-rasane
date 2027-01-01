@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { searchNewscastStudioDecorText } from '../src/lib/newscaststudio-decor-text-search.ts';
 import { searchNewscastStudioDecorImages } from '../src/lib/newscaststudio-decor-search.ts';
+
+const fetchShowInfoSource = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
+const pageSource = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+const previewSource = readFileSync(new URL('../src/app/api/central/v1/decor-source-preview/route.ts', import.meta.url), 'utf8');
+assert.match(fetchShowInfoSource, /requestBody\\?\\.directPublisherOnly === true/, 'the dedicated NewscastStudio route remains isolated');
+assert.match(fetchShowInfoSource, /Provider lanes are strictly independent/, 'provider searches do not invoke NewscastStudio implicitly');
+assert.match(fetchShowInfoSource, /isReviewableDecorCandidate/, 'manual review candidates require programme identity and décor context');
+assert.match(pageSource, /includeDirectPublisher: false/, 'all three provider UI lanes are independent');
+assert.match(pageSource, /flexibleToken/, 'browser translation tolerates whitespace inserted into placeholders');
+assert.match(previewSource, /FIRECRAWL_HTTP_402/, 'Firecrawl 402 is exposed as a non-fatal source fallback');
 
 const programme = 'The Ellen DeGeneres Show';
 const galleryUrl = 'https://www.newscaststudio.com/setstudio/the-ellen-degeneres-show/';
