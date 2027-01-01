@@ -341,14 +341,14 @@ assert.ok(aiSettingsRoute.includes("'qwen-workers-ai'"), 'AI settings API must a
 assert.ok(page.includes('Qwen 3.8 27B — Cloudflare (بدون کلید جداگانه)'), 'manager settings must expose Qwen without requiring a separate key');
 assert.ok(page.includes('Google Gemini') && page.includes('OpenAI GPT'), 'Gemini and OpenAI vision options must remain available');
 
-assert.match(specialistRoute, /for \(const provider of \['tavily', 'serper', 'firecrawl'\] as const\)/, 'specialist decor research must try the independent keyed providers in order');
-assert.match(specialistRoute, /await searchDecorResearchSources\(db, queries, provider\)/, 'each specialist provider must be queried independently before moving to the next provider');
+assert.ok(specialistRoute.includes('Promise.allSettled(providerNames.map') && specialistRoute.includes("const providerNames = ['tavily', 'serper', 'firecrawl']"), 'all keyed décor text providers must be queried independently in parallel; one timeout must not stop the others');
+assert.match(specialistRoute, /searchDecorResearchSources\(db, queries, provider\)/, 'each independent specialist provider receives the same complete programme queries');
 assert.match(specialistRoute, /SOURCES\.find\(entry => url\.hostname === entry\.domain \|\| url\.hostname\.endsWith\('\.' \+ entry\.domain\)\)/, 'specialist evidence must be restricted to the configured publisher allowlist');
-assert.match(specialistRoute, /for \(const \{ source, candidate \} of candidates\.slice\(0, 12\)\)/, 'specialist publisher candidates must be inspected sequentially with a bounded limit');
-assert.match(specialistRoute, /matchesProgramIdentity\(evidenceText, titleVariants\)/, 'a specialist page may establish programme identity from its title, body or provider snippet');
-assert.ok(specialistRoute.includes('const hasDesignContext =') && specialistRoute.includes('const hasConcreteDetail =') && specialistRoute.includes('!hasProgramIdentity || (!hasDesignContext && !hasConcreteDetail)') && specialistRoute.includes('reviewRequired'), 'specialist pages retain programme-specific design/location evidence for human review without requiring every evidence signal');
-assert.match(specialistRoute, /return NextResponse\.json\(\{\s*found: true/, 'specialist search must stop and return immediately on its first relevant page');
-assert.match(specialistRoute, /extractEvidenceFields\(text \+ ' ' \+ candidate\.snippet\)/, 'specialist field suggestions must be grounded in inspected page evidence');
+assert.ok(specialistRoute.includes('.slice(0, 18)') && specialistRoute.includes('Promise.allSettled(preliminary.map'), 'ranked publisher candidates must be inspected in a bounded parallel batch across providers');
+assert.ok(specialistRoute.includes('identityTitle') && specialistRoute.includes('identityBody') && specialistRoute.includes('identitySnippet'), 'programme identity may be grounded in the page title, main article text or provider snippet');
+assert.ok(specialistRoute.includes('const accepted = hasProgramIdentity && (hasDesignContext || hasConcreteDetail)') && specialistRoute.includes('reviewCandidates'), 'a programme-specific page needs only one design evidence signal to be accepted; weaker matching pages remain available for human review');
+assert.match(specialistRoute, /return NextResponse\.json\(\{\s*found: true/, 'specialist research returns the highest-ranked candidate only after all providers and inspected pages have been compared');
+assert.match(specialistRoute, /extractEvidenceFields\(text \+ ' ' \+ item\.candidate\.snippet\)/, 'specialist field suggestions must be grounded in cleaned publisher text and provider evidence');
 assert.match(specialistRoute, /\['spaceType'/, 'specialist search extracts explicit execution-space evidence');
 assert.match(specialistRoute, /\['colorMood'/, 'specialist search extracts explicit visual-mood evidence');
 assert.match(page, /handleSpecialistDecorResearch/, 'the existing programme form must expose the specialist decor action');
