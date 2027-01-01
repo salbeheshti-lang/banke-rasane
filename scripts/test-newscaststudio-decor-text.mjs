@@ -6,12 +6,18 @@ import { searchNewscastStudioDecorImages } from '../src/lib/newscaststudio-decor
 const fetchShowInfoSource = readFileSync(new URL('../src/app/api/central/v1/fetch-show-info/route.ts', import.meta.url), 'utf8');
 const pageSource = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const previewSource = readFileSync(new URL('../src/app/api/central/v1/decor-source-preview/route.ts', import.meta.url), 'utf8');
+const newscastTextSource = readFileSync(new URL('../src/lib/newscaststudio-decor-text-search.ts', import.meta.url), 'utf8');
+const newscastImageSource = readFileSync(new URL('../src/lib/newscaststudio-decor-search.ts', import.meta.url), 'utf8');
 assert.match(fetchShowInfoSource, /requestBody\?\.directPublisherOnly === true/, 'the dedicated NewscastStudio route remains isolated');
 assert.match(fetchShowInfoSource, /Provider lanes are strictly independent/, 'provider searches do not invoke NewscastStudio implicitly');
 assert.match(fetchShowInfoSource, /isReviewableDecorCandidate/, 'manual review candidates require programme identity and décor context');
 assert.match(pageSource, /includeDirectPublisher: false/, 'all three provider UI lanes are independent');
 assert.match(pageSource, /flexibleToken/, 'browser translation tolerates whitespace inserted into placeholders');
 assert.match(previewSource, /PUBLISHER_HTTP_/, 'blocked publisher responses are exposed as a non-fatal direct-fetch fallback');
+assert.match(newscastTextSource, /fetchPublisherPage\(searchUrl,[\s\S]*?fetchImpl, true\)/, 'the direct NewscastStudio text search uses the existing QA Browser Run binding for its search page');
+assert.match(newscastTextSource, /pages\.sort\([\s\S]*?setstudio/, 'the exact SetStudio gallery is prioritized for the single bounded Browser Run detail fetch');
+assert.match(newscastImageSource, /fetchPublisherPage\(searchUrl,[\s\S]*?fetchImpl, true\)/, 'the direct NewscastStudio image search uses Browser Run rather than ordinary Worker fetch for publisher HTML');
+assert.match(newscastImageSource, /inspectNewscastStudioPage\(page\.url, fetchImpl, pageIndex === 0\)/, 'only the highest-priority exact gallery receives the second bounded Browser Run request');
 assert.match(previewSource, /previewText: String\(body\?\.snippet \|\| ''\)\.trim\(\)\.slice/, 'a blocked publisher preserves only the search-engine excerpt as a limited preview');
 assert.match(previewSource, /previewKind: cached \? 'stale_cached_extraction' : 'search_excerpt'/, 'the fallback preview distinguishes a previous cached extraction from a search-engine excerpt');
 assert.match(previewSource, /PUBLISHER_FETCH_FAILED/, 'direct publisher fetch failures return a clearly labeled non-fatal preview');
