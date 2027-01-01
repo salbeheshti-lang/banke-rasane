@@ -6536,7 +6536,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
     setDecorTextSearchProgramme('');
     setDecorTextOptimizationPreview(null);
     try {
-      for (const provider of providers) {
+      const providerResults = await Promise.all(providers.map(async provider => {
         try {
           const response = await fetchWithSessionRecovery(getCentralApiUrl('fetch-show-info'), {
             method: 'POST',
@@ -6559,11 +6559,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             }),
             signal: AbortSignal.timeout(150000),
           });
-          if (await confirmSessionExpiry(response)) break;
+          if (await confirmSessionExpiry(response)) return { provider, sources: [], reviews: [], candidates: 0, errors: [], error: 'session_expired' };
           const payload = await response.json().catch(() => ({}));
           if (!response.ok || payload.error) {
-            providerDiagnostics.push({ provider, sources: 0, candidates: 0, errors: [String(payload.error || 'HTTP_' + response.status)] });
-            continue;
+            return { provider, sources: [], reviews: [], candidates: 0, errors: [String(payload.error || 'HTTP_' + response.status)], error: '' };
           }
           const info = payload.info || {};
           const diagnostics = info.decorResearch?.diagnostics || {};
@@ -6572,24 +6571,26 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               typeof item?.excerpt === 'string' && item.excerpt.trim().length >= 80)
             .map((item: any) => ({ ...item, provider }));
           const reviews = Array.isArray(info.decorResearch?.reviewCandidates) ? info.decorResearch.reviewCandidates : [];
-          const errors = Array.isArray(diagnostics.errors) ? diagnostics.errors.map((item: any) => String(item)) : [];
-          providerDiagnostics.push({
-            provider,
-            sources: sources.length,
+          const errors = Array.isArray(diagnostics.errors) ? diagnostics.errors.map((value: unknown) => String(value)) : [];
+          return {
+            provider, sources, reviews,
             candidates: Number(diagnostics.rawCandidates ?? diagnostics.searchResults ?? diagnostics.rawSearchResults ?? 0),
-            errors,
-          });
-          collectedSources.push(...sources);
-          collectedReviews.push(...reviews);
-          // A relevant source is enough to stop the fallback chain; do not burn
-          // additional provider quotas after programme-specific evidence is found.
-          if (sources.length) break;
+            errors, error: '',
+          };
         } catch (error) {
-          providerDiagnostics.push({
-            provider, sources: 0, candidates: 0, errors: [],
+          return {
+            provider, sources: [], reviews: [], candidates: [], errors: [],
             error: error instanceof Error ? error.name + ': ' + error.message : String(error),
-          });
+          };
         }
+      }));
+      for (const result of providerResults) {
+        providerDiagnostics.push({
+          provider: result.provider, sources: result.sources.length, candidates: Number(result.candidates || 0),
+          errors: result.errors, ...(result.error ? { error: result.error } : {}),
+        });
+        collectedSources.push(...result.sources);
+        collectedReviews.push(...result.reviews);
       }
 
       const rawUniqueSources = [...new Map(collectedSources.map(item => [item.url, item])).values()].slice(0, 20);
