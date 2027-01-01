@@ -1009,7 +1009,9 @@ export async function searchDecorResearchSources(
     pagesFetched,
     resultWindow: 20,
   };
-  await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
-    .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
+  if (!result.staleCache) {
+    await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+      .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
+  }
   return result;
 }
