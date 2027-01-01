@@ -31,12 +31,12 @@ assert.ok(webResearchRoute.includes('relevantInspected = inspected.filter') &&
   webResearchRoute.includes('.sort((a, b) =>') &&
   webResearchRoute.includes('cleanDecorPublisherText(entry.pageText)'),
   'verified décor sources must be ranked by direct set-design relevance and cleaned before translation/excerpt display');
-const independentEvidenceStart = independentQwenRoute.indexOf('const evidenceText = [');
+const independentEvidenceStart = independentQwenRoute.indexOf('const rawDecorEvidence = [');
 const independentEvidenceEnd = independentQwenRoute.indexOf('const emptyFields =', independentEvidenceStart);
 const independentEvidenceBlock = independentQwenRoute.slice(independentEvidenceStart, independentEvidenceEnd);
 assert.ok(independentEvidenceStart >= 0 && independentEvidenceEnd > independentEvidenceStart &&
   independentEvidenceBlock.includes('sourceContext.existingDecorSummary') &&
-  independentEvidenceBlock.includes('sourceContext.existingDecorDescription') &&
+  independentEvidenceBlock.includes('sourceContext.existingDecorDescription') && independentEvidenceBlock.includes('const evidenceSegments = rawDecorEvidence') && independentEvidenceBlock.includes('const evidenceText = evidenceSegments.filter') &&
   !independentEvidenceBlock.includes('sourceContext.programSummary') &&
   independentQwenRoute.includes('if (!evidenceText || !hasUsableDecorEvidence) return NextResponse.json') &&
   independentQwenRoute.includes('نام، ژانر، قالب، خلاصه عمومی') &&
