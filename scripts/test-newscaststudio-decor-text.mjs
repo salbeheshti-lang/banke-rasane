@@ -65,4 +65,30 @@ assert.equal(restFallback.sources.length, 1, 'the public WordPress search endpoi
 assert.ok(calls.some(call => call.url.includes('/wp-json/wp/v2/search?search=The%20Ellen%20DeGeneres%20Show')), 'the fallback remains a direct no-key NewscastStudio search');
 assert.equal(restFallback.diagnostics.searchSucceeded, true);
 
-console.log('PASS NewscastStudio direct décor text: exact-title publisher search, substantive source extraction, attribution, unrelated-programme rejection, no paid token, and blocked-page manual review.');
+const rssFallbackFetch = async (url, init = {}) => {
+  calls.push({ url: String(url), headers: init.headers || {} });
+  if (String(url).includes('?s=') && !String(url).includes('&feed=rss2')) return new Response('Blocked HTML search', { status: 403 });
+  if (String(url).includes('/wp-json/wp/v2/search?')) return new Response('Blocked REST search', { status: 403 });
+  if (String(url).includes('&feed=rss2')) {
+    return new Response(`<rss><channel><item><title>The Ellen DeGeneres Show Broadcast Set Design Gallery</title><link>${galleryUrl}</link><description>Studio set design gallery</description></item></channel></rss>`, {
+      status: 200, headers: { 'content-type': 'application/rss+xml' },
+    });
+  }
+  if (String(url) === galleryUrl) return new Response(galleryHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+  return new Response('', { status: 404 });
+};
+const rssFallback = await searchNewscastStudioDecorText([programme], rssFallbackFetch);
+assert.equal(rssFallback.sources.length, 1, 'the direct publisher RSS search recovers an exact programme result when HTML and REST search are blocked');
+assert.ok(calls.some(call => call.url.includes('&feed=rss2')), 'RSS fallback still queries only NewscastStudio');
+
+const fullyBlockedFetch = async (url, init = {}) => {
+  calls.push({ url: String(url), headers: init.headers || {} });
+  return new Response('Access denied', { status: 403 });
+};
+const fullyBlocked = await searchNewscastStudioDecorText([programme], fullyBlockedFetch);
+assert.equal(fullyBlocked.sources.length, 0, 'fully blocked publisher endpoints never create accepted evidence');
+assert.equal(fullyBlocked.reviewCandidates.length, 1, 'fully blocked direct search retains a manual-review link');
+assert.equal(fullyBlocked.reviewCandidates[0].url, 'https://www.newscaststudio.com/?s=The%20Ellen%20DeGeneres%20Show');
+assert.equal(fullyBlocked.reviewCandidates[0].status, 'page_unavailable');
+
+console.log('PASS NewscastStudio direct décor text: exact-title search, article extraction, RSS fallback, no-paid-token behavior, and manual review when blocked.');
