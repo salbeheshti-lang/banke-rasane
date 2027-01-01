@@ -26,7 +26,7 @@ const textValidator = research.slice(research.indexOf('function isProgrammeSpeci
 assert.ok(textValidator.includes('directTitleEvidence || (directBodyEvidence && (namedProductionCredit || concreteDesignDetails >= 2))') &&
   textValidator.includes('metacritic\\.com') && textValidator.includes('scad\\.edu'),
   'a direct programme set-design title is sufficient; otherwise require contextual design evidence, while known review and academic profile pages remain review-only.');
-assert.ok(research.includes('expand(?:s|ed|ing)?') && research.includes('\\bset\\b'), 'programme-specific reporting about expanding or building the show set remains accepted as direct décor evidence.');
+assert.ok(research.includes('expand(?:s|ed|ing)?') && research.includes('(?:set|studio|stage)'), 'programme-specific reporting about expanding or building the show set remains discoverable by the sentence-aware décor cleaner.');
 assert.ok(research.includes('cleanDecorPublisherText(entry.pageText)') && research.includes('cleanDecorPublisherText(entry.pageText).slice(0, 2200)'),
   'publisher navigation, advertisement blocks and malformed placeholders are cleaned before translation and source display.');
 assert.ok(specialist.includes('Promise.allSettled(providerNames.map') && specialist.includes('const accepted = hasProgramIdentity && (hasDesignContext || hasConcreteDetail)') && specialist.includes('reviewCandidates') && specialist.includes('extractPublisherText'), 'specialist text research compares all providers, accepts one grounded design signal, and retains weaker programme-specific evidence for manual review.');
