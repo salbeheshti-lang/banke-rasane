@@ -5511,7 +5511,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [specialistDecorLoading, setSpecialistDecorLoading] = useState(false);
-  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string; source?: string }>; reviewRequired?: boolean; alternatives?: Array<{ source: string; title: string; url: string; excerpt?: string; provider?: string; reviewRequired?: boolean }>; reviewCandidates?: Array<{ source: string; title: string; url: string; provider?: string; reason: string }> } | null>(null);
+  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string; source?: string }>; reviewRequired?: boolean; alternatives?: Array<{ source: string; title: string; url: string; excerpt?: string; provider?: string; reviewRequired?: boolean }>; reviewCandidates?: Array<{ source: string; title: string; url: string; excerpt?: string; provider?: string; reason: string }> } | null>(null);
   const [decorTextProvider, setDecorTextProvider] = useState<'tavily' | 'serper' | 'firecrawl'>('tavily');
   const [decorTextManualQuery, setDecorTextManualQuery] = useState('');
   const [decorTextLoading, setDecorTextLoading] = useState(false);
@@ -5786,6 +5786,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
             source: String(item.source || 'منبع پژوهشی'),
             title: String(item.title || 'صفحه برای بررسی دستی'),
             url: String(item.url),
+            excerpt: String(item.excerpt || '').slice(0, 1800),
             provider: String(item.provider || ''),
             reason: String(item.reason || 'ارتباط صفحه با دکور هنوز قطعی نیست.'),
           }));
@@ -7690,6 +7691,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 {specialistDecorResult.reviewCandidates.map(item => <div key={item.url} className="text-[11px]">
                   <a href={item.url} target="_blank" rel="noreferrer" className="underline" style={{ color: '#7dd3fc' }}>{item.title}</a>
                   <span style={{ color: 'rgba(244,255,255,0.6)' }}> · {item.source} · {item.reason}</span>
+                  {item.excerpt ? <p className="mt-1 text-[10px] leading-5" style={{ color: 'rgba(244,255,255,0.68)' }}>{item.excerpt.slice(0, 900)}</p> : null}
                 </div>)}
               </div> : null}
             </div> : null}
