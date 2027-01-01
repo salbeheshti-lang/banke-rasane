@@ -12,6 +12,9 @@ const specialist = read('src/app/api/central/v1/decor-specialist-research/route.
 const sourcePreview = read('src/app/api/central/v1/decor-source-preview/route.ts');
 
 assert.ok(research.includes('const exactTitleQuery = \'"\' + titleQuery + \'"\''), 'Every décor text query must preserve the complete programme title as a quoted phrase.');
+assert.ok(research.includes('site:newscaststudio.com') && research.includes('site:setdesign.tv') &&
+  research.includes('site:scottfleary.com') && research.includes('site:consortiumstudios.com'),
+  'one independent search lane must explicitly target specialist television set-design publishers and production studios while retaining the complete programme title');
 assert.ok(research.includes('function isProgrammeSpecificDecorTextSource') &&
   research.includes('function cleanDecorPublisherText') &&
   research.includes('const titleEvidence = normalizeDecorResearchText') &&
