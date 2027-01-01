@@ -322,9 +322,10 @@ export async function searchNewscastStudioDecorImages(
 
     for (const item of inspected) {
       if (!item) continue;
-      const galleryTitle = [item.detail?.title, item.page.title].filter(Boolean).join(' ');
+      const gallerySlug = item.page.url.pathname.split('/').filter(Boolean).pop()?.replace(/-/g, ' ') || '';
+      const galleryTitle = [gallerySlug, item.detail?.title, item.page.title].filter(Boolean).join(' ');
       const isExactProgrammeGallery = /^\/setstudio\/[^/]+\/?$/i.test(item.page.url.pathname) &&
-        exactProgrammeMatch(galleryTitle, titles) && /set design gallery/i.test(galleryTitle);
+        exactProgrammeMatch(galleryTitle, titles);
       // Do not import photographs from articles that merely mention this programme.
       const pageImages = isExactProgrammeGallery
         ? [...(item.detail?.images || []), ...item.page.cardImages]
