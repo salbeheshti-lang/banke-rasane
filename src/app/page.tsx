@@ -8726,10 +8726,16 @@ function ImageGalleryEditor({ images, onChange, selectedCoverImage = '', onCover
         const diagnostics = info.decorSearchDiagnostics || {};
         const providerErrors = Array.isArray(diagnostics.providerErrors) ? diagnostics.providerErrors : [];
         const providerError = String(diagnostics.error || providerErrors[0] || '');
+        const providerConfigured = diagnostics.configured === true;
+        const providerErrorHint = providerError.includes('HTTP_402') && providerConfigured
+          ? 'کلید موجود است؛ سرویس پاسخ 402 داده و مشکل از اعتبار یا سهمیهٔ سرویس است، نه نبود کلید.'
+          : providerError.includes('NOT_CONFIGURED') || !providerConfigured
+            ? 'کلید این سرویس در محیط QA تنظیم نشده است.'
+            : 'پاسخ سرویس ناموفق بوده؛ کد خطا برای بررسی ثبت شد.';
         showToast(providerError
           ? decorImageProvider === 'newscaststudio'
             ? 'جست‌وجوی مستقیم NewscastStudio نتیجهٔ تازه نداد (' + providerError + '). این مسیر کلید نمی‌خواهد؛ دسترسی خروجی Worker ممکن است مسدود باشد یا صفحه نتیجه‌ای نداشته باشد.'
-            : 'سرویس ' + decorImageProvider.toUpperCase() + ' درخواست تصویر را نپذیرفت (' + providerError + '). کلید یا دسترسی سرویس را بررسی کنید.'
+            : 'سرویس ' + decorImageProvider.toUpperCase() + ' تصویر قابل استفاده برنگرداند (' + providerError + '). ' + providerErrorHint
           : 'برای این عبارت، تصویر دکور قابل تطبیق با نام برنامه پیدا نشد. عبارت جست‌وجو را تغییر دهید.');
         return;
       }
