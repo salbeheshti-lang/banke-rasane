@@ -163,6 +163,43 @@ export async function searchNewscastStudioDecorText(
         result.diagnostics.errors.push('NEWSCASTSTUDIO_REST_SEARCH_FAILED');
       }
     }
+    // Direct RSS search is a third publisher-owned route. It still contacts only
+    // NewscastStudio and does not use any paid search provider or third-party proxy.
+    if (!pages.length) {
+      const rssUrl = 'https://www.newscaststudio.com/?s=' + encodeURIComponent(primary) + '&feed=rss2';
+      try {
+        const rssResponse = await fetchImpl(rssUrl, {
+          headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/xml, text/xml', 'Accept-Language': 'en-US,en;q=0.9' },
+          signal: AbortSignal.timeout(6500),
+        });
+        if (rssResponse.ok) {
+          const xml = (await rssResponse.text()).slice(0, 1_500_000);
+          for (const block of xml.matchAll(/<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi)) {
+            const item = block[1] || '';
+            const readTag = (name: string) => {
+              const raw = item.match(new RegExp('<' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
+              return plainText(raw.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, '$1'));
+            };
+            const title = readTag('title');
+            const rawLink = readTag('link') || readTag('guid');
+            const description = readTag('description') || readTag('content:encoded');
+            const url = isSafeNewscastStudioUrl(rawLink, rssUrl);
+            const evidence = title + ' ' + description;
+            if (!url || !titleMatches(evidence, titles) ||
+                (!/^\\/setstudio\\//i.test(url.pathname) && !DESIGN_CONTEXT.test(evidence)) || seen.has(url.href)) continue;
+            seen.add(url.href);
+            pages.push({ url, title: title.slice(0, 300), snippet: evidence.slice(0, 1800) });
+            if (pages.length >= 6) break;
+          }
+          if (pages.length) result.diagnostics.searchSucceeded = true;
+        } else {
+          result.diagnostics.errors.push('NEWSCASTSTUDIO_RSS_SEARCH_HTTP_' + rssResponse.status);
+        }
+      } catch {
+        result.diagnostics.errors.push('NEWSCASTSTUDIO_RSS_SEARCH_FAILED');
+      }
+    }
+
     result.diagnostics.candidates = pages.length;
 
     const inspected = await Promise.all(pages.slice(0, 5).map(async page => {
@@ -224,6 +261,18 @@ export async function searchNewscastStudioDecorText(
   } catch (error) {
     result.diagnostics.errors.push(error instanceof Error && error.name === 'TimeoutError'
       ? 'NEWSCASTSTUDIO_SEARCH_TIMEOUT' : 'NEWSCASTSTUDIO_SEARCH_FAILED');
+  }
+
+  // If every publisher-owned discovery endpoint is blocked, retain the exact
+  // direct search URL for a human. This is not article evidence and is never auto-accepted.
+  if (!result.sources.length && !result.reviewCandidates.length && result.diagnostics.errors.length) {
+    result.reviewCandidates.push({
+      title: primary + ' — جست‌وجوی مستقیم NewscastStudio',
+      url: searchUrl,
+      snippet: 'صفحهٔ جست‌وجوی مستقیم ناشر برای عبارت کامل برنامه؛ محتوای نتیجه از سمت Worker قابل دریافت نبود.',
+      reason: 'درخواست مستقیم به مسیرهای جست‌وجوی NewscastStudio مسدود یا ناموفق شد. این پیوند فقط برای بازبینی دستی است و هیچ واقعیت دکوری از آن استخراج یا تأیید نشده است.',
+      status: 'page_unavailable',
+    });
   }
 
   result.diagnostics.accepted = result.sources.length;
