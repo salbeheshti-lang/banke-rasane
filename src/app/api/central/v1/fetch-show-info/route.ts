@@ -2912,7 +2912,10 @@ if (mode === 'decorTextOnly') {
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       failureStage = 'decor_web_research';
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(db, decorTitle, decorSearchContext.titleAliases) : null;
+      const programmeTitleAliases: string[] = Array.isArray(decorSearchContext.titleAliases)
+        ? decorSearchContext.titleAliases.map((value: unknown) => String(value || '').trim()).filter((value: string) => value.length >= 3)
+        : [];
+      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(db, decorTitle, programmeTitleAliases) : null;
       const searchTerms = [...new Set([
         ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
         ...(decorResearch?.searchTerms || []),
