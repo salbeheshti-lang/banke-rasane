@@ -56,6 +56,12 @@ assert.ok(
   'the existing specialist décor search must target TVS WorkHouse, BDI, Scena, BMG and SMODE, including their official domain aliases, and validate publisher hosts.'
 );
 assert.ok(
+  specialist.includes('const providerFallbackReviewRows = [...candidateMap.values()]') &&
+  specialist.includes('publisher blocks automated extraction') &&
+  specialist.includes('...providerFallbackReviewRows'),
+  'exact-programme specialist search hits remain available for manual review when a publisher page cannot be fetched; search snippets never become confirmed décor facts.'
+);
+assert.ok(
   browserFetch.includes("'tvs.com.tr'") &&
   browserFetch.includes("'tvsworkhouse.com'") &&
   browserFetch.includes("'bdistudio.net'") &&
