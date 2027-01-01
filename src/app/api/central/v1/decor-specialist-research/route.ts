@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
+import { searchNewscastStudioDecorText } from '@/lib/newscaststudio-decor-text-search';
 
 export const runtime = 'nodejs';
 
@@ -329,6 +330,21 @@ export async function POST(request: NextRequest) {
     };
   }));
   const rows = inspected.flatMap(job => job.status === 'fulfilled' && job.value ? [job.value] : []);
+  // If NewscastStudio blocks Worker-side search/page access, retain its own
+  // publisher search URL for manual review instead of pretending the source
+  // was searched successfully or substituting another provider.
+  const newscastFallbackReviewCandidates = rows.some(row => row.source.domain === 'newscaststudio.com')
+    ? []
+    : await searchNewscastStudioDecorText(titleVariants).then(result => result.reviewCandidates.map(candidate => ({
+        source: 'NewscastStudio / SetStudio',
+        title: candidate.title,
+        url: candidate.url,
+        provider: 'newscaststudio-direct',
+        reason: candidate.reason,
+      }))).catch(error => {
+        console.warn('[decor-specialist] NewscastStudio direct text fallback unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
+        return [];
+      });
   const acceptedRows = rows.filter(row => row.accepted).sort((a, b) => b.score - a.score);
   const reviewRows = rows.filter(row => !row.accepted && row.hasProgramIdentity).sort((a, b) => b.score - a.score);
   const newscastGalleryImages = await searchNewscastStudioDecorImages(titleVariants).catch(error => {
@@ -366,20 +382,20 @@ export async function POST(request: NextRequest) {
         source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
         reviewRequired: !row.hasDesignContext || !row.hasConcreteDetail, score: row.score,
       })),
-      reviewCandidates: reviewRows.slice(0, 8).map(row => ({
+      reviewCandidates: [...reviewRows.slice(0, 8).map(row => ({
         source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
         reason: 'نام برنامه دیده شد، اما نشانهٔ کافی از طراحی صحنه در متن صفحه پیدا نشد؛ برای بررسی دستی نگه داشته شد.',
-      })),
+      })), ...newscastFallbackReviewCandidates].slice(0, 8),
       failures: failures.slice(0, SOURCES.length),
       note: 'هر سه وب‌سایت تخصصی به‌صورت مستقیم و مستقل بررسی شدند و بهترین صفحه بر اساس تطبیق نام برنامه و شواهد طراحی صحنه انتخاب شد. منابع ناقصِ دارای تطبیق برنامه برای بازبینی دستی نگه داشته می‌شوند؛ هیچ فیلدی بدون شواهد صریح تکمیل نمی‌شود.',
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   }
   return NextResponse.json({
     found: false, source: null, fields: {}, images: allImages,
-    reviewCandidates: reviewRows.slice(0, 12).map(row => ({
+    reviewCandidates: [...reviewRows.slice(0, 12).map(row => ({
       source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
       reason: 'نام برنامه در صفحه پیدا شد، اما ارتباط دکور به‌اندازهٔ کافی روشن نیست؛ برای بررسی انسانی حفظ شد.',
-    })),
+    })), ...newscastFallbackReviewCandidates].slice(0, 12),
     error: reviewRows.length
       ? 'منبع قطعی دکور پیدا نشد؛ اما صفحات مرتبط با نام برنامه برای بررسی دستی حفظ شدند.'
       : 'در منابع تخصصی صفحه‌ای با تطبیق نام برنامه و شواهد کافی طراحی صحنه پیدا نشد.',
