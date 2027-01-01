@@ -117,11 +117,13 @@ assert.ok(decorResearchRoute.includes("normalized.replace(/^the\\s+/, '')") &&
   decorResearchRoute.includes("normalized.replace(/\\b(\\p{L}+)\\s+s\\b/gu, '$1s')"),
   'programme identity matching may normalize a missing English article or apostrophe, but must not use loose partial-token overlap');
 
-assert.ok(providers.includes('readCachedFirecrawlNewscastStudioItems') &&
+assert.ok(providers.includes('readCachedNewscastStudioItems') &&
+  providers.includes('selectedProvider: \'firecrawl\' | \'serper\' | \'tavily\'') &&
   providers.includes('provider: staleCache ? \'firecrawl-stale-cache\' : \'firecrawl-decor\'') &&
-  providers.includes('staleCache: Number(row.expires_at || 0) <= now') &&
+  providers.includes('staleCache: true') &&
+  providers.includes('readCachedNewscastStudioItems(db, [programmeTitle], selectedProvider)') &&
   providers.includes('searchStaleNewscastStudioGalleryImages'),
-  'Firecrawl credit exhaustion may reuse only exact-programme NewscastStudio Firecrawl cache, clearly marked stale and review-only; it must not fall back to another provider.');
+  'each text provider may reuse only its own exact-programme NewscastStudio cache, clearly marked stale and review-only; no cross-provider fallback is allowed.');
 assert.ok(decorResearchRoute.includes("const staleCacheItem = (item as any).staleCache === true") &&
   decorResearchRoute.includes("entry.status === 'stale_cache'") &&
   decorResearchRoute.includes('newscastStudioStaleCacheResults') &&
