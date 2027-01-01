@@ -5,7 +5,7 @@ import { fixZwnj } from '@/lib/persian-text';
 import { inferProgramStructure } from '@/lib/program-structure';
 import { translateWithGoogle } from '@/lib/translation-fallback';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
-import { searchDecorResearchSources, searchDecorImagesWithTavily, searchStaleNewscastStudioGalleryImages } from '@/lib/research-provider-orchestrator';
+import { searchDecorResearchSources, searchDecorImagesWithTavily, searchStaleNewscastStudioGalleryImages, storeNewscastStudioDirectGalleryImages } from '@/lib/research-provider-orchestrator';
 import { containsCjkText, stripCjkText } from '@/lib/ai-output-sanitizer';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
@@ -3059,8 +3059,11 @@ if (mode === 'decorTextOnly') {
             : Promise.resolve([]),
         ]);
         // NewscastStudio is a dedicated third image engine, not an add-on to
-        // Tavily/Serper. If its direct publisher search is blocked, reuse only
-        // exact-title historical gallery URLs as explicitly review-only items.
+        // Tavily/Serper/Firecrawl. Persist successful direct results in its own
+        // provider-specific cache; blocked egress can reuse only that cache.
+        if (requestedImageProvider === 'newscaststudio' && newscastStudioDirectImages.length) {
+          await storeNewscastStudioDirectGalleryImages(db, imageNames, newscastStudioDirectImages);
+        }
         const newscastStudioCachedImages = requestedImageProvider === 'newscaststudio' && !newscastStudioDirectImages.length
           ? await searchStaleNewscastStudioGalleryImages(db, imageNames)
           : [];
@@ -3068,7 +3071,7 @@ if (mode === 'decorTextOnly') {
           ? newscastStudioDirectImages
           : newscastStudioCachedImages;
         const newscastStudioErrors = requestedImageProvider === 'newscaststudio' && !newscastStudioDirectImages.length
-          ? [newscastStudioCachedImages.length ? 'NEWSCASTSTUDIO_DIRECT_BLOCKED_USING_CACHED_GALLERY' : 'NEWSCASTSTUDIO_DIRECT_NO_RESULTS_OR_EGRESS_BLOCKED']
+          ? [newscastStudioCachedImages.length ? 'NEWSCASTSTUDIO_DIRECT_BLOCKED_USING_DIRECT_CACHE' : 'NEWSCASTSTUDIO_DIRECT_NO_RESULTS_OR_EGRESS_BLOCKED']
           : [];
         console.info('[decor-image-search] provider_result', {
           provider: requestedImageProvider,
