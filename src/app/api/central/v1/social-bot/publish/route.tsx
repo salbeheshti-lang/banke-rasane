@@ -426,7 +426,21 @@ export async function POST(request: Request) {
   let token = '';
   try {
     token = await decryptSocialToken(String(credential.token_ciphertext), String(credential.token_iv), String(credential.token_auth_tag), key);
-    if (await socialTokenFingerprint(token) !== String(credential.token_fingerprint)) throw new Error('fingerprint_mismatch');
+    const actualFingerprint = await socialTokenFingerprint(token);
+    const storedFingerprint = String(credential.token_fingerprint || '');
+    if (storedFingerprint && actualFingerprint !== storedFingerprint) throw new Error('fingerprint_mismatch');
+    // Older explicitly configured official bots may predate fingerprint
+    // storage. Backfill the fingerprint after successful authenticated
+    // decryption; never reject the channel solely because its legacy value is blank.
+    if (!storedFingerprint) {
+      if (destination === 'official') {
+        await db.prepare("UPDATE social_official_bot_credentials SET token_fingerprint = ? WHERE platform = ? AND token_fingerprint = ''")
+          .bind(actualFingerprint, platform).run();
+      } else {
+        await db.prepare("UPDATE social_bot_credentials SET token_fingerprint = ? WHERE user_id = ? AND platform = ? AND token_fingerprint = ''")
+          .bind(actualFingerprint, user.id, platform).run();
+      }
+    }
   } catch { return fail('بازیابی امن توکن ربات ناموفق بود؛ تنظیمات ربات را دوباره ذخیره کنید', 500); }
 
   const placeholders = showNums.map(() => '?').join(',');
