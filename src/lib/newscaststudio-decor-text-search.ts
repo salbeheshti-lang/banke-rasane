@@ -202,7 +202,7 @@ export async function searchNewscastStudioDecorText(
 
     // Prefer the publisher's dedicated SetStudio gallery page so the single
     // bounded Browser Run detail fetch is spent on the strongest exact-programme candidate.
-    pages.sort((a, b) => Number(/^\\/setstudio\\//i.test(b.url.pathname)) - Number(/^\\/setstudio\\//i.test(a.url.pathname)));
+    pages.sort((a, b) => Number(/^\/setstudio\//i.test(b.url.pathname)) - Number(/^\/setstudio\//i.test(a.url.pathname)));
     result.diagnostics.candidates = pages.length;
 
     const inspected = await Promise.all(pages.slice(0, 5).map(async (page, pageIndex) => {
