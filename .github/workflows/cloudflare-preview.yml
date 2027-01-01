@@ -139,13 +139,13 @@ jobs:
         run: bun run test:social-post && bun run test:social-cover && bun run test:pdf-client && bun run test:preview-output-contracts && bun run test:translation-provider && bun run test:translation-pipeline
 
       - name: Deploy isolated QA Worker with Browser Run binding
-        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/decor-search-query-relevance'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/fix/decor-search-query-relevance') || (github.event_name == 'pull_request' && github.head_ref == 'fix/decor-search-query-relevance')
         run: bunx wrangler deploy --env qa --config wrangler.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Verify isolated QA Worker after deployment
-        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/decor-search-query-relevance'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/fix/decor-search-query-relevance') || (github.event_name == 'pull_request' && github.head_ref == 'fix/decor-search-query-relevance')
         shell: bash
         env:
           WORKER_URL: https://bankresaneh-visual-preview-qa.ginx11x5frrby9mvb.workers.dev
