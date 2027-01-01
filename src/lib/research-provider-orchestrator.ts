@@ -309,7 +309,6 @@ export async function searchStaleNewscastStudioGalleryImages(
           provider: 'newscaststudio-direct-stale-cache',
           staleCache: true,
           cachedAt: Number(row.created_at || 0),
-          licenseStatus: 'unknown',
         });
       }
     } catch (error) {
