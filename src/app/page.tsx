@@ -5511,7 +5511,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [specialistDecorLoading, setSpecialistDecorLoading] = useState(false);
-  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string }>; reviewRequired?: boolean; alternatives?: Array<{ source: string; title: string; url: string; excerpt?: string; provider?: string; reviewRequired?: boolean }>; reviewCandidates?: Array<{ source: string; title: string; url: string; provider?: string; reason: string }> } | null>(null);
+  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string; source?: string }>; reviewRequired?: boolean; alternatives?: Array<{ source: string; title: string; url: string; excerpt?: string; provider?: string; reviewRequired?: boolean }>; reviewCandidates?: Array<{ source: string; title: string; url: string; provider?: string; reason: string }> } | null>(null);
   const [decorTextProvider, setDecorTextProvider] = useState<'tavily' | 'serper' | 'firecrawl'>('tavily');
   const [decorTextManualQuery, setDecorTextManualQuery] = useState('');
   const [decorTextLoading, setDecorTextLoading] = useState(false);
@@ -5765,8 +5765,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           .slice(0, 8)
           .map((item: any) => ({
             url: item.url,
-            sourceUrl: typeof item.sourceUrl === 'string' && /^https:\/\//i.test(item.sourceUrl) ? item.sourceUrl : '',
+            sourceUrl: typeof item.sourceUrl === 'string' && /^https:\/\//i.test(item.sourceUrl) ? item.sourceUrl : item.url,
             description: String(item.description || item.source || 'تصویر دکور برای بررسی دستی').slice(0, 500),
+            source: String(item.source || 'منبع تخصصی'),
             licenseStatus: 'unknown' as const,
             license: String(item.license || 'مجوز بازنشر از صفحه ناشر تأیید نشده است'),
           }));
@@ -5797,7 +5798,9 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         }
         if (!options.silent) showToast(reviewCandidates.length
           ? reviewCandidates.length + ' صفحهٔ دارای نام برنامه برای بررسی دستی نگه داشته شد؛ هیچ فیلدی تغییر نکرد.'
-          : payload.error || 'در منابع تخصصی فهرست‌شده اطلاعات مرتبطی پیدا نشد.');
+          : reviewImages.length
+            ? reviewImages.length + ' تصویر دارای تطبیق نام برنامه برای بررسی دستی پیدا شد؛ هیچ فیلدی تغییر نکرد.'
+            : payload.error || 'در منابع تخصصی فهرست‌شده اطلاعات مرتبطی پیدا نشد.');
         return;
       }
 
@@ -5863,6 +5866,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           url: item.url,
           sourceUrl: typeof item.sourceUrl === 'string' && /^https:\/\//i.test(item.sourceUrl) ? item.sourceUrl : payload.url,
           description: String(item.description || payload.title || 'تصویر پروژه دکور').slice(0, 500),
+          source: String(item.source || 'منبع تخصصی'),
         }));
       if (images.length) {
         const scope = String(editingShow?.num ?? 'new') + ':' + showName;
@@ -7667,7 +7671,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               {specialistDecorResult.excerpt ? <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: 'rgba(244,255,255,0.78)' }}>{specialistDecorResult.excerpt.slice(0, 2600)}</p> : null}
               {specialistDecorResult.reviewRequired ? <p className="text-[11px]" style={{ color: '#fcd34d' }}>به‌دلیل ناقص‌بودن شواهد، هیچ فیلدی به‌صورت خودکار تغییر نکرده است. صفحه‌ها را بازبینی کن و فقط اطلاعات تأییدشده را وارد کن.</p> : null}
               {specialistDecorResult.images.length ? <div className="flex flex-wrap gap-2">
-                {specialistDecorResult.images.slice(0, 8).map(image => <img key={image.url} src={image.url} alt={image.description} className="h-16 w-20 rounded-md object-cover" />)}
+                {specialistDecorResult.images.slice(0, 8).map(image => <a key={image.url} href={image.sourceUrl || image.url} target="_blank" rel="noreferrer" title={image.source || image.description} className="flex flex-col gap-1">
+                  <img src={image.url} alt={image.description} className="h-16 w-20 rounded-md object-cover" />
+                  <span className="max-w-20 truncate text-[9px]" style={{ color: 'rgba(244,255,255,0.68)' }}>{image.source || 'منبع تصویر'}</span>
+                </a>)}
               </div> : null}
               {specialistDecorResult.images.length ? <p className="text-[11px]" style={{ color: '#fcd34d' }}>تصاویر فقط نامزد پژوهشی هستند؛ مجوز بازنشر آن‌ها تأیید نشده است.</p> : null}
               {specialistDecorResult.alternatives?.length ? <div className="space-y-1">
