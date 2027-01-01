@@ -62,7 +62,8 @@ export async function POST(request: NextRequest) {
     if (!response.ok) return fallbackExcerpt({ ...body, url: url.href }, 'PUBLISHER_HTTP_' + response.status, response.status);
 
     const finalUrl = validatePublicHttpsUrl(response.url || url.href);
-    if (!finalUrl || !(finalUrl.hostname === url.hostname || finalUrl.hostname.endsWith('.' + url.hostname))) {
+    const samePublisherHost = !!finalUrl && (finalUrl.hostname === url.hostname || finalUrl.hostname.endsWith('.' + url.hostname) || url.hostname.endsWith('.' + finalUrl.hostname));
+    if (!samePublisherHost) {
       return fallbackExcerpt({ ...body, url: url.href }, 'PUBLISHER_REDIRECT_REJECTED');
     }
     const contentType = String(response.headers.get('content-type') || '').toLowerCase();
