@@ -1162,13 +1162,15 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
       ).replace(/\s+/g, ' ').trim().slice(0, 5000);
       const evidence = [title, description, candidate.snippet, visible].filter(Boolean).join(' ');
       if (!matchesTitle(evidence)) { result.diagnostics.rejectedTitleMismatch += 1; return null; }
-      if (!decorContext.test(evidence)) { result.diagnostics.rejectedNoDecorContext += 1; return null; }
+      const cleanedPublisherText = cleanDecorPublisherText(visible);
+      const hasProgrammeSpecificDesignEvidence = isProgrammeSpecificDecorTextSource({
+        title, snippet: candidate.snippet, url: finalUrl.href, pageTitle: title, pageText: cleanedPublisherText,
+      }, programmeNames);
+      if (!hasProgrammeSpecificDesignEvidence) { result.diagnostics.rejectedNoDecorContext += 1; return null; }
       const seasonMatch = evidence.match(/\b(?:season|series)\s*(\d{1,2})\b/i);
       const seasonLabel = seasonMatch ? 'فصل ' + seasonMatch[1] : '';
       const year = evidence.match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
-      const decorMatch = decorContext.exec(visible);
-      const relevantExcerpt = decorMatch ? visible.slice(Math.max(0, decorMatch.index - 350), decorMatch.index + 1250) : visible.slice(0, 1250);
-      const excerpt = [description, candidate.snippet, relevantExcerpt].filter(Boolean).join(' ').slice(0, 1600);
+      const excerpt = cleanedPublisherText.slice(0, 1600);
       return {
         title: title || candidate.title,
         url: finalUrl.href,
@@ -2857,7 +2859,7 @@ if (mode === 'decorTextOnly') {
       if (!decorTitle) return NextResponse.json({ error: 'عنوان برنامه برای جست‌وجوی دکور لازم است' }, { status: 400 });
       failureStage = 'decor_web_research';
       const imdbId = String(requestBody?.imdbId || requestBody?.imdbUrl || '').match(/\btt\d+\b/i)?.[0] || '';
-      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(db, decorTitle) : null;
+      const decorResearch = mode === 'decorResearch' ? await fetchDecorWebResearch(db, decorTitle, decorSearchContext.titleAliases) : null;
       const searchTerms = [...new Set([
         ...(Array.isArray(decorSearchContext.searchTerms) ? decorSearchContext.searchTerms : []),
         ...(decorResearch?.searchTerms || []),
