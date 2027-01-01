@@ -120,7 +120,7 @@ const directGalleryCacheEnd = researchProviders.indexOf('async function callFire
 const directGalleryCache = researchProviders.slice(directGalleryCacheStart, directGalleryCacheEnd);
 assert.ok(route.includes('storeNewscastStudioDirectGalleryImages') && specialistRoute.includes('storeNewscastStudioDirectGalleryImages') &&
   directGalleryCache.includes("hashQuery('newscaststudio-direct-gallery-v1::' + identity)") &&
-  directGalleryCache.includes("item.provider || '') !== 'newscaststudio-direct'") &&
+  directGalleryCache.includes("item?.provider || '') !== 'newscaststudio-direct'") &&
   !directGalleryCache.includes('readCachedNewscastStudioItems'),
   'NewscastStudio may reuse only its own direct-search cache; its selectable image engine must never read Firecrawl, Serper or Tavily cache entries.');
 assert.ok(route.includes("const requestedImageProvider = ['tavily', 'serper', 'newscaststudio']") && route.includes("requestedImageProvider === 'newscaststudio'") && !route.includes("const requestedImageProvider = ['tavily', 'serper', 'firecrawl']"), 'NewscastStudio must occupy one of the three selectable image engines instead of being mixed into every Tavily/Serper search or requiring a Firecrawl image key.');
