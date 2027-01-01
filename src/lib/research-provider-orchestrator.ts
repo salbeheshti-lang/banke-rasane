@@ -979,10 +979,10 @@ export async function searchDecorResearchSources(
   const hasLiveNewscastStudioGallery = items.some(item => {
     try {
       const url = new URL(item.url);
-      const evidence = normalizeCachedProgrammeName(item.title + ' ' + item.snippet);
+      const titleEvidence = normalizeCachedProgrammeName(item.title);
       return /(^|\.)newscaststudio\.com$/i.test(url.hostname) &&
         /^\/setstudio\//i.test(url.pathname) &&
-        normalizedProgramme.length >= 4 && evidence.includes(normalizedProgramme);
+        normalizedProgramme.length >= 4 && titleEvidence.includes(normalizedProgramme);
     } catch { return false; }
   });
   // Reuse only same-provider historical results when the live result window
@@ -993,7 +993,7 @@ export async function searchDecorResearchSources(
   const uniqueStaleItems = stalePublisherItems.filter(item =>
     !items.some(current => current.url.replace(/\/$/, '') === item.url.replace(/\/$/, ''))
   );
-  const combinedItems = [...items, ...uniqueStaleItems].slice(0, 24);
+  const combinedItems = [...uniqueStaleItems, ...items].slice(0, 24);
   const result: ResearchSearchResult = {
     items: combinedItems,
     provider: uniqueStaleItems.length && !items.length
