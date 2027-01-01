@@ -108,7 +108,7 @@ export async function searchNewscastStudioDecorText(
       signal: AbortSignal.timeout(7000),
     });
     if (!response.ok) {
-      result.diagnostics.errors.push('NEWCASTSTUDIO_SEARCH_HTTP_' + response.status);
+      result.diagnostics.errors.push('NEWSCASTSTUDIO_SEARCH_HTTP_' + response.status);
       return result;
     }
     result.diagnostics.searchSucceeded = true;
@@ -123,7 +123,8 @@ export async function searchNewscastStudioDecorText(
       const anchorText = plainText(match[2] || '');
       const linkTitle = decodeHtml(tag.match(/\btitle\s*=\s*["']([^"']+)["']/i)?.[1] || '');
       const ariaLabel = decodeHtml(tag.match(/\baria-label\s*=\s*["']([^"']+)["']/i)?.[1] || '');
-      const evidence = [anchorText, linkTitle, ariaLabel].filter(Boolean).join(' ');
+      const imageAlts = [...(match[2] || '').matchAll(/<img\\b[^>]*\\balt\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>/gi)].map(image => decodeHtml(image[1]));
+      const evidence = [anchorText, linkTitle, ariaLabel, ...imageAlts].filter(Boolean).join(' ');
       if (!titleMatches(evidence, titles)) continue;
       const url = isSafeNewscastStudioUrl(href, searchUrl);
       if (!url || seen.has(url.href)) continue;
@@ -192,7 +193,7 @@ export async function searchNewscastStudioDecorText(
     }
   } catch (error) {
     result.diagnostics.errors.push(error instanceof Error && error.name === 'TimeoutError'
-      ? 'NEWCASTSTUDIO_SEARCH_TIMEOUT' : 'NEWCASTSTUDIO_SEARCH_FAILED');
+      ? 'NEWSCASTSTUDIO_SEARCH_TIMEOUT' : 'NEWSCASTSTUDIO_SEARCH_FAILED');
   }
 
   result.diagnostics.accepted = result.sources.length;
