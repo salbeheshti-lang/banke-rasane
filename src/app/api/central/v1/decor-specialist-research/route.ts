@@ -173,7 +173,7 @@ export async function POST(request: NextRequest) {
       try {
         const url = new URL(rawUrl, 'https://' + source.domain + '/');
         if (url.protocol !== 'https:' || !(url.hostname === source.domain || url.hostname.endsWith('.' + source.domain)) ||
-            /\\.(?:jpe?g|png|webp|gif|pdf)(?:$|\\?)/i.test(url.pathname)) return;
+            /\.(?:jpe?g|png|webp|gif|pdf)(?:$|\?)/i.test(url.pathname)) return;
         url.hash = '';
         for (const key of [...url.searchParams.keys()]) if (/^(utm_|fbclid$|gclid$)/i.test(key)) url.searchParams.delete(key);
         if (!matchesProgramIdentity([titleText, snippet, url.pathname].join(' '), titleVariants)) return;
@@ -198,7 +198,7 @@ export async function POST(request: NextRequest) {
           continue;
         }
         const raw = await response.text();
-        if (/application\\/json/i.test(response.headers.get('content-type') || '') || raw.trim().startsWith('[')) {
+        if (/application\/json/i.test(response.headers.get('content-type') || '') || raw.trim().startsWith('[')) {
           try {
             const rows = JSON.parse(raw);
             for (const row of Array.isArray(rows) ? rows : []) {
@@ -206,11 +206,11 @@ export async function POST(request: NextRequest) {
               add(titleText, String(row?.url || row?.link || ''), String(row?.excerpt?.rendered || row?.description || ''));
             }
           } catch { errors.push('INVALID_SEARCH_JSON'); }
-        } else if (/<item\\b/i.test(raw)) {
-          for (const match of raw.matchAll(/<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi)) {
+        } else if (/<item\b/i.test(raw)) {
+          for (const match of raw.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
             const item = match[1] || '';
-            const readTag = (name: string) => item.match(new RegExp('<' + name + '\\\\b[^>]*>([\\\\s\\\\S]*?)<\\\\/' + name + '>', 'i'))?.[1] || '';
-            const titleText = cleanText(readTag('title').replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, '$1'));
+            const readTag = (name: string) => item.match(new RegExp('<' + name + '\\b[^>]*>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
+            const titleText = cleanText(readTag('title').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
             const rawLink = cleanText(readTag('link') || readTag('guid'));
             const snippet = cleanText(readTag('description') + ' ' + readTag('content:encoded'));
             if (titleText && rawLink) add(titleText, rawLink, snippet);
@@ -218,10 +218,10 @@ export async function POST(request: NextRequest) {
           }
         } else {
           const html = raw.slice(0, 1_800_000);
-          for (const match of html.matchAll(/<a\\b([^>]*)>([\\s\\S]{0,9000}?)<\\/a>/gi)) {
+          for (const match of html.matchAll(/<a\b([^>]*)>([\s\S]{0,9000}?)<\/a>/gi)) {
             const tag = '<a ' + match[1] + '>';
-            const href = tag.match(/\\bhref=[\"']([^\"']+)[\"']/i)?.[1] || '';
-            const anchorText = cleanText(match[2].replace(/<img\\b[^>]*>/gi, ' '));
+            const href = tag.match(/\bhref=[\"']([^\"']+)[\"']/i)?.[1] || '';
+            const anchorText = cleanText(match[2].replace(/<img\b[^>]*>/gi, ' '));
             if (href && anchorText) add(anchorText, href, anchorText);
             if (items.length >= 24) break;
           }
@@ -248,7 +248,7 @@ export async function POST(request: NextRequest) {
     const { search } = job.value;
     failures.push(source.name + ': ' + (search.items.length ? search.items.length + ' نامزد' : search.errors.join(', ') || 'بدون نتیجه'));
     for (const item of search.items) {
-      const canonical = item.url.replace(/\\/$/, '');
+      const canonical = item.url.replace(/\/$/, '');
       if (!candidateMap.has(canonical)) {
         candidateMap.set(canonical, { source, candidate: item, provider: 'direct-site-search' });
       }
