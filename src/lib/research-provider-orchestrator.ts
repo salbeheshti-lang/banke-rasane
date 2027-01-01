@@ -258,7 +258,7 @@ export async function searchStaleNewscastStudioGalleryImages(
       } catch { /* ignore malformed cached image URL */ }
     }
   }
-  return images.slice(0, 8);
+  return images.sort((a, b) => Number(/\\/thumbs\\//i.test(a.url)) - Number(/\\/thumbs\\//i.test(b.url))).slice(0, 8);
 }
 
 async function callFirecrawlDecorText(query: string, apiKey = ''): Promise<ResearchSearchItem[]> {
