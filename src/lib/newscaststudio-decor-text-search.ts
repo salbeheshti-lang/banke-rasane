@@ -174,11 +174,11 @@ export async function searchNewscastStudioDecorText(
         });
         if (rssResponse.ok) {
           const xml = (await rssResponse.text()).slice(0, 1_500_000);
-          for (const block of xml.matchAll(/<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi)) {
+          for (const block of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
             const item = block[1] || '';
             const readTag = (name: string) => {
               const raw = item.match(new RegExp('<' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
-              return plainText(raw.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, '$1'));
+              return plainText(raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
             };
             const title = readTag('title');
             const rawLink = readTag('link') || readTag('guid');
@@ -186,7 +186,7 @@ export async function searchNewscastStudioDecorText(
             const url = isSafeNewscastStudioUrl(rawLink, rssUrl);
             const evidence = title + ' ' + description;
             if (!url || !titleMatches(evidence, titles) ||
-                (!/^\\/setstudio\\//i.test(url.pathname) && !DESIGN_CONTEXT.test(evidence)) || seen.has(url.href)) continue;
+                (!/^\/setstudio\//i.test(url.pathname) && !DESIGN_CONTEXT.test(evidence)) || seen.has(url.href)) continue;
             seen.add(url.href);
             pages.push({ url, title: title.slice(0, 300), snippet: evidence.slice(0, 1800) });
             if (pages.length >= 6) break;
