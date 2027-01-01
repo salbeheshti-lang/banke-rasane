@@ -67,6 +67,11 @@ const staleCacheRows = [{
     url: galleryUrl,
     snippet: '# The Ellen DeGeneres Show\\n\\n' + staleGalleryMarkdown,
     provider: 'firecrawl',
+  }, {
+    title: 'Family Game Fight Broadcast Set Design Gallery',
+    url: 'https://www.newscaststudio.com/setstudio/family-game-fight/',
+    snippet: '# Family Game Fight\\n\\nThe format first appeared on The Ellen DeGeneres Show.\\n\\n' + staleGalleryMarkdown,
+    provider: 'firecrawl',
   }] }),
   expires_at: 1,
   created_at: 1700000000,
@@ -81,6 +86,7 @@ const staleImages = await searchStaleNewscastStudioGalleryImages(staleDb, [progr
 assert.equal(staleImages.length, 8, 'stale cache returns no more than eight exact NewscastStudio gallery images');
 assert.ok(staleImages.every(item => item.staleCache && item.provider === 'newscaststudio-stale-cache'), 'cached images are explicitly stale and never labeled as fresh direct results');
 assert.ok(staleImages.every(item => item.sourceUrl === galleryUrl && item.url.includes('/wp-content/gallery/')), 'cached images retain the original publisher gallery and exact source image URLs');
+assert.ok(staleImages.every(item => !item.url.includes('family-game-fight')), 'a different programme gallery is rejected even when its description merely mentions the requested programme');
 assert.deepEqual(await searchStaleNewscastStudioGalleryImages(staleDb, ['The Jennifer Hudson Show']), [], 'cached images for a different programme are never reused');
 assert.deepEqual(await searchStaleNewscastStudioGalleryImages(staleDb, ['']), [], 'empty programme identity never returns cached images');
 
