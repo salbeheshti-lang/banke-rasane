@@ -189,7 +189,7 @@ function cleanDecorPublisherText(value: unknown): string {
     seen.add(key);
     return true;
   });
-  const designLine = /(?:production design|production designer|set design|set designer|set decoration|set decorator|scenic design|scenic designer|stage design|studio set|broadcast set|soundstage|set build|set construction|art direction|lighting design|studio layout|stage layout|set tour|studio tour|طراحی صحنه|طراح صحنه|طراحی تولید|طراح تولید|دکور استودیو|ساخت صحنه|نورپردازی صحنه|چیدمان صحنه)/i;
+  const designLine = /(?:production design|production designer|set design|set designer|set decoration|set decorator|scenic design|scenic designer|stage design|studio set|broadcast set|soundstage|set build|set construction|art direction|lighting design|studio layout|stage layout|set tour|studio tour|\\b(?:set|studio|stage)\\b[^.!?؟;]{0,80}\\b(?:expand(?:s|ed|ing)?|enlarg(?:e|es|ed|ing)|build(?:s|ing)?|construct(?:s|ed|ing)?|renovat(?:e|s|ed|ing)|unveil(?:s|ed|ing)?|redesign(?:s|ed|ing)?|features?|includes?)\\b|\\b(?:expand(?:s|ed|ing)?|enlarg(?:e|es|ed|ing)|build(?:s|ing)?|construct(?:s|ed|ing)?|renovat(?:e|s|ed|ing)|unveil(?:s|ed|ing)?|redesign(?:s|ed|ing)?|features?|includes?)\\b[^.!?؟;]{0,80}\\b(?:set|studio|stage)\\b|طراحی صحنه|طراح صحنه|طراحی تولید|طراح تولید|دکور استودیو|ساخت صحنه|نورپردازی صحنه|چیدمان صحنه)/i;
   const relevantIndexes = cleaned.map((line, index) => designLine.test(line) ? index : -1).filter(index => index >= 0);
   if (!relevantIndexes.length) return cleaned.join('\n').slice(0, 2200);
   const selected = new Set<number>();
