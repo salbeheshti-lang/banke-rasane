@@ -75,7 +75,7 @@ assert.ok(researchProviders.includes("excludeDomains: ['instagram.com', 'faceboo
 assert.ok(researchProviders.includes('-site:instagram.com -site:facebook.com'), 'Serper décor text research must exclude Instagram/Facebook');
 assert.ok(researchProviders.includes("const tavilyKey = readKey(env, ['TAVILY_SEARCH_API_KEY'])"), 'general Tavily research must use only the dedicated search key');
 assert.ok(researchProviders.includes('const generalKey = dedicatedSearchKey;') && researchProviders.includes('const decorImageKey = legacyGeneralKey || dedicatedDecorImageKey;'), 'Tavily usage reporting must keep general-search and image-key attribution separate');
-assert.ok(researchProviders.includes("readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])"), 'TAVILY_API_KEY must be the primary image-search key');
+assert.ok(researchProviders.includes("readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])"), 'TAVILY_API_KEY must be the primary image-search key');
 assert.ok(route.includes('function cleanDecorTextQuery') && route.includes("replace(/دکور/g, ' ')") && route.includes('manualTextQuery: cleanDecorTextQuery') && route.includes('textKeywords.slice(0, 12).map((value: unknown) => cleanDecorTextQuery'), 'decor text terms must omit the Persian word دکور');
 assert.ok(decorProviderStart >= 0, 'independent Serper/Tavily décor text provider flow must remain testable');
 assert.match(discovery, /sourceUrl:\s*pageUrl\.href/, 'every imported image must retain its source page for traceability');
