@@ -79,6 +79,29 @@ assert.ok(providers.includes('SERPER_IMAGE_HTTP_') && providers.includes('provid
 assert.ok(providers.includes('SERPER_DECOR_API_KEY') && providers.includes('SERPER_DECOR_IMAGE_API_KEY'), 'dedicated Serper décor text and image credentials take precedence over the shared search key when configured.');
 assert.ok(page.includes('const providerErrors = Array.isArray(diagnostics.providerErrors)') && page.includes('خطای سرویس:'), 'Serper text provider failures must be visible instead of appearing as an ordinary zero-result search.');
 
+const directTextSearch = read('src/lib/newscaststudio-decor-text-search.ts');
+const directTextTest = read('scripts/test-newscaststudio-decor-text.mjs');
+assert.ok(research.includes("import { searchNewscastStudioDecorText } from '@/lib/newscaststudio-decor-text-search'") &&
+  research.includes('const directTextSearch = await searchNewscastStudioDecorText(programmeNames)') &&
+  research.includes('directPublisher: directTextSearch.diagnostics') &&
+  research.includes("sourceType: sourceProvider === 'newscaststudio-direct' ? 'newscaststudio-direct'"),
+  'the manual text-search path must combine the no-key NewscastStudio source with the selected paid provider and expose separate diagnostics.');
+assert.ok(research.includes('const directPublisher = await searchNewscastStudioDecorText(programmeNames)') &&
+  research.includes('result.reviewCandidates.push(...directPublisher.reviewCandidates)'),
+  'automatic combined décor research must also call the direct publisher lane and preserve blocked/weak results for review.');
+assert.ok(directTextSearch.includes('https://www.newscaststudio.com/?s=') &&
+  directTextSearch.includes("sourceType: 'newscaststudio-direct'") &&
+  directTextSearch.includes('extractPublisherArticleText') &&
+  directTextSearch.includes('page_unavailable') &&
+  !directTextSearch.includes('TAVILY_API_KEY') &&
+  !directTextSearch.includes('SERPER_API_KEY') &&
+  !directTextSearch.includes('FIRECRAWL_API_KEY'),
+  'the direct text lane must search NewscastStudio itself, extract publisher text, and require no paid provider credentials.');
+assert.ok(directTextTest.includes('blocked publisher pages are never promoted') &&
+  directTextTest.includes('never sends paid-provider credentials') &&
+  directTextTest.includes('unrelated programme galleries'),
+  'the direct source has deterministic no-token, source-attribution, unrelated-programme and blocked-page tests.');
+
 const decorResearchRoute = read('src/app/api/central/v1/fetch-show-info/route.ts');
 assert.ok(decorResearchRoute.includes('const publisherEvidenceTitle = (entry: any)') &&
   decorResearchRoute.includes('re?captcha') &&
