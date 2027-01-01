@@ -136,7 +136,7 @@ export async function searchNewscastStudioDecorText(
 
     // WordPress' public search endpoint is a free direct-source fallback when
     // the HTML search page is blocked or returns no matching cards.
-    if (!pages.length) {
+    if (pages.length < 6) {
       const restUrl = 'https://www.newscaststudio.com/wp-json/wp/v2/search?search=' +
         encodeURIComponent(primary) + '&per_page=12';
       try {
@@ -166,7 +166,7 @@ export async function searchNewscastStudioDecorText(
     }
     // Direct RSS search is a third publisher-owned route. It still contacts only
     // NewscastStudio and does not use any paid search provider or third-party proxy.
-    if (!pages.length) {
+    if (pages.length < 6) {
       const rssUrl = 'https://www.newscaststudio.com/?s=' + encodeURIComponent(primary) + '&feed=rss2';
       try {
         const rssResponse = await fetchPublisherPage(rssUrl, {
