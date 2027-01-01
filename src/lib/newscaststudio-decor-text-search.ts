@@ -103,35 +103,65 @@ export async function searchNewscastStudioDecorText(
   if (!primary) return result;
 
   try {
+    const pages: Array<{ url: URL; title: string; snippet: string }> = [];
+    const seen = new Set<string>();
     const response = await fetchImpl(searchUrl, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
       signal: AbortSignal.timeout(7000),
     });
-    if (!response.ok) {
+    if (response.ok) {
+      result.diagnostics.searchSucceeded = true;
+      const html = (await response.text()).slice(0, 1_800_000);
+      for (const match of html.matchAll(/<a\b([^>]*)>([\s\S]{0,18000}?)<\/a>/gi)) {
+        const attrs = match[1] || '';
+        const tag = '<a ' + attrs + '>';
+        const href = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+        const anchorText = plainText(match[2] || '');
+        const linkTitle = decodeHtml(tag.match(/\btitle\s*=\s*["']([^"']+)["']/i)?.[1] || '');
+        const ariaLabel = decodeHtml(tag.match(/\baria-label\s*=\s*["']([^"']+)["']/i)?.[1] || '');
+        const imageAlts = [...(match[2] || '').matchAll(/<img\b[^>]*\balt\s*=\s*["']([^"']+)["'][^>]*>/gi)].map(image => decodeHtml(image[1]));
+        const evidence = [anchorText, linkTitle, ariaLabel, ...imageAlts].filter(Boolean).join(' ');
+        if (!titleMatches(evidence, titles)) continue;
+        const url = isSafeNewscastStudioUrl(href, searchUrl);
+        if (!url || seen.has(url.href)) continue;
+        if (!/^\/setstudio\//i.test(url.pathname) && !DESIGN_CONTEXT.test(evidence)) continue;
+        seen.add(url.href);
+        pages.push({ url, title: (linkTitle || anchorText || primary).slice(0, 300), snippet: evidence.slice(0, 1800) });
+        if (pages.length >= 6) break;
+      }
+    } else {
       result.diagnostics.errors.push('NEWSCASTSTUDIO_SEARCH_HTTP_' + response.status);
-      return result;
     }
-    result.diagnostics.searchSucceeded = true;
-    const html = (await response.text()).slice(0, 1_800_000);
-    const pages: Array<{ url: URL; title: string; snippet: string }> = [];
-    const seen = new Set<string>();
 
-    for (const match of html.matchAll(/<a\b([^>]*)>([\s\S]{0,18000}?)<\/a>/gi)) {
-      const attrs = match[1] || '';
-      const tag = '<a ' + attrs + '>';
-      const href = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] || '';
-      const anchorText = plainText(match[2] || '');
-      const linkTitle = decodeHtml(tag.match(/\btitle\s*=\s*["']([^"']+)["']/i)?.[1] || '');
-      const ariaLabel = decodeHtml(tag.match(/\baria-label\s*=\s*["']([^"']+)["']/i)?.[1] || '');
-      const imageAlts = [...(match[2] || '').matchAll(/<img\b[^>]*\balt\s*=\s*["']([^"']+)["'][^>]*>/gi)].map(image => decodeHtml(image[1]));
-      const evidence = [anchorText, linkTitle, ariaLabel, ...imageAlts].filter(Boolean).join(' ');
-      if (!titleMatches(evidence, titles)) continue;
-      const url = isSafeNewscastStudioUrl(href, searchUrl);
-      if (!url || seen.has(url.href)) continue;
-      if (!/^\/setstudio\//i.test(url.pathname) && !DESIGN_CONTEXT.test(evidence)) continue;
-      seen.add(url.href);
-      pages.push({ url, title: (linkTitle || anchorText || primary).slice(0, 300), snippet: evidence.slice(0, 1800) });
-      if (pages.length >= 6) break;
+    // WordPress' public search endpoint is a free direct-source fallback when
+    // the HTML search page is blocked or returns no matching cards.
+    if (!pages.length) {
+      const restUrl = 'https://www.newscaststudio.com/wp-json/wp/v2/search?search=' +
+        encodeURIComponent(primary) + '&per_page=12';
+      try {
+        const restResponse = await fetchImpl(restUrl, {
+          headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', 'Accept-Language': 'en-US,en;q=0.9' },
+          signal: AbortSignal.timeout(6500),
+        });
+        if (restResponse.ok) {
+          const rows = await restResponse.json() as Array<any>;
+          for (const row of Array.isArray(rows) ? rows : []) {
+            const title = String(row?.title?.rendered || row?.title || '').trim();
+            const url = isSafeNewscastStudioUrl(String(row?.url || ''), restUrl);
+            const evidence = title + ' ' + String(row?.excerpt?.rendered || row?.excerpt || '');
+            if (!url || !titleMatches(evidence, titles) ||
+                (!/^\/setstudio\//i.test(url.pathname) && !DESIGN_CONTEXT.test(evidence)) || seen.has(url.href)) continue;
+            seen.add(url.href);
+            pages.push({ url, title: title.slice(0, 300), snippet: evidence.slice(0, 1800) });
+            if (pages.length >= 6) break;
+          }
+          if (pages.length) result.diagnostics.searchSucceeded = true;
+        } else {
+          result.diagnostics.errors.push('NEWSCASTSTUDIO_REST_SEARCH_HTTP_' + restResponse.status);
+        }
+      } catch {
+        result.diagnostics.errors.push('NEWSCASTSTUDIO_REST_SEARCH_FAILED');
+      }
     }
     result.diagnostics.candidates = pages.length;
 
