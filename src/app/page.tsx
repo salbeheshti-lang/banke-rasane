@@ -27,6 +27,17 @@ import { normalizeArchiveSearchText } from '@/lib/search-normalization';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
 
+// Social publishing always uses the Main Worker on hosted previews, even if an old
+// manually selected API base remains in localStorage. The legacy route ignores
+// the official destination field and can falsely report a personal save as success.
+function getSocialBotConfigUrl(query = ''): string {
+  const hostname = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+  const hostedWorkerPreview = hostname.endsWith('.workers.dev') && /bankresaneh-(?:visual-)?preview/i.test(hostname);
+  return usesCentralApi() || hostedWorkerPreview
+    ? getCentralApiUrl('social-bot/config' + query)
+    : getApiUrl('api/social-bot/config' + query);
+}
+
 // Stored media references are relative to the selected API, not the current frontend host.
 const resolveMediaReference = (value: string) => value.startsWith('/api/media/') ? getApiUrl(value.slice(1)) : value;
 
@@ -10243,7 +10254,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
         // silently leave the direct-send button disabled after the UI restores
         // the cached owner session.
         const response = await fetchWithSessionRecovery(
-          getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'),
+          getSocialBotConfigUrl(),
           { headers: authHeaders(), cache: 'no-store' },
         );
         if (!response.ok) {
@@ -10489,7 +10500,7 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
     // Re-check the current server-side role/designation at click time so a
     // stale open modal cannot retain manual official-sharing access.
     try {
-      const permissionResponse = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders() });
+      const permissionResponse = await fetch(getSocialBotConfigUrl(), { headers: authHeaders() });
       const permissionData = await permissionResponse.json().catch(() => ({}));
       if (!permissionResponse.ok || permissionData.canPublishOfficial !== true) {
         setCanPublishOfficial(false);
@@ -10913,7 +10924,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
 
   useEffect(() => {
     let cancelled = false;
-    fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), { headers: authHeaders(), cache: 'no-store' })
+    fetch(getSocialBotConfigUrl(), { headers: authHeaders(), cache: 'no-store' })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
         if (cancelled || !data) return;
@@ -10963,7 +10974,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     setTesting(true);
     setTestResult(null);
     try {
-      const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
+      const response = await fetch(getSocialBotConfigUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ lockSettings: !settingsLocked }),
@@ -11061,7 +11072,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     setTesting(true);
     setTestResult(null);
     try {
-      const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
+      const response = await fetch(getSocialBotConfigUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform, token, chatId, isPrimary: false, destination: 'personal' }),
@@ -11085,13 +11096,14 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     setTesting(true);
     setTestResult(null);
     try {
-      const response = await fetch(getApiFeatureUrl('api/social-bot/config', 'api/central/v1/social-bot/config'), {
+      const response = await fetch(getSocialBotConfigUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ platform, token: officialToken.trim(), chatId: officialChatId.trim(), destination: 'official' }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'ذخیره ربات رسمی سازمان ناموفق بود');
+      if (data.success !== true || data.destination !== 'official') throw new Error('پاسخ سرور مقصد رسمی بله را تأیید نکرد؛ تنظیمات رسمی فعال نشد.');
       setOfficialToken('');
       setOfficialChatId(String(data.chatId || officialChatId));
       setHasOfficialConfig(true);
@@ -11109,7 +11121,7 @@ function BotConfigModal({ currentUser, onClose, onSaved }: { currentUser: User; 
     if (settingsLocked && !canDesignatePrimary) return;
     setTesting(true);
     try {
-      const response = await fetch(getApiFeatureUrl('api/social-bot/config?platform=' + platform, 'api/central/v1/social-bot/config?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
+      const response = await fetch(getSocialBotConfigUrl('?platform=' + platform), { method: 'DELETE', headers: authHeaders() });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'حذف تنظیمات ناموفق بود');
       setToken('');
