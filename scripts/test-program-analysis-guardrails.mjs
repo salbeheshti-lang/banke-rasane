@@ -40,6 +40,11 @@ assert.ok(webResearchRoute.includes("const rawBodyText = [item.snippet, item.pag
 assert.ok(webResearchRoute.includes(".replace(/([.!?؟;])\\s+(?=[\\p{L}\\p{N}])/gu, '$1\\n')") &&
   webResearchRoute.includes('const designEvidenceText = designSentences.join'),
   'flattened publisher text must be split into sentence evidence before filtering, ranking and translation');
+
+assert.ok(webResearchRoute.includes('const directBodySentenceIndex = sentences.findIndex') &&
+  webResearchRoute.includes('sentences.slice(Math.max(0, directBodySentenceIndex - 1)') &&
+  webResearchRoute.includes('const designEvidenceText = designEvidenceWindow.join'),
+  'supporting design details and designer credits must be adjacent to the programme-specific design sentence, never borrowed from unrelated page sections');
 const independentEvidenceStart = independentQwenRoute.indexOf('const rawDecorEvidence = [');
 const independentEvidenceEnd = independentQwenRoute.indexOf('const emptyFields =', independentEvidenceStart);
 const independentEvidenceBlock = independentQwenRoute.slice(independentEvidenceStart, independentEvidenceEnd);
