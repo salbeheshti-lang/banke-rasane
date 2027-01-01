@@ -1131,8 +1131,8 @@ async function fetchDecorWebResearch(db: NonNullable<Awaited<ReturnType<typeof g
       const title = normalizeDecorResearchText(item.title);
       let host = '';
       try { host = new URL(item.url).hostname.toLowerCase(); } catch {}
-      return (/(?:broadcast|television|tv)\\s+(?:set|studio)\\s+design|(?:set|studio|stage)\\s+(?:design|gallery|tour|reveal)|production design/.test(title) ? 100 : 0)
-        + (/newscaststudio|setdesign\\.tv|scottfleary|jackmorton|consortiumstudios|goodnight/.test(host) ? 25 : 0);
+      return (/(?:broadcast|television|tv)\s+(?:set|studio)\s+design|(?:set|studio|stage)\s+(?:design|gallery|tour|reveal)|production design/.test(title) ? 100 : 0)
+        + (/newscaststudio|setdesign\.tv|scottfleary|jackmorton|consortiumstudios|goodnight/.test(host) ? 25 : 0);
     };
     return score(b) - score(a);
   });
