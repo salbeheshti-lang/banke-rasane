@@ -124,10 +124,12 @@ const decorResearchStart = route.indexOf('async function fetchDecorWebResearch')
 const decorResearchEnd = route.indexOf('async function fetchDecorImage', decorResearchStart);
 const decorResearchBlock = route.slice(decorResearchStart, decorResearchEnd);
 assert.ok(decorResearchBlock.includes('searchDecorResearchSources(db, queries.slice(0, 3), provider)') &&
-  decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
+  decorResearchBlock.includes('Promise.all([selectedProvider]') &&
+  decorResearchBlock.includes("selectedProvider: 'serper' | 'tavily' | 'firecrawl'") === false &&
+  !decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
   !decorResearchBlock.includes('news.google.com/rss/search') &&
   !decorResearchBlock.includes('www.bing.com/search?format=rss'),
-  'documentary text research must use the independent keyed providers and must not fall back to free Google News/Bing RSS');
+  'documentary text research must call only the explicitly selected keyed provider and must not fan out to Firecrawl or free Google News/Bing RSS');
 assert.ok(discovery.includes('searchContext.webResearchSources') && discovery.includes('researchPageCandidates'), 'inspected documentary pages must also be used to discover their published studio stills');
 assert.ok(discovery.includes(".slice(0, 7)"), 'fast-mode web image search must run multiple independent title-specific queries rather than only one query per candidate slot');
 assert.ok(discovery.includes("'television studio set'") && discovery.includes('behind the scenes studio'), 'fast-mode image search must include independent studio, production-design and behind-the-scenes query variants');
