@@ -1,6 +1,8 @@
 # Main-first release and later VPS migration
 
 Date: 2026-12-29
+
+Current audit supplement: [docs/MAIN-DATA-AUDIT-2027-01-02.md](MAIN-DATA-AUDIT-2027-01-02.md) records the latest read-only Main D1 and B2 configuration inventory.
 Repository source of truth: `main`
 Current release line: `5.4.7`
 
