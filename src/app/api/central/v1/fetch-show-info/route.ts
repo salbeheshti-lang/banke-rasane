@@ -2689,6 +2689,14 @@ if (mode === 'decorTextOnly') {
         const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
           .map((value: unknown) => String(value || '').trim()).filter(Boolean);
         const direct = await searchNewscastStudioDecorText(programmeNames);
+        console.info('[decor-newscaststudio-text] isolated_result', {
+          searchSucceeded: direct.diagnostics.searchSucceeded,
+          candidates: direct.diagnostics.candidates,
+          pagesInspected: direct.diagnostics.pagesInspected,
+          accepted: direct.diagnostics.accepted,
+          needsReview: direct.diagnostics.needsReview,
+          errors: direct.diagnostics.errors,
+        });
         const directSources = direct.sources.map(source => ({
           title: source.title,
           url: source.url,
@@ -2768,6 +2776,15 @@ if (mode === 'decorTextOnly') {
           })
         : null;
       const rawCandidates = Array.isArray(providerSearch?.items) ? providerSearch.items.slice(0, 20) : [];
+      console.info('[decor-text-search] provider_result', {
+        provider: decorTextProvider,
+        configured: providerSearch?.configuredProviders || [],
+        rawResults: Array.isArray(providerSearch?.items) ? providerSearch.items.length : 0,
+        pagesRequested: providerSearch?.pagesRequested || 0,
+        pagesFetched: providerSearch?.pagesFetched || 0,
+        cached: !!providerSearch?.cached,
+        errors: [...(providerSearch?.providerErrors || []), ...providerDiagnostics],
+      });
       // Firecrawl already returns publisher markdown with Search results. Inspect all
       // twelve returned items when that content is present, while keeping fallback
       // publisher fetches capped at eight to respect the Worker subrequest budget.
@@ -2810,6 +2827,14 @@ if (mode === 'decorTextOnly') {
             sources: [], reviewCandidates: [],
             diagnostics: { configured: true as const, provider: 'newscaststudio-direct' as const, searchUrl: '', searchSucceeded: false, candidates: 0, pagesInspected: 0, accepted: 0, needsReview: 0, errors: [error instanceof Error ? error.message.slice(0, 100) : 'NEWSCASTSTUDIO_SEARCH_FAILED'] },
           }));
+      console.info('[decor-newscaststudio-text] provider_lane_result', {
+        searchSucceeded: directTextSearch.diagnostics.searchSucceeded,
+        candidates: directTextSearch.diagnostics.candidates,
+        pagesInspected: directTextSearch.diagnostics.pagesInspected,
+        accepted: directTextSearch.sources.length,
+        needsReview: directTextSearch.reviewCandidates.length,
+        errors: directTextSearch.diagnostics.errors,
+      });
       for (const source of directTextSearch.sources) {
         inspected.push({
           item: { title: source.title, url: source.url, snippet: source.excerpt, provider: 'newscaststudio-direct' },
@@ -2998,6 +3023,14 @@ if (mode === 'decorTextOnly') {
           searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider),
           fetchNewscastStudioDecorImages(imageNames),
         ]);
+        console.info('[decor-image-search] provider_result', {
+          provider: requestedImageProvider,
+          providerConfigured: providerImages.configured,
+          providerCount: providerImages.items.length,
+          providerError: providerImages.error || null,
+          providerCached: providerImages.cached,
+          newscastStudioDirectCount: newscastStudioImages.length,
+        });
         const imageCandidates = [...newscastStudioImages.slice(0, 4), ...providerImages.items, ...newscastStudioImages.slice(4)]
           .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
           .filter((item: any, index: number, all: any[]) => all.findIndex(candidate => candidate.url === item.url) === index)
