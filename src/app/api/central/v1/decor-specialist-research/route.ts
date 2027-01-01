@@ -98,11 +98,14 @@ function extractImages(html: string, pageUrl: string, title: string): DecorImage
   const og = html.match(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]+content=["']([^"']+)["']/i)
     || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/i);
   if (og?.[1]) add(og[1], title);
-  for (const match of html.matchAll(/<img\b[^>]*>/gi)) {
+  for (const match of html.matchAll(/<(?:img|source)\b[^>]*>/gi)) {
     const tag = match[0];
-    const src = tag.match(/\b(?:src|data-src|data-lazy-src)=["']([^"']+)["']/i)?.[1];
-    if (!src) continue;
-    const alt = tag.match(/\balt=["']([^"']*)["']/i)?.[1] || title;
+    const attr = (name: string) => tag.match(new RegExp('\\b' + name + '=["\\x27]([^"\\x27]+)["\\x27]', 'i'))?.[1] || '';
+    const srcset = attr('data-srcset') || attr('srcset');
+    const largestSrc = srcset.split(',').map(value => value.trim()).filter(Boolean).at(-1)?.split(/\s+/)[0] || '';
+    const src = attr('data-original') || attr('data-large_image') || attr('data-lazy-src') || attr('data-src') || largestSrc || attr('src');
+    if (!src || /(?:lazy_placeholder|placeholder|transparent|blank)\.(?:gif|png|jpe?g|webp)(?:[?#]|$)/i.test(src)) continue;
+    const alt = attr('alt') || attr('title') || title;
     add(src, cleanText(alt));
     if (images.length >= 16) break;
   }
