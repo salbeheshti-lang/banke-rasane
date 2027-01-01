@@ -5511,7 +5511,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [specialistDecorLoading, setSpecialistDecorLoading] = useState(false);
-  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string }>; reviewRequired?: boolean; alternatives?: Array<{ source: string; title: string; url: string; provider?: string; reviewRequired?: boolean }>; reviewCandidates?: Array<{ source: string; title: string; url: string; provider?: string; reason: string }> } | null>(null);
+  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string }>; reviewRequired?: boolean; alternatives?: Array<{ source: string; title: string; url: string; excerpt?: string; provider?: string; reviewRequired?: boolean }>; reviewCandidates?: Array<{ source: string; title: string; url: string; provider?: string; reason: string }> } | null>(null);
   const [decorTextProvider, setDecorTextProvider] = useState<'tavily' | 'serper' | 'firecrawl'>('tavily');
   const [decorTextManualQuery, setDecorTextManualQuery] = useState('');
   const [decorTextLoading, setDecorTextLoading] = useState(false);
@@ -5886,6 +5886,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           source: String(item.source || 'منبع تخصصی'),
           title: String(item.title || 'صفحهٔ تکمیلی'),
           url: String(item.url),
+          excerpt: String(item.excerpt || '').slice(0, 1800),
           provider: String(item.provider || ''),
           reviewRequired: item.reviewRequired === true,
         }));
@@ -7674,6 +7675,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 {specialistDecorResult.alternatives.map(item => <div key={item.url} className="text-[11px]">
                   <a href={item.url} target="_blank" rel="noreferrer" className="underline" style={{ color: '#7dd3fc' }}>{item.title}</a>
                   <span style={{ color: 'rgba(244,255,255,0.6)' }}> · {item.source}{item.reviewRequired ? ' · نیازمند بررسی' : ''}</span>
+                  {item.excerpt ? <p className="mt-1 text-[10px] leading-5" style={{ color: 'rgba(244,255,255,0.68)' }}>{item.excerpt.slice(0, 900)}</p> : null}
                 </div>)}
               </div> : null}
               {specialistDecorResult.reviewCandidates?.length ? <div className="space-y-1">
