@@ -319,7 +319,7 @@ export async function POST(request: NextRequest) {
       + (directTitleEvidence ? 30 : 0) + (directBodyEvidence ? 20 : 0)
       + (item.source.domain === 'newscaststudio.com' ? 3 : 0);
     const accepted = directTitleEvidence || (directBodyEvidence && (namedProductionCredit || hasConcreteDetail));
-    const images = accepted ? extractImages(html, finalUrl.href, pageTitle) : [];
+    const images = hasProgramIdentity ? extractImages(html, finalUrl.href, pageTitle) : [];
     const fields = accepted ? extractEvidenceFields(text + ' ' + item.candidate.snippet) : {};
     return {
       ...item, title: pageTitle || item.candidate.title, url: finalUrl.href,
@@ -330,13 +330,11 @@ export async function POST(request: NextRequest) {
   const rows = inspected.flatMap(job => job.status === 'fulfilled' && job.value ? [job.value] : []);
   const acceptedRows = rows.filter(row => row.accepted).sort((a, b) => b.score - a.score);
   const reviewRows = rows.filter(row => !row.accepted && row.hasProgramIdentity).sort((a, b) => b.score - a.score);
-  if (acceptedRows.length) {
-    const best = acceptedRows[0];
-    const newscastGalleryImages = await searchNewscastStudioDecorImages(titleVariants).catch(error => {
-      console.warn('[decor-specialist] NewscastStudio direct gallery unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
-      return [];
-    });
-    const allImages = [...acceptedRows.flatMap(row => row.images.map(image => ({
+  const newscastGalleryImages = await searchNewscastStudioDecorImages(titleVariants).catch(error => {
+    console.warn('[decor-specialist] NewscastStudio direct gallery unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
+    return [];
+  });
+  const allImages = [...rows.filter(row => row.hasProgramIdentity).flatMap(row => row.images.map(image => ({
       ...image,
       sourceUrl: row.url,
       source: row.source.name,
@@ -350,6 +348,8 @@ export async function POST(request: NextRequest) {
     }))].filter((image, index, all) =>
       all.findIndex(candidate => candidate.url === image.url) === index
     ).slice(0, 8);
+  if (acceptedRows.length) {
+    const best = acceptedRows[0];
     return NextResponse.json({
       found: true,
       reviewRequired: !best.hasDesignContext || !best.hasConcreteDetail,
@@ -374,7 +374,7 @@ export async function POST(request: NextRequest) {
     }, { headers: { 'Cache-Control': 'no-store, private' } });
   }
   return NextResponse.json({
-    found: false, source: null, fields: {}, images: [],
+    found: false, source: null, fields: {}, images: allImages,
     reviewCandidates: reviewRows.slice(0, 12).map(row => ({
       source: row.source.name, title: row.title, url: row.url, provider: row.provider,
       reason: 'نام برنامه در صفحه پیدا شد، اما ارتباط دکور به‌اندازهٔ کافی روشن نیست؛ برای بررسی انسانی حفظ شد.',
