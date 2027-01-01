@@ -9,6 +9,7 @@ const optimizer = read('src/app/api/central/v1/optimize-decor-text/route.ts');
 const page = read('src/app/page.tsx');
 const providers = read('src/lib/research-provider-orchestrator.ts');
 const specialist = read('src/app/api/central/v1/decor-specialist-research/route.ts');
+const qwen = read('src/app/api/central/v1/decor-ai-analysis/route.ts');
 
 assert.ok(research.includes('const exactTitleQuery = \'"\' + titleQuery + \'"\''), 'Every décor text query must preserve the complete programme title as a quoted phrase.');
 assert.ok(research.includes('function isProgrammeSpecificDecorTextSource') && research.includes('const titleEvidence = normalizeDecorResearchText') && research.includes('return designEvidence;'), 'text-only décor research restores the previously working exact programme-name plus explicit design-evidence threshold.');
