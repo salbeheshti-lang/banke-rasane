@@ -391,4 +391,11 @@ assert(page.includes('setSignatureSettingsReady(true);') &&
   page.includes('setPublishPublicUrl(window.location.origin);'),
   'the publish-signature settings save action must not remain disabled after a recoverable settings-read failure');
 
+assert(page.includes('function getSocialBotConfigUrl(query = \'\')') &&
+  page.includes('hostedWorkerPreview') && page.includes("getCentralApiUrl('social-bot/config' + query)") &&
+  page.includes("getSocialBotConfigUrl('?platform=' + platform)"),
+  'all social bot config reads and writes on hosted Worker previews must bypass stale manually selected legacy API bases and use Main central D1');
+assert(page.includes("data.destination !== 'official'") && page.includes("data.success !== true"),
+  'the official-channel save UI must reject a legacy/personal success response instead of turning on the direct-publish destination without an official credential');
+
 console.log('PASS release role, password, image-card, PDF-photo exclusion, branding, encrypted social credentials, role-gated archive publishing, and audit policy checks.');
