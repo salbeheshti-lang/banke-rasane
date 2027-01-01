@@ -5511,7 +5511,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetching, setFetching] = useState(false);
   const [specialistDecorLoading, setSpecialistDecorLoading] = useState(false);
-  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string; source?: string }>; reviewRequired?: boolean; alternatives?: Array<{ source: string; title: string; url: string; excerpt?: string; provider?: string; reviewRequired?: boolean }>; reviewCandidates?: Array<{ source: string; title: string; url: string; excerpt?: string; provider?: string; reason: string }> } | null>(null);
+  const [specialistDecorResult, setSpecialistDecorResult] = useState<{ source: string; title: string; url: string; excerpt: string; images: Array<{ url: string; sourceUrl: string; description: string; source?: string }>; reviewRequired?: boolean; providerStatus?: string; alternatives?: Array<{ source: string; title: string; url: string; excerpt?: string; provider?: string; reviewRequired?: boolean }>; reviewCandidates?: Array<{ source: string; title: string; url: string; excerpt?: string; provider?: string; reason: string }> } | null>(null);
   const [decorTextProvider, setDecorTextProvider] = useState<'tavily' | 'serper' | 'firecrawl'>('tavily');
   const [decorTextManualQuery, setDecorTextManualQuery] = useState('');
   const [decorTextLoading, setDecorTextLoading] = useState(false);
@@ -5759,6 +5759,18 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       if (await confirmSessionExpiry(response)) return;
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'جست‌وجوی تخصصی دکور ناموفق بود.');
+      const providerStatusParts = (Array.isArray(payload.providerDiagnostics) ? payload.providerDiagnostics : []).map((item: any) => {
+        const provider = String(item?.provider || 'provider').toUpperCase();
+        const configured = Array.isArray(item?.configured) && item.configured.length > 0;
+        const errors = Array.isArray(item?.errors) ? item.errors.map((value: unknown) => String(value)).slice(0, 2) : [];
+        const resultCount = Number(item?.results || 0);
+        const cacheLabel = item?.cached ? ' · کش' : '';
+        return provider + ': ' + (configured ? 'کلید موجود' : 'کلید تنظیم‌نشده') + '، ' + resultCount + ' نتیجه' + cacheLabel + (errors.length ? '، ' + errors.join('/') : '');
+      });
+      const directPublisher = payload.directPublisher || {};
+      const directErrors = Array.isArray(directPublisher.errors) ? directPublisher.errors.map((value: unknown) => String(value)).slice(0, 2) : [];
+      providerStatusParts.push('NEWCASTSTUDIO: ' + Number(directPublisher.accepted || 0) + ' منبع پذیرفته‌شده، ' + Number(directPublisher.needsReview || 0) + ' بررسی دستی' + (directErrors.length ? '، ' + directErrors.join('/') : ''));
+      const providerStatus = providerStatusParts.join(' · ');
       if (!payload.found) {
         const reviewImages = (Array.isArray(payload.images) ? payload.images : [])
           .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
@@ -5794,7 +5806,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           setSpecialistDecorResult({
             source: 'نامزدهای بررسی دستی',
             title: String(payload.error || 'منبع قطعی پیدا نشد؛ این صفحات برای بررسی حفظ شدند.'),
-            url: '', excerpt: '', images: reviewImages, reviewRequired: true, reviewCandidates,
+            url: '', excerpt: '', images: reviewImages, reviewRequired: true, providerStatus, reviewCandidates,
           });
         }
         if (!options.silent) showToast(reviewCandidates.length
@@ -5931,6 +5943,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         excerpt: String(payload.excerpt || ''),
         images,
         reviewRequired: needsManualReview,
+        providerStatus,
         alternatives,
         reviewCandidates,
       });
@@ -7688,6 +7701,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
                 {specialistDecorResult.reviewRequired ? 'نتیجهٔ نیازمند بررسی دستی' : 'منبع تخصصی برتر'}: {specialistDecorResult.source}
               </div>
               <div className="text-xs" style={{ color: '#f0fdf4' }}>{specialistDecorResult.title}</div>
+              {specialistDecorResult.providerStatus ? <p className="text-[10px] leading-5" style={{ color: 'rgba(244,255,255,0.64)' }}>{specialistDecorResult.providerStatus}</p> : null}
               {specialistDecorResult.url ? <a href={specialistDecorResult.url} target="_blank" rel="noreferrer" className="text-xs underline break-all" style={{ color: '#7dd3fc' }}>مشاهدهٔ صفحهٔ اصلی</a> : null}
               {specialistDecorResult.excerpt ? <p className="text-xs leading-6 whitespace-pre-wrap" style={{ color: 'rgba(244,255,255,0.78)' }}>{specialistDecorResult.excerpt.slice(0, 2600)}</p> : null}
               {specialistDecorResult.reviewRequired ? <p className="text-[11px]" style={{ color: '#fcd34d' }}>به‌دلیل ناقص‌بودن شواهد، هیچ فیلدی به‌صورت خودکار تغییر نکرده است. صفحه‌ها را بازبینی کن و فقط اطلاعات تأییدشده را وارد کن.</p> : null}
