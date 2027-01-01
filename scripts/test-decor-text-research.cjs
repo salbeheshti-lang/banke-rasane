@@ -82,21 +82,14 @@ assert.ok(page.includes('const providerErrors = Array.isArray(diagnostics.provid
 const directTextSearch = read('src/lib/newscaststudio-decor-text-search.ts');
 const directTextTest = read('scripts/test-newscaststudio-decor-text.mjs');
 assert.ok(research.includes("import { searchNewscastStudioDecorText } from '@/lib/newscaststudio-decor-text-search'") &&
-  research.includes('const directTextSearch = requestBody?.includeDirectPublisher === false') &&
-  research.includes(': await searchNewscastStudioDecorText(programmeNames)') &&
-  research.includes('directPublisher: directTextSearch.diagnostics') &&
-  research.includes("sourceType: sourceProvider === 'newscaststudio-direct' ? 'newscaststudio-direct'"),
-  'the manual text-search path must combine the no-key NewscastStudio source with the selected paid provider and expose separate diagnostics.');
-assert.ok(research.includes("requestBody?.includeDirectPublisher === false") &&
-  read('src/app/page.tsx').includes("includeDirectPublisher: provider === 'tavily'"),
-  'the direct publisher search runs once during the three-provider automatic search instead of issuing duplicate no-key requests for every provider.');
-assert.ok(page.includes('const directPublisher = diagnostics.directPublisher || {}') &&
-  page.includes('جست‌وجوی مستقیم NewscastStudio (بدون API Key)') &&
-  page.includes('directPublisher.searchSucceeded'),
-  'the manual search UI must show whether the no-key NewscastStudio lane ran, how many sources it accepted, and whether it left manual-review candidates.');
-assert.ok(research.includes('const directPublisher = await searchNewscastStudioDecorText(programmeNames)') &&
-  research.includes('result.reviewCandidates.push(...directPublisher.reviewCandidates)'),
-  'automatic combined décor research must also call the direct publisher lane and preserve blocked/weak results for review.');
+  research.includes('Provider lanes are strictly independent') &&
+  research.includes('const directTextSearch = {') &&
+  research.includes('requestBody?.directPublisherOnly === true'),
+  'the selected paid text provider and direct NewscastStudio search must be separate request lanes.');
+assert.ok(page.includes('directPublisherOnly: true') &&
+  page.includes('جست‌وجوی مستقیم NewscastStudio') &&
+  page.includes('setDecorTextReviewCandidates(reviews)'),
+  'the dedicated NewscastStudio control must call only its own direct publisher endpoint and show manual-review candidates.');
 assert.ok(directTextSearch.includes('https://www.newscaststudio.com/?s=') && directTextSearch.includes('/wp-json/wp/v2/search?search=') &&
   directTextSearch.includes("sourceType: 'newscaststudio-direct'") &&
   directTextSearch.includes('extractPublisherArticleText') &&
