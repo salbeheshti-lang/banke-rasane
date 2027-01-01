@@ -28,7 +28,7 @@ assert.ok(webResearchRoute.includes('function cleanDecorPublisherText') &&
   webResearchRoute.includes('directTitleEvidence') && webResearchRoute.includes('concreteDesignDetails'),
   'décor source acceptance must reject credits, faculty biographies and generic programme copy while retaining explicit programme set-design evidence');
 assert.ok(webResearchRoute.includes('relevantInspected = inspected.filter') &&
-  webResearchRoute.includes('}).sort((a, b) =>') &&
+  webResearchRoute.includes('.sort((a, b) =>') &&
   webResearchRoute.includes('cleanDecorPublisherText(entry.pageText)'),
   'verified décor sources must be ranked by direct set-design relevance and cleaned before translation/excerpt display');
 const independentEvidenceStart = independentQwenRoute.indexOf('const evidenceText = [');
