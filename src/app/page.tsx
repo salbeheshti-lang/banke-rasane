@@ -6547,6 +6547,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
               isDecor: true,
               showName: title,
               decorTextProvider: provider,
+              includeDirectPublisher: provider === 'tavily',
               decorSearchContext: {
                 titleAliases: [title],
                 category: String(researchForm.category || ''),
