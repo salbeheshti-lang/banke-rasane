@@ -11,7 +11,19 @@ const SOURCES = [
   { name: 'NewscastStudio / SetStudio', domain: 'newscaststudio.com' },
   { name: 'The TV Room · Studio A', domain: 'studioa.thetvroom.com' },
   { name: 'TV Technology', domain: 'tvtechnology.com' },
+  { name: 'TVS WorkHouse', domain: 'tvs.com.tr', domains: ['tvs.com.tr', 'tvsworkhouse.com'], directSearch: false },
+  { name: 'Broadcast Design International', domain: 'bdistudio.net', domains: ['bdistudio.net', 'broadcastdesign.com'], directSearch: false },
+  { name: 'Scena', domain: 'scenapro.com', directSearch: false },
+  { name: 'Broadcast Management Group', domain: 'broadcastmgmt.com', directSearch: false },
+  { name: 'SMODE', domain: 'smode.io', directSearch: false },
 ] as const;
+
+function sourceMatchesHost(source: typeof SOURCES[number], hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (source.domains || [source.domain]).some(domain =>
+    host === domain || host.endsWith('.' + domain)
+  );
+}
 
 type Candidate = { title: string; url: string; snippet: string };
 type DecorImage = { url: string; sourceUrl: string; description: string; licenseStatus: 'unknown'; license: string };
@@ -163,7 +175,7 @@ export async function POST(request: NextRequest) {
   // They run independently; a missing key, timeout or quota error never stops another provider.
   const failures: string[] = [];
   const candidateMap = new Map<string, { source: typeof SOURCES[number]; candidate: Candidate; provider: string }>();
-  const allowedDomainQuery = SOURCES.map(source => 'site:' + source.domain).join(' OR ');
+  const allowedDomainQuery = [...new Set(SOURCES.flatMap(source => source.domains || [source.domain]))].map(domain => 'site:' + domain).join(' OR ');
   const providerQueries = titleVariants.slice(0, 3).map(variant =>
     '"' + variant.replace(/["<>]/g, ' ').slice(0, 180) + '" ("set design" OR "production design" OR "studio set" OR "stage design" OR television) (' + allowedDomainQuery + ')'
   );
@@ -190,7 +202,7 @@ export async function POST(request: NextRequest) {
       try {
         const url = new URL(item.url);
         const source = SOURCES.find(entry => url.protocol === 'https:' &&
-          (url.hostname === entry.domain || url.hostname.endsWith('.' + entry.domain)));
+          sourceMatchesHost(entry, url.hostname));
         if (!source) continue;
         const candidate = {
           title: String(item.title || '').trim().slice(0, 300),
@@ -240,7 +252,7 @@ export async function POST(request: NextRequest) {
       if (!rawUrl || !titleText) return;
       try {
         const url = new URL(rawUrl, 'https://' + source.domain + '/');
-        if (url.protocol !== 'https:' || !(url.hostname === source.domain || url.hostname.endsWith('.' + source.domain)) ||
+        if (url.protocol !== 'https:' || !sourceMatchesHost(source, url.hostname) ||
             /\.(?:jpe?g|png|webp|gif|pdf)(?:$|\?)/i.test(url.pathname)) return;
         url.hash = '';
         for (const key of [...url.searchParams.keys()]) if (/^(utm_|fbclid$|gclid$)/i.test(key)) url.searchParams.delete(key);
@@ -261,7 +273,7 @@ export async function POST(request: NextRequest) {
         const response = await fetchPublisherPage(endpoint, { headers, signal: AbortSignal.timeout(7000), cache: 'no-store', redirect: 'follow' });
         if (!response.ok) { errors.push('HTTP_' + response.status); continue; }
         const finalUrl = new URL(response.url || endpoint);
-        if (finalUrl.protocol !== 'https:' || !(finalUrl.hostname === source.domain || finalUrl.hostname.endsWith('.' + source.domain))) {
+        if (finalUrl.protocol !== 'https:' || !sourceMatchesHost(source, finalUrl.hostname)) {
           errors.push('SEARCH_REDIRECT_OUTSIDE_SOURCE');
           continue;
         }
@@ -300,7 +312,7 @@ export async function POST(request: NextRequest) {
     }
     return { items: items.slice(0, 20), errors, searchUrl: endpoints[0] };
   };
-  const directSources = SOURCES.filter(source => source.domain !== 'newscaststudio.com');
+  const directSources = SOURCES.filter(source => source.domain !== 'newscaststudio.com' && source.directSearch !== false);
   const directJobs = await Promise.allSettled(directSources.map(async source => ({
     source,
     search: await searchDirectSite(source, titleVariants[0] || showName),
@@ -348,7 +360,7 @@ export async function POST(request: NextRequest) {
     });
     if (!page.ok) return null;
     const finalUrl = new URL(page.url || item.candidate.url);
-    if (finalUrl.protocol !== 'https:' || !(finalUrl.hostname === item.source.domain || finalUrl.hostname.endsWith('.' + item.source.domain))) return null;
+    if (finalUrl.protocol !== 'https:' || !sourceMatchesHost(item.source, finalUrl.hostname)) return null;
     const html = (await page.text()).slice(0, 1_500_000);
     const pageTitle = cleanText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || item.candidate.title).slice(0, 300);
     const text = extractPublisherText(html);
