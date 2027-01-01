@@ -115,6 +115,14 @@ assert.ok(directAdapters.includes('AbortSignal.timeout(4800)') && directAdapters
 assert.ok(route.includes('const newscastStudioPromise = fetchNewscastStudioDecorImages(queryVariants)') && route.includes('const directSpecialistPromise = fetchDirectSpecialistDecorSources(') && route.includes('const duckDuckGoPromise = fetchDuckDuckGoDecorSources('), 'NewscastStudio, specialist publishers and DuckDuckGo must run as independent key-free image lanes.');
 assert.ok(route.includes('for (const candidate of newscastStudioResults) addCandidate(candidate)'), 'NewscastStudio images enter the same deduplicated review gallery.');
 assert.ok(route.includes('fetchNewscastStudioDecorImages(imageNames)') && route.includes('const [providerImages, newscastStudioDirectImages] = await Promise.all([') && route.includes('searchStaleNewscastStudioGalleryImages(db, imageNames)'), 'NewscastStudio must be a selectable key-free publisher image engine, with a same-source cached gallery used only when direct egress is blocked.');
+const directGalleryCacheStart = researchProviders.indexOf('export async function searchStaleNewscastStudioGalleryImages');
+const directGalleryCacheEnd = researchProviders.indexOf('async function callFirecrawlDecorText', directGalleryCacheStart);
+const directGalleryCache = researchProviders.slice(directGalleryCacheStart, directGalleryCacheEnd);
+assert.ok(route.includes('storeNewscastStudioDirectGalleryImages') && specialistRoute.includes('storeNewscastStudioDirectGalleryImages') &&
+  directGalleryCache.includes("hashQuery('newscaststudio-direct-gallery-v1::' + identity)") &&
+  directGalleryCache.includes("item.provider || '') !== 'newscaststudio-direct'") &&
+  !directGalleryCache.includes('readCachedNewscastStudioItems'),
+  'NewscastStudio may reuse only its own direct-search cache; its selectable image engine must never read Firecrawl, Serper or Tavily cache entries.');
 assert.ok(route.includes("const requestedImageProvider = ['tavily', 'serper', 'newscaststudio']") && route.includes("requestedImageProvider === 'newscaststudio'") && !route.includes("const requestedImageProvider = ['tavily', 'serper', 'firecrawl']"), 'NewscastStudio must occupy one of the three selectable image engines instead of being mixed into every Tavily/Serper search or requiring a Firecrawl image key.');
 assert.ok(route.includes('newscastStudioImages.slice(0, 4)') && route.includes('.slice(0, 8);') && route.includes('sourcePageCache.size'), 'the décor gallery is capped at eight images and repeated source-page verification is cached per URL.');
 assert.ok(page.includes("useState<'tavily' | 'serper' | 'newscaststudio'>('tavily')"), 'Tavily, Serper and direct NewscastStudio remain the three independent image engines.');
