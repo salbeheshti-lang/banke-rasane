@@ -26,6 +26,7 @@ import { inferArchiveCategory, inferProgramStructure } from '@/lib/program-struc
 import { normalizeArchiveSearchText } from '@/lib/search-normalization';
 import { translateFieldsWithFallback } from '@/lib/translation-pipeline';
 import { translateWithGoogleFromBrowser } from '@/lib/translation-fallback';
+import { UpdatesView } from '@/components/updates/UpdatesView';
 
 // Social publishing always uses the Main Worker on hosted previews, even if an old
 // manually selected API base remains in localStorage. The legacy route ignores
@@ -1063,7 +1064,7 @@ function HomeInner() {
   // The toggle button calls toggleLang() which switches fa ↔ en and updates
   // <html lang/dir> + persists to localStorage.
   const { lang, toggleLang, t } = useLang();
-  const [currentView, setCurrentView] = useState<'dashboard' | 'programs' | 'genre' | 'reports' | 'add' | 'suggestions' | 'favorites'>('dashboard');
+  const [currentView, setCurrentView] = useState<'dashboard' | 'programs' | 'genre' | 'reports' | 'add' | 'suggestions' | 'favorites' | 'updates'>('dashboard');
   const [selectedGenre, setSelectedGenre] = useState<Genre | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
@@ -1345,6 +1346,13 @@ function HomeInner() {
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  useEffect(() => {
+    const openUpdates = () => { setCurrentView('updates'); setSelectedGenre(null); setDrawerOpen(false); };
+    window.addEventListener('bankresaneh:open-updates', openUpdates);
+    if (new URLSearchParams(window.location.search).get('updates') === '1') openUpdates();
+    return () => window.removeEventListener('bankresaneh:open-updates', openUpdates);
+  }, []);
+
   // Pop the history stack and restore the previous view (used by the back button).
   const goBack = () => {
     setViewStack(prev => {
@@ -1377,7 +1385,7 @@ function HomeInner() {
     }
   };
 
-  const handleNavigate = (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites') => {
+  const handleNavigate = (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites' | 'updates') => {
     navigate(v, null);
   };
 
@@ -1571,6 +1579,7 @@ function HomeInner() {
         {currentView === 'genre' && selectedGenre && <ProgramsView genre={selectedGenre} talkShows={talkShows} uploadedShows={uploadedShows} setUploadedShows={setUploadedShows} onShowClick={setSelectedShow} favoriteNums={favoriteNums} onToggleFavorite={handleToggleFavorite} onEdit={(s) => { setEditingShow(s); setPresetGenre(null); setPresetCategory(undefined); navigate('add'); }} showToast={showToast} onPublish={setPublishShows} onExport={(shows, fmt) => setExportPreview({ shows, format: fmt })} canEdit={canEdit} onAdd={() => handleAddFromGenre(selectedGenre)} genres={genres} onGenreSelect={(g) => navigate('genre', g)} onNavigate={handleNavigate} />}
         {currentView === 'reports' && <ReportsView talkShows={talkShows} uploadedShows={uploadedShows} showToast={showToast} canManageSettings={hasPermission('manage_settings') || isAdmin} onExport={(shows, format, meta) => setExportPreview({ shows, format, ...meta })} />}
         {currentView === 'suggestions' && currentUser && <SuggestionsView currentUser={currentUser} showToast={showToast} />}
+        {currentView === 'updates' && <UpdatesView />}
         {currentView === 'add' && canEdit && <AddEditView key={editingShow?.num ?? 'new'} talkShows={talkShows} onSave={handleSaveShow} editingShow={editingShow} setEditingShow={setEditingShow} onDone={() => { setEditingShow(null); setSelectedGenre(null); setPresetCategory(undefined); setPresetGenre(null); setCurrentView('programs'); if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' }); }} showToast={showToast} presetCategory={presetCategory} presetGenre={presetGenre} genres={genres} canManageCapacity={isAdmin} canApproveInternalDecor={currentUser?.role === 'manager'} />}
         {currentView === 'add' && !canEdit && (
           <div className="premium-glass p-8 text-center">
@@ -2246,7 +2255,7 @@ function DrawerMenu({
   open: boolean;
   onClose: () => void;
   currentView: string;
-  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites') => void;
+  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'favorites' | 'updates') => void;
   onGenreSelect: (g: Genre) => void;
   onLogout: () => void;
   onOpenSettings: () => void;
@@ -2272,6 +2281,7 @@ function DrawerMenu({
     { key: 'favorites', label: 'برنامه‌های ذخیره‌شده', icon: 'bookmark', desc: favoriteCount ? `${favoriteCount.toLocaleString('fa-IR')} برنامه انتخاب‌شده` : 'فهرست شخصی برنامه‌ها' },
     ...(canEditShows ? [{ key: 'add', label: t('view.add'), icon: 'plus', desc: t('view.add.desc') }] : []),
     { key: 'reports', label: t('view.reports'), icon: 'reports', desc: t('view.reports.desc') },
+    { key: 'updates', label: 'به‌روزرسانی‌ها', icon: 'download', desc: 'نسخه‌های جدید و فهرست تغییرات برنامه' },
     { key: 'suggestions', label: 'پیام جدید', icon: 'mail-plus', desc: isAdmin ? 'صندوق پیام‌ها و پیگیری کاربران' : 'ارسال پیام مستقیم به مدیر' },
   ] as const;
 
@@ -2569,6 +2579,7 @@ function NavIcon({ name }: { name: string }) {
     grid: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />,
     plus: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />,
     reports: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />,
+    download: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3" />,
     'mail-plus': <><rect x="3" y="5" width="18" height="14" rx="2" strokeWidth={2} /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m4 7 8 6 8-6M16.5 3v5m-2.5-2.5h5" /></>,
     exit: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />,
   };
@@ -2595,7 +2606,7 @@ function MobileBottomNav({
   canEdit,
 }: {
   currentView: string;
-  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions') => void;
+  onNavigate: (v: 'dashboard' | 'programs' | 'reports' | 'add' | 'suggestions' | 'updates') => void;
   onGenreSelect: (g: Genre) => void;
   onLogout: () => void;
   onOpenDrawer: () => void;

@@ -57,3 +57,20 @@ self.addEventListener('fetch', (event) => {
     }
   }));
 });
+
+
+// A notification click returns the user to the update center in the running app.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of windows) {
+      if ('focus' in client) {
+        client.postMessage({ type: 'OPEN_UPDATES' });
+        await client.focus();
+        return;
+      }
+    }
+    await self.clients.openWindow('/?updates=1');
+  })());
+});

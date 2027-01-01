@@ -128,6 +128,9 @@ jobs:
       - name: Test release role, image, PDF and social policy
         run: bun run test:release-policy
 
+      - name: Test unified release feed and update notifications
+        run: bun run test:update-center
+
       - name: Audit bundled archive seed data
         run: bun run test:seed-data
 

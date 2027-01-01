@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
+import packageJson from "./package.json";
 
 const nextConfig: NextConfig = {
+  // Embed the exact build version so older clients can compare it with the live release feed.
+  env: { NEXT_PUBLIC_APP_VERSION: packageJson.version },
   output: "standalone",
   reactStrictMode: false,
   // Cloudflare Workers do not provide Next's default image optimizer.
