@@ -155,8 +155,8 @@ async function callSerperImages(apiKey: string, query: string, page = 1): Promis
 function normalizeCachedProgrammeName(value: string): string {
   return String(value || '').normalize('NFKC').toLocaleLowerCase()
     .replace(/[’‘]/g, "'")
-    .replace(/[^\\p{L}\\p{N}]+/gu, ' ')
-    .replace(/\\s+/g, ' ').trim().replace(/^the\\s+/, '');
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ').trim().replace(/^the\s+/, '');
 }
 
 /**
@@ -173,10 +173,10 @@ async function readCachedFirecrawlNewscastStudioItems(
   const identities = programmeNames.map(normalizeCachedProgrammeName).filter(value => value.length >= 4);
   if (!identities.length) return [];
   try {
-    const result = await db.prepare(`SELECT response_json, expires_at, created_at
+    const result = await db.prepare(\`SELECT response_json, expires_at, created_at
       FROM research_provider_cache
       WHERE instr(response_json, 'newscaststudio.com') > 0
-      ORDER BY created_at DESC LIMIT 40`).all();
+      ORDER BY created_at DESC LIMIT 40\`).all();
     const rows = Array.isArray(result?.results) ? result.results : [];
     const output: ResearchSearchItem[] = [];
     const seen = new Set<string>();
@@ -190,15 +190,15 @@ async function readCachedFirecrawlNewscastStudioItems(
         const url = String(item?.url || '').trim();
         let parsed: URL;
         try { parsed = new URL(url); } catch { continue; }
-        if (parsed.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(parsed.hostname)) continue;
+        if (parsed.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(parsed.hostname)) continue;
         const evidence = normalizeCachedProgrammeName([
           item.title, item.snippet, item.content, url,
         ].map(value => String(value || '')).join(' '));
         if (!identities.some(identity => evidence.includes(identity))) continue;
-        if (!/\\bsetstudio\\b|\\bset\\s+design\\b|\\bproduction\\s+design\\b|\\bstudio\\s+set\\b/i.test(
+        if (!/\bsetstudio\b|\bset\s+design\b|\bproduction\s+design\b|\bstudio\s+set\b/i.test(
           String(item.title || '') + ' ' + String(item.snippet || '').slice(0, 2500) + ' ' + url
         )) continue;
-        const key = parsed.href.replace(/\\/$/, '');
+        const key = parsed.href.replace(/\/$/, '');
         if (seen.has(key)) continue;
         seen.add(key);
         output.push({
@@ -230,14 +230,14 @@ export async function searchStaleNewscastStudioGalleryImages(
   for (const item of cached) {
     let source: URL;
     try { source = new URL(item.url); } catch { continue; }
-    if (!/^\\/setstudio\\//i.test(source.pathname)) continue;
-    const markdown = item.snippet + '\\n' + String(item.content || '');
-    for (const match of markdown.matchAll(/!\\[[^\\]]*\\]\\((https:\\/\\/[^)\\s]+)\\)/g)) {
+    if (!/^\/setstudio\//i.test(source.pathname)) continue;
+    const markdown = item.snippet + '\n' + String(item.content || '');
+    for (const match of markdown.matchAll(/!\[[^\]]*\]\((https:\/\/[^)\s]+)\)/g)) {
       const imageUrl = String(match[1] || '').trim();
       try {
         const parsed = new URL(imageUrl);
-        if (parsed.protocol !== 'https:' || !/(^|\\.)newscaststudio\\.com$/i.test(parsed.hostname)) continue;
-        if (!/^\\/wp-content\\/gallery\\//i.test(parsed.pathname) || seen.has(parsed.href)) continue;
+        if (parsed.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(parsed.hostname)) continue;
+        if (!/^\/wp-content\/gallery\//i.test(parsed.pathname) || seen.has(parsed.href)) continue;
         seen.add(parsed.href);
         images.push({
           url: parsed.href,
