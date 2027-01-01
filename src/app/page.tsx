@@ -6596,7 +6596,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const decorSourceScore = (item: any) => {
         const titleText = String(item.title || '').toLowerCase();
         const urlText = String(item.url || '').toLowerCase();
-        return (/(?:broadcast|television|tv)\\s+(?:set|studio)\\s+design|(?:set|studio|stage)\\s+(?:design|gallery|tour|reveal)|production design/.test(titleText) ? 100 : 0)
+        return (/(?:broadcast|television|tv)\s+(?:set|studio)\s+design|(?:set|studio|stage)\s+(?:design|gallery|tour|reveal)|production design/.test(titleText) ? 100 : 0)
           + (/(?:newscaststudio|setstudio|scottfleary|jackmorton|consortiumstudios|goodnight)/.test(urlText) ? 25 : 0)
           + (/(?:designed by|production designer|set designer|scenic designer|fabricated by|built by)/i.test(String(item.originalExcerpt || item.excerpt || '')) ? 10 : 0);
       };
