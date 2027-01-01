@@ -287,7 +287,7 @@ assert.ok(centralSmartAssistantRoute.includes('authenticateCentralRequest') && c
 assert.ok(translationPipeline.includes('hasLatinText') && translationPipeline.includes('hasPersianText && !hasLatinText'), 'Mixed Persian/Latin fields still pass through Google Translate while Persian-only fields are preserved');
 assert.ok(translationPipeline.includes('googleProvider(original)') && translationPipeline.includes('const entries = Object.entries(fields)') && translationPipeline.includes('for (let offset = 0; offset < entries.length; offset += 2)') && translationPipeline.includes('const batch = entries.slice(offset, offset + 2)') && translationPipeline.includes('await Promise.all(batch.map') && !translationPipeline.includes('DeepSeek'), 'Google translation processes fields in bounded concurrent batches rather than one long serial chain');
 assert.ok(centralMetadata.includes('cleanDecorPublisherText(entry.pageText).slice(0, 2200)') && centralMetadata.includes('translationFields[key] = protectedText.text') && translationFallback.includes('maxLength = 850') && page.includes("target === 'decorSummary' ? 5000 : 100000"), 'automatic decor research translates substantial source excerpts through 850-character Google chunks while preserving the 100,000-character detailed-field limit');
-assert.ok(page.includes("const providers = ['tavily', 'serper', 'firecrawl'] as const") &&
+assert.ok(page.includes('const providers = [decorTextProvider] as const') &&
   page.includes('const handleDecorTextSearch = async') && page.includes('decorTextProvider,') &&
   page.includes('Promise.all(providers.map(async provider =>') && !page.includes('if (sources.length) break;') &&
   page.includes('handleSpecialistDecorResearch(updated, { silent: true })') &&
@@ -295,7 +295,7 @@ assert.ok(page.includes("const providers = ['tavily', 'serper', 'firecrawl'] as 
   !page.includes('await handleAutomaticDecorResearch(updated)') && !page.includes('decorWebEngine') &&
   page.includes('if (!String(current.decorSummary || \'\').trim() && summary)') &&
   page.includes('if (!String(current.decorDescription || \'\').trim() && description)'),
-  'automatic metadata import runs direct specialist research only, while Tavily/Serper/Firecrawl remain in their separate independent paid décor text controls');
+  'automatic metadata import runs direct specialist research only, while Tavily/Serper/Firecrawl remain independently selectable paid décor text controls');
 const decorTextProviderStart = centralMetadata.indexOf('const requestedTextProvider');
 const decorTextProviderEnd = centralMetadata.indexOf("if (mode === 'decorOnly' || mode === 'decorResearch')", decorTextProviderStart);
 const decorTextProviderBlock = centralMetadata.slice(decorTextProviderStart, decorTextProviderEnd);
