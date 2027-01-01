@@ -6644,7 +6644,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextStatus(!title ? 'نام کامل برنامه برای پژوهش دکور لازم است.' : 'پژوهش خودکار دکور به سرور مرکزی نیاز دارد.');
       return researchForm;
     }
-    const providers = ['tavily', 'serper', 'firecrawl'] as const;
+    const providers = [decorTextProvider] as const;
     const collectedSources: any[] = [];
     const collectedReviews: any[] = [];
     const providerDiagnostics: Array<{ provider: string; sources: number; candidates: number; errors: string[]; error?: string }> = [];
