@@ -6759,7 +6759,8 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
         setDecorTextStatus('پژوهش خودکار: ' + uniqueSources.length.toLocaleString('fa-IR') +
           ' منبع دارای شواهد مستقیم؛ هر سه سرویس مستقل بررسی شدند. ' +
           ((summary || description) ? 'متن فارسیِ مستند با مسیر بهینه‌سازی تولید شد و فقط فیلدهای خالی تکمیل شدند.' :
-            'منابع برای بررسی ذخیره شدند؛ به‌دلیل ناکافی‌بودن شواهد یا خطای بهینه‌سازی، متن خام و نامرتبط وارد فیلدها نشد.') +
+            hasEmptyDecorField ? 'منابع برای بررسی ذخیره شدند؛ شواهد کافی برای تولید متن مستند به دست نیامد یا بهینه‌سازی ناموفق بود، بنابراین متن خام وارد فیلدها نشد.' :
+              'مقادیر قبلی خلاصه و توضیحات حفظ شدند و فقط منابع جدید به فهرست منابع افزوده شدند.') +
           (optimizationWarning ? ' هشدار: ' + optimizationWarning : '') + ' ' +
           providerDiagnostics.map(item => item.provider + ': ' + item.sources + ' منبع' +
             (item.errors.length ? ' (' + item.errors.join('، ') + ')' : item.error ? ' (' + item.error + ')' : '')).join('؛ '));
