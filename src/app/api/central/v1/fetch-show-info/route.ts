@@ -2759,10 +2759,15 @@ if (mode === 'decorTextOnly') {
       const programmeNames = [decorTitle, ...(Array.isArray(rawDecorSearchContext.titleAliases) ? rawDecorSearchContext.titleAliases : [])]
         .map((value: unknown) => String(value || '').trim()).filter(Boolean);
       // Independent direct publisher search: no Tavily/Serper/Firecrawl key or credit.
-      const directTextSearch = await searchNewscastStudioDecorText(programmeNames).catch(error => ({
-        sources: [], reviewCandidates: [],
-        diagnostics: { configured: true as const, provider: 'newscaststudio-direct' as const, searchUrl: '', searchSucceeded: false, candidates: 0, pagesInspected: 0, accepted: 0, needsReview: 0, errors: [error instanceof Error ? error.message.slice(0, 100) : 'NEWCASTSTUDIO_SEARCH_FAILED'] },
-      }));
+      const directTextSearch = requestBody?.includeDirectPublisher === false
+        ? {
+            sources: [], reviewCandidates: [],
+            diagnostics: { configured: true as const, provider: 'newscaststudio-direct' as const, searchUrl: '', searchSucceeded: false, candidates: 0, pagesInspected: 0, accepted: 0, needsReview: 0, errors: [] as string[] },
+          }
+        : await searchNewscastStudioDecorText(programmeNames).catch(error => ({
+            sources: [], reviewCandidates: [],
+            diagnostics: { configured: true as const, provider: 'newscaststudio-direct' as const, searchUrl: '', searchSucceeded: false, candidates: 0, pagesInspected: 0, accepted: 0, needsReview: 0, errors: [error instanceof Error ? error.message.slice(0, 100) : 'NEWSCASTSTUDIO_SEARCH_FAILED'] },
+          }));
       for (const source of directTextSearch.sources) {
         inspected.push({
           item: { title: source.title, url: source.url, snippet: source.excerpt, provider: 'newscaststudio-direct' },
