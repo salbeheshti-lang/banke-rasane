@@ -18,6 +18,15 @@ function validatePublicHttpsUrl(raw: string): URL | null {
   } catch { return null; }
 }
 
+function sniffImageType(bytes: Uint8Array): string | null {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 6 && (String.fromCharCode(...bytes.slice(0, 6)) === 'GIF87a' || String.fromCharCode(...bytes.slice(0, 6)) === 'GIF89a')) return 'image/gif';
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') return 'image/webp';
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(4, 8)) === 'ftyp' && /^(?:avif|avis)$/.test(String.fromCharCode(...bytes.slice(8, 12)))) return 'image/avif';
+  return null;
+}
+
 async function readLimitedBody(response: Response): Promise<Uint8Array> {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -80,10 +89,7 @@ export async function POST(request: NextRequest) {
     const finalUrl = validatePublicHttpsUrl(response.url || sourceUrl.href);
     if (!finalUrl) return NextResponse.json({ error: 'مسیر تغییرمسیر تصویر معتبر نیست.' }, { status: 502 });
 
-    const contentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (!ALLOWED_IMAGE_TYPES.has(contentType)) {
-      return NextResponse.json({ error: 'نشانی انتخاب‌شده فایل تصویری قابل‌نمایش ارائه نکرد.' }, { status: 415 });
-    }
+    const declaredContentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     const declaredLength = Number(response.headers.get('content-length') || 0);
     if (declaredLength > MAX_IMAGE_BYTES) {
       return NextResponse.json({ error: 'حجم تصویر برای پیش‌نمایش بیش از حد مجاز است.' }, { status: 413 });
@@ -91,6 +97,8 @@ export async function POST(request: NextRequest) {
 
     const bytes = await readLimitedBody(response);
     if (!bytes.byteLength) return NextResponse.json({ error: 'فایل تصویر خالی است.' }, { status: 422 });
+    const contentType = ALLOWED_IMAGE_TYPES.has(declaredContentType) ? declaredContentType : sniffImageType(bytes);
+    if (!contentType) return NextResponse.json({ error: 'نشانی انتخاب‌شده فایل تصویری قابل‌نمایش ارائه نکرد.' }, { status: 415 });
     const body = new ArrayBuffer(bytes.byteLength);
     new Uint8Array(body).set(bytes);
     return new NextResponse(body, {
