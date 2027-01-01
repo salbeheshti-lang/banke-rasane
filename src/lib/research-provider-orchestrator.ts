@@ -890,12 +890,21 @@ export async function searchDecorResearchSources(
         }
       }
     }
+    const programmeTitle = queries[0]?.match(/^"([^"]+)"/)?.[1] || queries[0] || '';
+    const staleItems = !items.length && providerErrors.some(error => /FIRECRAWL_HTTP_402|FIRECRAWL_NOT_CONFIGURED/.test(error))
+      ? await readCachedFirecrawlNewscastStudioItems(db, [programmeTitle])
+      : [];
+    const staleCache = staleItems.length > 0;
     const result: ResearchSearchResult = {
-      items: items.slice(0, 24), provider: 'firecrawl-decor', cached: false, fallbackUsed: false,
+      items: (items.length ? items : staleItems).slice(0, 24),
+      provider: staleCache ? 'firecrawl-stale-cache' : 'firecrawl-decor',
+      cached: staleCache, staleCache, fallbackUsed: false,
       quotaBlocked, configuredProviders: apiKey ? ['firecrawl-api-key'] : [],
       providerErrors, pagesRequested: allowedQueries.length, pagesFetched, resultWindow: 24,
     };
-    if (db) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
+    // Never refresh the normal provider cache with stale content. The explicit
+    // staleCache flag and original extraction timestamp must remain visible.
+    if (db && !staleCache) await db.prepare('INSERT INTO research_provider_cache (cache_key, response_json, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(cache_key) DO UPDATE SET response_json = excluded.response_json, expires_at = excluded.expires_at, created_at = excluded.created_at')
       .bind(cacheKey, JSON.stringify(result), now + CACHE_TTL_SECONDS, now).run();
     return result;
   }
