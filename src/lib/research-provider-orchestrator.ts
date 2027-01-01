@@ -615,10 +615,10 @@ export async function searchDecorImagesWithTavily(
     try { return { ...(JSON.parse(cached.response_json) as any), cached: true }; }
     catch { /* refresh malformed provider-specific cache */ }
   }
-  if (!apiKey && !isFirecrawl) {
+  if (!apiKey) {
     return {
       items: [], configured: false, cached: false,
-      error: isTavily ? 'TAVILY_DECOR_IMAGE_NOT_CONFIGURED' : 'SERPER_NOT_CONFIGURED',
+      error: isTavily ? 'TAVILY_DECOR_IMAGE_NOT_CONFIGURED' : isFirecrawl ? 'FIRECRAWL_NOT_CONFIGURED' : 'SERPER_NOT_CONFIGURED',
       provider: selectedProvider,
     };
   }
