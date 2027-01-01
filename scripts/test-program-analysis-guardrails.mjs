@@ -38,7 +38,7 @@ assert.ok(independentEvidenceStart >= 0 && independentEvidenceEnd > independentE
   independentEvidenceBlock.includes('sourceContext.existingDecorSummary') &&
   independentEvidenceBlock.includes('sourceContext.existingDecorDescription') &&
   !independentEvidenceBlock.includes('sourceContext.programSummary') &&
-  independentQwenRoute.includes('if (!evidenceText) return NextResponse.json') &&
+  independentQwenRoute.includes('if (!evidenceText || !hasUsableDecorEvidence) return NextResponse.json') &&
   independentQwenRoute.includes('نام، ژانر، قالب، خلاصه عمومی') &&
   independentQwenRoute.includes('const directDesignEvidence =') && independentQwenRoute.includes('academicOrCreditsNoise') && independentQwenRoute.includes('hasUsableDecorEvidence'),
   'independent Qwen must not turn a programme synopsis, genre, network or studio mention into décor evidence');
