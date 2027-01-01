@@ -13,7 +13,8 @@ assert.match(pageSource, /includeDirectPublisher: false/, 'all three provider UI
 assert.match(pageSource, /flexibleToken/, 'browser translation tolerates whitespace inserted into placeholders');
 assert.match(previewSource, /FIRECRAWL_HTTP_402/, 'Firecrawl 402 is exposed as a non-fatal source fallback');
 assert.match(previewSource, /previewText: String\(body\?\.snippet \|\| ''\)/, 'Firecrawl 402 preserves the search-engine excerpt as a limited preview');
-assert.match(previewSource, /previewKind: 'search_excerpt'/, 'the fallback preview is explicitly identified as a search excerpt, not full article text');
+assert.match(previewSource, /previewKind: body\?\.cachedAt \? 'stale_cached_extraction' : 'search_excerpt'/, 'the fallback preview distinguishes a previous cached extraction from a search-engine excerpt');
+assert.match(previewSource, /FIRECRAWL_NOT_CONFIGURED/, 'a missing Firecrawl key also returns a clearly labeled non-fatal preview instead of hiding cached evidence');
 assert.match(pageSource, /decorCandidatePreviewKinds/, 'the UI tracks the provenance of candidate previews');
 assert.match(pageSource, /گزیدهٔ موتور جست‌وجو؛ متن کامل دریافت نشده/, 'the UI never labels a search excerpt as translated full text');
 assert.match(pageSource, /بازکردن جستجو در NewscastStudio/, 'a blocked publisher fallback is labelled as a search page, not as an article link');
