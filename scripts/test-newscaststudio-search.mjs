@@ -54,41 +54,53 @@ assert.ok(fallbackResults[0].url.includes('ncs_ellen_02-360x140.jpg'), 'the bloc
 assert.equal(fallbackResults[0].sourceUrl, galleryUrl, 'the fallback image keeps the exact gallery page as its source');
 
 
-const staleGalleryMarkdown = [
+const staleGalleryImages = [
+  {
+    title: 'The Ellen DeGeneres Show Broadcast Set Design Gallery',
+    url: 'https://www.newscaststudio.com/wp-content/gallery/ellen-season-12/ncs_ellen_01.JPG',
+    sourceUrl: galleryUrl,
+    description: 'Full-resolution studio set photograph',
+    provider: 'newscaststudio-direct',
+  },
   ...Array.from({ length: 9 }, (_, index) => {
     const n = String(index + 1).padStart(2, '0');
-    return '![](https://www.newscaststudio.com/wp-content/gallery/ellen-season-12/thumbs/thumbs_ncs_ellen_' + n + '.JPG)';
+    return {
+      title: 'The Ellen DeGeneres Show Broadcast Set Design Gallery',
+      url: 'https://www.newscaststudio.com/wp-content/gallery/ellen-season-12/thumbs/thumbs_ncs_ellen_' + n + '.JPG',
+      sourceUrl: galleryUrl,
+      description: 'Studio set view ' + n,
+      provider: 'newscaststudio-direct',
+    };
   }),
-  '![](https://www.newscaststudio.com/wp-content/gallery/ellen-season-12/ncs_ellen_01.JPG)',
-  '![](https://www.newscaststudio.com/wp-content/banners/irrelevant.gif)',
-].join('\\n');
-const staleCacheRows = [{
-  response_json: JSON.stringify({ items: [{
-    title: 'The Ellen DeGeneres Show Broadcast Set Design Gallery',
-    url: galleryUrl,
-    snippet: '# The Ellen DeGeneres Show\\n\\n' + staleGalleryMarkdown,
-    provider: 'firecrawl',
-  }, {
+  {
     title: 'Family Game Fight Broadcast Set Design Gallery',
-    url: 'https://www.newscaststudio.com/setstudio/family-game-fight/',
-    snippet: '# Family Game Fight\\n\\nThe format first appeared on The Ellen DeGeneres Show.\\n\\n' + staleGalleryMarkdown,
-    provider: 'firecrawl',
-  }] }),
-  expires_at: 1,
-  created_at: 1700000000,
-}];
+    url: 'https://www.newscaststudio.com/wp-content/gallery/family-game-fight/family-game-fight-set.jpg',
+    sourceUrl: 'https://www.newscaststudio.com/setstudio/family-game-fight/',
+    description: 'A different programme gallery',
+    provider: 'newscaststudio-direct',
+  },
+];
+const staleCacheRow = {
+  response_json: JSON.stringify({ items: staleGalleryImages, provider: 'newscaststudio-direct' }),
+  created_at: Math.floor(Date.now() / 1000) - 3600,
+};
 const staleDb = {
   prepare(sql) {
-    assert.ok(sql.includes("instr(response_json, 'newscaststudio.com')"), 'stale lookup is restricted to NewscastStudio cache rows');
-    return { all: async () => ({ results: staleCacheRows }) };
+    assert.ok(sql.includes('SELECT response_json, created_at FROM research_provider_cache WHERE cache_key = ?'), 'stale lookup uses the programme-specific direct publisher cache key');
+    return {
+      bind(cacheKey) {
+        assert.ok(typeof cacheKey === 'string' && cacheKey.length > 0, 'cache lookup is keyed by normalized programme identity');
+        return { first: async () => staleCacheRow };
+      },
+    };
   },
 };
 const staleImages = await searchStaleNewscastStudioGalleryImages(staleDb, [programme]);
 assert.equal(staleImages.length, 8, 'stale cache returns no more than eight exact NewscastStudio gallery images');
-assert.ok(staleImages.every(item => item.staleCache && item.provider === 'newscaststudio-stale-cache'), 'cached images are explicitly stale and never labeled as fresh direct results');
+assert.ok(staleImages.every(item => item.staleCache && item.provider === 'newscaststudio-direct-stale-cache'), 'cached images are explicitly stale and never labeled as fresh direct results');
 assert.ok(staleImages.every(item => item.sourceUrl === galleryUrl && item.url.includes('/wp-content/gallery/')), 'cached images retain the original publisher gallery and exact source image URLs');
 assert.ok(staleImages[0].url.endsWith('/ncs_ellen_01.JPG') && !staleImages[0].url.includes('/thumbs/'), 'full-resolution cached gallery images are preferred before thumbnails.');
-assert.ok(staleImages.every(item => !item.url.includes('family-game-fight')), 'a different programme gallery is rejected even when its description merely mentions the requested programme');
+assert.ok(staleImages.every(item => !item.url.includes('family-game-fight')), 'a different programme gallery is rejected even when present in the same cache payload');
 assert.deepEqual(await searchStaleNewscastStudioGalleryImages(staleDb, ['The Jennifer Hudson Show']), [], 'cached images for a different programme are never reused');
 assert.deepEqual(await searchStaleNewscastStudioGalleryImages(staleDb, ['']), [], 'empty programme identity never returns cached images');
 
