@@ -1,4 +1,5 @@
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
+import { fetchPublisherPage } from '@/lib/publisher-browser-fetch';
 
 export type NewscastStudioDecorTextSource = {
   title: string;
@@ -105,10 +106,10 @@ export async function searchNewscastStudioDecorText(
   try {
     const pages: Array<{ url: URL; title: string; snippet: string }> = [];
     const seen = new Set<string>();
-    const response = await fetchImpl(searchUrl, {
+    const response = await fetchPublisherPage(searchUrl, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
       signal: AbortSignal.timeout(4000),
-    });
+    }, fetchImpl);
     if (response.ok) {
       result.diagnostics.searchSucceeded = true;
       const html = (await response.text()).slice(0, 1_800_000);
@@ -139,10 +140,10 @@ export async function searchNewscastStudioDecorText(
       const restUrl = 'https://www.newscaststudio.com/wp-json/wp/v2/search?search=' +
         encodeURIComponent(primary) + '&per_page=12';
       try {
-        const restResponse = await fetchImpl(restUrl, {
+        const restResponse = await fetchPublisherPage(restUrl, {
           headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', 'Accept-Language': 'en-US,en;q=0.9' },
           signal: AbortSignal.timeout(3000),
-        });
+        }, fetchImpl);
         if (restResponse.ok) {
           const rows = await restResponse.json() as Array<any>;
           for (const row of Array.isArray(rows) ? rows : []) {
@@ -168,7 +169,7 @@ export async function searchNewscastStudioDecorText(
     if (!pages.length) {
       const rssUrl = 'https://www.newscaststudio.com/?s=' + encodeURIComponent(primary) + '&feed=rss2';
       try {
-        const rssResponse = await fetchImpl(rssUrl, {
+        const rssResponse = await fetchPublisherPage(rssUrl, {
           headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/xml, text/xml', 'Accept-Language': 'en-US,en;q=0.9' },
           signal: AbortSignal.timeout(3000),
         });
@@ -205,10 +206,10 @@ export async function searchNewscastStudioDecorText(
     const inspected = await Promise.all(pages.slice(0, 5).map(async page => {
       result.diagnostics.pagesInspected += 1;
       try {
-        const pageResponse = await fetchImpl(page.url.href, {
+        const pageResponse = await fetchPublisherPage(page.url.href, {
           headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
           signal: AbortSignal.timeout(4500),
-        });
+        }, fetchImpl);
         if (!pageResponse.ok) {
           return { page, title: page.title, text: '', status: 'page_unavailable' as const };
         }
