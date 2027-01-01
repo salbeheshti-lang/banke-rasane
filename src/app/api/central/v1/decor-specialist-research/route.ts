@@ -256,13 +256,30 @@ export async function POST(request: NextRequest) {
     const titleDetail = detailPattern.test(pageTitle + ' ' + item.candidate.title);
     const bodyDetail = detailPattern.test(text);
     const snippetDetail = detailPattern.test(item.candidate.snippet);
-    const hasDesignContext = titleDesign || bodyDesign || snippetDesign;
-    const hasConcreteDetail = titleDetail || bodyDetail || snippetDetail;
+
+    // The programme and the physical-set claim must be linked in the same
+    // headline or sentence. Global page-wide booleans can otherwise combine
+    // an unrelated biography with a generic studio-design paragraph.
+    const directDesignClaim = /\b(?:set|studio|stage|soundstage|scenic|production)\b[^.!?؟;]{0,100}\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged|features?|includes?|unveiled|redesigned|built|constructed|renovated)\b|\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged|features?|includes?|unveiled|redesigned|built|constructed|renovated)\b[^.!?؟;]{0,100}\b(?:set|studio|stage|soundstage|scenic|production)\b/i;
+    const directTitleEvidence = identityTitle && directDesignClaim.test(pageTitle + ' ' + item.candidate.title);
+    const pageSentences = text.replace(/([.!?؟;])\s+(?=[\p{L}\p{N}])/gu, '$1\n')
+      .split(/\n+/).map(value => value.trim()).filter(Boolean);
+    const directBodySentenceIndex = pageSentences.findIndex(sentence =>
+      matchesProgramIdentity(sentence, titleVariants) && directDesignClaim.test(sentence));
+    const directBodyEvidence = directBodySentenceIndex >= 0;
+    const evidenceWindow = directBodyEvidence
+      ? pageSentences.slice(Math.max(0, directBodySentenceIndex - 1), Math.min(pageSentences.length, directBodySentenceIndex + 2))
+      : [];
+    const localEvidence = evidenceWindow.join('\n');
+    const namedProductionCredit = /\b(?:designed by|design by|production designer|set designer|scenic designer|art director|fabricated by|built by)\b/i.test(localEvidence);
+    const hasConcreteDetail = detailPattern.test(localEvidence);
+    const hasDesignContext = directTitleEvidence || directBodyEvidence;
     const score = (identityTitle ? 12 : 0) + (identityBody ? 5 : 0) + (identitySnippet ? 2 : 0)
       + (titleDesign ? 6 : 0) + (bodyDesign ? 3 : 0) + (snippetDesign ? 2 : 0)
       + (titleDetail ? 4 : 0) + (bodyDetail ? 2 : 0) + (snippetDetail ? 1 : 0)
+      + (directTitleEvidence ? 30 : 0) + (directBodyEvidence ? 20 : 0)
       + (item.source.domain === 'newscaststudio.com' ? 3 : 0);
-    const accepted = hasProgramIdentity && (hasDesignContext || hasConcreteDetail);
+    const accepted = directTitleEvidence || (directBodyEvidence && (namedProductionCredit || hasConcreteDetail));
     const images = accepted ? extractImages(html, finalUrl.href, pageTitle) : [];
     const fields = accepted ? extractEvidenceFields(text + ' ' + item.candidate.snippet) : {};
     return {
