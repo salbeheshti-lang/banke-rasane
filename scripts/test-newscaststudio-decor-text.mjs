@@ -41,7 +41,7 @@ const galleryHtml = `<html><head>
   <p>The set is located on the Warner Brothers Studios lot in Burbank, California.</p>
   <p>Set Design: Consortium Studios / Anton Goss. Fabrication: Goodnight &amp; Co. Display Technology: Unilumin.</p>
   <p>The studio uses large LED video display panels and a layered stage arrangement.</p>
-  <img src="/wp-content/gallery/ellen-season-12/ncs_ellen_01.JPG" alt="Ellen studio set full view">
+  <img src="/wp-content/plugins/a3-lazy-load/assets/images/lazy_placeholder.gif" data-src="/wp-content/gallery/ellen-season-12/ncs_ellen_01.JPG" alt="Ellen studio set full view">\n  <img src="/wp-content/plugins/a3-lazy-load/assets/images/lazy_placeholder.gif" alt="placeholder only">
 </article></main></body></html>`;
 const calls = [];
 const fakeFetch = async (url, init = {}) => {
@@ -63,6 +63,7 @@ assert.equal(result.diagnostics.provider, 'newscaststudio-direct');
 assert.equal(result.diagnostics.accepted, 1);
 assert.equal(result.images.length, 1, 'the direct text lane reuses the same fetched gallery HTML to extract images without a second Browser Run');
 assert.ok(result.images[0].url.endsWith('/ncs_ellen_01.JPG') && result.images[0].sourceUrl === galleryUrl, 'extracted gallery images retain the exact publisher page attribution');
+assert.equal(result.images.some(image => /lazy_placeholder|placeholder/i.test(image.url)), false, 'lazy placeholders are never returned as gallery images');
 assert.ok(calls.every(call => !Object.keys(call.headers).some(key => /authorization|api[-_]?key/i.test(key))), 'the direct lane never sends paid-provider credentials');
 
 const blockedFetch = async (url, init = {}) => {
