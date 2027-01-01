@@ -235,12 +235,18 @@ function isProgrammeSpecificDecorTextSource(
   // elsewhere on the page from validating a generic set-design mention.
   const sentences = bodyText.split(/\n+/).map(value => value.trim()).filter(Boolean);
   const designSentence = /\b(?:set|studio|stage|soundstage|scenic|production)\b[^.!?؟;]{0,100}\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged|features?|includes?|unveiled|redesigned|built|constructed|renovated)\b|\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout|expansion|expanded|enlarged|features?|includes?|unveiled|redesigned|built|constructed|renovated)\b[^.!?؟;]{0,100}\b(?:set|studio|stage|soundstage|scenic|production)\b/i;
-  const directBodyEvidence = sentences.some(sentence => {
+  const directBodySentenceIndex = sentences.findIndex(sentence => {
     const normalizedSentence = normalizeDecorResearchText(sentence);
     return normalizedNames.some(identity => normalizedSentence.includes(identity)) && designSentence.test(sentence);
   });
-  const designSentences = sentences.filter(sentence => designSentence.test(sentence) || /\b(?:set|studio|stage|soundstage|scenic|backdrop)\b/i.test(sentence));
-  const designEvidenceText = designSentences.join('\n');
+  const directBodyEvidence = directBodySentenceIndex >= 0;
+  // Supporting details/credits must be local to the programme-specific design
+  // sentence; unrelated stage/set references elsewhere on the page cannot add
+  // enough detail to turn a weak match into an accepted source.
+  const designEvidenceWindow = directBodyEvidence
+    ? sentences.slice(Math.max(0, directBodySentenceIndex - 1), Math.min(sentences.length, directBodySentenceIndex + 2))
+    : [];
+  const designEvidenceText = designEvidenceWindow.join('\n');
   const namedProductionCredit = /\b(?:designed by|design by|production designer|set designer|scenic designer|art director|fabricated by|built by)\b|طراح صحنه|طراح تولید|ساخته شده توسط/i.test(designEvidenceText);
   const concreteDesignDetails = [
     /\b(?:LED|video|screen|display)\s+(?:wall|panel|surface)s?\b/i,
