@@ -10982,6 +10982,11 @@ function PublishModal({ shows, currentUser, onClose, onConfirm, onOpenBotConfig 
                     {canPublishOfficial && <button onClick={() => setDestination('official')} className="flex-1 rounded-lg px-3 py-2 text-xs font-bold" style={{ background: effectiveDestination === 'official' ? 'rgba(13,124,74,0.22)' : 'rgba(255,255,255,0.05)', color: '#f0fdf4', border: '1px solid rgba(13,124,74,0.3)' }}>کانال رسمی سازمان</button>}
                   </div>
                 )}
+                {effectiveDestination === 'official' && canPublishOfficial && !botConfig && (
+                  <div className="mt-2 rounded-lg px-3 py-2 text-xs leading-6" style={{ background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.28)', color: '#fcd34d' }}>
+                    مجوز انتشار کانال رسمی برای این حساب فعال است؛ اما مدیر هنوز مقصد رسمی بله/تلگرام را به‌صورت دستی ثبت نکرده است. برای ثبت مقصد، «پیکربندی ربات» را بزنید. اگر ربات شخصی همین حساب ذخیره شده، می‌توانید فیلد توکن را خالی بگذارید و فقط شناسه کانال رسمی را وارد کنید.
+                  </div>
+                )}
                 <button
                   onClick={handleDirectSend}
                   disabled={!botConfig || !canPublishSelectedDestination || sending}
