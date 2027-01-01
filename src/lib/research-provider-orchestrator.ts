@@ -192,10 +192,17 @@ async function readCachedNewscastStudioItems(
         let parsed: URL;
         try { parsed = new URL(url); } catch { continue; }
         if (parsed.protocol !== 'https:' || !/(^|\.)newscaststudio\.com$/i.test(parsed.hostname)) continue;
+        const titleEvidence = normalizeCachedProgrammeName(String(item.title || ''));
         const evidence = normalizeCachedProgrammeName([
           item.title, item.snippet, item.content, url,
         ].map(value => String(value || '')).join(' '));
-        if (!identities.some(identity => evidence.includes(identity))) continue;
+        const isGalleryPage = /^\/setstudio\//i.test(parsed.pathname);
+        // A gallery must name the requested programme in its own title.
+        // Mentioning the programme only as an inspiration/reference in another
+        // show's gallery is not sufficient to import that show's photographs.
+        if (isGalleryPage
+          ? !identities.some(identity => titleEvidence.includes(identity))
+          : !identities.some(identity => evidence.includes(identity))) continue;
         if (!/\bsetstudio\b|\bset\s+design\b|\bproduction\s+design\b|\bstudio\s+set\b/i.test(
           String(item.title || '') + ' ' + String(item.snippet || '').slice(0, 2500) + ' ' + url
         )) continue;
