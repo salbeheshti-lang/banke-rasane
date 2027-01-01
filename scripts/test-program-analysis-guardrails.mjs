@@ -22,6 +22,26 @@ assert.ok(route.includes('const hasDecorEvidence = decorImageEvidence || documen
 assert.ok(route.includes('current.name') && route.includes('webResearchSources') && route.includes('seasonPlan'), 'The AI receives programme identity only as web-search context and season attribution, not as a substitute for visual evidence');
 assert.ok(webResearchRoute.includes('api.tvmaze.com/singlesearch/shows') && webResearchRoute.includes("result.strategy = 'latest_two_seasons'") && webResearchRoute.includes("result.strategy = 'long_running_timeline'"), 'The web research discovers season counts and selects either the latest two seasons or a long-running timeline');
 assert.ok(webResearchRoute.includes("mode === 'decorResearch'") && webResearchRoute.includes('fetchDecorWebResearch') && webResearchRoute.includes('isLowTrustDecorSourceHost'), 'The independent web research mode filters low-trust sources and does not depend on the gallery');
+assert.ok(webResearchRoute.includes('function cleanDecorPublisherText') &&
+  webResearchRoute.includes('metacritic\\.com') && webResearchRoute.includes('scad\\.edu') &&
+  webResearchRoute.includes('credits?') && webResearchRoute.includes('faculty') &&
+  webResearchRoute.includes('directTitleEvidence') && webResearchRoute.includes('concreteDesignDetails'),
+  'décor source acceptance must reject credits, faculty biographies and generic programme copy while retaining explicit programme set-design evidence');
+assert.ok(webResearchRoute.includes('relevantInspected = inspected.filter') &&
+  webResearchRoute.includes('}).sort((a, b) =>') &&
+  webResearchRoute.includes('cleanDecorPublisherText(entry.pageText)'),
+  'verified décor sources must be ranked by direct set-design relevance and cleaned before translation/excerpt display');
+const independentEvidenceStart = independentQwenRoute.indexOf('const evidenceText = [');
+const independentEvidenceEnd = independentQwenRoute.indexOf('const emptyFields =', independentEvidenceStart);
+const independentEvidenceBlock = independentQwenRoute.slice(independentEvidenceStart, independentEvidenceEnd);
+assert.ok(independentEvidenceStart >= 0 && independentEvidenceEnd > independentEvidenceStart &&
+  independentEvidenceBlock.includes('sourceContext.existingDecorSummary') &&
+  independentEvidenceBlock.includes('sourceContext.existingDecorDescription') &&
+  !independentEvidenceBlock.includes('sourceContext.programSummary') &&
+  independentQwenRoute.includes('if (!evidenceText) return NextResponse.json') &&
+  independentQwenRoute.includes('نام، ژانر، قالب، خلاصه عمومی'),
+  'independent Qwen must not turn a programme synopsis, genre, network or studio mention into décor evidence');
+
 assert.ok(route.includes('seasonCoverageNote') && route.includes('missingSeasons'), 'The report discloses which target seasons have verifiable web evidence');
 assert.ok(route.includes("selectedTextProvider = decorImageResult.provider") && route.includes("selectedTextProvider === 'moondream-workers-ai'") && route.includes("selectedTextProvider === 'mistral-workers-ai'"), 'The final synthesis uses the same actual provider that inspected the images');
 assert.ok(route.includes("visionProvider === 'moondream-workers-ai'") && route.includes("visionProvider === 'mistral-workers-ai'") && route.includes('fallbackMode'), 'Moondream and Mistral are sequential technical-failure fallbacks, not parallel reviewers');
