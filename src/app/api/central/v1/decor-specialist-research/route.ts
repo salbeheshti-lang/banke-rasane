@@ -15,13 +15,8 @@ const SOURCES = [
   { name: 'SetDesign.tv', domain: 'setdesign.tv' },
   { name: 'Creative Set Construction', domain: 'creativesetconstruction.co.uk' },
   { name: 'Magic Inc', domain: 'magicinc.com' },
-  // Editorial/interior-design sources can document a programme's real filming
-  // location and visual treatment even when they are not specialist set vendors.
-  { name: 'My Bespoke Room', domain: 'mybespokeroom.com' },
-  { name: 'House Beautiful', domain: 'housebeautiful.com' },
-  { name: 'The Telegraph', domain: 'telegraph.co.uk' },
-  { name: 'Architectural Digest', domain: 'architecturaldigest.com' },
-  { name: 'Bizibot', domain: 'bizibot.com' },
+  // Broad celebrity-home and general interior-design publishers are excluded
+  // from this specialist lane; they remain discoverable in general research.
 ] as const;
 
 type Candidate = { title: string; url: string; snippet: string };
@@ -37,6 +32,18 @@ function cleanText(value: string): string {
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
     .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
     .replace(/\s+/g, ' ').trim();
+}
+
+function extractPublisherText(html: string): string {
+  const withoutNoise = html
+    .replace(/<!--[\\s\\S]*?-->/g, ' ')
+    .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, ' ')
+    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, ' ')
+    .replace(/<(?:nav|footer|header|aside|form|button|svg)\\b[^>]*>[\\s\\S]*?<\\/(?:nav|footer|header|aside|form|button|svg)>/gi, ' ');
+  const article = withoutNoise.match(/<article\\b[^>]*>([\\s\\S]*?)<\\/article>/i)?.[1]
+    || withoutNoise.match(/<main\\b[^>]*>([\\s\\S]*?)<\\/main>/i)?.[1]
+    || withoutNoise;
+  return cleanText(article).replace(/\\[\\[object Object\\]\\]|\\bobject Object\\b|ZXQKEEPTERM/gi, ' ').slice(0, 45000);
 }
 
 function normalize(value: string): string {
@@ -172,63 +179,137 @@ export async function POST(request: NextRequest) {
       '"' + variant.replace(/["<>]/g, ' ').slice(0, 180) + '" (' + terms + ') (' + allowedDomainQuery + ')'
     )
   );
-  for (const provider of ['tavily', 'serper', 'firecrawl'] as const) {
-    let candidates: Array<{ source: typeof SOURCES[number]; candidate: Candidate }> = [];
-    try {
-      const search = await searchDecorResearchSources(db, queries, provider);
-      failures.push(provider + ': ' + (search.items.length ? search.items.length + ' نامزد' : (search.providerErrors || []).join(', ') || 'بدون نتیجه'));
-      candidates = search.items.flatMap(item => {
-        try {
-          const url = new URL(item.url);
-          const source = SOURCES.find(entry => url.hostname === entry.domain || url.hostname.endsWith('.' + entry.domain));
-          if (!source || url.protocol !== 'https:') return [];
-          return [{ source, candidate: { title: String(item.title || '').trim(), url: url.href, snippet: String(item.snippet || '').trim() } }];
-        } catch { return []; }
-      });
-    } catch (error) {
+  const providerNames = ['tavily', 'serper', 'firecrawl'] as const;
+  const providerJobs = await Promise.allSettled(providerNames.map(async provider => ({
+    provider,
+    search: await searchDecorResearchSources(db, queries, provider),
+  })));
+  const failures: string[] = [];
+  const candidateMap = new Map<string, { source: typeof SOURCES[number]; candidate: Candidate; provider: string }>();
+  for (let index = 0; index < providerJobs.length; index += 1) {
+    const job = providerJobs[index];
+    const provider = providerNames[index];
+    if (job.status === 'rejected') {
+      const error = job.reason;
       failures.push(provider + ': ' + (error instanceof Error ? error.message.slice(0, 120) : 'SEARCH_FAILED'));
       continue;
     }
-
-    for (const { source, candidate } of candidates.slice(0, 12)) {
-      let page: Response;
+    const search = job.value.search;
+    failures.push(provider + ': ' + (search.items.length ? search.items.length + ' نامزد' : (search.providerErrors || []).join(', ') || 'بدون نتیجه'));
+    for (const item of search.items) {
       try {
-        page = await fetch(candidate.url, {
-          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BankResanehResearch/1.0)', Accept: 'text/html,application/xhtml+xml' },
-          signal: AbortSignal.timeout(7000), cache: 'no-store', redirect: 'follow',
-        });
-      } catch { continue; }
-      if (!page.ok) continue;
-      const finalUrl = new URL(page.url || candidate.url);
-      if (finalUrl.protocol !== 'https:' || !(finalUrl.hostname === source.domain || finalUrl.hostname.endsWith('.' + source.domain))) continue;
-      const html = (await page.text()).slice(0, 1_500_000);
-      const pageTitle = cleanText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || candidate.title).slice(0, 300);
-      const text = cleanText(html).slice(0, 45000);
-      // Specialist domains still need direct evidence in the publisher body:
-      // a title/snippet match alone must never promote a generic project page.
-      // The programme identity may appear in the page title/intro while the
-      // design explanation appears in a separate paragraph. Do not require both
-      // signals in one sentence; that was unnecessarily rejecting useful articles.
-      const evidenceText = pageTitle + ' ' + text + ' ' + candidate.snippet;
-      const hasProgramIdentity = matchesProgramIdentity(evidenceText, titleVariants);
-      const hasDesignContext = /(set design|production design|set decoration|studio set|stage design|scenography|art direction|lighting design|set details|design details|interior design|castle|filming location|دکور|طراحی صحنه|طراحی تولید|محل فیلمبرداری|قلعه)/i.test(evidenceText);
-      const hasConcreteDetail = /(LED wall|video wall|round table|podium|audience seating|hidden wall|tunnel|control room|floor plan|camera layout|lighting rig|backdrop|oak|stone fireplace|tartan|velvet|leather|jewel tones|wood|metal|glass|fabrication|set build|built for|constructed for|میز گرد|دیوار|تونل|اتاق کنترل|چیدمان|نورپردازی|متریال|ساخت صحنه|چوب بلوط|شومینه|مخمل|چرم)/i.test(evidenceText);
-      // Keep programme-specific pages for human review when either design
-      // context or concrete visual detail is present. Do not demand all signals
-      // in the same page section/sentence; useful location-led coverage was
-      // previously discarded by this over-strict conjunction.
-      if (!hasProgramIdentity || (!hasDesignContext && !hasConcreteDetail)) continue;
-      const reviewRequired = !hasDesignContext || !hasConcreteDetail;
-      const images = extractImages(html, finalUrl.href, pageTitle);
-      const excerpt = text.slice(0, 45000);
-      const fields = extractEvidenceFields(text + ' ' + candidate.snippet);
-      return NextResponse.json({
-        found: true, reviewRequired, evidence: { hasProgramIdentity, hasDesignContext, hasConcreteDetail }, source: source.name, domain: source.domain, title: pageTitle || candidate.title,
-        url: finalUrl.href, excerpt, fields, images, provider,
-        note: 'جست‌وجو در نخستین منبع تخصصی دارای صفحهٔ مرتبط متوقف شد. فیلدهای ساختاری فقط با عبارت‌های صریح صفحه پر شده‌اند؛ سایر موارد خالی باقی مانده‌اند. اگر شواهد دکور ناقص باشد، نتیجه برای بررسی انسانی نگه داشته می‌شود و نباید بدون تأیید به‌عنوان واقعیت ثبت شود. تصاویر نامزد پژوهشی‌اند و مجوز بازنشر آن‌ها تأیید نشده است.',
-      }, { headers: { 'Cache-Control': 'no-store, private' } });
+        const url = new URL(item.url);
+        const source = SOURCES.find(entry => url.hostname === entry.domain || url.hostname.endsWith('.' + entry.domain));
+        if (!source || url.protocol !== 'https:') continue;
+        url.hash = '';
+        for (const key of [...url.searchParams.keys()]) {
+          if (/^(utm_|fbclid$|gclid$|ref$|source$)/i.test(key)) url.searchParams.delete(key);
+        }
+        const canonical = url.href.replace(/\\/$/, '');
+        if (!candidateMap.has(canonical)) {
+          candidateMap.set(canonical, {
+            source,
+            candidate: { title: String(item.title || '').trim(), url: url.href, snippet: String(item.snippet || '').trim() },
+            provider,
+          });
+        }
+      } catch { /* malformed provider result */ }
     }
   }
+
+  const designPattern = /\\b(set design|broadcast set|studio set|stage design|production design|set construction|set build|set tour|set gallery|scenography|lighting design|set decoration|television studio|news studio|filming location)\\b|دکور|طراحی صحنه|طراحی تولید|محل فیلمبرداری/iu;
+  const detailPattern = /\\b(led wall|video wall|host desk|news desk|audience seating|podium|backdrop|set piece|set pieces|round table|camera layout|lighting rig|floor plan|set build|fabrication|built for|constructed for|stage platform|projection mapping|moving set|kinetic set)\\b|میز مجری|میز گرد|دیوار تصویر|جایگاه تماشاگر|چیدمان دوربین|نورپردازی صحنه|ساخت دکور|سکوی صحنه/iu;
+  const preliminary = [...candidateMap.values()].map(item => {
+    const titleMatch = matchesProgramIdentity(item.candidate.title, titleVariants);
+    const snippetMatch = matchesProgramIdentity(item.candidate.snippet, titleVariants);
+    const titleDesign = designPattern.test(item.candidate.title);
+    const snippetDesign = designPattern.test(item.candidate.snippet);
+    const titleDetail = detailPattern.test(item.candidate.title);
+    const snippetDetail = detailPattern.test(item.candidate.snippet);
+    const score = (titleMatch ? 10 : 0) + (snippetMatch ? 3 : 0)
+      + (titleDesign ? 5 : 0) + (snippetDesign ? 2 : 0)
+      + (titleDetail ? 3 : 0) + (snippetDetail ? 1 : 0)
+      + (item.source.domain === 'newscaststudio.com' ? 3 : 0);
+    return { ...item, preliminaryScore: score };
+  }).filter(item => item.preliminaryScore > 0)
+    .sort((a, b) => b.preliminaryScore - a.preliminaryScore)
+    .slice(0, 18);
+
+  const inspected = await Promise.allSettled(preliminary.map(async item => {
+    const page = await fetch(item.candidate.url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BankResanehResearch/1.0)', Accept: 'text/html,application/xhtml+xml' },
+      signal: AbortSignal.timeout(9000), cache: 'no-store', redirect: 'follow',
+    });
+    if (!page.ok) return null;
+    const finalUrl = new URL(page.url || item.candidate.url);
+    if (finalUrl.protocol !== 'https:' || !(finalUrl.hostname === item.source.domain || finalUrl.hostname.endsWith('.' + item.source.domain))) return null;
+    const html = (await page.text()).slice(0, 1_500_000);
+    const pageTitle = cleanText(html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1] || item.candidate.title).slice(0, 300);
+    const text = extractPublisherText(html);
+    const identityTitle = matchesProgramIdentity(pageTitle + ' ' + item.candidate.title, titleVariants);
+    const identityBody = matchesProgramIdentity(text, titleVariants);
+    const identitySnippet = matchesProgramIdentity(item.candidate.snippet, titleVariants);
+    const hasProgramIdentity = identityTitle || identityBody || identitySnippet;
+    const titleDesign = designPattern.test(pageTitle + ' ' + item.candidate.title);
+    const bodyDesign = designPattern.test(text);
+    const snippetDesign = designPattern.test(item.candidate.snippet);
+    const titleDetail = detailPattern.test(pageTitle + ' ' + item.candidate.title);
+    const bodyDetail = detailPattern.test(text);
+    const snippetDetail = detailPattern.test(item.candidate.snippet);
+    const hasDesignContext = titleDesign || bodyDesign || snippetDesign;
+    const hasConcreteDetail = titleDetail || bodyDetail || snippetDetail;
+    const score = (identityTitle ? 12 : 0) + (identityBody ? 5 : 0) + (identitySnippet ? 2 : 0)
+      + (titleDesign ? 6 : 0) + (bodyDesign ? 3 : 0) + (snippetDesign ? 2 : 0)
+      + (titleDetail ? 4 : 0) + (bodyDetail ? 2 : 0) + (snippetDetail ? 1 : 0)
+      + (item.source.domain === 'newscaststudio.com' ? 3 : 0);
+    const accepted = hasProgramIdentity && (hasDesignContext || hasConcreteDetail);
+    const images = accepted ? extractImages(html, finalUrl.href, pageTitle) : [];
+    const fields = accepted ? extractEvidenceFields(text + ' ' + item.candidate.snippet) : {};
+    return {
+      ...item, title: pageTitle || item.candidate.title, url: finalUrl.href,
+      excerpt: text, fields, images, score, accepted, hasProgramIdentity,
+      hasDesignContext, hasConcreteDetail,
+    };
+  }));
+  const rows = inspected.flatMap(job => job.status === 'fulfilled' && job.value ? [job.value] : []);
+  const acceptedRows = rows.filter(row => row.accepted).sort((a, b) => b.score - a.score);
+  const reviewRows = rows.filter(row => !row.accepted && row.hasProgramIdentity).sort((a, b) => b.score - a.score);
+  if (acceptedRows.length) {
+    const best = acceptedRows[0];
+    return NextResponse.json({
+      found: true,
+      reviewRequired: !best.hasDesignContext || !best.hasConcreteDetail,
+      evidence: {
+        hasProgramIdentity: best.hasProgramIdentity,
+        hasDesignContext: best.hasDesignContext,
+        hasConcreteDetail: best.hasConcreteDetail,
+      },
+      source: best.source.name, domain: best.source.domain, title: best.title,
+      url: best.url, excerpt: best.excerpt, fields: best.fields, images: best.images,
+      provider: best.provider,
+      alternatives: acceptedRows.slice(1, 4).map(row => ({
+        source: row.source.name, title: row.title, url: row.url, provider: row.provider,
+        reviewRequired: !row.hasDesignContext || !row.hasConcreteDetail, score: row.score,
+      })),
+      reviewCandidates: reviewRows.slice(0, 8).map(row => ({
+        source: row.source.name, title: row.title, url: row.url, provider: row.provider,
+        reason: 'نام برنامه دیده شد، اما نشانهٔ کافی از طراحی صحنه در متن صفحه پیدا نشد؛ برای بررسی دستی نگه داشته شد.',
+      })),
+      failures: failures.slice(0, providerNames.length),
+      note: 'هر سه موتور مستقل بررسی شدند و بهترین صفحه بر اساس تطبیق نام برنامه و شواهد طراحی صحنه انتخاب شد. منابع ناقصِ دارای تطبیق برنامه برای بازبینی دستی نگه داشته می‌شوند؛ هیچ فیلدی بدون شواهد صریح تکمیل نمی‌شود.',
+    }, { headers: { 'Cache-Control': 'no-store, private' } });
+  }
+  return NextResponse.json({
+    found: false, source: null, fields: {}, images: [],
+    reviewCandidates: reviewRows.slice(0, 12).map(row => ({
+      source: row.source.name, title: row.title, url: row.url, provider: row.provider,
+      reason: 'نام برنامه در صفحه پیدا شد، اما ارتباط دکور به‌اندازهٔ کافی روشن نیست؛ برای بررسی انسانی حفظ شد.',
+    })),
+    error: reviewRows.length
+      ? 'منبع قطعی دکور پیدا نشد؛ اما صفحات مرتبط با نام برنامه برای بررسی دستی حفظ شدند.'
+      : 'در منابع تخصصی صفحه‌ای با تطبیق نام برنامه و شواهد کافی طراحی صحنه پیدا نشد.',
+    failures: failures.slice(0, providerNames.length),
+  }, { status: 200, headers: { 'Cache-Control': 'no-store, private' } });
 
   return NextResponse.json({
     found: false, source: null, fields: {}, images: [],
