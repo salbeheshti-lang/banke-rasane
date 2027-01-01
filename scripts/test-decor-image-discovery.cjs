@@ -351,6 +351,7 @@ assert.match(specialistRoute, /return NextResponse\.json\(\{\s*found: true/, 'sp
 assert.match(specialistRoute, /extractEvidenceFields\(text \+ ' ' \+ item\.candidate\.snippet\)/, 'specialist field suggestions must be grounded in cleaned publisher text and provider evidence');
 assert.match(specialistRoute, /\['spaceType'/, 'specialist search extracts explicit execution-space evidence');
 assert.match(specialistRoute, /\['colorMood'/, 'specialist search extracts explicit visual-mood evidence');
+assert.ok(page.includes('needsManualReview') && page.includes('هیچ فیلدی به‌صورت خودکار تغییر نکرده است') && page.includes('صفحات ناقصِ حفظ‌شده برای بررسی دستی') && page.includes('specialistDecorResult.reviewCandidates'), 'incomplete programme-specific sources remain visible for human review and cannot auto-fill fields');
 assert.match(page, /handleSpecialistDecorResearch/, 'the existing programme form must expose the specialist decor action');
 assert.match(page, /جست‌وجوی تخصصی دکور از آرشیو طراحان صحنه/, 'the specialist decor section label must remain stable');
 assert.match(page, /جست‌وجوی خودکار اطلاعات و تصاویر دکور/, 'the specialist decor action label must remain stable');
