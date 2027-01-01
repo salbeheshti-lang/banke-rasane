@@ -3037,8 +3037,8 @@ if (mode === 'decorTextOnly') {
         ...(decorResearch?.searchTerms || []),
       ])].slice(0, 8);
       // Image discovery is API-provider-only. The unreliable free web/Bing image engine is removed.
-      const requestedImageProvider = ['tavily', 'serper', 'firecrawl'].includes(String(requestBody?.decorImageProvider || '').toLowerCase())
-        ? String(requestBody.decorImageProvider).toLowerCase() as 'tavily' | 'serper' | 'firecrawl'
+      const requestedImageProvider = ['tavily', 'serper', 'newscaststudio'].includes(String(requestBody?.decorImageProvider || '').toLowerCase())
+        ? String(requestBody.decorImageProvider).toLowerCase() as 'tavily' | 'serper' | 'newscaststudio'
         : 'tavily';
       if (mode === 'decorOnly') {
         const imageQuery = [decorTitle, decorSearchContext.manualSearchQuery, ...(decorSearchContext.searchTerms || [])].filter(Boolean).join(' ').slice(0, 1000);
@@ -3047,19 +3047,25 @@ if (mode === 'decorTextOnly') {
         // Keep the selected Tavily/Serper/Firecrawl engine intact and add a key-free
         // direct NewscastStudio search in parallel for programme-specific set images.
         const [providerImages, newscastStudioDirectImages] = await Promise.all([
-          searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider),
-          fetchNewscastStudioDecorImages(imageNames),
+          requestedImageProvider === 'newscaststudio'
+            ? Promise.resolve({ items: [], configured: true, cached: false, provider: 'newscaststudio-direct', providerErrors: [], pagesRequested: 1, pagesFetched: 0 })
+            : searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider),
+          requestedImageProvider === 'newscaststudio'
+            ? fetchNewscastStudioDecorImages(imageNames)
+            : Promise.resolve([]),
         ]);
-        // If the publisher blocks Worker egress, reuse only exact-title
-        // NewscastStudio gallery URLs previously extracted by Firecrawl.
-        // These are explicitly stale/manual-review candidates, never treated
-        // as fresh direct-search results or visually approved images.
-        const newscastStudioCachedImages = newscastStudioDirectImages.length
-          ? []
-          : await searchStaleNewscastStudioGalleryImages(db, imageNames);
+        // NewscastStudio is a dedicated third image engine, not an add-on to
+        // Tavily/Serper. If its direct publisher search is blocked, reuse only
+        // exact-title historical gallery URLs as explicitly review-only items.
+        const newscastStudioCachedImages = requestedImageProvider === 'newscaststudio' && !newscastStudioDirectImages.length
+          ? await searchStaleNewscastStudioGalleryImages(db, imageNames)
+          : [];
         const newscastStudioImages = newscastStudioDirectImages.length
           ? newscastStudioDirectImages
           : newscastStudioCachedImages;
+        const newscastStudioErrors = requestedImageProvider === 'newscaststudio' && !newscastStudioDirectImages.length
+          ? [newscastStudioCachedImages.length ? 'NEWSCASTSTUDIO_DIRECT_BLOCKED_USING_CACHED_GALLERY' : 'NEWSCASTSTUDIO_DIRECT_NO_RESULTS_OR_EGRESS_BLOCKED']
+          : [];
         console.info('[decor-image-search] provider_result', {
           provider: requestedImageProvider,
           providerConfigured: providerImages.configured,
@@ -3147,8 +3153,8 @@ if (mode === 'decorTextOnly') {
           cached: providerImages.cached,
           pagesRequested: providerImages.pagesRequested || 0,
           pagesFetched: providerImages.pagesFetched || 0,
-          error: providerImages.error || '',
-          providerErrors: providerImages.providerErrors || [],
+          error: providerImages.error || newscastStudioErrors[0] || '',
+          providerErrors: [...(providerImages.providerErrors || []), ...newscastStudioErrors],
           newscastStudioQuery: decorTitle,
           newscastStudioResults: newscastStudioImages.length,
           newscastStudioDirectResults: newscastStudioDirectImages.length,
