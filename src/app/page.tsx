@@ -5809,9 +5809,10 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       const fields = payload.fields && typeof payload.fields === 'object' ? payload.fields : {};
       const labels: Record<string, string> = {
         size: 'اندازهٔ استودیو', viewers: 'وضعیت حضور تماشاگر', spaceType: 'نوع فضای اجرا', style: 'سبک دکور',
-        colorMood: 'حال‌وهوای بصری و رنگ غالب', lighting: 'نورپردازی', effects: 'جلوه‌های صحنه',
+        colorMood: 'حال‌وهوای بصری و رنگ غالب', colors: 'رنگ‌های صحنه', layout: 'چیدمان صحنه',
+        elements: 'عناصر و اجزای صحنه', materials: 'مصالح و متریال', lighting: 'نورپردازی', effects: 'جلوه‌های صحنه',
       };
-      const allowedSpecialistFields = new Set(['size', 'viewers', 'spaceType', 'style', 'colorMood', 'lighting', 'effects']);
+      const allowedSpecialistFields = new Set(['size', 'viewers', 'spaceType', 'style', 'colorMood', 'colors', 'layout', 'elements', 'materials', 'lighting', 'effects']);
       const proposedFields: Record<string, string> = {};
       if (!needsManualReview) {
         for (const [field, value] of Object.entries(fields)) {
