@@ -234,7 +234,7 @@ export async function POST(request: NextRequest) {
         errors.push(error instanceof Error ? error.name : 'SEARCH_FAILED');
       }
     }
-    return { items: items.slice(0, 20), errors };
+    return { items: items.slice(0, 20), errors, searchUrl: endpoints[0] };
   };
   const directJobs = await Promise.allSettled(SOURCES.map(async source => ({
     source,
@@ -345,6 +345,20 @@ export async function POST(request: NextRequest) {
         console.warn('[decor-specialist] NewscastStudio direct text fallback unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
         return [];
       });
+  const directPublisherFallbackReviews = directJobs.flatMap(job => {
+    if (job.status !== 'fulfilled' || job.value.source.domain === 'newscaststudio.com') return [];
+    const { source, search } = job.value;
+    if (rows.some(row => row.source.domain === source.domain)) return [];
+    return [{
+      source: source.name,
+      title: 'جست‌وجوی مستقیم در ' + source.name,
+      url: search.searchUrl,
+      provider: 'direct-site-search',
+      reason: search.items.length
+        ? 'نتیجه پیدا شد اما صفحهٔ اصلی برای بررسی از سرور قابل دریافت نبود؛ لینک جست‌وجوی همان سایت برای بررسی دستی نگه داشته شد.'
+        : 'از مسیر جست‌وجوی مستقیم سرور نتیجه‌ای دریافت نشد؛ صفحهٔ جست‌وجوی خود سایت برای بررسی دستی نگه داشته شد.',
+    }];
+  });
   const acceptedRows = rows.filter(row => row.accepted).sort((a, b) => b.score - a.score);
   const reviewRows = rows.filter(row => !row.accepted && row.hasProgramIdentity).sort((a, b) => b.score - a.score);
   const newscastGalleryImages = await searchNewscastStudioDecorImages(titleVariants).catch(error => {
@@ -385,7 +399,7 @@ export async function POST(request: NextRequest) {
       reviewCandidates: [...reviewRows.slice(0, 8).map(row => ({
         source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
         reason: 'نام برنامه دیده شد، اما نشانهٔ کافی از طراحی صحنه در متن صفحه پیدا نشد؛ برای بررسی دستی نگه داشته شد.',
-      })), ...newscastFallbackReviewCandidates].slice(0, 8),
+      })), ...newscastFallbackReviewCandidates, ...directPublisherFallbackReviews].slice(0, 8),
       failures: failures.slice(0, SOURCES.length),
       note: 'هر سه وب‌سایت تخصصی به‌صورت مستقیم و مستقل بررسی شدند و بهترین صفحه بر اساس تطبیق نام برنامه و شواهد طراحی صحنه انتخاب شد. منابع ناقصِ دارای تطبیق برنامه برای بازبینی دستی نگه داشته می‌شوند؛ هیچ فیلدی بدون شواهد صریح تکمیل نمی‌شود.',
     }, { headers: { 'Cache-Control': 'no-store, private' } });
@@ -395,7 +409,7 @@ export async function POST(request: NextRequest) {
     reviewCandidates: [...reviewRows.slice(0, 12).map(row => ({
       source: row.source.name, title: row.title, url: row.url, excerpt: row.excerpt.slice(0, 1800), provider: row.provider,
       reason: 'نام برنامه در صفحه پیدا شد، اما ارتباط دکور به‌اندازهٔ کافی روشن نیست؛ برای بررسی انسانی حفظ شد.',
-    })), ...newscastFallbackReviewCandidates].slice(0, 12),
+    })), ...newscastFallbackReviewCandidates, ...directPublisherFallbackReviews].slice(0, 12),
     error: reviewRows.length
       ? 'منبع قطعی دکور پیدا نشد؛ اما صفحات مرتبط با نام برنامه برای بررسی دستی حفظ شدند.'
       : 'در منابع تخصصی صفحه‌ای با تطبیق نام برنامه و شواهد کافی طراحی صحنه پیدا نشد.',
