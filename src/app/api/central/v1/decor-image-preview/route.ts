@@ -91,7 +91,9 @@ export async function POST(request: NextRequest) {
 
     const bytes = await readLimitedBody(response);
     if (!bytes.byteLength) return NextResponse.json({ error: 'فایل تصویر خالی است.' }, { status: 422 });
-    return new NextResponse(bytes, {
+    const body = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(body).set(bytes);
+    return new NextResponse(body, {
       status: 200,
       headers: {
         'Content-Type': contentType,
