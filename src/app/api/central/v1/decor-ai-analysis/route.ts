@@ -106,12 +106,20 @@ export async function POST(request: NextRequest) {
     existingDecorSummary: safeText(current.decorSummary, 2400),
     existingDecorDescription: safeText(current.decorDescription, 5000),
   };
+  // Programme identity/genre/synopsis are context only. They are never décor
+  // evidence: otherwise the model invents studio facts from ordinary show copy.
   const evidenceText = [
-    sourceContext.name, sourceContext.category, sourceContext.format, sourceContext.description,
-    sourceContext.programSummary, sourceContext.year, sourceContext.country, sourceContext.network,
-    sourceContext.topics.join(' '), sourceContext.existingDecorSummary, sourceContext.existingDecorDescription,
-  ].filter(Boolean).join('\n');
+    sourceContext.existingDecorSummary, sourceContext.existingDecorDescription,
+  ].filter(Boolean).join('\n').trim();
   const emptyFields = FIELDS.filter(field => !safeText(current[field], 5000));
+  if (!evidenceText) return NextResponse.json({
+    analysisAvailable: false, provider: 'cloudflare-workers-ai-qwen', model: MODEL,
+    overview: '', productionAssessment: '', proposedFields: [], warnings: [
+      'هنوز متن مستند و مشخصی دربارهٔ طراحی صحنه در فیلدهای دکور وجود ندارد. نام، ژانر، خلاصهٔ عمومی و توضیحات برنامه برای استنتاج ویژگی‌های دکور کافی نیستند.',
+      'ابتدا منابع تخصصی دکور را بررسی کنید؛ نتیجه‌های ناقص همچنان برای بررسی دستی قابل نگهداری‌اند.',
+    ],
+    note: 'تحلیل مستقل Qwen فقط متن موجود در فیلدهای دکور را می‌سنجد و هیچ جست‌وجوی وبی اجرا نمی‌کند.',
+  }, { headers: { 'Cache-Control': 'no-store, private' } });
   if (!emptyFields.length) return NextResponse.json({
     analysisAvailable: false, provider: 'cloudflare-workers-ai-qwen', model: MODEL,
     proposedFields: [], warnings: ['تمام فیلدهای ساختاری دکور از قبل مقدار دارند؛ هیچ فیلدی تغییر نکرد.'],
@@ -122,7 +130,9 @@ export async function POST(request: NextRequest) {
     'تو تحلیلگر تخصصی اطلاعات دکور و طراحی صحنه برنامه‌های تلویزیونی هستی.',
     'این یک مسیر مستقل Qwen است: فقط از متن و اطلاعاتی که در همین درخواست آمده استفاده کن. حق جست‌وجوی وب، فراخوانی Firecrawl، Tavily، Serper یا هر سرویس دیگری را نداری و نباید ادعا کنی که چنین کاری انجام داده‌ای.',
     'گالری تصاویر، تصاویر اینترنتی و منابع خارجی در اختیار تو نیستند. بنابراین رنگ، سبک بصری، نور، جنس مصالح، مقیاس استودیو، چیدمان یا جلوه‌های قابل مشاهده را از نام برنامه، ژانر یا داستان حدس نزن.',
-    'فقط اطلاعاتی را پیشنهاد کن که در متن ورودی به‌صراحت بیان شده‌اند. برای هر پیشنهاد یک شاهد کوتاه و قابل ردیابی از متن ورودی بیاور. اگر شاهد مستقیم نداری، آن فیلد را حذف کن.',
+    'نام، ژانر، قالب، خلاصه عمومی، توضیح داستان، سال، کشور و شبکه فقط برای تشخیص هویت برنامه هستند و هرگز شاهد دکور محسوب نمی‌شوند. فقط existingDecorSummary و existingDecorDescription را مدرک تلقی کن.',
+    'اطلاعاتی مانند تاک‌شو بودن، مصاحبه، اجرای موسیقی، بازی مخاطبان، تعداد قسمت‌ها، نام استودیو یا محل ضبط به‌تنهایی هیچ ویژگی دکور را اثبات نمی‌کنند. حضور تماشاگر فقط با تصریح روشن درباره حضور حضوری تماشاگر در ضبط قابل پیشنهاد است.',
+    'فقط اطلاعاتی را پیشنهاد کن که در متن فیلدهای دکور به‌صراحت بیان شده‌اند. برای هر پیشنهاد یک شاهد کوتاه و قابل ردیابی از همان متن دکور بیاور. اگر شاهد مستقیم نداری، آن فیلد را حذف کن.',
     'فقط فیلدهای خالی را پیشنهاد بده و هیچ مقدار موجود را تغییر نده. فیلد ظرفیت بهره‌برداری، تعداد صندلی و مساحت دقیق مطلقاً خارج از محدوده است.',
     'برای فیلدهای انتخابی فقط از گزینه‌های مجاز استفاده کن. «نامشخص» را به‌عنوان حدس پر نکن؛ اگر شواهد کافی نیست، پیشنهاد نده.',
     'فیلدهای مجاز و گزینه‌ها:',
@@ -138,9 +148,12 @@ export async function POST(request: NextRequest) {
 
   const aiMessages = [
     { role: 'system', content: system },
-    { role: 'user', content: 'اطلاعات برنامه و متن‌های موجود در فرم:\n' + JSON.stringify(sourceContext) +
+    { role: 'user', content: 'زمینه هویتی برنامه (غیرقابل استناد برای دکور):\n' + JSON.stringify({
+      name: sourceContext.name, category: sourceContext.category, format: sourceContext.format,
+      year: sourceContext.year, country: sourceContext.country, network: sourceContext.network,
+    }) +
       '\nفقط این فیلدهای خالی قابل پیشنهاد هستند: ' + JSON.stringify(emptyFields) +
-      '\nمتن شاهد قابل استفاده:\n' + evidenceText },
+      '\nتنها شواهد مجاز از فکورهای دکور:\n' + evidenceText },
   ];
 
   const actor = { id: user.id, username: user.username, role: user.role === 'manager' ? 'manager' as const : 'admin' as const };
