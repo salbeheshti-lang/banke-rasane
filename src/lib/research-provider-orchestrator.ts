@@ -604,7 +604,7 @@ export async function searchDecorImagesWithTavily(
   const isTavily = selectedProvider === 'tavily';
   const isFirecrawl = selectedProvider === 'firecrawl';
   const apiKey = isTavily
-    ? readKey(env, ['TAVILY_API_KEY', 'TAVILY_DECOR_IMAGE_API_KEY'])
+    ? readKey(env, ['TAVILY_DECOR_IMAGE_API_KEY', 'TAVILY_API_KEY'])
     : isFirecrawl ? readKey(env, ['FIRECRAWL_API_KEY']) : readKey(env, ['SERPER_DECOR_IMAGE_API_KEY', 'SERPER_IMAGE_API_KEY', 'SERPER_API_KEY']);
   const usageKey = isTavily ? 'tavily_decor_images' : isFirecrawl ? 'firecrawl_decor_images' : 'serper_images';
   const cacheKey = await hashQuery('decor-images-' + selectedProvider + '-v5::' + clean);
