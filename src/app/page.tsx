@@ -7041,6 +7041,7 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
           body: JSON.stringify({
             showName: analysisCurrent.name,
             mode: 'decorResearch',
+            decorTextProvider,
             isDecor: true,
             decorSearchContext: { titleAliases: [analysisCurrent.name] },
           }),
