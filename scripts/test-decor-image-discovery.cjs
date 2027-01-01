@@ -108,7 +108,7 @@ const newscastAdapterEnd = route.indexOf('async function fetchDirectSpecialistDe
 const newscastAdapter = route.slice(newscastAdapterStart, newscastAdapterEnd);
 const newscastHelper = readFileSync('src/lib/newscaststudio-decor-search.ts', 'utf8');
 assert.ok(newscastAdapter.includes('searchNewscastStudioDecorImages(titleVariants)') && newscastHelper.includes("'https://www.newscaststudio.com/?s=' + encodeURIComponent(primary)") && newscastHelper.includes("provider: 'newscaststudio-direct'"), 'NewscastStudio must be queried directly by programme name without a search API key.');
-assert.ok(newscastHelper.includes('extractGalleryImages') && newscastHelper.includes('inspectNewscastStudioPage'), 'NewscastStudio gallery pages must be opened and their individual set photographs extracted, not just the page thumbnail.');
+assert.ok(newscastHelper.includes('extractNewscastStudioGalleryImages') && newscastHelper.includes('inspectNewscastStudioPage'), 'NewscastStudio gallery pages must be opened and their individual set photographs extracted, not just the page thumbnail.');
 assert.ok(directAdapters.includes('ddgtv.com/our-work/') && directAdapters.includes('tvs.com.tr/en'), 'other specialist publisher adapters remain independently available.');
 assert.ok(directAdapters.includes('setheasterdesign.com/work/') && directAdapters.includes('michaelgilldesigns.com/gallery/') && directAdapters.includes('jackmorton.com/work?search='), 'Seth Easter, Michael Gill and Jack Morton must have direct source adapters');
 assert.ok(directAdapters.includes('fenhagendesign.com/') && directAdapters.includes('studiozier.com/tv-set-design/') && directAdapters.includes('mediastyles.de/en/television/'), 'Fenhagen, Studio Zier and Mediastyles must have direct source adapters');
