@@ -68,7 +68,8 @@ assert.ok(page.includes('!expanded && canReview') && page.includes('canReview ? 
 assert.ok(page.includes("getCentralApiUrl('decor-source-preview')") && page.includes('loadDecorCandidateText'), 'Opening a review candidate title must fetch its publisher text on demand.');
 assert.ok(page.includes('افزودن متن به خلاصه دکور') && page.includes('افزودن متن به توضیحات دکور'), 'Managers/admins can explicitly choose whether reviewed candidate text goes into the décor summary or detailed description.');
 assert.ok(sourcePreview.includes("import { extractPublisherArticleText } from '@/lib/publisher-content-extractor'") &&
-  sourcePreview.includes("await fetch(url.href") &&
+  sourcePreview.includes("import { fetchPublisherPage } from '@/lib/publisher-browser-fetch'") &&
+  sourcePreview.includes("await fetchPublisherPage(url.href") &&
   sourcePreview.includes("redirect: 'follow'") &&
   sourcePreview.includes('samePublisherHost') &&
   sourcePreview.includes("contentType.includes('text/html')") &&
