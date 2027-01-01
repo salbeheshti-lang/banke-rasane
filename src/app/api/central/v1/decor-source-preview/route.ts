@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCentralDatabase, authenticateCentralRequest, hasCentralPermission } from '@/lib/central-d1';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
+import { fetchPublisherPage } from '@/lib/publisher-browser-fetch';
 
 export const runtime = 'nodejs';
 
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
   if (!url) return NextResponse.json({ error: 'نشانی منبع معتبر و عمومی نیست.' }, { status: 400 });
 
   try {
-    const response = await fetch(url.href, {
+    const response = await fetchPublisherPage(url.href, {
       method: 'GET',
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
