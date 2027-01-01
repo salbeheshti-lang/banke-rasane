@@ -16,7 +16,7 @@ assert.ok(research.includes('function isProgrammeSpecificDecorTextSource') &&
   research.includes('function cleanDecorPublisherText') &&
   research.includes('const titleEvidence = normalizeDecorResearchText') &&
   research.includes('directTitleEvidence') && research.includes('directBodyEvidence') &&
-  research.includes('concreteDesignDetails') && research.includes('academicOrCreditsNoise'),
+  research.includes('concreteDesignDetails') && research.includes('faculty') && research.includes('metacritic\\.com'),
   'text-only décor research requires programme identity plus direct set-design evidence, rejects credits/biographies, and keeps image verification independent.');
 assert.ok(research.includes('isProgrammeSpecificDecorTextSource({') && research.includes('isProgrammeSpecificDecorSource({'), 'text search may be more permissive while image source verification retains its stricter independent validator.');
 const textValidator = research.slice(research.indexOf('function isProgrammeSpecificDecorTextSource'), research.indexOf('async function translateDecorFields'));
