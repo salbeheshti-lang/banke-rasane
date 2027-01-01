@@ -117,4 +117,9 @@ assert.ok(decorResearchRoute.includes("normalized.replace(/^the\\s+/, '')") &&
   decorResearchRoute.includes("normalized.replace(/\\b(\\p{L}+)\\s+s\\b/gu, '$1s')"),
   'programme identity matching may normalize a missing English article or apostrophe, but must not use loose partial-token overlap');
 
+assert.ok(decorResearchRoute.includes("requestBody?.clientTranslates === true") &&
+  decorResearchRoute.includes('translationDeferredToClient: clientTranslates') &&
+  (page.match(/clientTranslates: true/g) || []).length >= 3,
+  'décor text UI flows must defer Google GTX translation to the browser to avoid exhausting the Worker subrequest budget.');
+
 console.log('Décor text research and optimizer contracts passed.');
