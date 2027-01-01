@@ -2936,9 +2936,9 @@ if (mode === 'decorTextOnly') {
           title: String(entry.item.title || publisherEvidenceTitle(entry) || 'نتیجهٔ بررسی‌نشده').slice(0, 300),
           url: String(entry.url || entry.item.url || ''),
           snippet: cleanDecorPublisherText(entry.pageText || entry.item.snippet || '').slice(0, entry.status === 'stale_cache' ? 6500 : 1800),
-          cachedAt: Number((entry.item as any).cachedAt || 0),
+          cachedAt: entry.item.provider === 'firecrawl' ? Number((entry.item as any).cachedAt || 0) : 0,
           reason: entry.status === 'stale_cache'
-            ? 'این متن از استخراج قبلی Firecrawl از صفحهٔ عمومی NewscastStudio بازیابی شده است؛ اعتبار فعلی Firecrawl تمام شده و این نسخه تازه نیست. فقط برای بازبینی دستی نگه داشته شده و به‌عنوان متن تأییدشده پذیرفته نمی‌شود.'
+            ? 'این نتیجه از کش قبلی همان موتور جست‌وجو بازیابی شده است؛ جست‌وجوی زنده در این نوبت نتیجهٔ تازهٔ گالری را برنگرداند. این نسخه فقط برای بررسی دستی است و به‌عنوان متن تأییدشده پذیرفته نمی‌شود.'
             : entry.status === 'not_inspected'
               ? 'متن کامل این نتیجه در پاسخ جست‌وجوی Firecrawl موجود نبود و به‌دلیل سقف واکشی صفحهٔ ناشر در این نوبت خوانده نشد؛ برای بررسی دستی حفظ شده است.'
               : 'نتیجه از سرویس جست‌وجو دریافت شد، اما شواهد کافی برای ارتباط هم‌زمان با همین برنامهٔ تلویزیونی و طراحی دکور/صحنه پیدا نشد؛ برای بررسی دستی حفظ شده است.',
