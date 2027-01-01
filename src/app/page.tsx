@@ -6417,7 +6417,14 @@ function AddEditView({ talkShows, onSave, editingShow, setEditingShow, onDone, s
       setDecorTextSearchProgramme(suggestions.length ? title : '');
       const providerLabel = decorTextProvider.toUpperCase();
       const providerErrors = Array.isArray(diagnostics.providerErrors) ? diagnostics.providerErrors.map((value: unknown) => String(value)).slice(0, 3) : [];
-      setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + (providerErrors.length ? 'خطای سرویس: ' + providerErrors.join('، ') + '. ' : '') + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
+      const directPublisher = diagnostics.directPublisher || {};
+      const directPublisherErrors = Array.isArray(directPublisher.errors) ? directPublisher.errors.map((value: unknown) => String(value)).slice(0, 2) : [];
+      const directPublisherStatus = directPublisher.searchSucceeded
+        ? 'جست‌وجوی مستقیم NewscastStudio (بدون API Key): ' + Number(directPublisher.accepted || 0) + ' منبع پذیرفته‌شده، ' + Number(directPublisher.needsReview || 0) + ' نامزد بررسی دستی.'
+        : directPublisherErrors.length
+          ? 'خطای مسیر مستقیم NewscastStudio: ' + directPublisherErrors.join('، ') + '.'
+          : 'مسیر مستقیم NewscastStudio اجرا شد اما نتیجهٔ قابل‌تطبیقی پیدا نشد.';
+      setDecorTextStatus(providerLabel + ': ' + suggestions.length + ' منبع پذیرفته‌شده، ' + reviewCandidates.length + ' نامزد نیازمند بررسی. ' + directPublisherStatus + ' ' + (providerErrors.length ? 'خطای سرویس: ' + providerErrors.join('، ') + '. ' : '') + (diagnostics.translationWarnings?.length ? 'برخی ترجمه‌ها نیازمند بازبینی‌اند.' : ''));
       if (!suggestions.length) showToast('منبع متنِ قابل‌تطبیق پیدا نشد؛ نامزدهای نیازمند بررسی در پایین نمایش داده می‌شوند.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'جست‌وجوی متن دکور ناموفق بود.';
