@@ -116,6 +116,11 @@ assert.ok(page.includes("setForm(current => ({ ...current, programAnalysis: prog
 const decorResearchStart = webResearchRoute.indexOf('async function fetchDecorWebResearch');
 const decorResearchEnd = webResearchRoute.indexOf('async function fetchDecorImage', decorResearchStart);
 const decorResearchBlock = webResearchRoute.slice(decorResearchStart, decorResearchEnd);
+assert.ok(page.includes('Promise.all(providers.map(async provider =>') &&
+  !page.includes('if (sources.length) break;') &&
+  page.includes('const decorSourceScore = (item: any) =>') &&
+  page.includes('.sort((a, b) => decorSourceScore(b) - decorSourceScore(a))'),
+  'Tavily, Serper and Firecrawl must all run independently and accepted results must be ranked by direct set-design relevance rather than stopping at the first provider');
 assert.ok(decorResearchBlock.includes("searchDecorResearchSources(db, queries.slice(0, 3), provider)") &&
   decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
   !decorResearchBlock.includes('www.bing.com/search') &&
