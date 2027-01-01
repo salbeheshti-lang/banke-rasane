@@ -46,7 +46,7 @@ assert.ok(sourcePreview.includes("https://api.firecrawl.dev/v2/scrape") && sourc
 assert.ok(page.includes('بهینه‌سازی متن دکور با منابع') && page.includes('تأیید و اعمال متن'), 'The UI must provide a reviewable optimization preview and explicit apply action.');
 assert.ok(page.includes('decorTextSuggestions.filter'), 'Only accepted search results may be sent to the optimizer.');
 assert.ok(providers.includes('selectedProvider') && providers.includes('searchDecorResearchSources'), 'Text search providers remain selected/independent rather than being merged with Qwen analysis.');
-assert.ok(providers.includes("selectedProvider === 'serper' ? 'v11'"), 'Serper cache is versioned to discard stale empty/rejected results after the search fix.');
+assert.ok(providers.includes("const cacheVersion = 'v12'"), 'Serper cache is versioned to discard stale empty/rejected results after the search fix.');
 assert.ok(providers.includes('decor-free-public-search-v4-text-social-excluded::'), 'Free web text search cache is versioned to exclude Instagram/Facebook.');
 assert.ok(providers.includes("'instagram.com', 'facebook.com'") && providers.includes('-site:instagram.com -site:facebook.com'), 'Text providers must exclude Instagram/Facebook.');
 assert.ok(research.includes('isLowTrustDecorSourceHost'), 'The web-text source validator must reject Instagram/Facebook.');
