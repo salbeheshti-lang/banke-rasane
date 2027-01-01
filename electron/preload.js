@@ -7,7 +7,7 @@
 // hydration) gets a chance to run.
 //
 // Security posture is unchanged: nodeIntegration stays off, the renderer is
-// sandboxed, contextIsolation stays on. Only these four functions cross the
+// sandboxed, contextIsolation stays on. Only these narrowly scoped functions cross the
 // boundary, and every one of them is a narrow central-server operation.
 
 'use strict';
@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('bankresanehDesktop', {
   getCentralServer: () => ipcRenderer.invoke('central-server:get'),
   setCentralServer: (url) => ipcRenderer.invoke('central-server:set', url),
   testCentralServer: (url) => ipcRenderer.invoke('central-server:test', url),
+  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
 });
 
 // ── Boot-time server_url repair (main application origin only) ────────────
