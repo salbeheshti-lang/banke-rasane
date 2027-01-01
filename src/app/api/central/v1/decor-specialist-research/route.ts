@@ -20,9 +20,8 @@ const SOURCES = [
 
 function sourceMatchesHost(source: typeof SOURCES[number], hostname: string): boolean {
   const host = hostname.toLowerCase();
-  return (source.domains || [source.domain]).some(domain =>
-    host === domain || host.endsWith('.' + domain)
-  );
+  const domains = 'domains' in source ? source.domains : [source.domain];
+  return domains.some(domain => host === domain || host.endsWith('.' + domain));
 }
 
 type Candidate = { title: string; url: string; snippet: string };
@@ -175,7 +174,7 @@ export async function POST(request: NextRequest) {
   // They run independently; a missing key, timeout or quota error never stops another provider.
   const failures: string[] = [];
   const candidateMap = new Map<string, { source: typeof SOURCES[number]; candidate: Candidate; provider: string }>();
-  const allowedDomainQuery = [...new Set(SOURCES.flatMap(source => source.domains || [source.domain]))].map(domain => 'site:' + domain).join(' OR ');
+  const allowedDomainQuery = [...new Set(SOURCES.flatMap(source => 'domains' in source ? source.domains : [source.domain]))].map(domain => 'site:' + domain).join(' OR ');
   const providerQueries = titleVariants.slice(0, 3).map(variant =>
     '"' + variant.replace(/["<>]/g, ' ').slice(0, 180) + '" ("set design" OR "production design" OR "studio set" OR "stage design" OR television) (' + allowedDomainQuery + ')'
   );
@@ -312,7 +311,7 @@ export async function POST(request: NextRequest) {
     }
     return { items: items.slice(0, 20), errors, searchUrl: endpoints[0] };
   };
-  const directSources = SOURCES.filter(source => source.domain !== 'newscaststudio.com' && source.directSearch !== false);
+  const directSources = SOURCES.filter(source => source.domain !== 'newscaststudio.com' && (!('directSearch' in source) || source.directSearch !== false));
   const directJobs = await Promise.allSettled(directSources.map(async source => ({
     source,
     search: await searchDirectSite(source, titleVariants[0] || showName),
