@@ -155,11 +155,13 @@ assert.ok(decorResearchBlock.includes("matchesTitle(candidate.title + ' ' + cand
 assert.ok(specialistResearchRoute.includes("{ name: 'NewscastStudio / SetStudio', domain: 'newscaststudio.com'") &&
   specialistResearchRoute.includes("{ name: 'The TV Room · Studio A', domain: 'studioa.thetvroom.com'") &&
   specialistResearchRoute.includes("{ name: 'TV Technology', domain: 'tvtechnology.com'") &&
-  specialistResearchRoute.includes('Promise.allSettled(SOURCES.map') &&
-  !specialistResearchRoute.includes('searchDecorResearchSources') &&
+  specialistResearchRoute.includes('Promise.allSettled(directSources.map') &&
+  specialistResearchRoute.includes("Promise.allSettled((['tavily', 'serper', 'firecrawl'] as const)") &&
+  specialistResearchRoute.includes('searchDecorResearchSources(db, providerQueries, provider)') &&
+  specialistResearchRoute.includes('searchNewscastStudioDecorText(titleVariants)') &&
   !specialistResearchRoute.includes('TAVILY_API_KEY') && !specialistResearchRoute.includes('SERPER_API_KEY') &&
   !specialistResearchRoute.includes('FIRECRAWL_API_KEY'),
-  'automatic specialist décor discovery searches only the three approved direct publishers and does not invoke paid providers');
+  'automatic specialist décor discovery runs the three keyed providers independently alongside the separate direct NewscastStudio lane; credentials remain encapsulated');
 assert.ok(route.includes("providerCandidates: diagnosticNumber('providerCandidates')") &&
   route.includes('providerAttempts') &&
   route.includes('سرویس‌های پژوهش متنی Tavily، Serper و Firecrawl'),
