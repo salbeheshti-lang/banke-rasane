@@ -172,7 +172,7 @@ export async function searchNewscastStudioDecorText(
         const rssResponse = await fetchPublisherPage(rssUrl, {
           headers: { 'User-Agent': USER_AGENT, Accept: 'application/rss+xml, application/xml, text/xml', 'Accept-Language': 'en-US,en;q=0.9' },
           signal: AbortSignal.timeout(3000),
-        });
+        }, fetchImpl);
         if (rssResponse.ok) {
           const xml = (await rssResponse.text()).slice(0, 1_500_000);
           for (const block of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
