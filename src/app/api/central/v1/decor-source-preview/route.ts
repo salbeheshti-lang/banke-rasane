@@ -40,7 +40,19 @@ export async function POST(request: NextRequest) {
   if (!url) return NextResponse.json({ error: 'نشانی منبع معتبر و عمومی نیست.' }, { status: 400 });
 
   const apiKey = getFirecrawlKey();
-  if (!apiKey) return NextResponse.json({ error: 'کلید واکشی Firecrawl در این محیط تنظیم نشده است.' }, { status: 503 });
+  if (!apiKey) {
+    return NextResponse.json({
+      sourceUnavailable: true,
+      source: url.href,
+      title: String(body?.title || '').slice(0, 300),
+      reason: 'FIRECRAWL_NOT_CONFIGURED',
+      previewText: String(body?.snippet || '').trim().slice(0, body?.cachedAt ? 6500 : 1800),
+      previewKind: body?.cachedAt ? 'stale_cached_extraction' : 'search_excerpt',
+      message: body?.cachedAt
+        ? 'کلید Firecrawl در این محیط تنظیم نشده است؛ متن زیر از استخراج قبلی ذخیره شده و تازه نیست. فقط برای بررسی دستی از آن استفاده کنید.'
+        : 'کلید Firecrawl تنظیم نشده است؛ فقط گزیدهٔ موتور جست‌وجو نمایش داده می‌شود، نه متن کامل مقاله.',
+    });
+  }
 
   try {
     const response = await fetch('https://api.firecrawl.dev/v2/scrape', {
