@@ -125,7 +125,7 @@ const decorResearchEnd = route.indexOf('async function fetchDecorImage', decorRe
 const decorResearchBlock = route.slice(decorResearchStart, decorResearchEnd);
 assert.ok(decorResearchBlock.includes('searchDecorResearchSources(db, queries.slice(0, 3), provider)') &&
   decorResearchBlock.includes('Promise.all([selectedProvider]') &&
-  decorResearchBlock.includes("selectedProvider: 'serper' | 'tavily' | 'firecrawl'") === false &&
+  decorResearchBlock.includes("selectedProvider: 'serper' | 'tavily' | 'firecrawl'") &&
   !decorResearchBlock.includes("['tavily', 'serper', 'firecrawl']") &&
   !decorResearchBlock.includes('news.google.com/rss/search') &&
   !decorResearchBlock.includes('www.bing.com/search?format=rss'),
