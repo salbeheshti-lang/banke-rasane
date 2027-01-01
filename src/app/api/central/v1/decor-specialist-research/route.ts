@@ -31,6 +31,7 @@ function cleanText(value: string): string {
     .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
     .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/\[\[object Object\]\]|\bobject Object\b|ZXQKEEPTERM/gi, ' ')
     .replace(/\s+/g, ' ').trim();
 }
 
