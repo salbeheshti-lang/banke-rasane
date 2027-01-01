@@ -359,6 +359,14 @@ export async function POST(request: NextRequest) {
         : 'از مسیر جست‌وجوی مستقیم سرور نتیجه‌ای دریافت نشد؛ صفحهٔ جست‌وجوی خود سایت برای بررسی دستی نگه داشته شد.',
     }];
   });
+  console.info('[decor-specialist] source_search_results', {
+    programmeTitleLength: showName.length,
+    sources: directJobs.map((job, index) => job.status === 'fulfilled'
+      ? { domain: SOURCES[index].domain, candidates: job.value.search.items.length, errors: job.value.search.errors.slice(0, 3) }
+      : { domain: SOURCES[index].domain, candidates: 0, errors: ['SEARCH_REJECTED'] }),
+    uniqueCandidates: candidateMap.size,
+    inspectedPages: rows.length,
+  });
   const acceptedRows = rows.filter(row => row.accepted).sort((a, b) => b.score - a.score);
   const reviewRows = rows.filter(row => !row.accepted && row.hasProgramIdentity).sort((a, b) => b.score - a.score);
   const newscastGalleryImages = await searchNewscastStudioDecorImages(titleVariants).catch(error => {
@@ -379,6 +387,12 @@ export async function POST(request: NextRequest) {
     }))].filter((image, index, all) =>
       all.findIndex(candidate => candidate.url === image.url) === index
     ).slice(0, 8);
+  console.info('[decor-specialist] completed', {
+    acceptedPages: acceptedRows.length,
+    manualReviewPages: reviewRows.length,
+    imageCandidates: allImages.length,
+    newscastStudioGalleryImages: newscastGalleryImages.length,
+  });
   if (acceptedRows.length) {
     const best = acceptedRows[0];
     return NextResponse.json({
