@@ -111,6 +111,8 @@ assert.ok(directAdapters.includes('scottfleary.com/portfolios/') && directAdapte
 assert.ok(directAdapters.includes('AbortSignal.timeout(4800)') && directAdapters.includes('AbortSignal.timeout(5200)'), 'direct source adapters must have bounded timeouts');
 assert.ok(route.includes('const newscastStudioPromise = fetchNewscastStudioDecorImages(queryVariants)') && route.includes('const directSpecialistPromise = fetchDirectSpecialistDecorSources(') && route.includes('const duckDuckGoPromise = fetchDuckDuckGoDecorSources('), 'NewscastStudio, specialist publishers and DuckDuckGo must run as independent key-free image lanes.');
 assert.ok(route.includes('for (const candidate of newscastStudioResults) addCandidate(candidate)'), 'NewscastStudio images enter the same deduplicated review gallery.');
+assert.ok(route.includes('fetchNewscastStudioDecorImages(imageNames)') && route.includes('const [providerImages, newscastStudioImages] = await Promise.all(['), 'the non-analytical decorOnly photo search must call key-free NewscastStudio alongside the manually selected image engine.');
+assert.ok(page.includes("useState<'tavily' | 'serper' | 'firecrawl'>('tavily')"), 'the three existing image providers remain available for manual selection.');
 assert.ok(route.includes('for (const candidate of directSpecialistResults) addCandidate(candidate)') && route.includes('for (const candidate of duckDuckGoResults) addCandidate(candidate)'), 'direct source results must enter the same reviewed candidate gallery');
 assert.ok(route.includes("console.info('[fetch-show-info] decor_source_results'"), 'source-level result counts must be observable in Worker logs');
 const decorResearchStart = route.indexOf('async function fetchDecorWebResearch');

@@ -2926,11 +2926,17 @@ if (mode === 'decorTextOnly') {
         : 'tavily';
       if (mode === 'decorOnly') {
         const imageQuery = [decorTitle, decorSearchContext.manualSearchQuery, ...(decorSearchContext.searchTerms || [])].filter(Boolean).join(' ').slice(0, 1000);
-        const providerImages = await searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider);
-        const imageNames = [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])]
-          .map((value: unknown) => String(value || '').trim()).filter(Boolean))].slice(0, 5);
-        const imageCandidates = providerImages.items
+        const imageNames: string[] = [...new Set([decorTitle, ...(Array.isArray(decorSearchContext.titleAliases) ? decorSearchContext.titleAliases : [])]
+          .map((value: unknown) => String(value || '').trim()).filter((value: string) => value.length >= 3))].slice(0, 5);
+        // Keep the selected Tavily/Serper/Firecrawl engine intact and add a key-free
+        // direct NewscastStudio search in parallel for programme-specific set images.
+        const [providerImages, newscastStudioImages] = await Promise.all([
+          searchDecorImagesWithTavily(db, imageQuery, requestedImageProvider),
+          fetchNewscastStudioDecorImages(imageNames),
+        ]);
+        const imageCandidates = [...newscastStudioImages, ...providerImages.items]
           .filter((item: any) => typeof item?.url === 'string' && /^https:\/\//i.test(item.url))
+          .filter((item: any, index: number, all: any[]) => all.findIndex(candidate => candidate.url === item.url) === index)
           .slice(0, 20);
         const inspectedImages = await Promise.all(imageCandidates.map(async (item: any, index: number) => {
           const imageUrl = String(item.url || '');
@@ -2983,6 +2989,9 @@ if (mode === 'decorTextOnly') {
           pagesFetched: providerImages.pagesFetched || 0,
           error: providerImages.error || '',
           providerErrors: providerImages.providerErrors || [],
+          newscastStudioQuery: decorTitle,
+          newscastStudioResults: newscastStudioImages.length,
+          newscastStudioKeyFree: true,
           resultCount: info.decorImages.length,
           sourceMatchedCount: inspectedImages.filter((item: any) => item.verificationStatus === 'source_matched').length,
           needsManualReviewCount: inspectedImages.filter((item: any) => item.verificationStatus !== 'source_matched').length,
