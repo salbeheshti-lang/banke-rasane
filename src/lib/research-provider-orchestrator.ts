@@ -207,7 +207,7 @@ async function readCachedFirecrawlNewscastStudioItems(
           snippet: String(item.snippet || item.content || '').slice(0, 12000),
           content: String(item.content || '').slice(0, 12000),
           provider: 'firecrawl',
-          staleCache: Number(row.expires_at || 0) <= now,
+          staleCache: true,
           cachedAt: Number(row.created_at || 0),
         });
       }
