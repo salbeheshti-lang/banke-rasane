@@ -45,6 +45,7 @@
     "test:b2-storage": "node --test mini-services/api-service/backblaze-b2-storage.test.mjs",
     "test:persian-text": "bun scripts/test-persian-text.mjs",
     "test:release-policy": "node scripts/test-release-policy.cjs",
+    "test:electron-updater": "node scripts/test-electron-updater-contract.cjs",
     "test:search-normalization": "bun scripts/test-search-normalization.mjs",
     "test:migration-manifest": "bun mini-services/api-service/migration-manifest.test.mjs",
     "test:smart-assistant-ui": "node scripts/test-smart-assistant-ui.cjs",
