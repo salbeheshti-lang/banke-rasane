@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
-import { searchNewscastStudioDecorImages } from '@/lib/newscaststudio-decor-search';
 import { searchDecorResearchSources, storeNewscastStudioDirectGalleryImages } from '@/lib/research-provider-orchestrator';
 import { searchNewscastStudioDecorText } from '@/lib/newscaststudio-decor-text-search';
 import { fetchPublisherPage } from '@/lib/publisher-browser-fetch';
@@ -402,6 +401,7 @@ export async function POST(request: NextRequest) {
     return {
       sources: [],
       reviewCandidates: [],
+      images: [],
       diagnostics: {
         configured: true as const, provider: 'newscaststudio-direct' as const,
         searchUrl: 'https://www.newscaststudio.com/?s=' + encodeURIComponent(showName),
@@ -488,10 +488,9 @@ export async function POST(request: NextRequest) {
     .sort((a, b) => b.score - a.score);
   const reviewRows = [...rows.filter(row => !row.accepted && row.hasProgramIdentity), ...newscastReviewRows, ...newscastProviderReviewRows]
     .sort((a, b) => b.score - a.score);
-  const newscastGalleryImages = await searchNewscastStudioDecorImages(titleVariants).catch(error => {
-    console.warn('[decor-specialist] NewscastStudio direct gallery unavailable', error instanceof Error ? error.name : 'SEARCH_FAILED');
-    return [];
-  });
+  // Text and gallery extraction share the same publisher HTML, so the direct
+  // NewscastStudio lane stays within two Browser Run requests per specialist run.
+  const newscastGalleryImages = (newscastDirectResult.images || []).slice(0, 8);
   if (newscastGalleryImages.length) {
     await storeNewscastStudioDirectGalleryImages(db, titleVariants, newscastGalleryImages);
   }
