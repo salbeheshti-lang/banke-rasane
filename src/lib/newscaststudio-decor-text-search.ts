@@ -1,5 +1,6 @@
 import { extractPublisherArticleText } from '@/lib/publisher-content-extractor';
 import { fetchPublisherPage } from '@/lib/publisher-browser-fetch';
+import { extractNewscastStudioGalleryImages, type NewscastStudioImageCandidate } from '@/lib/newscaststudio-decor-search';
 
 export type NewscastStudioDecorTextSource = {
   title: string;
@@ -20,6 +21,7 @@ export type NewscastStudioDecorTextReview = {
 export type NewscastStudioDecorTextResult = {
   sources: NewscastStudioDecorTextSource[];
   reviewCandidates: NewscastStudioDecorTextReview[];
+  images: NewscastStudioImageCandidate[];
   diagnostics: {
     configured: true;
     provider: 'newscaststudio-direct';
@@ -96,6 +98,7 @@ export async function searchNewscastStudioDecorText(
   const result: NewscastStudioDecorTextResult = {
     sources: [],
     reviewCandidates: [],
+    images: [],
     diagnostics: {
       configured: true, provider: 'newscaststudio-direct', searchUrl,
       searchSucceeded: false, candidates: 0, pagesInspected: 0, accepted: 0, needsReview: 0, errors: [],
@@ -213,7 +216,7 @@ export async function searchNewscastStudioDecorText(
           signal: AbortSignal.timeout(4500),
         }, fetchImpl, pageIndex === 0);
         if (!pageResponse.ok) {
-          return { page, title: page.title, text: '', status: 'page_unavailable' as const };
+          return { page, title: page.title, text: '', images: [] as NewscastStudioImageCandidate[], status: 'page_unavailable' as const };
         }
         const pageHtml = (await pageResponse.text()).slice(0, 2_500_000);
         const meta = (name: string): string => {
@@ -227,13 +230,18 @@ export async function searchNewscastStudioDecorText(
         const description = meta('og:description') || meta('description');
         const articleText = extractPublisherArticleText(pageHtml);
         const text = [description, articleText].filter(Boolean).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 9000);
-        return { page, title, text, status: 'full_text' as const };
+        const images = extractNewscastStudioGalleryImages(pageHtml, page.url, title);
+        return { page, title, text, images, status: 'full_text' as const };
       } catch {
-        return { page, title: page.title, text: '', status: 'page_unavailable' as const };
+        return { page, title: page.title, text: '', images: [] as NewscastStudioImageCandidate[], status: 'page_unavailable' as const };
       }
     }));
 
     for (const item of inspected) {
+      for (const image of item.images || []) {
+        if (result.images.length >= 8) break;
+        if (!result.images.some(existing => existing.url === image.url)) result.images.push(image);
+      }
       const combinedTitle = [item.title, item.page.title, item.page.snippet].join(' ');
       const hasProgrammeIdentity = titleMatches(combinedTitle + ' ' + item.text, titles);
       const titleHasDesignClaim = titleMatches(item.title, titles) && DESIGN_CONTEXT.test(item.title);
