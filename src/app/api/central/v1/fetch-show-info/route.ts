@@ -165,20 +165,67 @@ function isProgrammeSpecificDecorSource(
 /** More permissive text-only evidence gate restored from the previously working flow.
  * Image-source verification deliberately continues to use the stricter validator above.
  */
+function cleanDecorPublisherText(value: unknown): string {
+  const raw = String(value || '')
+    .replace(/ZXQKEEPTERM|\[\[object Object\]\]|\bobject Object\b/gi, ' ')
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/\r/g, '\n');
+  const lines = raw.split(/\n+/).map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const boilerplate = /^(?:advertisement|sponsored content|skip to (?:main )?content|main menu|menu|navigation|home|search|sign in|log in|subscribe|newsletter|privacy policy|terms of use|cookie policy|all rights reserved|games explore games|movies explore movies|tv shows explore tv|see all new|explore more|related articles|you may also like|share this article|follow us|back to top)\b/i;
+  const seen = new Set<string>();
+  const cleaned = lines.filter(line => {
+    if (line.length < 3 || boilerplate.test(line)) return false;
+    if (/^(?:https?:\/\/|©\s?\d{4}|copyright\b)/i.test(line)) return false;
+    const key = line.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const designLine = /(?:production design|production designer|set design|set designer|set decoration|set decorator|scenic design|scenic designer|stage design|studio set|broadcast set|soundstage|set build|set construction|art direction|lighting design|studio layout|stage layout|set tour|studio tour|طراحی صحنه|طراح صحنه|طراحی تولید|طراح تولید|دکور استودیو|ساخت صحنه|نورپردازی صحنه|چیدمان صحنه)/i;
+  const relevantIndexes = cleaned.map((line, index) => designLine.test(line) ? index : -1).filter(index => index >= 0);
+  if (!relevantIndexes.length) return cleaned.join('\n').slice(0, 2200);
+  const selected = new Set<number>();
+  for (const index of relevantIndexes) {
+    selected.add(index);
+    if (index > 0 && cleaned[index - 1].length < 420) selected.add(index - 1);
+    if (index + 1 < cleaned.length && cleaned[index + 1].length < 700) selected.add(index + 1);
+  }
+  return [...selected].sort((a, b) => a - b).map(index => cleaned[index]).join('\n').slice(0, 7000);
+}
+
 function isProgrammeSpecificDecorTextSource(
   item: { title?: string; snippet?: string; url?: string; pageTitle?: string; pageText?: string },
   programmeNames: string[],
 ): boolean {
   const titleEvidence = normalizeDecorResearchText([item.title, item.pageTitle].map(value => String(value || '')).join(' '));
-  const bodyEvidence = normalizeDecorResearchText([item.snippet, item.pageText].map(value => String(value || '')).join(' ').slice(0, 24000));
+  const bodyText = cleanDecorPublisherText([item.snippet, item.pageText].filter(Boolean).join('\n'));
+  const bodyEvidence = normalizeDecorResearchText(bodyText.slice(0, 12000));
   const normalizedNames = [...new Set(programmeNames.map(normalizeDecorResearchText).filter(name => name.length >= 4))];
   const identityMatch = normalizedNames.some(identity => titleEvidence.includes(identity) || bodyEvidence.includes(identity));
   if (!identityMatch) return false;
-  const rawEvidence = [item.title, item.pageTitle, item.snippet, item.pageText].map(value => String(value || '')).join(' ').slice(0, 24000);
-  const employmentListing = /\\b(?:jobs?\\s+(?:for|in)|careers?\\s+(?:at|in)|vacanc(?:y|ies)|job\\s+description|apply\\s+now|salary\\s+range|hiring\\s+now|open\\s+positions?)\\b/i.test(rawEvidence);
-  if (employmentListing) return false;
-  const designEvidence = /(?:production design(?:er)?|set design|set decoration|set decorator|stage design|scenic design|scenography|art direction|set construction|studio design|studio set|set build|set dressing|set tour|studio tour|studio reveal|studio interior|studio interiors|soundstage|backdrop|props|lighting design|lighting rig|floor plan|studio layout|stage layout|spatial layout|visual concept|visual style|materials|fabrication|build process|installation|construction cost|design budget|screen wall|audience seating|camera layout|lighting scheme|set architecture|interior design|طراحی تولید|طراح تولید|دکوراتور صحنه|طراحی صحنه|ساخت صحنه|معماری استودیو|فضای استودیو|نورپردازی|چیدمان صحنه|متریال|مصالح|فرایند اجرا|پس زمینه صحنه|عناصر صحنه)/i.test(rawEvidence) || /(?:expand(?:s|ed|ing)?|enlarg(?:e|es|ed|ing)|build(?:s|ing)?|construct(?:s|ed|ing)?|renovat(?:e|es|ed|ing))[^.!?]{0,120}\bset\b|\bset\b[^.!?]{0,120}(?:expand(?:s|ed|ing)?|enlarg(?:e|es|ed|ing)|build(?:s|ing)?|construct(?:s|ed|ing)?|renovat(?:e|es|ed|ing))/i.test(rawEvidence);
-  return designEvidence;
+
+  let host = '';
+  try { host = new URL(String(item.url || '')).hostname.toLowerCase().replace(/^www\./, ''); } catch {}
+  // These page classes are identity/biography/review metadata, not evidence of
+  // a programme's physical set. Keep them available as manual-review leads only.
+  if (/(?:^|\.)metacritic\.com$|(?:^|\.)scad\.edu$/.test(host)) return false;
+  const pageTitle = titleEvidence;
+  if (/\b(?:credits?|cast|crew|awards?|reviews?|recaps?|episode guide|ratings?|faculty|professor|staff directory|curriculum|degree program|student portfolio|biography|resume|cv)\b/i.test(pageTitle)) return false;
+
+  const rawEvidence = [item.title, item.pageTitle, item.snippet, bodyText].map(value => String(value || '')).join(' ').slice(0, 18000);
+  if (/\b(?:job description|apply now|salary range|hiring now|open positions?|careers? at|faculty profile|meet our faculty|academic program)\b/i.test(rawEvidence)) return false;
+
+  const directTitleEvidence = /\b(?:broadcast|television|tv)\s+(?:set|studio)\s+design\b|\b(?:set|studio|stage)\s+(?:design|decoration|decor|tour|gallery|reveal)\b|\bproduction design(?:er)?\b|\bscenic design(?:er)?\b/i.test(titleEvidence);
+  const directBodyEvidence = /\b(?:set|studio|stage|soundstage|scenic|production)\b[^.!?\n]{0,100}\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout)\b|\b(?:design|designer|decoration|decorator|construction|build|gallery|tour|reveal|lighting|layout)\b[^.!?\n]{0,100}\b(?:set|studio|stage|soundstage|scenic|production)\b/i.test(rawEvidence);
+  const namedProductionCredit = /\b(?:designed by|design by|production designer|set designer|scenic designer|art director|fabricated by|built by|طراح صحنه|طراح تولید|ساخته شده توسط)\b/i.test(rawEvidence);
+  const concreteDesignDetails = [
+    /\b(?:LED|video|screen|display)\s+(?:wall|panel|surface)s?\b/i,
+    /\b(?:stage|studio|set)\s+(?:layout|dimensions|platform|audience seating)\b/i,
+    /\b(?:lighting rig|lighting scheme|camera positions?|scenic elements?|set pieces?|backdrop)\b/i,
+    /\b(?:fabricat(?:ed|ion)|constructed|built|installed)\b/i,
+    /(?:دیوار|پنل|نمایشگر)\s*(?:LED|تصویری)|(?:چیدمان|ابعاد|سکو|جایگاه تماشاگر)|(?:نورپردازی|سازه|اجزای صحنه|ساخت دکور)/i,
+  ].filter(pattern => pattern.test(rawEvidence)).length;
+  return directTitleEvidence || (directBodyEvidence && (namedProductionCredit || concreteDesignDetails >= 2));
 }
 
 async function translateDecorFields(fields: Record<string, string>) {
@@ -2654,8 +2701,18 @@ if (mode === 'decorTextOnly') {
       };
       const relevantInspected = inspected.filter(entry => entry.status === 'full_text' && entry.url && isProgrammeSpecificDecorTextSource({
         title: entry.pageTitle || entry.item.title, snippet: entry.item.snippet,
-        url: entry.url, pageTitle: entry.pageTitle, pageText: entry.pageText,
-      }, programmeIdentityNames));
+        url: entry.url, pageTitle: entry.pageTitle, pageText: cleanDecorPublisherText(entry.pageText),
+      }, programmeIdentityNames)).sort((a, b) => {
+        const score = (entry: any) => {
+          const title = normalizeDecorResearchText([entry.pageTitle, entry.item?.title].join(' '));
+          let host = '';
+          try { host = new URL(String(entry.url || '')).hostname.toLowerCase(); } catch {}
+          return (/(?:broadcast|television|tv)\s+(?:set|studio)\s+design|(?:set|studio|stage)\s+(?:design|gallery|tour|reveal)|production design/.test(title) ? 100 : 0)
+            + (/newscaststudio|setstudio|scottfleary|jackmorton|consortiumstudios|goodnight/.test(host) ? 25 : 0)
+            + (/designed by|production designer|set designer|scenic designer|fabricated by|built by/i.test(cleanDecorPublisherText(entry.pageText)) ? 10 : 0);
+        };
+        return score(b) - score(a);
+      });
       // Keep uncertain candidates for human review only when the target
       // programme is actually mentioned. Unrelated shows, theatre programmes
       // and generic video categories should not inflate the manual-review queue.
@@ -2670,7 +2727,7 @@ if (mode === 'decorTextOnly') {
         const key = 'api_source_' + index;
         // Keep Google GTX below its shared-IP rate limit: translate the source's
         // most relevant excerpt, not 4 x 4,500-character full-page payloads.
-        const protectedText = protectProgrammeTitle([entry.pageTitle, entry.pageText.slice(0, 2200)].filter(Boolean).join('\n'), decorTitle);
+        const protectedText = protectProgrammeTitle([entry.pageTitle, cleanDecorPublisherText(entry.pageText).slice(0, 2200)].filter(Boolean).join('\n'), decorTitle);
         translationFields[key] = protectedText.text;
         translationRestorers[key] = protectedText.restore;
       });
@@ -2699,7 +2756,8 @@ if (mode === 'decorTextOnly') {
       relevantInspected.forEach((entry, index) => {
         if (!entry.url) return;
         const key = 'api_source_' + index;
-        const original = [entry.pageTitle || entry.item.title || 'منبع دکور', entry.pageText].filter(Boolean).join('\n').trim();
+        const cleanedPageText = cleanDecorPublisherText(entry.pageText);
+        const original = [entry.pageTitle || entry.item.title || 'منبع دکور', cleanedPageText].filter(Boolean).join('\n').trim();
         const translated = String(translationResult.translations[key] || '').trim();
         const restored = translationRestorers[key] ? translationRestorers[key](translated || original) : (translated || original);
         const persianCount = (restored.match(/[\u0600-\u06FF\u0750-\u077F\uFE70-\uFEFF]/g) || []).length;
@@ -2713,10 +2771,10 @@ if (mode === 'decorTextOnly') {
           title: String(parts.length > 1 ? parts[0] : entry.pageTitle || entry.item.title || 'منبع دکور').slice(0, 300),
           url: entry.url,
           excerpt,
-          originalExcerpt: String(entry.pageText || entry.item.snippet || '').slice(0, 2200),
+          originalExcerpt: cleanDecorPublisherText(entry.pageText || entry.item.snippet || '').slice(0, 2200),
           translationStatus: isPersian ? 'translated' : 'untranslated',
           extractionStatus: entry.status,
-          extractedCharacters: entry.pageText.length,
+          extractedCharacters: cleanedPageText.length,
           sourceType: sourceProvider === 'serper' ? 'serper-decor-web' : sourceProvider === 'firecrawl' ? 'firecrawl-decor-web' : 'tavily-decor-text',
           decorImages: entry.images.map((image: any) => ({
             url: image.url, sourceUrl: entry.url,
