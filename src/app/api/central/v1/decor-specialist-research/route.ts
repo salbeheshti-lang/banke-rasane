@@ -483,7 +483,10 @@ export async function POST(request: NextRequest) {
     reviewReason: candidate.reason,
   }));
   const newscastProviderReviewRows = newscastProviderCandidates
-    .filter(candidate => !newscastDirectResult.sources.some(source => source.url === candidate.url))
+    .filter(candidate => !newscastDirectResult.sources.some(source => source.url === candidate.url) &&
+      matchesProgramIdentity(candidate.title, titleVariants) &&
+      !/\/(?:tag|category|author)\//i.test(new URL(candidate.url).pathname) &&
+      (/^\/setstudio\//i.test(new URL(candidate.url).pathname) || designPattern.test(candidate.title)))
     .map(candidate => ({
       source: SOURCES[0],
       candidate,
@@ -535,7 +538,8 @@ export async function POST(request: NextRequest) {
   if (newscastGalleryImages.length) {
     await storeNewscastStudioDirectGalleryImages(db, titleVariants, newscastGalleryImages);
   }
-  const allImages = [...rows.filter(row => row.hasProgramIdentity).flatMap(row => row.images.map(image => ({
+  const allImages = [...rows.filter(row => row.accepted && row.hasProgramIdentity && row.hasDesignContext &&
+      matchesProgramIdentity(row.title, titleVariants)).flatMap(row => row.images.map(image => ({
       ...image,
       sourceUrl: row.url,
       source: row.source.name,
