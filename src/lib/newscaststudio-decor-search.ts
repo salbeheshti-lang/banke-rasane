@@ -218,7 +218,7 @@ export async function searchNewscastStudioDecorImages(
     for (const match of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
       const item = match[1] || '';
       const readTag = (name: string) => {
-        const raw = item.match(new RegExp('<' + name.replace(':', '\\:') + '(?:\s[^>]*)?>([\s\S]*?)<\/' + name.replace(':', '\\:') + '>', 'i'))?.[1] || '';
+        const raw = item.match(new RegExp('<' + name + '\\b[^>]*>([\\s\\S]*?)<\\/' + name + '>', 'i'))?.[1] || '';
         return decodeHtml(raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
       };
       const title = cleanText(readTag('title'));
