@@ -117,6 +117,16 @@ assert.ok(decorResearchRoute.includes("normalized.replace(/^the\\s+/, '')") &&
   decorResearchRoute.includes("normalized.replace(/\\b(\\p{L}+)\\s+s\\b/gu, '$1s')"),
   'programme identity matching may normalize a missing English article or apostrophe, but must not use loose partial-token overlap');
 
+assert.ok(providers.includes('readCachedFirecrawlNewscastStudioItems') &&
+  providers.includes('provider: staleCache ? \'firecrawl-stale-cache\' : \'firecrawl-decor\'') &&
+  providers.includes('staleCache: Number(row.expires_at || 0) <= now') &&
+  providers.includes('searchStaleNewscastStudioGalleryImages'),
+  'Firecrawl credit exhaustion may reuse only exact-programme NewscastStudio Firecrawl cache, clearly marked stale and review-only; it must not fall back to another provider.');
+assert.ok(decorResearchRoute.includes("const staleCacheItem = (item as any).staleCache === true") &&
+  decorResearchRoute.includes("entry.status === 'stale_cache'") &&
+  decorResearchRoute.includes('newscastStudioStaleCacheResults') &&
+  decorResearchRoute.includes('!staleCacheCandidate && (directVerifiedSources.has(sourceUrl)'),
+  'stale NewscastStudio excerpts and images must remain explicitly review-only and must never be counted as fresh direct publisher verification.');
 assert.ok(decorResearchRoute.includes("requestBody?.clientTranslates === true") &&
   decorResearchRoute.includes('translationDeferredToClient: clientTranslates') &&
   (page.match(/clientTranslates: true/g) || []).length >= 3,
