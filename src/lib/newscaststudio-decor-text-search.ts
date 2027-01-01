@@ -109,7 +109,7 @@ export async function searchNewscastStudioDecorText(
     const response = await fetchPublisherPage(searchUrl, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
       signal: AbortSignal.timeout(4000),
-    }, fetchImpl);
+    }, fetchImpl, true);
     if (response.ok) {
       result.diagnostics.searchSucceeded = true;
       const html = (await response.text()).slice(0, 1_800_000);
