@@ -148,7 +148,7 @@ assert.ok(decorResearchRoute.includes("requestBody?.clientTranslates === true") 
   'décor text UI flows must defer Google GTX translation to the browser to avoid exhausting the Worker subrequest budget.');
 
 const sourcePreviewRoute = read('src/app/api/central/v1/decor-source-preview/route.ts');
-assert.ok(sourcePreviewRoute.includes("body?.cachedAt ? 6500 : 1800") &&
+assert.ok(sourcePreviewRoute.includes("cached ? 6500 : 1800") &&
   sourcePreviewRoute.includes("previewKind: cached ? 'stale_cached_extraction' : 'search_excerpt'") &&
   sourcePreviewRoute.includes("reason,") &&
   sourcePreviewRoute.includes("PUBLISHER_FETCH_FAILED") &&
