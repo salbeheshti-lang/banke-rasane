@@ -160,10 +160,10 @@ function normalizeCachedProgrammeName(value: string): string {
 }
 
 /**
- * Reuse only previously extracted Firecrawl content from NewscastStudio when
- * the selected Firecrawl account is temporarily out of credits. The result is
- * explicitly marked stale and remains a manual-review candidate; it is never
- * silently presented as a fresh search or auto-accepted.
+ * Reuse only historical NewscastStudio results belonging to the same
+ * selected provider when a live result window omits the exact gallery. The
+ * result is explicitly marked stale and remains manual-review-only; it is
+ * never silently presented as a fresh search or auto-accepted.
  */
 async function readCachedNewscastStudioItems(
   db: ResearchDatabase | undefined,
