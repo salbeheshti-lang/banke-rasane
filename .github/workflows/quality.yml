@@ -255,3 +255,21 @@ jobs:
 
       - name: Smoke-test local Cloudflare Worker preview
         run: bun run test:cloudflare-preview
+
+  main-b2-readonly-inventory:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'release/main-finalization-integration-2027-01-02'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Test read-only B2 version inventory parser
+        run: node scripts/test-b2-inventory-audit.cjs
+      - name: Audit Main production B2 object versions (read-only)
+        env:
+          B2_ENDPOINT: https://s3.us-east-005.backblazeb2.com
+          B2_BUCKET: bankresaneh-media-prod
+          B2_REGION: us-east-005
+          B2_KEY_ID: ${{ secrets.B2_PROD_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.B2_PROD_APPLICATION_KEY }}
+        run: node scripts/audit-main-b2-inventory.cjs
