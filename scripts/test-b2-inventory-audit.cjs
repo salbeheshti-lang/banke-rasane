@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 'use strict';
 const assert = require('node:assert/strict');
 const { parseVersionListing, summarizeVersionPages, compareD1ManifestToB2 } = require('./audit-main-b2-inventory.cjs');
