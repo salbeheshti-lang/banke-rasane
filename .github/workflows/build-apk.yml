@@ -141,7 +141,7 @@ jobs:
           profile: pixel_7_pro
           emulator-options: "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim"
           script: |
-            set -euo pipefail
+            set -eu
             adb install -r "$RUNNER_TEMP/BankResaneh-previous-debug.apk"
             adb shell run-as com.banke.rasane mkdir -p files
             adb shell run-as com.banke.rasane touch files/upgrade-sentinel
@@ -158,7 +158,7 @@ jobs:
                 break
               fi
             done
-            if [[ "$found" -ne 1 ]]; then
+            if [ "$found" -ne 1 ]; then
               adb logcat -d -s BankResaneh:I
               exit 1
             fi
@@ -170,7 +170,7 @@ jobs:
               fi
               sleep 2
             done
-            if [[ "$blob_found" -ne 1 ]]; then
+            if [ "$blob_found" -ne 1 ]; then
               echo "::error::Android WebView blob download bridge did not create the expected Downloads file."
               adb logcat -d -s BankResaneh:I
               exit 1
