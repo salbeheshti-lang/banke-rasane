@@ -54,7 +54,7 @@ test('browser FFmpeg normal and super modes preserve duration while super mode r
     expect(probeStandard.status, probeStandard.stderr || probeStandard.stdout).toBe(0);
     expect(probeSuper.status, probeSuper.stderr || probeSuper.stdout).toBe(0);
     const durationFromLog = (log: string) => {
-      const match = log.match(/Duration:\\s*(\\d+):(\\d+):(\\d+(?:\\.\\d+)?)/);
+      const match = log.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
       if (!match) throw new Error('FFmpeg duration metadata missing');
       return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
     };
