@@ -515,14 +515,16 @@ async function optimizeVideo(file: File, sourceMeta: { width: number; height: nu
   }
 }
 export async function optimizeCentralMediaFile(file: File, enabled: boolean): Promise<File> {
+  // When the manager switch is OFF, preserve the existing upload path exactly:
+  // do not inspect metadata, initialize FFmpeg, or impose compression-only limits.
+  if (!enabled) return file;
   if (file.type.startsWith('video/')) {
     const sourceMeta = await readVideoMetadata(file);
     if (sourceMeta.duration > MAX_VIDEO_DURATION_SECONDS + 0.05) {
-      throw new Error('مدت ویدئو در هر دو حالت اصلی و فشرده حداکثر باید ۶۰ ثانیه باشد.');
+      throw new Error('مدت ویدئوی فشرده‌شده حداکثر باید ۶۰ ثانیه باشد.');
     }
-    return enabled ? optimizeVideo(file, sourceMeta) : file;
+    return optimizeVideo(file, sourceMeta);
   }
-  if (!enabled) return file;
   if (file.type.startsWith('image/') || /\.(?:jpe?g|jpe|png|apng|webp|gif|avif|heic|heif|tiff?|bmp|svg|ico|jp2|j2k|jpx|jxl)$/i.test(file.name)) return optimizeImage(file);
   return file;
 }
