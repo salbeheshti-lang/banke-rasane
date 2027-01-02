@@ -52,19 +52,20 @@ if ([string]::IsNullOrWhiteSpace($KeyAlias) -or $KeyAlias -ne "bankresaneh-andro
     throw "Refusing to sign with an unexpected alias. The permanent release alias is bankresaneh-android-release."
 }
 
-$keytool = Get-Command keytool.exe -ErrorAction SilentlyContinue
-if (-not $keytool -and $env:JAVA_HOME) {
+$keytoolCommand = Get-Command keytool.exe -ErrorAction SilentlyContinue
+$keytoolPath = if ($keytoolCommand) { $keytoolCommand.Source } else { $null }
+if (-not $keytoolPath -and $env:JAVA_HOME) {
     $candidate = Join-Path $env:JAVA_HOME "bin\keytool.exe"
-    if (Test-Path $candidate) { $keytool = Get-Item $candidate }
+    if (Test-Path $candidate) { $keytoolPath = $candidate }
 }
-if (-not $keytool) {
+if (-not $keytoolPath) {
     $candidate = "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe"
-    if (Test-Path $candidate) { $keytool = Get-Item $candidate }
+    if (Test-Path $candidate) { $keytoolPath = $candidate }
 }
-if (-not $keytool) { throw "keytool.exe was not found. Install Android Studio or a JDK." }
+if (-not $keytoolPath) { throw "keytool.exe was not found. Install Android Studio or a JDK." }
 
 Write-Host "Checking the existing permanent JKS and alias. Enter the saved keystore password when prompted."
-& $keytool.Source -list -v -storetype JKS -keystore $KeyStorePath -alias $KeyAlias
+& $keytoolPath -list -v -storetype JKS -keystore $KeyStorePath -alias $KeyAlias
 if ($LASTEXITCODE -ne 0) { throw "The existing JKS or permanent alias could not be verified." }
 
 $zipalign = Resolve-AndroidBuildTool "zipalign.exe"
