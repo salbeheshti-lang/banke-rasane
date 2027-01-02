@@ -165,7 +165,7 @@ class MainActivity : Activity() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
                 } else {
-                    setDestinationInExternalFilesDir(Environment.DIRECTORY_DOWNLOADS, filename)
+                    setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS, filename)
                 }
                 setAllowedOverMetered(true)
                 setAllowedOverRoaming(false)
@@ -186,7 +186,7 @@ class MainActivity : Activity() {
     }
 
     private fun sanitizeDownloadName(value: String): String {
-        val basename = value.substringAfterLast('/').substringAfterLast('\\\\')
+        val basename = value.substringAfterLast('/').substringAfterLast('\\')
         val cleaned = basename.filter { it.isLetterOrDigit() || it in " ._-" }.take(120)
         return cleaned.ifBlank { "BankResaneh-export" }
     }
