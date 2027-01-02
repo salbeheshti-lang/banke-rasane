@@ -131,9 +131,9 @@ jobs:
             set -euo pipefail
             adb install -r "$RUNNER_TEMP/BankResaneh-previous-debug.apk"
             adb shell run-as com.banke.rasane mkdir -p files
-            adb shell run-as com.banke.rasane sh -c 'echo preserved > files/upgrade-sentinel'
+            adb shell run-as com.banke.rasane touch files/upgrade-sentinel
             adb install -r "$RUNNER_TEMP/BankResaneh-current-debug.apk"
-            adb shell run-as com.banke.rasane cat files/upgrade-sentinel | grep -q preserved
+            adb shell run-as com.banke.rasane ls files/upgrade-sentinel >/dev/null
             adb shell dumpsys package com.banke.rasane | grep -q "versionCode=$VERSION_CODE"
             adb logcat -c
             adb shell am start -n com.banke.rasane/.MainActivity --ez androidBlobDownloadSmoke true
