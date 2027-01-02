@@ -91,18 +91,14 @@ jobs:
 
   build-windows:
     needs: [determine-windows-scope, validate-android-signing-script]
-    if: >-
+    if: github.event_name == 'workflow_dispatch' || (
       always() &&
-      (
-        github.event_name == 'workflow_dispatch' ||
-        (
-          github.event_name == 'workflow_run' &&
-          github.event.workflow_run.conclusion == 'success' &&
-          github.event.workflow_run.head_branch == 'main' &&
-          needs.determine-windows-scope.outputs.build_windows == 'true' &&
-          needs.validate-android-signing-script.result == 'success'
-        )
-      )
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      needs.determine-windows-scope.outputs.build_windows == 'true' &&
+      needs.validate-android-signing-script.result == 'success'
+    )
     # Build the exact Main source after the Main Worker workflow completes successfully; manual tag builds remain available.
     runs-on: windows-latest
     timeout-minutes: 45
