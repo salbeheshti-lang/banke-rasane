@@ -74,6 +74,9 @@ jobs:
       - name: Test central login scrypt compatibility and pepper verification
         run: bun run test:central-auth
 
+      - name: Test profile saves update application state without reloading
+        run: node scripts/test-profile-update.cjs
+
       - name: Test central D1 show serialization and revision tracking
         run: bun run test:central-shows
 
