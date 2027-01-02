@@ -2019,7 +2019,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         const title = value('itemLabel');
         const description = value('itemDescription');
         const countries = uniqueValues('countryLabel');
-        let networks = uniqueValues('networkLabel').filter((label) => !/^Q\\d+$/i.test(label) && !/\\/entity\\/Q\\d+$/i.test(label));
+        let networks = uniqueValues('networkLabel').filter((label) => !/^Q\d+$/i.test(label) && !/\/entity\/Q\d+$/i.test(label));
         const networkIds = extractWikidataEntityIds([...uniqueValues('network'), ...uniqueValues('networkLabel')]);
         if (!networks.length && networkIds.length) {
           try {
