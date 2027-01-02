@@ -105,7 +105,7 @@ test('login screen shows accessible fields and enforces the 3-minute lockout cou
 test('PWA service worker updates immediately and removes the previous shell cache', async ({ page }) => {
   test.setTimeout(60_000);
   const appWorker = readFileSync(join(process.cwd(), 'public/sw.js'), 'utf8');
-  const appPage = readFileSync(join(process.cwd(), 'src/app/page.tsx'), 'utf8');
+  const appPage = readFileSync(join(process.cwd(), 'src/app/layout.tsx'), 'utf8');
   expect(appWorker).toContain('self.skipWaiting()');
   expect(appWorker).toContain('self.clients.claim()');
   expect(appWorker).toContain('caches.keys()');
