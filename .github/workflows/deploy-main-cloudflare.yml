@@ -23,6 +23,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 2
 
       - name: Skip stale quality runs
         id: gate
@@ -36,8 +37,27 @@ jobs:
             echo "Skipping stale commit $tested_sha; current main is $current_sha."
             exit 0
           fi
+          base_sha="$(git rev-parse "$tested_sha^")"
+          changed_files="$(git diff --name-only "$base_sha" "$tested_sha")"
+          worker_change=false
+          while IFS= read -r changed_path; do
+            [[ -z "$changed_path" ]] && continue
+            case "$changed_path" in
+              .github/workflows/*|android/*|docs/ANDROID-APK.md|scripts/sign-android-apk.ps1)
+                ;;
+              *)
+                worker_change=true
+                break
+                ;;
+            esac
+          done <<< "$changed_files"
+          if [[ "$worker_change" == false ]]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "Only CI, Android packaging, and signing documentation changed; skipping an unnecessary Main Worker deployment."
+            exit 0
+          fi
           echo "deploy=true" >> "$GITHUB_OUTPUT"
-          echo "The tested commit is still the current Main head: $tested_sha"
+          echo "The tested commit is current Main and includes Worker/runtime changes: $tested_sha"
 
       - name: Verify Cloudflare credentials and production target
         if: steps.gate.outputs.deploy == 'true'
