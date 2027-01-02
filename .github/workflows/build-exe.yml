@@ -1,6 +1,11 @@
 name: Build Windows installer
 
 on:
+  push:
+    branches: ['**']
+    paths:
+      - '.github/workflows/build-exe.yml'
+      - 'scripts/sign-android-apk.ps1'
   workflow_run:
     workflows: ["Deploy Main Cloudflare Worker"]
     types: [completed]
@@ -64,7 +69,7 @@ jobs:
           fi
 
   validate-android-signing-script:
-    if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - name: Checkout exact tested source
