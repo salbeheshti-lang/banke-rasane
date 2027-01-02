@@ -131,6 +131,7 @@ jobs:
             echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
           fi
 
+      # Keep the emulator verification in a separate Bash script so loops run in one shell.
       - name: Install previous APK, upgrade in place, and verify app data survives on Android emulator
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_run'
         uses: reactivecircus/android-emulator-runner@v2
