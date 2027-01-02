@@ -7,9 +7,9 @@ param(
 
     [string]$KeyDirectory = (Join-Path $env:USERPROFILE "BankResaneh\Signing"),
 
-    [string]$KeyAlias = "bankresaneh-release",
+    [string]$KeyStorePath = (Join-Path $KeyDirectory "bankresaneh-release-upload.jks"),
 
-    [switch]$CreateKey,
+    [string]$KeyAlias = "bankresaneh-android-release",
 
     [switch]$UploadToRelease,
 
@@ -17,22 +17,6 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-
-function Resolve-Keytool {
-    $command = Get-Command keytool.exe -ErrorAction SilentlyContinue
-    if ($command) { return $command.Source }
-
-    $candidates = @()
-    if ($env:JAVA_HOME) {
-        $candidates += (Join-Path $env:JAVA_HOME "bin\keytool.exe")
-    }
-    $candidates += "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe"
-
-    foreach ($candidate in $candidates) {
-        if (Test-Path $candidate) { return $candidate }
-    }
-    throw "keytool.exe was not found. Install Android Studio or a JDK and make keytool available."
-}
 
 function Resolve-AndroidBuildTool([string]$ToolName) {
     $sdk = $env:ANDROID_SDK_ROOT
@@ -61,36 +45,27 @@ $inputPath = (Resolve-Path $UnsignedApk).Path
 if (-not (Test-Path $inputPath -PathType Leaf)) {
     throw "Unsigned APK not found: $inputPath"
 }
-
-$keytool = Resolve-Keytool
-$keyStorePath = Join-Path $KeyDirectory "bankresaneh-release.p12"
-
-if ($CreateKey) {
-    if (Test-Path $keyStorePath) {
-        throw "A signing key already exists at $keyStorePath. Refusing to overwrite the permanent key."
-    }
-
-    New-Item -ItemType Directory -Path $KeyDirectory -Force | Out-Null
-    $principal = (& whoami).Trim()
-    & icacls.exe $KeyDirectory /inheritance:r /grant:r ("{0}:(OI)(CI)F" -f $principal) | Out-Null
-
-    Write-Host "Creating the permanent BankResaneh signing key locally. Choose and save a strong password when prompted."
-    & $keytool -genkeypair -v -keystore $keyStorePath -storetype PKCS12 -alias $KeyAlias -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=BankResaneh Release, OU=Android, O=BankResaneh, C=DE"
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "keytool failed to create the signing key."
-    }
-
-    Write-Host "Permanent key created locally. Do not upload or share the keystore or its password."
-    & $keytool -list -v -keystore $keyStorePath -alias $KeyAlias
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not verify the newly created keystore."
-    }
+if (-not (Test-Path $KeyStorePath -PathType Leaf)) {
+    throw "The existing permanent BankResaneh JKS was not found: $KeyStorePath. Copy the already-created bankresaneh-release-upload.jks there; do not generate a replacement key."
+}
+if ([string]::IsNullOrWhiteSpace($KeyAlias) -or $KeyAlias -ne "bankresaneh-android-release") {
+    throw "Refusing to sign with an unexpected alias. The permanent release alias is bankresaneh-android-release."
 }
 
-if (-not (Test-Path $keyStorePath -PathType Leaf)) {
-    throw "Signing key not found at $keyStorePath. Run once with -CreateKey to generate it locally."
+$keytool = Get-Command keytool.exe -ErrorAction SilentlyContinue
+if (-not $keytool -and $env:JAVA_HOME) {
+    $candidate = Join-Path $env:JAVA_HOME "bin\keytool.exe"
+    if (Test-Path $candidate) { $keytool = Get-Item $candidate }
 }
+if (-not $keytool) {
+    $candidate = "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe"
+    if (Test-Path $candidate) { $keytool = Get-Item $candidate }
+}
+if (-not $keytool) { throw "keytool.exe was not found. Install Android Studio or a JDK." }
+
+Write-Host "Checking the existing permanent JKS and alias. Enter the saved keystore password when prompted."
+& $keytool.Source -list -v -storetype JKS -keystore $KeyStorePath -alias $KeyAlias
+if ($LASTEXITCODE -ne 0) { throw "The existing JKS or permanent alias could not be verified." }
 
 $zipalign = Resolve-AndroidBuildTool "zipalign.exe"
 $apksigner = Resolve-AndroidBuildTool "apksigner.bat"
@@ -107,13 +82,16 @@ try {
     & $zipalign -f -p 4 $inputPath $alignedApk
     if ($LASTEXITCODE -ne 0) { throw "zipalign failed." }
 
-    Write-Host "Signing locally. apksigner will prompt for the keystore password."
-    & $apksigner sign --ks $keyStorePath --ks-key-alias $KeyAlias --out $OutputApk $alignedApk
+    Write-Host "Signing locally with the existing permanent JKS. The signing tool will prompt for the saved password; no password is written to the command line."
+    & $apksigner sign --ks-type JKS --ks $KeyStorePath --ks-key-alias $KeyAlias --out $OutputApk $alignedApk
     if ($LASTEXITCODE -ne 0) { throw "apksigner failed to sign the APK." }
 
     Write-Host "Verifying APK signature and certificate fingerprint..."
     & $apksigner verify --verbose --print-certs $OutputApk
     if ($LASTEXITCODE -ne 0) { throw "APK signature verification failed." }
+
+    $sha256 = (Get-FileHash -LiteralPath $OutputApk -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Host "Signed APK SHA-256: $sha256"
 }
 finally {
     if (Test-Path $alignedApk) {
