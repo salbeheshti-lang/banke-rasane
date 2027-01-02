@@ -99,6 +99,33 @@ test('login screen shows accessible fields and enforces the 3-minute lockout cou
 });
 
 
+test('PWA service worker updates immediately and removes the previous shell cache', async ({ page, context }) => {
+  let shellVersion = 1;
+  await context.route('**/sw.js', async (route) => {
+    const response = await route.fetch();
+    const source = await response.text();
+    const updated = source.replace('bankresaneh-shell-v6', `bankresaneh-shell-e2e-v${shellVersion}`);
+    await route.fulfill({ response, body: updated });
+  });
+
+  await page.goto('/');
+  await expect.poll(async () => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), {
+    timeout: 15_000,
+  }).toBeTruthy();
+  await expect.poll(async () => page.evaluate(() => caches.keys()), { timeout: 15_000 })
+    .toContain('bankresaneh-shell-e2e-v1');
+
+  shellVersion = 2;
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration('/');
+    await registration?.update();
+  });
+  await expect.poll(async () => page.evaluate(() => caches.keys()), { timeout: 15_000 })
+    .toContain('bankresaneh-shell-e2e-v2');
+  await expect.poll(async () => page.evaluate(() => caches.keys()), { timeout: 15_000 })
+    .not.toContain('bankresaneh-shell-e2e-v1');
+});
+
 test('real offline navigation uses the cached fallback and never serves private API data', async ({ page }) => {
   await page.goto('/');
   await expect.poll(async () => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), {
