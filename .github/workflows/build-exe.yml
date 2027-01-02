@@ -77,6 +77,18 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
 
+      - name: Validate local Android signing script syntax without running it
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/sign-android-apk.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List
+            throw 'Android signing PowerShell script has syntax errors.'
+          }
+
+
   build-windows:
     needs: [determine-windows-scope, validate-android-signing-script]
     if: >-
@@ -109,17 +121,6 @@ jobs:
           $current = (($remote -split '\s+')[0])
           if (-not $current -or $current -ne $tested) {
             throw "Refusing to build stale Windows artifacts for $tested; current Main is $current."
-          }
-
-      - name: Validate local Android signing script syntax without running it
-        shell: pwsh
-        run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/sign-android-apk.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | Format-List
-            throw 'Android signing PowerShell script has syntax errors.'
           }
 
       - name: Set up Bun
