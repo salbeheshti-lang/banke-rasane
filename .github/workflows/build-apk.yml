@@ -33,6 +33,18 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
 
+      - name: Ensure the tested Main SHA is still current before building release artifacts
+        if: github.event_name == 'workflow_run'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tested_sha="${{ github.event.workflow_run.head_sha }}"
+          current_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          if [[ "$current_sha" != "$tested_sha" ]]; then
+            echo "::error::Refusing to build stale Android artifacts for $tested_sha; current Main is $current_sha."
+            exit 1
+          fi
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -122,7 +134,7 @@ jobs:
             adb shell run-as com.banke.rasane cat files/upgrade-sentinel | grep -q preserved
             adb shell dumpsys package com.banke.rasane | grep -q "versionCode=$VERSION_CODE"
             adb logcat -c
-            adb shell am start -n com.banke.rasane/.MainActivity
+            adb shell am start -n com.banke.rasane/.MainActivity --ez androidBlobDownloadSmoke true
             found=0
             for attempt in $(seq 1 24); do
               sleep 5
@@ -135,3 +147,18 @@ jobs:
               adb logcat -d -s BankResaneh:I
               exit 1
             fi
+            blob_found=0
+            for attempt in $(seq 1 20); do
+              if adb shell test -f /sdcard/Download/bankresaneh-blob-smoke.txt; then
+                blob_found=1
+                break
+              fi
+              sleep 2
+            done
+            if [[ "$blob_found" -ne 1 ]]; then
+              echo "::error::Android WebView blob download bridge did not create the expected Downloads file."
+              adb logcat -d -s BankResaneh:I
+              exit 1
+            fi
+            adb shell cat /sdcard/Download/bankresaneh-blob-smoke.txt | grep -q "BankResaneh blob smoke"
+

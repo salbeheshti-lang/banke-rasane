@@ -16,7 +16,7 @@ The Android client is a native WebView shell around the canonical Main web/PWA o
 - Other HTTP(S) links open in the system browser; non-web protocols are blocked.
 - HTTPS certificate errors are rejected; cleartext traffic and mixed-content downgrades are disabled.
 - JavaScript, DOM storage and cookies are enabled for the existing web application and login session.
-- File selection uses Android's system document picker; downloads use Android Download Manager.
+- File selection uses Android's system document picker; HTTPS downloads use Android Download Manager. Blob-based PDF/Excel exports are bridged into Android Downloads on Android 10+; Android 8–9 saves them in the app's private downloads folder and opens them with the system viewer.
 - The PWA service worker continues to update the web interface independently of the native APK shell.
 
 ## APK update path

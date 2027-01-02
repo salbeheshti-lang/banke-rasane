@@ -3,13 +3,17 @@ package com.banke.rasane
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.util.Base64
 import android.util.Log
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.DownloadListener
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
@@ -21,7 +25,11 @@ import android.webkit.WebViewClient
 import android.webkit.SslErrorHandler
 import android.net.http.SslError
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import android.provider.MediaStore
+import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -32,6 +40,8 @@ class MainActivity : Activity() {
     private var uploadCallback: ValueCallback<Array<Uri>>? = null
     private val background = Executors.newSingleThreadExecutor()
     private var updatePromptShown = false
+    @Volatile private var mainOriginLoaded = false
+    private var blobSmokeTriggered = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +69,8 @@ class MainActivity : Activity() {
             userAgentString = "$userAgentString BankResanehAndroid/${BuildConfig.VERSION_NAME}"
         }
 
+        webView.addJavascriptInterface(AndroidDownloadBridge(), "BankResanehDownload")
+
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(webView, true)
@@ -79,6 +91,12 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (url?.startsWith(MAIN_ORIGIN) == true) {
+                    mainOriginLoaded = true
+                    installBlobDownloadBridge()
+                    if (BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_BLOB_DOWNLOAD_SMOKE, false) && !blobSmokeTriggered) {
+                        blobSmokeTriggered = true
+                        webView.evaluateJavascript(BLOB_DOWNLOAD_SMOKE_JS, null)
+                    }
                     Log.i(TAG, "BankResaneh Main Worker page ready")
                     checkForUpdates(silent = true)
                 }
@@ -144,7 +162,11 @@ class MainActivity : Activity() {
                 setDescription("دانلود از بانک رسانه")
                 setMimeType(mimeType ?: "application/octet-stream")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
+                } else {
+                    setDestinationInExternalFilesDir(Environment.DIRECTORY_DOWNLOADS, filename)
+                }
                 setAllowedOverMetered(true)
                 setAllowedOverRoaming(false)
                 CookieManager.getInstance().getCookie(safeUrl)?.takeIf { it.isNotBlank() }?.let {
@@ -156,6 +178,95 @@ class MainActivity : Activity() {
         } catch (error: Exception) {
             Log.e(TAG, "Download could not start", error)
             Toast.makeText(this, "شروع دانلود ناموفق بود", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun installBlobDownloadBridge() {
+        webView.evaluateJavascript(BLOB_DOWNLOAD_BRIDGE_JS, null)
+    }
+
+    private fun sanitizeDownloadName(value: String): String {
+        val basename = value.substringAfterLast('/').substringAfterLast('\\\\')
+        val cleaned = basename.filter { it.isLetterOrDigit() || it in " ._-" }.take(120)
+        return cleaned.ifBlank { "BankResaneh-export" }
+    }
+
+    private fun saveBlobToDownloads(fileName: String, mimeType: String, bytes: ByteArray) {
+        val safeName = sanitizeDownloadName(fileName)
+        val safeMimeType = mimeType.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(MediaStore.MediaColumns.MIME_TYPE, safeMimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Could not create the Downloads entry")
+            try {
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: throw IOException("Could not open the Downloads output stream")
+                val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                contentResolver.update(uri, ready, null, null)
+            } catch (error: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw error
+            }
+            runOnUiThread {
+                Toast.makeText(this, "فایل در پوشه دانلودها ذخیره شد", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            val directory = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: throw IOException("External app downloads directory is unavailable")
+            val file = File(directory, safeName)
+            file.writeBytes(bytes)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, safeMimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runOnUiThread {
+                Toast.makeText(this, "فایل ذخیره شد؛ در حال بازکردن آن", Toast.LENGTH_LONG).show()
+                try {
+                    startActivity(Intent.createChooser(openIntent, "بازکردن فایل"))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "فایل در پوشه دانلودهای برنامه ذخیره شد", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private inner class AndroidDownloadBridge {
+        @JavascriptInterface
+        fun saveBase64(fileName: String?, mimeType: String?, encoded: String?) {
+            if (!mainOriginLoaded) return
+            val payload = encoded ?: return
+            if (payload.isBlank() || payload.length > MAX_BLOB_BASE64_CHARS) {
+                notifyTooLarge()
+                return
+            }
+            background.execute {
+                try {
+                    val bytes = Base64.decode(payload, Base64.DEFAULT)
+                    if (bytes.size > MAX_BLOB_BYTES) {
+                        notifyTooLarge()
+                        return@execute
+                    }
+                    saveBlobToDownloads(fileName.orEmpty(), mimeType.orEmpty(), bytes)
+                } catch (error: Exception) {
+                    Log.e(TAG, "Blob export save failed", error)
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "ذخیره فایل خروجی ناموفق بود", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun notifyTooLarge() {
+            runOnUiThread {
+                Toast.makeText(this@MainActivity, "حجم فایل خروجی برای ذخیره در برنامه زیاد است", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -202,7 +313,6 @@ class MainActivity : Activity() {
                         .setTitle("نسخهٔ جدید بانک رسانه")
                         .setMessage("نسخهٔ $tag آماده است. برای دریافت فایل نصب و به‌روزرسانی امن، صفحهٔ انتشار رسمی باز شود؟")
                         .setPositiveButton("دریافت به‌روزرسانی") { _, _ ->
-                            preferences.edit().putString(KEY_LAST_PROMPTED_TAG, tag).apply()
                             openExternal(Uri.parse(releaseUrl))
                         }
                         .setNegativeButton("بعداً", null)
@@ -267,8 +377,64 @@ class MainActivity : Activity() {
         private const val APK_ASSET_NAME = "BankResaneh-Android.apk"
         private const val PREFERENCES = "bankresaneh-android"
         private const val KEY_LAST_UPDATE_CHECK = "last-update-check"
-        private const val KEY_LAST_PROMPTED_TAG = "last-prompted-tag"
         private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
         private const val FILE_CHOOSER_REQUEST = 7012
+        private const val EXTRA_BLOB_DOWNLOAD_SMOKE = "androidBlobDownloadSmoke"
+        private const val MAX_BLOB_BYTES = 30 * 1024 * 1024
+        private const val MAX_BLOB_BASE64_CHARS = 42_000_000
+        private const val BLOB_DOWNLOAD_BRIDGE_JS = """
+            (() => {
+              if (window.__bankResanehBlobBridgeInstalled) return;
+              const nativeCreateObjectURL = URL.createObjectURL.bind(URL);
+              const blobs = new Map();
+              URL.createObjectURL = function(blob) {
+                const objectUrl = nativeCreateObjectURL(blob);
+                if (blob instanceof Blob) blobs.set(objectUrl, blob);
+                return objectUrl;
+              };
+              document.addEventListener('click', (event) => {
+                const target = event.target;
+                const anchor = target instanceof Element ? target.closest('a[download]') : null;
+                if (!anchor || !anchor.href || !anchor.href.startsWith('blob:')) return;
+                const blob = blobs.get(anchor.href);
+                if (!blob) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const fileName = anchor.download || 'BankResaneh-export';
+                if (blob.size > 30 * 1024 * 1024) {
+                  window.BankResanehDownload?.notifyTooLarge?.();
+                  return;
+                }
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                  const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                  const separator = dataUrl.indexOf(',');
+                  if (separator >= 0) {
+                    window.BankResanehDownload?.saveBase64?.(
+                      fileName,
+                      blob.type || 'application/octet-stream',
+                      dataUrl.substring(separator + 1)
+                    );
+                  }
+                  blobs.delete(anchor.href);
+                };
+                reader.readAsDataURL(blob);
+              }, true);
+              window.__bankResanehBlobBridgeInstalled = true;
+            })();
+        """
+        private const val BLOB_DOWNLOAD_SMOKE_JS = """
+            (() => {
+              const blob = new Blob(['BankResaneh blob smoke'], { type: 'text/plain' });
+              const url = URL.createObjectURL(blob);
+              const anchor = document.createElement('a');
+              anchor.href = url;
+              anchor.download = 'bankresaneh-blob-smoke.txt';
+              document.body.appendChild(anchor);
+              anchor.click();
+              anchor.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 2000);
+            })();
+        """
     }
 }
