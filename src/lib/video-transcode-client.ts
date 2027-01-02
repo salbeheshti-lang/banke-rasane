@@ -125,11 +125,14 @@ async function createLogoStrip(): Promise<Blob> {
   });
 }
 
+export type SocialVideoCompressionMode = 'standard' | 'super';
+
 export async function transcodeAndBrandSocialVideo(
   file: File,
   start: number,
   end: number,
   onProgress?: (percent: number) => void,
+  compressionMode: SocialVideoCompressionMode = 'standard',
 ): Promise<File> {
   if (!(file instanceof File) || file.size <= 0 || file.size > MAX_INPUT_BYTES) {
     throw new Error('حجم ویدئوی ورودی باید کمتر از ۲۰۰ مگابایت باشد');
@@ -139,6 +142,11 @@ export async function transcodeAndBrandSocialVideo(
     throw new Error('مدت کلیپ باید بیشتر از صفر و حداکثر ۶۰ ثانیه باشد');
   }
 
+  // Super compression changes only the encoded bitrate, never the selected clip duration,
+  // frame size, frame rate, audio codec, or branding layout.
+  const videoBitrate = compressionMode === 'super' ? '800k' : '1400k';
+  const videoMaxRate = compressionMode === 'super' ? '950k' : '1600k';
+  const videoBufferSize = compressionMode === 'super' ? '1900k' : '2800k';
   const ffmpeg = await loadFFmpeg();
   const extension = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
   const inputName = 'source.' + extension;
@@ -161,7 +169,7 @@ export async function transcodeAndBrandSocialVideo(
       '-map', '[v]', '-map', '0:a?',
       '-map_metadata', '-1',
       '-c:v', 'libx264', '-preset', 'veryfast',
-      '-b:v', '1400k', '-maxrate', '1600k', '-bufsize', '2800k',
+      '-b:v', videoBitrate, '-maxrate', videoMaxRate, '-bufsize', videoBufferSize,
       '-s:v', '1280x720', '-aspect:v', '16:9', '-r:v', '30',
       '-metadata:s:v:0', 'rotate=0', '-metadata', 'comment=bankresaneh-social-v1', '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-level:v', '3.1',
       '-c:a', 'aac', '-b:a', '96k', '-ac', '2',

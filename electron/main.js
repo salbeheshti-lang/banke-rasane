@@ -2,7 +2,7 @@
 // Electron Main Process — بانک رسانه
 // Starts the Bun API service (port 3002) and the Next.js standalone server
 // (port 3000), then opens a window pointed at the Next.js UI.
-const { app, BrowserWindow, shell, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, Menu, Notification } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -29,6 +29,7 @@ if (process.env.BANKRESANEH_SMOKE_TEST === '1' && process.env.BANKRESANEH_SMOKE_
 let mainWindow = null;
 let nextServer = null;
 let manualUpdateCheck = false;
+let downloadedUpdateReady = false;
 let apiServer = null;
 let centralServerWindow = null;
 const NEXT_PORT = 3000;
@@ -355,6 +356,29 @@ async function checkForUpdatesManually() {
   }
 }
 
+function showDesktopUpdateNotification(title, body) {
+  try {
+    if (!Notification.isSupported()) return;
+    const notification = new Notification({ title, body, silent: false });
+    notification.on('click', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    });
+    notification.show();
+  } catch (error) {
+    log('Native update notification failed: ' + error.message);
+  }
+}
+
+function installDownloadedUpdate() {
+  if (!downloadedUpdateReady) return { ok: false, error: 'نسخهٔ دانلودشده‌ای برای نصب وجود ندارد.' };
+  downloadedUpdateReady = false;
+  autoUpdater.quitAndInstall();
+  return { ok: true };
+}
+
 function installApplicationMenu() {
   const template = [
     { label: 'فایل', submenu: [{ role: 'quit', label: 'خروج' }] },
@@ -376,6 +400,7 @@ function installApplicationMenu() {
         { label: 'اتصال به سرور مرکزی…', click: () => { openCentralServerWindow(); } },
         { type: 'separator' },
         { label: 'بررسی به‌روزرسانی', click: () => { void checkForUpdatesManually(); } },
+        { id: 'install-downloaded-update', label: 'نصب به‌روزرسانی دانلودشده', enabled: false, click: () => { installDownloadedUpdate(); } },
         { type: 'separator' },
         { role: 'minimize', label: 'کوچک‌کردن پنجره' },
         { role: 'close', label: 'بستن پنجره' },
@@ -530,10 +555,12 @@ app.whenReady().then(async () => {
 
   // === Auto-updater ===
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Never install a downloaded update on quit without the user's explicit choice.
+  autoUpdater.autoInstallOnAppQuit = false;
 
   autoUpdater.on('update-available', (info) => {
     log('Update available: ' + info.version);
+    showDesktopUpdateNotification('به‌روزرسانی جدید بانک رسانه', `نسخهٔ ${info.version} منتشر شده است.`);
     manualUpdateCheck = false;
     if (mainWindow) {
       dialog.showMessageBox(mainWindow, {
@@ -570,13 +597,21 @@ app.whenReady().then(async () => {
 
   autoUpdater.on('update-downloaded', (info) => {
     log('Update downloaded: ' + info.version);
+    downloadedUpdateReady = true;
+    const installMenuItem = Menu.getApplicationMenu()?.getMenuItemById('install-downloaded-update');
+    if (installMenuItem) installMenuItem.enabled = true;
+    showDesktopUpdateNotification('به‌روزرسانی آمادهٔ نصب است', `نسخهٔ ${info.version} دانلود شد؛ برای نصب برنامه را راه‌اندازی مجدد کن.`);
     if (mainWindow) mainWindow.setProgressBar(-1);
     dialog.showMessageBox(mainWindow, {
       type: 'info', title: 'آماده نصب',
       message: 'نسخه جدید دانلود شد.',
-      detail: 'برنامه برای نصب مجدداً راه‌اندازی می‌شود.',
-      buttons: ['نصب و راه‌اندازی مجدد'],
-    }).then(() => { autoUpdater.quitAndInstall(); });
+      detail: 'می‌توانی اکنون نصب کنی یا نصب را به زمان دیگری موکول کنی.',
+      buttons: ['نصب و راه‌اندازی مجدد', 'بعداً'],
+      defaultId: 0,
+      cancelId: 1,
+    }).then(({ response }) => {
+      if (response === 0) installDownloadedUpdate();
+    });
   });
 
   autoUpdater.on('error', (err) => {
@@ -632,12 +667,24 @@ app.whenReady().then(async () => {
 });
 
 ipcMain.handle('check-for-updates', async () => {
+  if (!app.isPackaged) return { ok: false, error: 'بررسی به‌روزرسانی فقط در نسخهٔ نصب‌شده امکان‌پذیر است.' };
+  if (manualUpdateCheck) return { ok: true, started: false };
+  manualUpdateCheck = true;
   try {
-    const result = await autoUpdater.checkForUpdates();
-    return { hasUpdate: !!result, version: result?.updateInfo?.version || null };
-  } catch(e) { return { hasUpdate: false, error: e.message }; }
+    await autoUpdater.checkForUpdates();
+    return { ok: true, started: true };
+  } catch (error) {
+    manualUpdateCheck = false;
+    log('Update check IPC failed: ' + error.message);
+    return { ok: false, error: error.message };
+  }
 });
 
+
+ipcMain.handle('install-downloaded-update', async () => {
+  if (!app.isPackaged) return { ok: false, error: 'نصب به‌روزرسانی فقط در نسخهٔ نصب‌شده امکان‌پذیر است.' };
+  return installDownloadedUpdate();
+});
 
 ipcMain.on('central-server:get-sync', (event) => {
   try {

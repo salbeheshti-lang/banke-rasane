@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { extractWikidataEntityIds, extractWikidataNetworkLabels } from '@/lib/wikidata-network-labels';
 import { authenticateCentralRequest, getCentralDatabase, hasCentralPermission } from '@/lib/central-d1';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { fixZwnj } from '@/lib/persian-text';
@@ -1993,7 +1994,7 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
     try {
       const imdbId = String(expectedImdbId).trim();
       const sparql = [
-        'PREFIX schema: <http://schema.org/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT ?item ?itemLabel ?itemDescription ?countryLabel ?networkLabel ?genreLabel ?enArticleTitle ?faArticleTitle WHERE {',
+        'PREFIX schema: <http://schema.org/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT ?item ?itemLabel ?itemDescription ?countryLabel ?network ?networkLabel ?genreLabel ?enArticleTitle ?faArticleTitle WHERE {',
         '?item wdt:P345 "' + imdbId + '".',
         'OPTIONAL { ?item wdt:P17 ?country. }',
         'OPTIONAL { ?item wdt:P449 ?network. ?network rdfs:label ?networkLabel. FILTER(LANG(?networkLabel) = "en") }',
@@ -2018,7 +2019,22 @@ async function fetchProgramResearch(title: string, expectedImdbId = ''): Promise
         const title = value('itemLabel');
         const description = value('itemDescription');
         const countries = uniqueValues('countryLabel');
-        const networks = uniqueValues('networkLabel');
+        let networks = uniqueValues('networkLabel').map((value) => String(value)).filter((label: string) => !/^Q\d+$/i.test(label) && !/\/entity\/Q\d+$/i.test(label));
+        const networkIds = extractWikidataEntityIds([...uniqueValues('network'), ...uniqueValues('networkLabel')]);
+        if (!networks.length && networkIds.length) {
+          try {
+            const labelResponse = await fetchRetry(
+              'https://www.wikidata.org/w/api.php?action=wbgetentities&ids=' + encodeURIComponent(networkIds.join('|')) +
+                '&props=labels&languages=en%7Cfa&format=json',
+              { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, signal: AbortSignal.timeout(5000) },
+              1,
+            );
+            if (labelResponse?.ok) {
+              const labelPayload = await labelResponse.json();
+              networks = extractWikidataNetworkLabels(labelPayload, networkIds);
+            }
+          } catch { /* label lookup is optional; raw Q-identifiers are never imported */ }
+        }
         const genres = uniqueValues('genreLabel');
         wikidataWikipediaTitleEn = value('enArticleTitle');
         wikidataWikipediaTitleFa = value('faArticleTitle');

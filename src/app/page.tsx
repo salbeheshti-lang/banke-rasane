@@ -1648,6 +1648,7 @@ function HomeInner() {
           showToast={showToast}
           onLogout={handleLogout}
           onPasswordChanged={(updatedUser) => { setCurrentUser(updatedUser); setShowSettings(false); }}
+          onProfileUpdated={setCurrentUser}
         />
       )}
 
@@ -1657,6 +1658,7 @@ function HomeInner() {
           user={currentUser}
           onClose={() => setShowUserProfile(false)}
           showToast={showToast}
+          onProfileUpdated={setCurrentUser}
         />
       )}
 
@@ -2948,10 +2950,11 @@ async function prepareProfileAvatar(file: File): Promise<File> {
 
 // USER PROFILE MODAL — iPhone Contacts style (for all users)
 // ============================================
-function UserProfileModal({ user, onClose, showToast }: {
+function UserProfileModal({ user, onClose, showToast, onProfileUpdated }: {
   user: User;
   onClose: () => void;
   showToast: (msg: string) => void;
+  onProfileUpdated: (user: User) => void;
 }) {
   const { t } = useLang();
   const [editing, setEditing] = useState(false);
@@ -2995,9 +2998,9 @@ function UserProfileModal({ user, onClose, showToast }: {
       }
       const savedProfile = await api.updateProfile({ username, name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
+      onProfileUpdated(savedProfile);
       showToast(t('settings.profile.saved'));
       setEditing(false);
-      window.location.reload();
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('toast.networkError'));
     } finally {
@@ -9222,6 +9225,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
   const [duration, setDuration] = useState(0);
   const [start, setStart] = useState(0);
   const [end, setEnd] = useState(0);
+  const [compressionMode, setCompressionMode] = useState<'standard' | 'super'>('standard');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [exportedUrl, setExportedUrl] = useState('');
@@ -9240,6 +9244,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
 
   const chooseFile = (next: File | null) => {
     setError('');
+    setCompressionMode('standard');
     setExportedUrl('');
     setExportedReference('');
     setFilmstrip([]);
@@ -9284,6 +9289,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
     setDuration(0);
     setStart(0);
     setEnd(0);
+    setCompressionMode('standard');
     setError('');
     setExportedUrl('');
     setExportedReference('');
@@ -9431,7 +9437,7 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
       let reference: string;
       if (usesCentralApi()) {
         const { transcodeAndBrandSocialVideo } = await import('@/lib/video-transcode-client');
-        const brandedFile = await transcodeAndBrandSocialVideo(file, start, end);
+        const brandedFile = await transcodeAndBrandSocialVideo(file, start, end, undefined, compressionMode);
         const uploaded = await api.uploadCentralMedia(brandedFile, 'social-videos');
         reference = uploaded.mediaUrl;
       } else {
@@ -9497,6 +9503,24 @@ function VideoClipEditor({ onAdd }: { onAdd: (dataUrl: string) => void }) {
           <div className="text-xs" style={{ color: '#d1fae5' }}>
             {file.name} · {(file.size / 1024 / 1024).toFixed(1)} MB · مدت اصلی {formatTime(duration)}
           </div>
+          {usesCentralApi() && (
+            <div className="rounded-lg p-3 space-y-2" style={{ background: 'rgba(1,20,16,.58)', border: '1px solid rgba(110,231,183,.22)' }}>
+              <div className="text-xs font-bold" style={{ color: '#d1fae5' }}>حالت فشرده‌سازی ویدئو</div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" aria-pressed={compressionMode === 'standard'} onClick={() => setCompressionMode('standard')}
+                  className="px-3 py-2 rounded-lg text-xs font-bold" style={{ background: compressionMode === 'standard' ? '#0d7c4a' : 'rgba(255,255,255,.08)', color: 'white', border: '1px solid rgba(110,231,183,.35)' }}>
+                  فشرده‌سازی معمولی
+                </button>
+                <button type="button" aria-pressed={compressionMode === 'super'} onClick={() => setCompressionMode('super')}
+                  className="px-3 py-2 rounded-lg text-xs font-bold" style={{ background: compressionMode === 'super' ? '#0d7c4a' : 'rgba(255,255,255,.08)', color: 'white', border: '1px solid rgba(110,231,183,.35)' }}>
+                  فوق‌فشرده
+                </button>
+              </div>
+              <p className="text-[11px]" style={{ color: 'rgba(209,250,229,.78)' }}>
+                در هر دو حالت مدت کلیپ تا ۶۰ ثانیه، ابعاد ۱۶:۹ و صدا حفظ می‌شود؛ حالت فوق‌فشرده فقط حجم فایل را بیشتر کاهش می‌دهد.
+              </p>
+            </div>
+          )}
           <div className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(1,20,16,.58)', border: '1px solid rgba(110,231,183,.22)' }}>
             <div className="flex items-center justify-between gap-2 text-xs" style={{ color: '#d1fae5' }}>
               <strong>نوار فریم‌های ویدیو</strong>
@@ -12925,12 +12949,14 @@ function SettingsModal({
   showToast,
   onLogout,
   onPasswordChanged,
+  onProfileUpdated,
 }: {
   currentUser: User;
   onClose: () => void;
   showToast: (msg: string) => void;
   onLogout: () => void;
   onPasswordChanged?: (user: User) => void;
+  onProfileUpdated: (user: User) => void;
 }) {
   const { t } = useLang();
   const [tab, setTab] = useState<'profile' | 'users' | 'server' | 'report' | 'password' | 'activity' | 'ai' | 'quota' | 'media'>('profile');
@@ -13027,7 +13053,7 @@ function SettingsModal({
             WebkitOverflowScrolling: 'touch',
           }}
         >
-          {tab === 'profile' && <ProfileTab currentUser={currentUser} showToast={showToast} />}
+          {tab === 'profile' && <ProfileTab currentUser={currentUser} showToast={showToast} onProfileUpdated={onProfileUpdated} />}
           {tab === 'users' && <SettingsUsersTab currentUser={currentUser} showToast={showToast} />}
           {tab === 'media' && <SettingsMediaOptimizationTab showToast={showToast} />}
           {tab === 'server' && <SettingsServerTab showToast={showToast} />}
@@ -13590,7 +13616,7 @@ function SettingsAiTab({ showToast }: { showToast: (msg: string) => void }) {
   );
 }
 // --- Tab: Profile (iPhone Contacts style) ---
-function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: (msg: string) => void }) {
+function ProfileTab({ currentUser, showToast, onProfileUpdated }: { currentUser: User; showToast: (msg: string) => void; onProfileUpdated: (user: User) => void }) {
   const { t } = useLang();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(currentUser.name || '');
@@ -13632,9 +13658,9 @@ function ProfileTab({ currentUser, showToast }: { currentUser: User; showToast: 
       }
       const savedProfile = await api.updateProfile({ username: username.trim(), name, phone, jobTitle, deputy, avatar: avatarToSave });
       localStorage.setItem('bankresaneh_user', JSON.stringify(savedProfile));
+      onProfileUpdated(savedProfile);
       showToast(t('settings.profile.saved'));
       setEditing(false);
-      window.location.reload();
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'ذخیره پروفایل ناموفق بود');
     } finally {

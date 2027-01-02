@@ -12,6 +12,10 @@ assert.ok(mainPage.includes('end - start > 60') && mainPage.includes('end - star
 assert.ok(!mainPage.includes('clipLength > 30') && !mainPage.includes('start + 30') && !mainPage.includes('end - next > 30') && !mainPage.includes('Math.min(30, d)') && !mainPage.includes('حداکثر ۳۰ ثانیه') && !mainPage.includes('end - start > 30') && !mainPage.includes('/ ۰۰:۳۰'), 'Main social video clip editor must not retain a thirty-second cap');
 assert.ok(source.includes('const MAX_CLIP_SECONDS = 60') && source.includes('duration > MAX_CLIP_SECONDS'), 'browser social-video processing must allow clips up to exactly sixty seconds');
 assert.ok(source.includes('const MAX_OUTPUT_BYTES = 16 * 1024 * 1024'), 'browser branded video must allow a one-minute MP4 output');
+assert.ok(source.includes("compressionMode: SocialVideoCompressionMode = 'standard'") && source.includes("compressionMode === 'super'"), 'social video must expose normal and super compression profiles');
+assert.ok(source.includes("compressionMode === 'super' ? '800k' : '1400k'"), 'super compression must reduce video bitrate without changing the duration argument');
+assert.ok(source.includes("'-t', duration.toFixed(3)"), 'both compression profiles must keep the selected clip duration unchanged');
+assert.ok(mainPage.includes("setCompressionMode('super')") && mainPage.includes('فوق‌فشرده') && mainPage.includes('undefined, compressionMode'), 'Main clip editor must expose and pass the super-compression choice');
 assert.ok(serverTranscoder.includes('const MAX_CLIP_SECONDS = 60') && serverTranscoder.includes('const MAX_OUTPUT_BYTES = 16 * 1024 * 1024'), 'server video transcoding must allow one-minute clips and matching output size');
 assert.ok(serverApi.includes('حداکثر ۶۰ ثانیه') && serverApi.includes('بیشتر از ۱۶ مگابایت'), 'server API validation and output errors must match the one-minute contract');
 const filter = source.match(/const filter = '([^']+)';/)?.[1] || '';
