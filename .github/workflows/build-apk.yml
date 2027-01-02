@@ -116,12 +116,25 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Enable KVM for Android emulator, with TCG fallback only when required
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_run'
+        shell: bash
+        run: |
+          if [[ -e /dev/kvm ]]; then
+            sudo chmod 666 /dev/kvm || true
+          fi
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is accessible; the emulator can use hardware acceleration."
+          else
+            echo "KVM is unavailable; falling back to slower TCG software emulation."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
       - name: Install previous APK, upgrade in place, and verify app data survives on Android emulator
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_run'
         uses: reactivecircus/android-emulator-runner@v2
         env:
           VERSION_CODE: ${{ steps.version.outputs.code }}
-          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           arch: x86_64
