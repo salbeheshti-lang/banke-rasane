@@ -54,7 +54,11 @@ jobs:
           while IFS= read -r path; do
             [[ -z "$path" ]] && continue
             case "$path" in
-              .github/workflows/*|android/*|docs/ANDROID-APK.md|scripts/sign-android-apk.ps1|.gitignore)
+              .github/workflows/build-apk.yml|android/*)
+                # The Android package and Windows installer share one release version; build both from the same Main SHA.
+                build_windows=true
+                ;;
+              .github/workflows/*|docs/ANDROID-APK.md|scripts/sign-android-apk.ps1|.gitignore)
                 ;;
               *)
                 build_windows=true
