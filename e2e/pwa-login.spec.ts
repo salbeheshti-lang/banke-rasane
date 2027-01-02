@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 test('PWA manifest exposes Persian install metadata and existing app icons', async ({ page, request }) => {
   await page.goto('/');
@@ -103,8 +104,8 @@ test('login screen shows accessible fields and enforces the 3-minute lockout cou
 
 test('PWA service worker updates immediately and removes the previous shell cache', async ({ page }) => {
   test.setTimeout(60_000);
-  const appWorker = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  const appPage = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
+  const appWorker = readFileSync(join(process.cwd(), 'public/sw.js'), 'utf8');
+  const appPage = readFileSync(join(process.cwd(), 'src/app/page.tsx'), 'utf8');
   expect(appWorker).toContain('self.skipWaiting()');
   expect(appWorker).toContain('self.clients.claim()');
   expect(appWorker).toContain('caches.keys()');
