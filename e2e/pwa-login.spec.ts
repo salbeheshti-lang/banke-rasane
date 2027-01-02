@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 test('PWA manifest exposes Persian install metadata and existing app icons', async ({ page, request }) => {
   await page.goto('/');
@@ -98,6 +101,66 @@ test('login screen shows accessible fields and enforces the 3-minute lockout cou
   await expect(page.getByText(/زمان باقی‌مانده/)).toHaveCount(0);
 });
 
+
+test('PWA service worker updates immediately and removes the previous shell cache', async ({ page }) => {
+  test.setTimeout(60_000);
+  const appWorker = readFileSync(join(process.cwd(), 'public/sw.js'), 'utf8');
+  const appPage = readFileSync(join(process.cwd(), 'src/app/layout.tsx'), 'utf8');
+  expect(appWorker).toContain('self.skipWaiting()');
+  expect(appWorker).toContain('self.clients.claim()');
+  expect(appWorker).toContain('caches.keys()');
+  expect(appPage).toContain("updateViaCache: 'none'");
+  expect(appPage).toContain('registration.update()');
+
+  let shellVersion = 1;
+  const server = createServer((request, response) => {
+    if (request.url === '/sw.js') {
+      const worker = `const CACHE_NAME = 'bankresaneh-shell-e2e-v${shellVersion}';
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put('/shell-version', new Response(CACHE_NAME))));
+  self.skipWaiting();
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith('bankresaneh-shell-e2e-') && key !== CACHE_NAME).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});`;
+      response.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
+      response.end(worker);
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+    response.end(`<!doctype html><meta charset="utf-8"><title>SW update test</title><script>
+      navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(async registration => {
+        window.__swRegistration = registration;
+        await registration.update();
+      });
+    </script>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Local service-worker test server did not bind a TCP port');
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/`);
+    await expect.poll(async () => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), { timeout: 15_000 }).toBeTruthy();
+    await expect.poll(async () => page.evaluate(() => caches.keys()), { timeout: 15_000 })
+      .toContain('bankresaneh-shell-e2e-v1');
+
+    shellVersion = 2;
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration('/');
+      await registration?.update();
+    });
+    await expect.poll(async () => page.evaluate(() => caches.keys()), { timeout: 15_000 })
+      .toContain('bankresaneh-shell-e2e-v2');
+    await expect.poll(async () => page.evaluate(() => caches.keys()), { timeout: 15_000 })
+      .not.toContain('bankresaneh-shell-e2e-v1');
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
 
 test('real offline navigation uses the cached fallback and never serves private API data', async ({ page }) => {
   await page.goto('/');

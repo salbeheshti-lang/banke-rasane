@@ -30,14 +30,26 @@ let spawnError = null;
 // leave a valid session in APPDATA, which hides the login form and makes this
 // fresh-install check nondeterministic.
 const suppliedSmokeUserDataDir = process.env.BANKRESANEH_SMOKE_USER_DATA_DIR;
-const smokeUserDataDir = suppliedSmokeUserDataDir
-  ? path.resolve(suppliedSmokeUserDataDir)
-  : fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-smoke-userdata-'));
-fs.mkdirSync(smokeUserDataDir, { recursive: true });
-const child = spawn(executable, [`--user-data-dir=${smokeUserDataDir}`, '--disable-gpu', '--no-sandbox', '--enable-logging=stderr', '--remote-debugging-port=9229'], {
+const useDefaultSmokeUserDataDir = process.env.BANKRESANEH_SMOKE_USE_DEFAULT_USER_DATA === '1';
+const smokeUserDataDir = useDefaultSmokeUserDataDir
+  ? null
+  : (suppliedSmokeUserDataDir
+    ? path.resolve(suppliedSmokeUserDataDir)
+    : fs.mkdtempSync(path.join(os.tmpdir(), 'bankresaneh-smoke-userdata-')));
+if (smokeUserDataDir) fs.mkdirSync(smokeUserDataDir, { recursive: true });
+const electronArgs = [
+  ...(smokeUserDataDir ? [`--user-data-dir=${smokeUserDataDir}`] : []),
+  '--disable-gpu', '--no-sandbox', '--enable-logging=stderr', '--remote-debugging-port=9229',
+];
+const child = spawn(executable, electronArgs, {
   stdio: ['ignore', 'pipe', 'pipe'],
   windowsHide: false,
-  env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true', BANKRESANEH_SMOKE_TEST: '1', BANKRESANEH_SMOKE_USER_DATA_DIR: smokeUserDataDir },
+  env: {
+    ...process.env,
+    ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
+    BANKRESANEH_SMOKE_TEST: '1',
+    ...(smokeUserDataDir ? { BANKRESANEH_SMOKE_USER_DATA_DIR: smokeUserDataDir } : {}),
+  },
 });
 let childOutput = '';
 child.stdout.on('data', (data) => {
@@ -206,7 +218,7 @@ async function waitFor(url, label, timeoutMs = 90000) {
       }
     }
     // Caller-owned profiles are intentionally preserved for upgrade/data-integrity tests.
-    if (!suppliedSmokeUserDataDir) {
+    if (!suppliedSmokeUserDataDir && !useDefaultSmokeUserDataDir && smokeUserDataDir) {
       try { fs.rmSync(smokeUserDataDir, { recursive: true, force: true }); } catch {}
     }
   }

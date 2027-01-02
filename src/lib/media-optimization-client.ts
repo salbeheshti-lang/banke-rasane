@@ -415,25 +415,19 @@ async function probeVideo(ffmpeg: FFmpeg, name: string): Promise<VideoProbe> {
   ffmpeg.on('log', onLog);
   let code = -1;
   try {
+    // Decode video and optional audio in one pass. This replaces separate
+    // audio-only verification passes while retaining full-stream validation.
     code = await ffmpeg.exec([
-      '-hide_banner', '-loglevel', 'info', '-i', name,
+      '-hide_banner', '-loglevel', 'info', '-xerror', '-i', name,
       '-map', '0:v:0', '-vf', 'showinfo', '-fps_mode', 'passthrough',
+      '-map', '0:a?', '-af', 'ashowinfo',
       '-f', 'null', '-',
     ]);
   } finally {
     ffmpeg.off('log', onLog);
   }
-  if (code !== 0 || frameCount < 1) throw new Error('رمزگشایی کامل فریم‌های ویدئو ناموفق بود؛ نسخه اصلی ذخیره نشد.');
+  if (code !== 0 || frameCount < 1) throw new Error('رمزگشایی کامل فریم‌ها یا صدای ویدئو ناموفق بود؛ نسخه اصلی ذخیره نشد.');
   return { frameCount, hasAudio };
-}
-
-async function verifyAudioDecode(ffmpeg: FFmpeg, name: string, hasAudio: boolean): Promise<void> {
-  if (!hasAudio) return;
-  const code = await ffmpeg.exec([
-    '-hide_banner', '-loglevel', 'error', '-i', name,
-    '-map', '0:a:0', '-f', 'null', '-',
-  ]);
-  if (code !== 0) throw new Error('رمزگشایی صدای ویدئو ناموفق بود؛ نسخه اصلی ذخیره نشد.');
 }
 
 async function measureVideoSsim(ffmpeg: FFmpeg, sourceName: string, outputName: string): Promise<number> {
@@ -468,7 +462,6 @@ async function optimizeVideo(file: File, sourceMeta: { width: number; height: nu
   try {
     await ffmpeg.writeFile(inputName, new Uint8Array(await file.arrayBuffer()));
     const sourceProbe = await probeVideo(ffmpeg, inputName);
-    await verifyAudioDecode(ffmpeg, inputName, sourceProbe.hasAudio);
     const code = await ffmpeg.exec([
       '-hide_banner', '-loglevel', 'error', '-y',
       '-i', inputName,
@@ -500,7 +493,6 @@ async function optimizeVideo(file: File, sourceMeta: { width: number; height: nu
     if (outputProbe.hasAudio !== sourceProbe.hasAudio) {
       throw new Error('وجود یا نبود صدای ویدئو پس از فشرده‌سازی تغییر کرده است؛ نسخه اصلی ذخیره نشد.');
     }
-    await verifyAudioDecode(ffmpeg, outputName, outputProbe.hasAudio);
     const sourceFps = sourceProbe.frameCount / sourceMeta.duration;
     const outputFps = outputProbe.frameCount / outputMeta.duration;
     if (!Number.isFinite(sourceFps) || !Number.isFinite(outputFps) ||
@@ -515,14 +507,16 @@ async function optimizeVideo(file: File, sourceMeta: { width: number; height: nu
   }
 }
 export async function optimizeCentralMediaFile(file: File, enabled: boolean): Promise<File> {
+  // When the manager switch is OFF, preserve the existing upload path exactly:
+  // do not inspect metadata, initialize FFmpeg, or impose compression-only limits.
+  if (!enabled) return file;
   if (file.type.startsWith('video/')) {
     const sourceMeta = await readVideoMetadata(file);
     if (sourceMeta.duration > MAX_VIDEO_DURATION_SECONDS + 0.05) {
-      throw new Error('مدت ویدئو در هر دو حالت اصلی و فشرده حداکثر باید ۶۰ ثانیه باشد.');
+      throw new Error('مدت ویدئوی فشرده‌شده حداکثر باید ۶۰ ثانیه باشد.');
     }
-    return enabled ? optimizeVideo(file, sourceMeta) : file;
+    return optimizeVideo(file, sourceMeta);
   }
-  if (!enabled) return file;
   if (file.type.startsWith('image/') || /\.(?:jpe?g|jpe|png|apng|webp|gif|avif|heic|heif|tiff?|bmp|svg|ico|jp2|j2k|jpx|jxl)$/i.test(file.name)) return optimizeImage(file);
   return file;
 }

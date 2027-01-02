@@ -7,6 +7,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
+  files: ["scripts/audit-main-b2-inventory.cjs", "scripts/test-b2-inventory-audit.cjs"],
+  rules: {
+    // These scripts intentionally use Node CommonJS APIs and are executed directly by Node.
+    "@typescript-eslint/no-require-imports": "off",
+  },
+}, {
   rules: {
     // TypeScript rules
     "@typescript-eslint/no-explicit-any": "off",
