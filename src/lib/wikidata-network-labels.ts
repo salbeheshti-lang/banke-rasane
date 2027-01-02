@@ -1,7 +1,7 @@
 export function extractWikidataEntityIds(values: unknown[]): string[] {
   const ids = values.flatMap((value) => {
     const text = String(value ?? '').trim();
-    const match = text.match(/(?:^|\\/entity\\/)(Q\\d+)$/i) || text.match(/^(Q\\d+)$/i);
+    const match = text.match(/(?:^|\/)(?:entity|wiki)\/(Q\d+)$/i) || text.match(/^(Q\d+)$/i);
     return match ? [match[1].toUpperCase()] : [];
   });
   return [...new Set(ids)].slice(0, 5);
