@@ -43,7 +43,7 @@ jobs:
           while IFS= read -r changed_path; do
             [[ -z "$changed_path" ]] && continue
             case "$changed_path" in
-              .github/workflows/*|android/*|docs/ANDROID-APK.md|scripts/sign-android-apk.ps1|scripts/android-upgrade-smoke.sh|scripts/test-android-emulator.sh|.gitignore)
+              .github/workflows/*|android/*|docs/ANDROID-APK.md|scripts/sign-android-apk.ps1|scripts/android-upgrade-smoke.sh|scripts/test-android-emulator.sh|scripts/test-release-policy.cjs|.gitignore)
                 ;;
               *)
                 worker_change=true
