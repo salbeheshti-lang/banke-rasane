@@ -2,7 +2,7 @@ name: Build Windows installer
 
 on:
   push:
-    branches: ['**']
+    branches-ignore: [main]
     paths:
       - '.github/workflows/build-exe.yml'
       - 'scripts/sign-android-apk.ps1'
