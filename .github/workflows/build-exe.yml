@@ -25,7 +25,10 @@ concurrency:
 jobs:
   build-windows:
     # Build this exact EXE-hardening PR as a non-release artifact so the real Windows installer and upgrade suite can run before merge.
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/exe-updater-safety-main-2027-01-02')
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/exe-updater-safety-main-2027-01-02') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
