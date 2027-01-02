@@ -133,22 +133,23 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startDownload(url: String, contentDisposition: String?, mimeType: String?) {
-        if (!url.startsWith("https://")) {
+    private fun startDownload(url: String?, contentDisposition: String?, mimeType: String?) {
+        if (url.isNullOrBlank() || !url.startsWith("https://")) {
             Toast.makeText(this, "دانلود ناامن مسدود شد", Toast.LENGTH_LONG).show()
             return
         }
         try {
-            val request = DownloadManager.Request(Uri.parse(url)).apply {
-                setTitle(URLUtil.guessFileName(url, contentDisposition, mimeType))
+            val safeUrl = url
+            val filename = URLUtil.guessFileName(safeUrl, contentDisposition, mimeType)
+            val request = DownloadManager.Request(Uri.parse(safeUrl)).apply {
+                setTitle(filename)
                 setDescription("دانلود از بانک رسانه")
                 setMimeType(mimeType ?: "application/octet-stream")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS,
-                    URLUtil.guessFileName(url, contentDisposition, mimeType))
+                setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS, filename)
                 setAllowedOverMetered(true)
                 setAllowedOverRoaming(false)
-                CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }?.let {
+                CookieManager.getInstance().getCookie(safeUrl)?.takeIf { it.isNotBlank() }?.let {
                     addRequestHeader("Cookie", it)
                 }
             }
