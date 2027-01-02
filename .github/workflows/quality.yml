@@ -263,13 +263,25 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Test read-only B2 version inventory parser
+      - name: Set up Bun for read-only D1 manifest export
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Install dependencies for read-only D1 manifest export
+        run: bun install --no-save
+      - name: Export Main D1 active media manifest (read-only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/export-b2-media-manifest.mjs --output tool-results/main-media-manifest.json
+      - name: Test read-only B2 version inventory and D1 parity parser
         run: node scripts/test-b2-inventory-audit.cjs
-      - name: Audit Main production B2 object versions (read-only)
+      - name: Audit Main production B2 object versions and reconcile with D1 (read-only)
         env:
           B2_ENDPOINT: https://s3.us-east-005.backblazeb2.com
           B2_BUCKET: bankresaneh-media-prod
           B2_REGION: us-east-005
           B2_KEY_ID: ${{ secrets.B2_PROD_KEY_ID }}
           B2_APPLICATION_KEY: ${{ secrets.B2_PROD_APPLICATION_KEY }}
+          D1_MEDIA_MANIFEST_FILE: tool-results/main-media-manifest.json
         run: node scripts/audit-main-b2-inventory.cjs

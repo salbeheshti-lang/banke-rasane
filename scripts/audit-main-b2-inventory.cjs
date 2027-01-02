@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash, createHmac } = require('node:crypto');
+const { readFileSync } = require('node:fs');
 
 function sha256(value) {
   return createHash('sha256').update(value).digest('hex');
@@ -88,6 +89,39 @@ function summarizeVersionPages(pages) {
   summary.currentByPrefix = currentByPrefix;
   return summary;
 }
+
+function compareD1ManifestToB2(d1Rows, currentVersions) {
+  const d1ByKey = new Map();
+  let duplicateD1Keys = 0;
+  for (const row of d1Rows) {
+    const key = String(row?.object_key || '');
+    const size = Number(row?.size_bytes);
+    if (!key || !Number.isSafeInteger(size) || size < 0) throw new Error('D1 media manifest contains an invalid row');
+    if (d1ByKey.has(key)) duplicateD1Keys += 1;
+    d1ByKey.set(key, size);
+  }
+  const b2ByKey = new Map();
+  for (const version of currentVersions) {
+    if (version.isLatest && version.key.startsWith('media/')) b2ByKey.set(version.key, version.size);
+  }
+  let missingInB2 = 0;
+  let sizeMismatches = 0;
+  for (const [key, size] of d1ByKey) {
+    if (!b2ByKey.has(key)) missingInB2 += 1;
+    else if (b2ByKey.get(key) !== size) sizeMismatches += 1;
+  }
+  let orphanInB2 = 0;
+  for (const key of b2ByKey.keys()) if (!d1ByKey.has(key)) orphanInB2 += 1;
+  return {
+    d1ActiveObjects: d1ByKey.size,
+    b2CurrentMediaObjects: b2ByKey.size,
+    missingInB2,
+    orphanInB2,
+    sizeMismatches,
+    duplicateD1Keys,
+    exactMatch: missingInB2 === 0 && orphanInB2 === 0 && sizeMismatches === 0 && duplicateD1Keys === 0,
+  };
+}
 async function main() {
   const endpoint = new URL(String(process.env.B2_ENDPOINT || ''));
   const bucket = String(process.env.B2_BUCKET || '');
@@ -160,17 +194,26 @@ async function main() {
   }
   if (!complete) throw new Error('B2 version audit exceeded 100 pages; inventory is incomplete');
   const summary = summarizeVersionPages(pages);
-  process.stdout.write(JSON.stringify({
+  const manifestPath = String(process.env.D1_MEDIA_MANIFEST_FILE || '');
+  if (!manifestPath) throw new Error('D1_MEDIA_MANIFEST_FILE is required for exact Main D1/B2 reconciliation');
+  const d1Rows = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  if (!Array.isArray(d1Rows) || d1Rows.length === 0) throw new Error('Main D1 media manifest is empty or invalid');
+  const currentVersions = pages.flatMap(page => page.versions);
+  const d1B2Parity = compareD1ManifestToB2(d1Rows, currentVersions);
+  const report = {
     audit: 'read-only-list-object-versions',
     bucket,
     versioningStatus,
     pagesScanned: pages.length,
     complete,
     ...summary,
-  }, null, 2) + '\n');
+    d1B2Parity,
+  };
+  process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+  if (!d1B2Parity.exactMatch) throw new Error('Main D1 and current B2 media objects do not match exactly; no objects were changed.');
 }
 
-module.exports = { parseVersionListing, summarizeVersionPages };
+module.exports = { parseVersionListing, summarizeVersionPages, compareD1ManifestToB2 };
 if (require.main === module) main().catch(error => {
   process.stderr.write(String(error?.message || error) + '\n');
   process.exitCode = 1;
