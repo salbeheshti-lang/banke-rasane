@@ -39,6 +39,9 @@ jobs:
       - name: Test programme structure classification from source evidence
         run: bun run test:program-structure
 
+      - name: Test readable Wikidata broadcast-network labels
+        run: bun scripts/test-wikidata-network-label-fallback.mjs
+
       - name: Test decor image discovery and poster separation
         run: bun run test:decor-image-discovery
 
