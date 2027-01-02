@@ -1,6 +1,11 @@
 name: Build Windows installer
 
 on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - '.github/workflows/build-exe.yml'
+      - 'scripts/sign-android-apk.ps1'
   workflow_run:
     workflows: ["Deploy Main Cloudflare Worker"]
     types: [completed]
@@ -21,9 +26,84 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  determine-windows-scope:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    outputs:
+      build_windows: ${{ steps.scope.outputs.build_windows }}
+    steps:
+      - name: Checkout exact tested source for scope analysis
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 2
+
+      - name: Verify tested Main SHA and detect Windows application changes
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          tested_sha="${{ github.event.workflow_run.head_sha }}"
+          current_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          if [[ "$current_sha" != "$tested_sha" ]]; then
+            echo "::error::Refusing stale Windows artifact evaluation for $tested_sha; current Main is $current_sha."
+            exit 1
+          fi
+          changed_files="$(git diff --name-only "${tested_sha}^" "$tested_sha")"
+          build_windows=false
+          while IFS= read -r path; do
+            [[ -z "$path" ]] && continue
+            case "$path" in
+              .github/workflows/*|android/*|docs/ANDROID-APK.md|scripts/sign-android-apk.ps1|scripts/android-upgrade-smoke.sh|scripts/test-android-emulator.sh|.gitignore)
+                ;;
+              *)
+                build_windows=true
+                ;;
+            esac
+          done <<< "$changed_files"
+          echo "build_windows=$build_windows" >> "$GITHUB_OUTPUT"
+          if [[ "$build_windows" == true ]]; then
+            echo "Windows runtime/build inputs changed; a fresh installer build is required."
+          else
+            echo "Only Android packaging, signing, or workflow files changed; skipping a duplicate Windows installer build."
+          fi
+
+  validate-android-signing-script:
+    if: github.event_name == 'push' || github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout exact tested source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+
+      - name: Validate local Android signing script syntax without running it
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/sign-android-apk.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List
+            throw 'Android signing PowerShell script has syntax errors.'
+          }
+
+
   build-windows:
+    needs: [determine-windows-scope, validate-android-signing-script]
+    if: >-
+      always() &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_branch == 'main' &&
+          needs.determine-windows-scope.outputs.build_windows == 'true' &&
+          needs.validate-android-signing-script.result == 'success'
+        )
+      )
     # Build the exact Main source after the Main Worker workflow completes successfully; manual tag builds remain available.
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -31,6 +111,17 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+
+      - name: Ensure the tested Main SHA is still current before building
+        if: github.event_name == 'workflow_run'
+        shell: pwsh
+        run: |
+          $tested = '${{ github.event.workflow_run.head_sha }}'
+          $remote = git ls-remote origin refs/heads/main
+          $current = (($remote -split '\s+')[0])
+          if (-not $current -or $current -ne $tested) {
+            throw "Refusing to build stale Windows artifacts for $tested; current Main is $current."
+          }
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
