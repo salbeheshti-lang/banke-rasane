@@ -21,6 +21,7 @@ import android.webkit.WebViewClient
 import android.webkit.SslErrorHandler
 import android.net.http.SslError
 import android.widget.Toast
+import androidx.core.view.WindowCompat
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -34,9 +35,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
         window.statusBarColor = android.graphics.Color.rgb(7, 91, 59)
         window.navigationBarColor = android.graphics.Color.rgb(7, 31, 23)
-        window.decorView.systemUiVisibility = 0
 
         webView = WebView(this)
         webView.setBackgroundColor(android.graphics.Color.rgb(7, 31, 23))
@@ -47,7 +48,6 @@ class MainActivity : Activity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
             loadsImagesAutomatically = true
             mediaPlaybackRequiresUserGesture = true
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -67,10 +67,8 @@ class MainActivity : Activity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
-                if (uri.scheme == "https" && uri.host == MAIN_HOST) return false
-                if (uri.scheme == "https" || uri.scheme == "http") {
-                    return openExternal(uri)
-                }
+                if (uri.scheme == "https" && uri.host == MAIN_HOST && (uri.port == -1 || uri.port == 443)) return false
+                if (uri.scheme == "https" || uri.scheme == "http") return openExternal(uri)
                 return true
             }
 
@@ -146,7 +144,7 @@ class MainActivity : Activity() {
                 setDescription("دانلود از بانک رسانه")
                 setMimeType(mimeType ?: "application/octet-stream")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS, filename)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
                 setAllowedOverMetered(true)
                 setAllowedOverRoaming(false)
                 CookieManager.getInstance().getCookie(safeUrl)?.takeIf { it.isNotBlank() }?.let {
@@ -167,7 +165,6 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         val lastCheck = preferences.getLong(KEY_LAST_UPDATE_CHECK, 0L)
         if (silent && now - lastCheck < UPDATE_CHECK_INTERVAL_MS) return
-        preferences.edit().putLong(KEY_LAST_UPDATE_CHECK, now).apply()
 
         background.execute {
             try {
@@ -184,6 +181,7 @@ class MainActivity : Activity() {
                 } finally {
                     connection.disconnect()
                 }
+                preferences.edit().putLong(KEY_LAST_UPDATE_CHECK, now).apply()
 
                 val tag = release.optString("tag_name")
                 val releaseUrl = release.optString("html_url")
@@ -196,7 +194,6 @@ class MainActivity : Activity() {
                     }
                 }
                 if (!hasApk || versionCodeFromTag(tag) <= versionCodeFromTag(BuildConfig.VERSION_NAME)) return@execute
-                if (preferences.getString(KEY_LAST_PROMPTED_TAG, "") == tag) return@execute
 
                 runOnUiThread {
                     if (isFinishing || isDestroyed || updatePromptShown) return@runOnUiThread
@@ -208,12 +205,7 @@ class MainActivity : Activity() {
                             preferences.edit().putString(KEY_LAST_PROMPTED_TAG, tag).apply()
                             openExternal(Uri.parse(releaseUrl))
                         }
-                        .setNegativeButton("بعداً") { _, _ ->
-                            preferences.edit().putString(KEY_LAST_PROMPTED_TAG, tag).apply()
-                        }
-                        .setOnCancelListener {
-                            preferences.edit().putString(KEY_LAST_PROMPTED_TAG, tag).apply()
-                        }
+                        .setNegativeButton("بعداً", null)
                         .show()
                 }
             } catch (error: Exception) {

@@ -7,20 +7,16 @@ on:
       - "android/**"
       - ".github/workflows/build-apk.yml"
       - "package.json"
+      - "docs/ANDROID-APK.md"
+      - "scripts/sign-android-apk.ps1"
   workflow_run:
     workflows: ["Deploy Main Cloudflare Worker"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
-    inputs:
-      publish_release:
-        description: "Attach the signed APK to the existing GitHub Release for this version tag."
-        required: false
-        type: boolean
-        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: bankresaneh-android-apk-${{ github.ref }}
@@ -30,7 +26,7 @@ jobs:
   build-apk:
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - name: Checkout exact tested source
         uses: actions/checkout@v4
@@ -60,92 +56,82 @@ jobs:
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "Android version: $VERSION ($VERSION_CODE)"
 
-      - name: Build debug APK for installation and emulator acceptance
+      - name: Build previous and current debug APKs with the same CI test key
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.version.outputs.name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$APP_VERSION"
+          if (( PATCH < 1 )); then
+            echo "::error::The Android update test expects a patch version greater than zero."
+            exit 1
+          fi
+          BASE_VERSION="$MAJOR.$MINOR.$((PATCH - 1))"
+          BASE_VERSION_CODE="$((APP_VERSION_CODE - 1))"
+          gradle -p android assembleDebug -PappVersion="$BASE_VERSION" -PappVersionCode="$BASE_VERSION_CODE"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/BankResaneh-previous-debug.apk"
+          gradle -p android assembleDebug -PappVersion="$APP_VERSION" -PappVersionCode="$APP_VERSION_CODE"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/BankResaneh-current-debug.apk"
+
+      - name: Build current debug APK
+        if: github.event_name != 'pull_request'
         run: gradle -p android assembleDebug -PappVersion="${{ steps.version.outputs.name }}" -PappVersionCode="${{ steps.version.outputs.code }}"
 
-      - name: Upload debug APK
+      - name: Build unsigned release APK for user-held local signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p android assembleRelease -PappVersion="${{ steps.version.outputs.name }}" -PappVersionCode="${{ steps.version.outputs.code }}"
+          mkdir -p release
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk release/BankResaneh-Android-unsigned.apk
+
+      - name: Upload current debug APK
         uses: actions/upload-artifact@v4
         with:
           name: BankResaneh-Android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ github.event_name == 'pull_request' && runner.temp || 'android/app/build/outputs/apk/debug' }}/${{ github.event_name == 'pull_request' && 'BankResaneh-current-debug.apk' || 'app-debug.apk' }}
           if-no-files-found: error
           retention-days: 14
 
-      - name: Detect permanent release-signing credentials
-        id: signing
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/bankresaneh-release.p12"
-            test -s "$RUNNER_TEMP/bankresaneh-release.p12"
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Release signing is not configured; only a debug APK will be produced."
-          fi
-
-      - name: Require signing key for an approved APK release
-        if: inputs.publish_release == true && steps.signing.outputs.ready != 'true'
-        run: |
-          echo "::error::A permanent Android signing keystore and all four ANDROID_* secrets are required before publishing an APK."
-          exit 1
-
-      - name: Build permanently signed release APK
-        if: steps.signing.outputs.ready == 'true'
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          gradle -p android assembleRelease \
-            -PappVersion="${{ steps.version.outputs.name }}" \
-            -PappVersionCode="${{ steps.version.outputs.code }}" \
-            -PandroidKeystorePath="$RUNNER_TEMP/bankresaneh-release.p12" \
-            -PandroidKeystorePassword="$ANDROID_KEYSTORE_PASSWORD" \
-            -PandroidKeyAlias="$ANDROID_KEY_ALIAS" \
-            -PandroidKeyPassword="$ANDROID_KEY_PASSWORD"
-          mkdir -p release
-          cp android/app/build/outputs/apk/release/app-release.apk release/BankResaneh-Android.apk
-
-      - name: Upload signed release APK
-        if: steps.signing.outputs.ready == 'true'
+      - name: Upload unsigned release APK
         uses: actions/upload-artifact@v4
         with:
-          name: BankResaneh-Android-release
-          path: release/BankResaneh-Android.apk
+          name: BankResaneh-Android-unsigned
+          path: release/BankResaneh-Android-unsigned.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish signed APK to the matching GitHub Release
-        if: inputs.publish_release == true && startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.ready == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release/BankResaneh-Android.apk
-          fail_on_unmatched_files: true
-
-      - name: Install and launch APK on Android emulator
+      - name: Install previous APK, upgrade in place, and verify app data survives on Android emulator
         if: github.event_name == 'pull_request'
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         with:
           api-level: 35
           arch: x86_64
-          profile: Pixel_6
+          profile: pixel_7_pro
           emulator-options: "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim"
           script: |
-            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            set -euo pipefail
+            adb install -r "$RUNNER_TEMP/BankResaneh-previous-debug.apk"
+            adb shell run-as com.banke.rasane sh -c 'echo preserved > files/upgrade-sentinel'
+            adb install -r "$RUNNER_TEMP/BankResaneh-current-debug.apk"
+            adb shell run-as com.banke.rasane cat files/upgrade-sentinel | grep -q preserved
+            adb shell dumpsys package com.banke.rasane | grep -q "versionCode=$VERSION_CODE"
+            adb logcat -c
             adb shell am start -n com.banke.rasane/.MainActivity
-            for attempt in $(seq 1 12); do
+            found=0
+            for attempt in $(seq 1 24); do
               sleep 5
-              adb shell pidof com.banke.rasane >/dev/null && break
+              if adb logcat -d -s BankResaneh:I | grep -q "BankResaneh Main Worker page ready"; then
+                found=1
+                break
+              fi
             done
-            adb shell pidof com.banke.rasane >/dev/null
-            adb logcat -d -s BankResaneh:I | grep -q "BankResaneh Main Worker page ready"
-
+            if [[ "$found" -ne 1 ]]; then
+              adb logcat -d -s BankResaneh:I
+              exit 1
+            fi
