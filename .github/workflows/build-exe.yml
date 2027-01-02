@@ -92,7 +92,6 @@ jobs:
         )
       )
     # Build the exact Main source after the Main Worker workflow completes successfully; manual tag builds remain available.
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
