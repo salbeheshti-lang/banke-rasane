@@ -9,6 +9,7 @@ on:
       - "package.json"
       - "docs/ANDROID-APK.md"
       - "scripts/sign-android-apk.ps1"
+      - "scripts/test-android-emulator.sh"
   workflow_run:
     workflows: ["Deploy Main Cloudflare Worker"]
     types: [completed]
