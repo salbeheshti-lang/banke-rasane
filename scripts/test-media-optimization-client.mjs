@@ -8,6 +8,12 @@ const api = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8'
 assert.ok(source.includes("new CompressionStream('deflate')") && source.includes("new DecompressionStream('deflate')"));
 assert.ok(source.includes('outputWidth !== width || outputHeight !== height'));
 assert.ok(source.includes("'-crf', '19'") && source.includes("'-fps_mode', 'passthrough'"));
+const probeStart = source.indexOf('async function probeVideo');
+const probeEnd = source.indexOf('async function measureVideoSsim', probeStart);
+const probeSource = source.slice(probeStart, probeEnd);
+assert.ok(probeSource.includes("'-xerror'") && probeSource.includes("'-map', '0:a?'") && probeSource.includes("'-af', 'ashowinfo'"),
+  'video and optional audio must be fully decoded together in one validation pass');
+assert.ok(!source.includes('verifyAudioDecode'), 'separate audio-only passes must not add avoidable processing time');
 assert.ok(source.includes('MAX_VIDEO_INPUT_BYTES = 200 * 1024 * 1024'));
 assert.ok(source.includes('MAX_VIDEO_DURATION_SECONDS = 60') && source.includes('sourceMeta.duration > MAX_VIDEO_DURATION_SECONDS'), 'video uploads must enforce the sixty-second maximum');
 assert.ok(source.includes('// When the manager switch is OFF, preserve the existing upload path exactly:') && source.indexOf('if (!enabled) return file;') < source.indexOf('readVideoMetadata(file)'), 'disabled compression must return the original file before metadata parsing or compression-only limits');
