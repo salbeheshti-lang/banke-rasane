@@ -64,9 +64,14 @@ if (-not $keytoolPath) {
 }
 if (-not $keytoolPath) { throw "keytool.exe was not found. Install Android Studio or a JDK." }
 
-Write-Host "Checking the existing permanent JKS and alias. Enter the saved keystore password when prompted."
-& $keytoolPath -list -v -storetype JKS -keystore $KeyStorePath -alias $KeyAlias
+Write-Host "Checking the existing permanent JKS, alias, and certificate identity. Enter the saved keystore password when prompted."
+$keyInfo = & $keytoolPath -list -v -storetype JKS -keystore $KeyStorePath -alias $KeyAlias 2>&1
 if ($LASTEXITCODE -ne 0) { throw "The existing JKS or permanent alias could not be verified." }
+$keyInfoText = $keyInfo -join "`n"
+$expectedFingerprint = "0E:C2:11:EB:3C:72:CB:D8:C7:F4:0D:64:C1:14:02:75:15:C3:9A:49:21:34:0C:2A:05:55:09:2C:07:F1:9A:95"
+if ($keyInfoText -notmatch ("(?im)^\s*SHA256:\s*" + [regex]::Escape($expectedFingerprint) + "\s*$")) {
+    throw "The JKS certificate fingerprint does not match the previously verified permanent BankResaneh release identity. Refusing to sign."
+}
 
 $zipalign = Resolve-AndroidBuildTool "zipalign.exe"
 $apksigner = Resolve-AndroidBuildTool "apksigner.bat"
@@ -88,8 +93,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "apksigner failed to sign the APK." }
 
     Write-Host "Verifying APK signature and certificate fingerprint..."
-    & $apksigner verify --verbose --print-certs $OutputApk
+    $verifyOutput = & $apksigner verify --verbose --print-certs $OutputApk 2>&1
     if ($LASTEXITCODE -ne 0) { throw "APK signature verification failed." }
+    $verifyText = $verifyOutput -join "`n"
+    $expectedDigest = "0ec211eb3c72cbd8c7f40d64c114027515c39a4921340c2a0555092c07f19a95"
+    if ($verifyText -notmatch ("(?im)certificate SHA-256 digest:\s*" + [regex]::Escape($expectedDigest) + "\s*$")) {
+        throw "The signed APK certificate does not match the permanent BankResaneh release identity."
+    }
 
     $sha256 = (Get-FileHash -LiteralPath $OutputApk -Algorithm SHA256).Hash.ToLowerInvariant()
     Write-Host "Signed APK SHA-256: $sha256"
